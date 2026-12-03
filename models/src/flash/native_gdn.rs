@@ -195,7 +195,7 @@ impl super::Model<'_> {
         &self,
         p: &Read<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
-        roles: [u32; 3],
+        roles: [&crate::flash::program::Entry<'_>; 3],
         phase: Phase,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
@@ -233,7 +233,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_gdn_phase_calls(
         &self,
         p: &Read<'_, '_>,
-        roles: [u32; 3],
+        roles: [&crate::flash::program::Entry<'_>; 3],
         phase: Phase,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,

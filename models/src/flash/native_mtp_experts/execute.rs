@@ -69,6 +69,7 @@ pub struct Buffers<'a> {
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_mtp_experts_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Buffers<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -118,18 +119,13 @@ impl<'image> Model<'image> {
         }
 
         // Resolve every entry before emitting the first call.
-        let mut roles = [0; 5];
-        for (slot, key) in
-            roles
-                .iter_mut()
-                .zip([RESIDENT_KEY, QUANTIZE_KEY, GU_KEY, SWIGLU_KEY, DOWN_KEY])
-        {
-            *slot = self
-                .prompt()
-                .kernel_role(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)?;
-        }
+        let roles = [
+            self.entry_role(registry, RESIDENT_KEY)?,
+            self.entry_role(registry, QUANTIZE_KEY)?,
+            self.entry_role(registry, GU_KEY)?,
+            self.entry_role(registry, SWIGLU_KEY)?,
+            self.entry_role(registry, DOWN_KEY)?,
+        ];
         let a = Resident {
             ids: ids.address(),
             hits: layout.hits,

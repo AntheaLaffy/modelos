@@ -75,7 +75,7 @@ pub struct Qsa<'a> {
     pub positions: PositionRows<'a>,
     pub buffers: Buffers<'a>,
 }
-pub(super) fn rms(
+pub(super) fn rms(model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
     sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     input: u64,
     weight: u64,
@@ -88,19 +88,20 @@ pub(super) fn rms(
         a.wide(n);
     }
     a.word(eps);
-    sink(a.call(33, [rows, 1, 1]))
+    sink(a.call(model.entry(registry, 33)?, [rows, 1, 1]))
 }
-pub(super) fn fwht(sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
+pub(super) fn fwht(model: &Model<'_>, registry: crate::flash::program::Registry<'_>, sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
     let mut a = Args::new();
     a.wide(x);
     a.wide(x);
     a.wide(u64::from(rows));
     a.word(0x3d800000);
-    sink(a.call_with(31, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
+    sink(a.call_with(model.entry(registry, 31)?, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
 }
 impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Qsa<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -190,14 +191,14 @@ impl<'image> Model<'image> {
             projection(23, g.n, g.idx_dim, bf(), idx),
             projection(24, g.n, iq, bf(), qi),
         ] {
-            self.projection_calls(&proj, sink)?;
+            self.projection_calls(registry, &proj, sink)?;
         }
         let capacity = p.head_positions.bytes() / (u64::from(g.heads + g.kv_heads + g.idx_heads) * 4);
         let query_positions = p.head_positions.head(capacity * u64::from(g.heads) * 4);
         let key_offset = query_positions.bytes();
         let key_positions = p.head_positions.sub(key_offset, capacity * u64::from(g.kv_heads) * 4);
         let index_positions = p.head_positions.sub(key_offset + key_positions.bytes(), capacity * u64::from(g.idx_heads) * 4);
-        let role = |name| self.prompt().kernel_role(name).map_err(|_| gpu::Error::Invalid)?.ok_or(gpu::Error::Missing);
+        let role = |name| self.entry_role(registry, name);
         let norm = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = role(native_qsa::FWHT_KEY)?;
         self.native_qsa_kv_calls(&native_qsa::KvInput {
@@ -230,7 +231,7 @@ impl<'image> Model<'image> {
                 a.wide(n);
             }
             sink(a.call_with(
-                40,
+                self.entry(registry, 40)?,
                 [reach.div_ceil(128), nq.div_ceil(16), 1],
                 [128, 1, 1],
                 shared,
@@ -245,7 +246,7 @@ impl<'image> Model<'image> {
             ] {
                 a.wide(n);
             }
-            sink(a.call_with(41, [nq, 1, 1], [32, 1, 1], 0).state(p.bank, &[0]))?;
+            sink(a.call_with(self.entry(registry, 41)?, [nq, 1, 1], [32, 1, 1], 0).state(p.bank, &[0]))?;
             let mut a = Args::new();
             for n in [
                 scores.address(),
@@ -256,7 +257,7 @@ impl<'image> Model<'image> {
             ] {
                 a.wide(n);
             }
-            sink(a.call_with(42, [nq, 1, 1], [1024, 1, 1], 0))?;
+            sink(a.call_with(self.entry(registry, 42)?, [nq, 1, 1], [1024, 1, 1], 0))?;
         }
         let mut a = Args::new();
         a.wide(q.address());
@@ -280,8 +281,8 @@ impl<'image> Model<'image> {
         a.word(g.attn_scale);
         a.wide(attn.address());
         a.word(cap);
-        sink(a.call_with(43, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(p.bank, &[24, 32, 40, 48, 72]))?;
-        fwht(sink, attn.address(), p.rows * g.heads)?;
+        sink(a.call_with(self.entry(registry, 43)?, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(p.bank, &[24, 32, 40, 48, 72]))?;
+        fwht(self, registry, sink, attn.address(), p.rows * g.heads)?;
         let mut a = Args::new();
         for n in [
             attn.address(),
@@ -294,7 +295,7 @@ impl<'image> Model<'image> {
         }
         sink(
             a.call(
-                35,
+                self.entry(registry, 35)?,
                 [
                     (row * u64::from(qz))
                         .div_ceil(256)
@@ -305,7 +306,7 @@ impl<'image> Model<'image> {
                 ],
             ),
         )?;
-        self.projection_calls(&projection(20, qz, g.n, native(ah), out), sink)
+        self.projection_calls(registry, &projection(20, qz, g.n, native(ah), out), sink)
     }
 }
 #[cfg(test)]

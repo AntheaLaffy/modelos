@@ -449,7 +449,7 @@ impl super::Model<'_> {
         &self,
         p: &IndexInput<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
-        roles: [u32; 5],
+        roles: [&crate::flash::program::Entry<'_>; 5],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -516,7 +516,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_index_prefix(
         &self,
         p: &IndexInput<'_, '_>,
-        roles: [u32; 3],
+        roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -635,15 +635,14 @@ impl super::Model<'_> {
         &self,
         p: &KvInput<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
-        roles: [u32; 3],
+        roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
         let width = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
         for group in groups.groups() {
-            self.native_qsa_kv_calls(
-                &KvInput {
+            self.native_qsa_kv_calls(&KvInput {
                     layer: p.layer,
                     rows: group.rows,
                     bank: group.bank,
@@ -696,7 +695,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_kv_calls(
         &self,
         p: &KvInput<'_, '_>,
-        roles: [u32; 3],
+        roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -773,7 +772,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_query_calls(
         &self,
         p: &QueryInput<'_>,
-        roles: [u32; 2],
+        roles: [&crate::flash::program::Entry<'_>; 2],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -844,7 +843,7 @@ impl super::Model<'_> {
         &self,
         p: &AttentionInput<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
-        roles: [u32; 4],
+        roles: [&crate::flash::program::Entry<'_>; 4],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();

@@ -140,6 +140,7 @@ pub struct Buffers<'a, 'b> {
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_ple_banked_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Buffers<'_, '_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         operands: &[&Mapping],
@@ -153,7 +154,7 @@ impl<'image> Model<'image> {
         // Original PLE history is per slot; its one-row scratch is reused only
         // after the preceding group's ordered consumers have completed.
         for group in groups.groups() {
-            self.native_ple_calls(
+            self.native_ple_calls(registry,
                 &Buffers {
                     rows: group.rows,
                     bank: group.bank,
@@ -172,6 +173,7 @@ impl<'image> Model<'image> {
     }
     pub(in crate::flash) fn native_ple_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Buffers<'_, '_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -206,10 +208,7 @@ impl<'image> Model<'image> {
         let snapshots = p.snapshots.sub(0, rows * history_bytes);
 
         let role = |key| {
-            self.prompt()
-                .kernel_role(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)
+            self.entry_role(registry, key)
         };
         let roles = [
             role(NORM_KEY)?,
@@ -222,7 +221,7 @@ impl<'image> Model<'image> {
         // Resolve the shared projection entry before any descriptor is emitted.
         role(projection_key)?;
         for (weight, output) in [(32, key), (33, value)] {
-            self.native_mmvf_calls(
+            self.native_mmvf_calls(registry,
                 &native_mmvf::Read {
                     weight: WeightId::Layer {
                         layer: 1,

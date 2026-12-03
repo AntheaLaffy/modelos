@@ -89,21 +89,21 @@ impl<'a> PromptBody<'a> {
         let c = self.composition;
         let g = c.layout();
         let experts = g.experts as usize;
-        let policy = c.join_policy(layer);
+        let policy = c.join_bank().layer(layer);
         let (ids, mut tables) = c.routing(self.rows.get());
-        let summary = tables.build(ids, g.top_k, policy.table, false)?;
+        let summary = tables.build(ids, g.top_k, policy, false)?;
         // The PCIe share in group order, then the CPU share.
         let mut sources = [0u32; MAX_MISSES];
         let mut gpu = 0;
         for &expert in &tables.order[..summary.experts] {
-            if policy.table.target(expert) == Target::Probe {
+            if policy.target(expert) == Target::Probe {
                 *sources.get_mut(gpu).ok_or(Error::Capacity)? = expert;
                 gpu += 1;
             }
         }
         let mut count = gpu;
         for expert in 0..experts {
-            if policy.table.target(expert as u32) == Target::Cpu && tables.counts[expert] != 0 {
+            if policy.target(expert as u32) == Target::Cpu && tables.counts[expert] != 0 {
                 sources[count] = expert as u32;
                 count += 1;
             }
@@ -168,7 +168,7 @@ impl<'a> PromptBody<'a> {
         layer: u32,
         summary: &crate::flash::walk::prompt::Summary,
         tables: &crate::flash::walk::prompt::Tables<'_>,
-        policy: crate::flash::vocabulary::JoinPolicy<'_>,
+        policy: modelos_core::model::join::Table<'_>,
     ) -> Result<()> {
         let (c, model) = (self.composition, self.model);
         let ring = c.device(DeviceBuffer::StreamRing);
@@ -178,7 +178,7 @@ impl<'a> PromptBody<'a> {
         let mut groups = 0;
         let mut streamed = 0;
         for &expert in &tables.order[..summary.experts] {
-            let address = if policy.table.target(expert) == Target::Probe {
+            let address = if policy.target(expert) == Target::Probe {
                 let address = ring.address() + streamed * blob_bytes;
                 streamed += 1;
                 address

@@ -92,15 +92,12 @@ pub(in crate::flash) struct RouterInput<'a> {
 impl super::Model<'_> {
     pub(in crate::flash) fn native_router_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &RouterInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
-        let role = self
-            .prompt()
-            .kernel_role(key)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, key)?;
         let args = Route {
             logits: p.logits.address(),
             ids: p.ids.address(),
@@ -117,6 +114,7 @@ impl super::Model<'_> {
 impl super::Model<'_> {
     pub(in crate::flash) fn resident_plan_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &PlanInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -127,11 +125,7 @@ impl super::Model<'_> {
         if entries == 0 || entries > 128 || p.layer >= live.residency.layers {
             return Err(Error::Invalid);
         }
-        let role = self
-            .prompt()
-            .kernel_role(RESIDENT_PLAN_KEY)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, RESIDENT_PLAN_KEY)?;
         let row = u64::from(g.experts) * 4;
         let args = ResidentPlan {
             ids: p.ids.head(u64::from(entries) * 4).address(),
@@ -204,17 +198,14 @@ pub(in crate::flash) struct ScaleInput<'a> {
 impl super::Model<'_> {
     pub(in crate::flash) fn native_shared_swiglu_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &SwigluInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
         let elements = p.rows * g.ff;
 
-        let role = self
-            .prompt()
-            .kernel_role(SWIGLU_KEY)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, SWIGLU_KEY)?;
         let args = SwigluQuantize {
             gate: p.gate.address(),
             up: p.up.address(),
@@ -229,16 +220,13 @@ impl super::Model<'_> {
     }
     pub(in crate::flash) fn native_shared_scale_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &ScaleInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
 
-        let role = self
-            .prompt()
-            .kernel_role(SCALE_KEY)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, SCALE_KEY)?;
         let args = SigmoidScale {
             output: p.output.address(),
             scalar: p.scalar.address(),
@@ -386,6 +374,7 @@ impl ExpertQuantize {
 impl super::Model<'_> {
     pub(in crate::flash) fn native_expert_quantize_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &super::native_mmvq::QuantizeInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -394,11 +383,7 @@ impl super::Model<'_> {
         let input = p.input.head(elements * 4);
         let output = p.output.head(bytes);
 
-        let role = self
-            .prompt()
-            .kernel_role(EXPERT_QUANTIZE_KEY)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, EXPERT_QUANTIZE_KEY)?;
         let args = ExpertQuantize {
             input: input.address(),
             output: output.address(),

@@ -16,7 +16,7 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 /// sole device recorder. Architecture modules construct it; it is not an
 /// alternate generic request graph or a device implementation.
 pub(super) struct Call<'a> {
-    pub index: u32,
+    pub entry: &'a Entry<'a>,
     pub parameters: &'a [u8],
     pub grid: [u32; 3],
     pub block: [u32; 3],
@@ -26,6 +26,9 @@ pub(super) struct Call<'a> {
     pub state: Option<(&'a modelos_core::image::BankBinding<'a>, &'a [usize])>,
 }
 impl<'a> Call<'a> {
+    pub(super) fn record(self, sequence: &mut Sequence<'_>) -> Result<()> {
+        self.entry.launch(sequence, self.parameters, self.grid, self.block, self.shared, self.cluster)
+    }
     pub(super) fn state(mut self, bank: &'a modelos_core::image::BankBinding<'a>, parameters: &'a [usize]) -> Self {
         self.state = Some((bank, parameters));
         self
@@ -61,24 +64,21 @@ impl<const N: usize> ArgumentBytes<N> {
         self.bytes[self.used..self.used + 4].copy_from_slice(&v.to_le_bytes());
         self.used += 4;
     }
-    pub(super) fn call(&self, index: u32, grid: [u32; 3]) -> Call<'_> {
-        self.call_with(index, grid, [256, 1, 1], 0)
+    pub(super) fn call<'a>(&'a self, entry: &'a Entry<'a>, grid: [u32; 3]) -> Call<'a> {
+        self.call_with(entry, grid, [256, 1, 1], 0)
     }
-    pub(super) fn call_with(
-        &self,
-        index: u32,
+    pub(super) fn call_with<'a>(
+        &'a self,
+        entry: &'a Entry<'a>,
         grid: [u32; 3],
         block: [u32; 3],
         shared: u32,
-    ) -> Call<'_> {
+    ) -> Call<'a> {
         Call {
-            index,
-            grid,
-            block,
-            shared,
-            cluster: None,
-            state: None,
-            parameters: &self.bytes[..self.used],
+            entry,
+            grid, block, shared,
+            cluster: None, state: None,
+            parameters: self.bytes(),
         }
     }
 }
@@ -96,23 +96,21 @@ pub(super) fn copy_range<'a>(
     )
 }
 
-impl<'image> Model<'image> {
-    /// One invocation of prompt kernel `call.index`: the entry is the one
-    /// whose source is that kernel's own binding record. Vocabulary aliases
-    /// can share an identical admitted code mapping and constant template.
-    pub(super) fn record_call(
-        &self,
-        registry: Registry<'_>,
-        sequence: &mut Sequence<'_>,
-        call: Call<'_>,
-    ) -> Result<()> {
-        let source = self
-            .kernel_binding(call.index)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
-        registry
-            .find(|s| s == source)?
-            .launch(sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
+impl Model<'_> {
+    pub(super) fn entry_role<'a>(&self, registry: Registry<'a>, symbol: &str) -> Result<&'a Entry<'a>> {
+        for index in 0..self.prompt().kernels() {
+            if let Some(kernel) = self.prompt().kernel(index).map_err(|_| gpu::Error::Invalid)? {
+                if kernel.name.contains(symbol) {
+                    let source = self.graph_program(kernel.module, false, kernel.name.as_bytes()).map_err(|_| gpu::Error::Invalid)?;
+                    return registry.find(|s| s == source);
+                }
+            }
+        }
+        Err(gpu::Error::Missing)
     }
-
+    /// Bind an Image table's ordinal before a Call enters the recorder.
+    pub(super) fn entry<'a>(&self, registry: Registry<'a>, index: u32) -> Result<&'a Entry<'a>> {
+        let source = self.kernel_binding(index).map_err(|_| gpu::Error::Invalid)?.ok_or(gpu::Error::Missing)?;
+        registry.find(|s| s == source)
+    }
 }

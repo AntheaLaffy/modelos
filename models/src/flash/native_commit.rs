@@ -203,7 +203,7 @@ impl Model<'_> {
         &self,
         p: &GdnInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
-        roles: [u32; 2],
+        roles: [&crate::flash::program::Entry<'_>; 2],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
@@ -260,7 +260,7 @@ impl Model<'_> {
         &self,
         p: &IndexInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -326,7 +326,7 @@ impl Model<'_> {
         &self,
         p: &PleInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         for group in groups.groups() {

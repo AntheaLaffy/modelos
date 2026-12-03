@@ -38,6 +38,7 @@ pub struct Gdn<'a> {
 impl<'image> Model<'image> {
     pub(super) fn gdn_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Gdn<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -136,7 +137,7 @@ impl<'image> Model<'image> {
                 projection(11, g.n, 2 * g.hv, bf(), ab),
                 projection(12, g.n, 2 * g.hv, bf(), beta_out),
             ] {
-                self.projection_calls(&p, sink)?;
+                self.projection_calls(registry, &p, sink)?;
             }
             let mut a = Args::new();
             for n in [
@@ -151,7 +152,7 @@ impl<'image> Model<'image> {
             }
             sink(
                 a.call_with(
-                    6,
+                    self.entry(registry, 6)?,
                     [
                         (row * u64::from(g.hv))
                             .div_ceil(256)
@@ -175,19 +176,19 @@ impl<'image> Model<'image> {
                 a.wide(n);
             }
             if p.rows <= 64 {
-                sink(a.call_with(7, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(a.call_with(self.entry(registry, 7)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
             } else {
-                sink(a.call_with(8, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(a.call_with(self.entry(registry, 8)?, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
                 let mut a = Args::new();
                 for n in [conv, qkv.address(), row] {
                     a.wide(n);
                 }
-                sink(a.call_with(9, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(a.call_with(self.entry(registry, 9)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
             }
             let mut a = Args::new();
             a.wide(hbuf.address());
             a.word(g.eps.to_bits());
-            sink(a.call_with(10, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
+            sink(a.call_with(self.entry(registry, 10)?, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
             if let Some(chunk) = chunks {
                 let prep = 4 * (2 * 32 * (g.s + 1) + 2 * 32 * (32 + 1));
                 let scan = 4 * (3 * 32 * (g.s + 4) + heads * (g.s * 16 + 3 * 32 * 16));
@@ -211,7 +212,7 @@ impl<'image> Model<'image> {
                     ] {
                         a.wide(n);
                     }
-                    sink(a.call_with(12, [count, g.hk, 1], [256, 1, 1], prep))?;
+                    sink(a.call_with(self.entry(registry, 12)?, [count, g.hk, 1], [256, 1, 1], prep))?;
                     let mut a = Args::new();
                     for n in [
                         state.address(),
@@ -227,7 +228,7 @@ impl<'image> Model<'image> {
                     }
                     a.word(count);
                     a.wide(row);
-                    sink(a.call_with(13, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(p.bank, &[0]))?;
+                    sink(a.call_with(self.entry(registry, 13)?, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(p.bank, &[0]))?;
                 }
             } else {
                 let mut a = Args::new();
@@ -241,7 +242,7 @@ impl<'image> Model<'image> {
                 ] {
                     a.wide(n);
                 }
-                sink(a.call_with(11, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(p.bank, &[0]))?;
+                sink(a.call_with(self.entry(registry, 11)?, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(p.bank, &[0]))?;
             }
             let mut a = Args::new();
             a.wide(z.address());
@@ -250,8 +251,8 @@ impl<'image> Model<'image> {
             a.wide(y.address());
             a.wide(yh.address());
             a.wide(u64::from(g.zv));
-            sink(a.call_with(16, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
-            self.projection_calls(&projection(10, g.zv, g.n, native(yh), out), sink)
+            sink(a.call_with(self.entry(registry, 16)?, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
+            self.projection_calls(registry, &projection(10, g.zv, g.n, native(yh), out), sink)
         }
     }
 }

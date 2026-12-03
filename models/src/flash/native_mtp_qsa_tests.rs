@@ -138,22 +138,8 @@ fn buffers<'a, 'b>(
         output: take(n),
     }
 }
-struct Observed {
-    role: u32,
-    bytes: Vec<u8>,
-    grid: [u32; 3],
-    block: [u32; 3],
-}
-fn observe(c: Call<'_>) -> Observed {
-    assert!(c.cluster.is_none());
-    assert_eq!(c.shared, 0);
-    Observed {
-        role: c.index,
-        bytes: c.parameters.to_vec(),
-        grid: c.grid,
-        block: c.block,
-    }
-}
+use crate::flash::runtime::tests::{ObservedCall as Observed, observe_call as observe};
+
 
 #[test]
 fn mtp_attention_keeps_original_dense_source_operands() {
@@ -163,103 +149,107 @@ fn mtp_attention_keeps_original_dense_source_operands() {
             let data = flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = flash::Prompt::parse(catalogue::load()).unwrap();
-            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
-            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
-            let mut owner = Owner::new();
-            let states = state_maps(&model, &mut owner);
-            let state_refs: Vec<_> = states.iter().collect();
-            let bank = unsafe {
-                BankBinding::after_activation(model.slot_schema(0), &state_refs)
-            };
-            let weight_maps = weights(&model, &mut owner, &states);
-            let arena = owner.map(0xb800000000, 8 << 20);
-            let mut maps = state_refs.clone();
-            maps.extend(weight_maps.iter());
-            maps.push(&arena);
-            let p = buffers(&model, 8192, &bank, &arena);
-            let mut calls = Vec::new();
-            model
-                .native_mtp_attention_calls(&p, &maps, &mut |c| {
-                    calls.push(observe(c));
-                    Ok(())
-                })
-                .unwrap();
-            assert_eq!(calls.len(), 6);
-            let mut groups = 0;
-            for group in source().as_array().unwrap() {
-                for (i, c) in group.as_array().unwrap().iter().enumerate() {
-                    let mut raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();
-                    let a = &calls[i];
-                    let (pointers, padding): (&[usize], &[usize]) =
-                        match c["kind"].as_str().unwrap() {
-                            "norm" => (&[0, 24, 72, 80, 88, 96], &[12, 68, 108]),
-                            "fwht" => (&[0, 8], &[]),
-                            "chunk" => (
-                                &[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 112, 120, 128],
-                                &[108],
-                            ),
-                            "merge" => (&[0, 8, 16, 32, 40], &[28]),
-                            _ => (&[0, 8, 16], &[]),
-                        };
-                    for &at in pointers {
-                        let old = unsafe { modelos_core::image::record::<u64>(&raw, at as u64) }.unwrap();
-                        let new = unsafe { modelos_core::image::record::<u64>(&a.bytes, at as u64) }.unwrap();
-                        if old == 0 {
-                            assert_eq!(new, 0)
-                        } else {
-                            raw[at..at + 8].copy_from_slice(&new.to_le_bytes());
+            crate::flash::runtime::tests::with_entries(&model, |registry| {
+                let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+                let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+                unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+                let mut owner = Owner::new();
+                let states = state_maps(&model, &mut owner);
+                let state_refs: Vec<_> = states.iter().collect();
+                let bank = unsafe {
+                    BankBinding::after_activation(model.slot_schema(0), &state_refs)
+                };
+                let weight_maps = weights(&model, &mut owner, &states);
+                let arena = owner.map(0xb800000000, 8 << 20);
+                let mut maps = state_refs.clone();
+                maps.extend(weight_maps.iter());
+                maps.push(&arena);
+                let p = buffers(&model, 8192, &bank, &arena);
+                let mut calls = Vec::new();
+                model
+                    .native_mtp_attention_calls(registry, &p, &maps, &mut |c| {
+                        assert!(c.cluster.is_none());
+                        assert_eq!(c.shared, 0);
+                        calls.push(observe(&model, c));
+                        Ok(())
+                    })
+                    .unwrap();
+                assert_eq!(calls.len(), 6);
+                let mut groups = 0;
+                for group in source().as_array().unwrap() {
+                    for (i, c) in group.as_array().unwrap().iter().enumerate() {
+                        let mut raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();
+                        let a = &calls[i];
+                        let (pointers, padding): (&[usize], &[usize]) =
+                            match c["kind"].as_str().unwrap() {
+                                "norm" => (&[0, 24, 72, 80, 88, 96], &[12, 68, 108]),
+                                "fwht" => (&[0, 8], &[]),
+                                "chunk" => (
+                                    &[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 112, 120, 128],
+                                    &[108],
+                                ),
+                                "merge" => (&[0, 8, 16, 32, 40], &[28]),
+                                _ => (&[0, 8, 16], &[]),
+                            };
+                        for &at in pointers {
+                            let old = unsafe { modelos_core::image::record::<u64>(&raw, at as u64) }.unwrap();
+                            let new = unsafe { modelos_core::image::record::<u64>(&a.bytes, at as u64) }.unwrap();
+                            if old == 0 {
+                                assert_eq!(new, 0)
+                            } else {
+                                raw[at..at + 8].copy_from_slice(&new.to_le_bytes());
+                            }
                         }
+                        for &at in padding {
+                            raw[at..at + 4].copy_from_slice(&a.bytes[at..at + 4]);
+                        }
+                        assert_eq!(raw, a.bytes, "{}", c["kind"]);
+                        assert_eq!(c["grid"], serde_json::json!(a.grid));
+                        assert_eq!(c["block"], serde_json::json!(a.block));
+                        let keys = [
+                            native_qsa::norm_rope_key(true),
+                            native_qsa::FWHT_KEY,
+                            native_qsa::chunks_key(1).unwrap(),
+                            native_qsa::MERGE_KEY,
+                            native_qsa::FWHT_KEY,
+                            native_qsa::GATE_KEY,
+                        ];
+                        // Original modules may have different compiler-private
+                        // namespace tags; the typed kernel/template suffix is ABI.
+                        assert!(model
+                            .prompt()
+                            .kernel(a.role)
+                            .unwrap()
+                            .unwrap()
+                            .name
+                            .ends_with(keys[i]));
+                        assert!(c["name"].as_str().unwrap().ends_with(keys[i]));
                     }
-                    for &at in padding {
-                        raw[at..at + 4].copy_from_slice(&a.bytes[at..at + 4]);
-                    }
-                    assert_eq!(raw, a.bytes, "{}", c["kind"]);
-                    assert_eq!(c["grid"], serde_json::json!(a.grid));
-                    assert_eq!(c["block"], serde_json::json!(a.block));
-                    let keys = [
-                        native_qsa::norm_rope_key(true),
-                        native_qsa::FWHT_KEY,
-                        native_qsa::chunks_key(1).unwrap(),
-                        native_qsa::MERGE_KEY,
-                        native_qsa::FWHT_KEY,
-                        native_qsa::GATE_KEY,
-                    ];
-                    // Original modules may have different compiler-private
-                    // namespace tags; the typed kernel/template suffix is ABI.
-                    assert!(model
-                        .prompt()
-                        .kernel(a.role)
-                        .unwrap()
-                        .unwrap()
-                        .name
-                        .ends_with(keys[i]));
-                    assert!(c["name"].as_str().unwrap().ends_with(keys[i]));
+                    groups += 1;
                 }
-                groups += 1;
-            }
-            assert!(groups > 0);
-            std::println!("Original dense MTP attention sequences: {groups}");
-            let s = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().draft_pool();
-            let chunk = unsafe { modelos_core::image::record::<Chunks>(&calls[2].bytes, 0) }.unwrap();
-            assert_eq!(
-                (chunk.capacity, chunk.chunks, chunk.scratch_stride),
-                (8192, 128, 792640)
-            );
-            assert_eq!(
-                chunk.pools.storage.key_q8,
-                model
-                    .slot_schema(bank.selected())
-                    .address(s.key)
-                    .unwrap()
-            );
-            assert_eq!(
-                chunk.pools.page_table,
-                model
-                    .slot_schema(bank.selected())
-                    .address(s.page_table_va)
-                    .unwrap()
-            );
+                assert!(groups > 0);
+                std::println!("Original dense MTP attention sequences: {groups}");
+                let s = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().draft_pool();
+                let chunk = unsafe { modelos_core::image::record::<Chunks>(&calls[2].bytes, 0) }.unwrap();
+                assert_eq!(
+                    (chunk.capacity, chunk.chunks, chunk.scratch_stride),
+                    (8192, 128, 792640)
+                );
+                assert_eq!(
+                    chunk.pools.storage.key_q8,
+                    model
+                        .slot_schema(bank.selected())
+                        .address(s.key)
+                        .unwrap()
+                );
+                assert_eq!(
+                    chunk.pools.page_table,
+                    model
+                        .slot_schema(bank.selected())
+                        .address(s.page_table_va)
+                        .unwrap()
+                );
+            });
         })
         .unwrap()
         .join()

@@ -63,7 +63,7 @@ impl<'image> Model<'image> {
     pub(super) fn native_embedding_calls(
         &self,
         p: &NativeEmbedding<'_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -103,7 +103,7 @@ impl<'image> Model<'image> {
     pub(super) fn broadcast_calls(
         &self,
         p: &Broadcast<'_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let rows = p.rows;
@@ -125,6 +125,7 @@ impl<'image> Model<'image> {
     }
     pub(super) fn ple_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Ple<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -173,7 +174,7 @@ impl<'image> Model<'image> {
             }
             sink(
                 a.call(
-                    18,
+                    self.entry(registry, 18)?,
                     [
                         (t * n)
                             .div_ceil(256)
@@ -185,7 +186,7 @@ impl<'image> Model<'image> {
                 ),
             )?;
             for (role, cols, out) in [(32, g.n * g.hc, key), (33, g.n, value)] {
-                self.projection_calls(
+                self.projection_calls(registry,
                     &Projection {
                         weight: WeightId::Layer { layer: 1, role },
                         rows: count,
@@ -202,14 +203,14 @@ impl<'image> Model<'image> {
                 for v in [source.address(), norm.address(), out.address()] {
                     a.wide(v);
                 }
-                sink(a.call_with(26, [count * g.hc, 1, 1], [1024, 1, 1], 0))?;
+                sink(a.call_with(self.entry(registry, 26)?, [count * g.hc, 1, 1], [1024, 1, 1], 0))?;
             }
             let mut a = Args::new();
             for v in [key.address(), query.address(), gate.address()] {
                 a.wide(v);
             }
             a.word(g.ple_scale);
-            sink(a.call_with(27, [count * g.hc, 1, 1], [512, 1, 1], 0))?;
+            sink(a.call_with(self.entry(registry, 27)?, [count * g.hc, 1, 1], [512, 1, 1], 0))?;
             let mut a = Args::new();
             for v in [value.address(), gate.address(), gated.address()] {
                 a.wide(v);
@@ -217,7 +218,7 @@ impl<'image> Model<'image> {
             a.word(count);
             sink(
                 a.call(
-                    28,
+                    self.entry(registry, 28)?,
                     [
                         (t * d)
                             .div_ceil(256)
@@ -232,7 +233,7 @@ impl<'image> Model<'image> {
             for v in [gated.address(), norms[2].address(), query.address()] {
                 a.wide(v);
             }
-            sink(a.call_with(26, [count * g.hc, 1, 1], [1024, 1, 1], 0))?;
+            sink(a.call_with(self.entry(registry, 26)?, [count * g.hc, 1, 1], [1024, 1, 1], 0))?;
             let mut a = Args::new();
             for v in [
                 history.address(),
@@ -246,7 +247,7 @@ impl<'image> Model<'image> {
             a.word(count);
             sink(
                 a.call(
-                    29,
+                    self.entry(registry, 29)?,
                     [
                         (t * d)
                             .div_ceil(256)
@@ -263,7 +264,7 @@ impl<'image> Model<'image> {
             }
             a.word(count);
             sink(a.call(
-                30,
+                self.entry(registry, 30)?,
                 [
                     u32::try_from(d.div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
                     1,

@@ -55,34 +55,24 @@ impl Places for Ports<'_> {
         }
     }
 }
-struct Observed {
-    role: u32,
-    parameters: Vec<u8>,
-    grid: [u32; 3],
-    block: [u32; 3],
-    cluster: Option<modelos_core::gpu::launch::Cluster>,
-}
+use crate::flash::runtime::tests::{ObservedCall as Observed, observe_call as observe};
 struct Slice<'m, 'a, 'image> {
     model: &'m Model<'image>,
+    registry: crate::flash::program::Registry<'m>,
     maps: &'m [&'a Mapping],
     calls: RefCell<Vec<Observed>>,
 }
 impl Slice<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
+        let registry = self.registry;
         let range = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
-        let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
+        let role = |key| self.model.entry_role(registry, key).unwrap();
         let mut sink = |c: Call<'_>| {
-            self.calls.borrow_mut().push(Observed {
-                role: c.index,
-                parameters: c.parameters.to_vec(),
-                grid: c.grid,
-                block: c.block,
-                cluster: c.cluster,
-            });
+            self.calls.borrow_mut().push(observe(self.model, c));
             Ok(())
         };
         let result = match op {
-            "native_head_mix" => self.model.native_head_mix_calls(
+            "native_head_mix" => self.model.native_head_mix_calls(registry,
                 &Mix {
                     rows,
                     residual: range(0),
@@ -94,8 +84,7 @@ impl Slice<'_, '_, '_> {
                 self.maps,
                 &mut sink,
             ),
-            "native_quantize" => self.model.native_quantize_calls(
-                &native_mmvq::QuantizeInput {
+            "native_quantize" => self.model.native_quantize_calls(&native_mmvq::QuantizeInput {
                     rows,
                     inputs: o[2].value as u32,
                     input: range(0),
@@ -110,14 +99,13 @@ impl Slice<'_, '_, '_> {
                 o[2].value as u32, rows,
             )
             .and_then(|i| {
-                sink(i.parameters().call(
-                    role(native_mmvq::INTERLEAVE_KEY),
+                sink(i.parameters().call(role(native_mmvq::INTERLEAVE_KEY),
                     [i.elements.div_ceil(256), 1, 1],
                 ))
             }),
             "native_mmvq" => {
                 assert_eq!(o[4].value, 1, "head uses the typed global matrix");
-                self.model.native_mmvq_calls(
+                self.model.native_mmvq_calls(registry,
                     &native_mmvq::Projection {
                         rows,
                         weight: WeightId::Global {
@@ -131,7 +119,7 @@ impl Slice<'_, '_, '_> {
                     &mut sink,
                 )
             }
-            "native_greedy" => self.model.native_greedy_calls(
+            "native_greedy" => self.model.native_greedy_calls(registry,
                 &Pick {
                     rows,
                     logits: range(0),
@@ -185,122 +173,124 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
             let data = flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = flash::Prompt::parse(catalogue::load()).unwrap();
-            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
-            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
-            let mut owner = Owner::new();
-            let weights = weights(&model, &mut owner);
-            let residual = owner.map(0xb800000000, 8 * 10240 * 4);
-            let graph = Graph::parse(model.architecture(6).unwrap()).unwrap();
-            for rows in 1..=8 {
-                let mut offsets = [0; MAX_BUFFERS];
-                let n = graph.layout(rows, &mut offsets).unwrap();
-                let arena = owner.map(0xa000000000, n);
-                let mut maps: Vec<_> = weights.iter().collect();
-                maps.extend([&residual, &arena]);
-                let slice = Slice {
-                    model: &model,
-                    maps: &maps,
-                    calls: RefCell::new(Vec::new()),
-                };
-                assert_eq!(
-                    graph::compose(
-                        &graph,
-                        &Ports(&residual),
-                        0..1,
-                        1 << arch::segment::HEAD,
-                        rows,
-                        arena.virtual_address(),
-                        core::convert::identity,
-                        |op, layer, rows, operands| {
-                            if op == "mapped_i32" {
-                                assert_eq!(operands[0].value, arena.virtual_address() + offsets[B::IDS as usize]);
-                                assert_eq!(operands[1].value, 0xc000000000);
-                                assert_eq!(operands[0].bytes, u64::from(rows) * 4);
-                                Ok(())
-                            } else { slice.emit(op, layer, rows, operands) }
-                        },
-                    )
-                    .unwrap(),
-                    6
-                );
-                let calls = slice.calls.borrow();
-                assert_eq!(calls.len(), if rows == 1 { 5 } else { 6 });
-                for i in 0..rows as usize {
-                    let r = unsafe { modelos_core::image::record::<native_hc::Row>(
-                        &calls[0].parameters,
-                        (i * native_hc::ROW_BYTES) as u64,
-                    ) }
-                    .unwrap();
-                    assert!(!r.apply);
+            crate::flash::runtime::tests::with_entries(&model, |registry| {
+                let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+                let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+                unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+                let mut owner = Owner::new();
+                let weights = weights(&model, &mut owner);
+                let residual = owner.map(0xb800000000, 8 * 10240 * 4);
+                let graph = Graph::parse(model.architecture(6).unwrap()).unwrap();
+                for rows in 1..=8 {
+                    let mut offsets = [0; MAX_BUFFERS];
+                    let n = graph.layout(rows, &mut offsets).unwrap();
+                    let arena = owner.map(0xa000000000, n);
+                    let mut maps: Vec<_> = weights.iter().collect();
+                    maps.extend([&residual, &arena]);
+                    let slice = Slice {
+                        model: &model, registry,
+                        maps: &maps,
+                        calls: RefCell::new(Vec::new()),
+                    };
                     assert_eq!(
-                        (r.inject, r.previous_output, r.previous_injection),
-                        (0, 0, 0)
+                        graph::compose(
+                            &graph,
+                            &Ports(&residual),
+                            0..1,
+                            1 << arch::segment::HEAD,
+                            rows,
+                            arena.virtual_address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| {
+                                if op == "mapped_i32" {
+                                    assert_eq!(operands[0].value, arena.virtual_address() + offsets[B::IDS as usize]);
+                                    assert_eq!(operands[1].value, 0xc000000000);
+                                    assert_eq!(operands[0].bytes, u64::from(rows) * 4);
+                                    Ok(())
+                                } else { slice.emit(op, layer, rows, operands) }
+                            },
+                        )
+                        .unwrap(),
+                        6
                     );
-                    assert_eq!(
-                        r.mixed,
-                        arena.virtual_address() + offsets[B::MIXED as usize] + i as u64 * 2560 * 4
-                    );
-                }
-                let pick = unsafe { modelos_core::image::record::<Greedy>(&calls.last().unwrap().parameters, 0) }.unwrap();
-                assert_eq!(
-                    (pick.vocabulary, pick.logits, pick.ids),
-                    (
-                        248320,
-                        arena.virtual_address() + offsets[B::LOGITS as usize],
-                        arena.virtual_address() + offsets[B::IDS as usize]
-                    )
-                );
-                assert_eq!(calls.last().unwrap().cluster.unwrap().dimensions, [8, 1, 1]);
-                if [1, 2, 4, 5, 6].contains(&rows) {
-                    let expected: Vec<_> = source()
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter(|c| c["rows"] == rows)
-                        .collect();
-                    assert_eq!(expected.len(), calls.len() - 2);
-                    for (expected, actual) in expected.into_iter().zip(&calls[2..]) {
+                    let calls = slice.calls.borrow();
+                    assert_eq!(calls.len(), if rows == 1 { 5 } else { 6 });
+                    for i in 0..rows as usize {
+                        let r = unsafe { modelos_core::image::record::<native_hc::Row>(
+                            &calls[0].bytes,
+                            (i * native_hc::ROW_BYTES) as u64,
+                        ) }
+                        .unwrap();
+                        assert!(!r.apply);
                         assert_eq!(
-                            model.prompt().kernel(actual.role).unwrap().unwrap().name,
-                            expected["name"].as_str().unwrap()
+                            (r.inject, r.previous_output, r.previous_injection),
+                            (0, 0, 0)
                         );
-                        let mut raw: Vec<u8> =
-                            serde_json::from_value(expected["parameters"].clone()).unwrap();
-                        let pointers: &[usize] = match expected["kind"].as_str().unwrap() {
-                            "quantize" => &[0, 8],
-                            "interleave" => &[0, 8, 16, 24],
-                            "dot" if rows == 1 => &[8, 16],
-                            "dot" => &[8, 16, 24],
-                            "pick" => &[0, 16],
-                            _ => unreachable!(),
-                        };
-                        for &at in pointers {
-                            raw[at..at + 8].copy_from_slice(&actual.parameters[at..at + 8]);
-                        }
-                        for field in expected["layout"].as_array().unwrap() {
-                            let at = field[1].as_u64().unwrap() as usize;
-                            let n = field[2].as_u64().unwrap() as usize;
-                            assert_eq!(&raw[at..at + n], &actual.parameters[at..at + n]);
-                        }
-                        let grid = if expected["kind"] == "pick" {
-                            [1, rows, 1]
-                        } else {
-                            actual.grid
-                        };
-                        assert_eq!(expected["grid"], serde_json::json!(grid));
-                        assert_eq!(expected["block"], serde_json::json!(actual.block));
+                        assert_eq!(
+                            r.mixed,
+                            arena.virtual_address() + offsets[B::MIXED as usize] + i as u64 * 2560 * 4
+                        );
                     }
+                    let pick = unsafe { modelos_core::image::record::<Greedy>(&calls.last().unwrap().bytes, 0) }.unwrap();
+                    assert_eq!(
+                        (pick.vocabulary, pick.logits, pick.ids),
+                        (
+                            248320,
+                            arena.virtual_address() + offsets[B::LOGITS as usize],
+                            arena.virtual_address() + offsets[B::IDS as usize]
+                        )
+                    );
+                    assert_eq!(calls.last().unwrap().cluster.unwrap().dimensions, [8, 1, 1]);
+                    if [1, 2, 4, 5, 6].contains(&rows) {
+                        let expected: Vec<_> = source()
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .filter(|c| c["rows"] == rows)
+                            .collect();
+                        assert_eq!(expected.len(), calls.len() - 2);
+                        for (expected, actual) in expected.into_iter().zip(&calls[2..]) {
+                            assert_eq!(
+                                model.prompt().kernel(actual.role).unwrap().unwrap().name,
+                                expected["name"].as_str().unwrap()
+                            );
+                            let mut raw: Vec<u8> =
+                                serde_json::from_value(expected["parameters"].clone()).unwrap();
+                            let pointers: &[usize] = match expected["kind"].as_str().unwrap() {
+                                "quantize" => &[0, 8],
+                                "interleave" => &[0, 8, 16, 24],
+                                "dot" if rows == 1 => &[8, 16],
+                                "dot" => &[8, 16, 24],
+                                "pick" => &[0, 16],
+                                _ => unreachable!(),
+                            };
+                            for &at in pointers {
+                                raw[at..at + 8].copy_from_slice(&actual.bytes[at..at + 8]);
+                            }
+                            for field in expected["layout"].as_array().unwrap() {
+                                let at = field[1].as_u64().unwrap() as usize;
+                                let n = field[2].as_u64().unwrap() as usize;
+                                assert_eq!(&raw[at..at + n], &actual.bytes[at..at + n]);
+                            }
+                            let grid = if expected["kind"] == "pick" {
+                                [1, rows, 1]
+                            } else {
+                                actual.grid
+                            };
+                            assert_eq!(expected["grid"], serde_json::json!(grid));
+                            assert_eq!(expected["block"], serde_json::json!(actual.block));
+                        }
+                    }
+                    drop(calls);
+                    drop(slice);
+                    drop(maps);
+                    owner.retire(arena);
                 }
-                drop(calls);
-                drop(slice);
-                drop(maps);
-                owner.retire(arena);
-            }
-            owner.retire(residual);
-            for w in weights {
-                owner.retire(w);
-            }
+                owner.retire(residual);
+                for w in weights {
+                    owner.retire(w);
+                }
+            });
         })
         .unwrap()
         .join()

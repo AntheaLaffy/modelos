@@ -58,7 +58,8 @@ impl<'image> Model<'image> {
         }.parameters())
     }
     pub(in crate::flash) fn native_mtp_cache_calls(
-        &self, p: &Cache<'_, '_>, operands: &[&Mapping],
+        &self,
+        registry: crate::flash::program::Registry<'_>, p: &Cache<'_, '_>, operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
@@ -70,7 +71,7 @@ impl<'image> Model<'image> {
         let steps = p.steps.head(u64::from(p.rows) * 16);
         let pool = self.state().map_err(|_| Error::Invalid)?.draft_pool();
         let [keys, values, key_scale, value_scale, pages] = self.mtp_bank_ranges(p.bank)?;
-        let role = |key| self.prompt().kernel_role(key).map_err(|_| Error::Invalid)?.ok_or(Error::Missing);
+        let role = |key| self.entry_role(registry, key);
         let norm_role = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = if options.rotate_cache { Some(role(native_qsa::FWHT_KEY)?) } else { None };
         let append_role = role(native_qsa::kv_append_key(true))?;
@@ -95,6 +96,7 @@ impl<'image> Model<'image> {
 
     pub(in crate::flash) fn native_mtp_attention_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Buffers<'_, '_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -127,10 +129,7 @@ impl<'image> Model<'image> {
         let output = p.output.head(n);
 
         let role = |k| {
-            self.prompt()
-                .kernel_role(k)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)
+            self.entry_role(registry, k)
         };
         // Every entry is resolved before any descriptor is emitted.
         let norm_role = role(native_qsa::norm_rope_key(true))?;

@@ -5,7 +5,8 @@ a named draft input extent and append records. Empty records declare absent oper
 
 The adapter reads the selected Image's prompt, tensor, Live, routing and state
 records. Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
-and Expert operations into the shared GPU recorder. H/X dependencies and the
+and Expert operations into the shared GPU recorder. Builders bind the retained
+Entry once; recording launches that Entry directly. H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image

@@ -180,6 +180,8 @@ pub(super) fn exercise(
         command.virtual_address(),
         &windows,
     );
+    let registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
+    let roles = roles.map(|index| model.entry(registry, index).unwrap());
     let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
     let local = owner.map(0x6000000000, local_bytes);
     {
@@ -202,7 +204,7 @@ pub(super) fn exercise(
             for position in [0, 33] {
                 crate::flash::qsa::PositionRows::write_iter(&mut positions, position..position + rows, g.idx_top_k, 4);
                 let mut calls = Vec::new();
-                model.qsa_calls(&crate::flash::qsa::Qsa {
+                model.qsa_calls(registry, &crate::flash::qsa::Qsa {
                     layer: g.attention_interval - 1, rows, bank: &banks[0],
                     positions: unsafe { crate::flash::qsa::PositionRows::after_upload(&positions, chunk(0)) },
                     head_positions: MappedRange::new(&prompt_data, 1 << 20,
@@ -214,7 +216,7 @@ pub(super) fn exercise(
                         attention: chunk(11), attention_f16: chunk(12), output: chunk(13), scratch: chunk(14),
                     },
                 }, &maps, &mut |call| {
-                    calls.push((call.index, call.parameters.to_vec(), call.grid, call.block, call.shared));
+                    calls.push((crate::flash::runtime::tests::call_index(model, &call), call.parameters.to_vec(), call.grid, call.block, call.shared));
                     Ok(())
                 }).unwrap();
                 assert_eq!(calls.iter().filter(|call| call.0 == 40).count(), rows.div_ceil(256) as usize);
@@ -228,14 +230,14 @@ pub(super) fn exercise(
             schema.select(group.bank.selected()).range((port % ranges) as u32).1
         };
         let mut calls = Vec::new();
-        let role = |name| model.prompt().kernel_role(name).unwrap().unwrap();
+        let role = |name| model.entry_role(registry, name).unwrap();
         let mut sink = |call: crate::flash::program::Call<'_>| {
             calls.push(call.parameters.to_vec());
             Ok(())
         };
         use ple::decode_ple_buffer as p;
         model
-            .native_ple_banked_calls(&ple::Buffers {
+            .native_ple_banked_calls(registry, &ple::Buffers {
                     rows: 3,
                     bank: &banks[0],
                     input: window.ple_buffer(p::INPUT).unwrap(),

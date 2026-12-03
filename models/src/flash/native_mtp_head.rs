@@ -114,6 +114,7 @@ pub struct Tail<'a> {
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_mtp_head_tail_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Tail<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -139,14 +140,11 @@ impl<'image> Model<'image> {
         let output = p.output.head(output_bytes);
         let output_probability = p.output_probability.head(output_bytes);
 
-        let mut roles = [0; 3];
-        for (role, key) in roles.iter_mut().zip([PROBABILITY_KEY, MAP_KEY, SELECT_KEY]) {
-            *role = self
-                .prompt()
-                .kernel_role(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)?;
-        }
+        let roles = [
+            self.entry_role(registry, PROBABILITY_KEY)?,
+            self.entry_role(registry, MAP_KEY)?,
+            self.entry_role(registry, SELECT_KEY)?,
+        ];
         let probability = TopProbability {
             logits: logits.address(),
             vocabulary: vocab.ne0,

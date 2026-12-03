@@ -43,42 +43,44 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let mut model = crate::flash::Model::parse(&data).unwrap();
             model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
-            let mut owner = support::Owner::new();
-            let input = owner.map(0xdd00000000, 8 * 2560 * 4);
-            let output = owner.map(0xdd01000000, 8 * 80 * 36);
-            for rows in 1..=8 {
-                let p = crate::flash::native_mmvq::QuantizeInput {
-                    inputs: 2560,
-                    rows,
-                    input: MappedRange::new(&input, 0, input.bytes()),
-                    output: MappedRange::new(&output, 0, output.bytes()),
-                };
-                let mut count = 0;
-                model
-                    .native_expert_quantize_calls(&p, &mut |c| {
-                        let args = unsafe { modelos_core::image::record::<ExpertQuantize>(c.parameters, 0) }.unwrap();
-                        assert_eq!(args.input, input.virtual_address());
-                        assert_eq!(args.output, output.virtual_address());
-                        assert_eq!(args.elements, u64::from(rows) * 2560);
-                        assert_eq!(c.grid, [rows * 10, 1, 1]);
-                        assert_eq!(c.block, [256, 1, 1]);
-                        assert_eq!(
-                            c.index,
-                            model
-                                .prompt()
-                                .kernel_role(EXPERT_QUANTIZE_KEY)
-                                .unwrap()
-                                .unwrap()
-                        );
-                        count += 1;
-                        Ok(())
-                    })
-                    .unwrap();
-                assert_eq!(count, 1);
-                let mut noop = |_: crate::flash::program::Call<'_>| -> Result<()> { Ok(()) };
-                assert!(model.native_expert_quantize_calls(&p, &mut noop).is_ok());
-                assert!(model.native_expert_quantize_calls(&p, &mut noop).is_ok());
-            }
+            crate::flash::runtime::tests::with_entries(&model, |registry| {
+                let mut owner = support::Owner::new();
+                let input = owner.map(0xdd00000000, 8 * 2560 * 4);
+                let output = owner.map(0xdd01000000, 8 * 80 * 36);
+                for rows in 1..=8 {
+                    let p = crate::flash::native_mmvq::QuantizeInput {
+                        inputs: 2560,
+                        rows,
+                        input: MappedRange::new(&input, 0, input.bytes()),
+                        output: MappedRange::new(&output, 0, output.bytes()),
+                    };
+                    let mut count = 0;
+                    model
+                        .native_expert_quantize_calls(registry, &p, &mut |c| {
+                            let args = unsafe { modelos_core::image::record::<ExpertQuantize>(c.parameters, 0) }.unwrap();
+                            assert_eq!(args.input, input.virtual_address());
+                            assert_eq!(args.output, output.virtual_address());
+                            assert_eq!(args.elements, u64::from(rows) * 2560);
+                            assert_eq!(c.grid, [rows * 10, 1, 1]);
+                            assert_eq!(c.block, [256, 1, 1]);
+                            assert_eq!(
+                                crate::flash::runtime::tests::call_index(&model, &c),
+                                model
+                                    .prompt()
+                                    .kernel_role(EXPERT_QUANTIZE_KEY)
+                                    .unwrap()
+                                    .unwrap()
+                            );
+                            count += 1;
+                            Ok(())
+                        })
+                        .unwrap();
+                    assert_eq!(count, 1);
+                    let mut noop = |_: crate::flash::program::Call<'_>| -> Result<()> { Ok(()) };
+                    assert!(model.native_expert_quantize_calls(registry, &p, &mut noop).is_ok());
+                    assert!(model.native_expert_quantize_calls(registry, &p, &mut noop).is_ok());
+                }
+            });
         })
         .unwrap()
         .join()

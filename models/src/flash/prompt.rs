@@ -191,6 +191,7 @@ impl<'a> Prompt<'a> {
     /// Find a declared entry by its original encoded identifier/signature.
     /// The caller supplies the same symbol key as the catalogue producer;
     /// the anonymous namespace's build identifier is not part of that key.
+    #[cfg(test)]
     pub fn kernel_role(&self, symbol: &str) -> Result<Option<u32>> {
         for index in 0..self.kernels() {
             if self
@@ -315,10 +316,7 @@ mod capacity_tests {
                     let strategies = vec![Strategy::Probe as u32; layout.layers as usize];
                     let targets = vec![2u32; layout.layers as usize * layout.experts as usize];
                     unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize) }.unwrap();
-                    let policy = unsafe {
-                        c.join_policy(0)
-                    };
-                    assert_eq!(policy.table.strategy, Strategy::Probe);
+                    assert_eq!(unsafe { c.join_bank().layer(0) }.strategy, Strategy::Probe);
                     for loaded in [false, true] {
                         if loaded {
                             let strategies = vec![Strategy::Resident as u32; layout.layers as usize];
@@ -329,7 +327,7 @@ mod capacity_tests {
                         assert!(matches!(
                             {
                                 let (ids, mut tables) = unsafe { c.routing(capacity) };
-                                tables.build(ids, layout.top_k, unsafe { c.join_policy(0) }.table, loaded)
+                                tables.build(ids, layout.top_k, unsafe { c.join_bank().layer(0) }, loaded)
                             },
                             Err(Error::Invalid)
                         ));
@@ -337,7 +335,7 @@ mod capacity_tests {
                         assert!(matches!(
                             {
                                 let (ids, mut tables) = unsafe { c.routing(capacity) };
-                                tables.build(ids, layout.top_k, unsafe { c.join_policy(0) }.table, loaded)
+                                tables.build(ids, layout.top_k, unsafe { c.join_bank().layer(0) }, loaded)
                             },
                             Err(Error::Invalid)
                         ));

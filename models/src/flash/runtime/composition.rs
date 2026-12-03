@@ -342,7 +342,7 @@ impl<'a> Composition<'a> {
     ) -> super::super::vocabulary::JoinPolicy<'a> {
         let (strategy, targets) = self.join_ranges(layer);
         super::super::vocabulary::JoinPolicy {
-            table: self.join_bank().layer(layer), strategy, targets,
+            strategy, targets,
         }
     }
     pub fn device(&self, id: DeviceBuffer) -> MappedRange<'a> {

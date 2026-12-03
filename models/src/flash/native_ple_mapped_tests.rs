@@ -81,22 +81,7 @@ fn buffers<'a, 'b>(rows: u32, bank: &'b BankBinding<'a>, arena: &'a Mapping) -> 
         snapshots: take(u64::from(rows) * 9 * d),
     }
 }
-struct Observed {
-    name: std::string::String,
-    bytes: Vec<u8>,
-    grid: [u32; 3],
-    block: [u32; 3],
-}
-fn observe(model: &Model<'_>, c: Call<'_>) -> Observed {
-    assert!(c.cluster.is_none());
-    assert_eq!(c.shared, 0);
-    Observed {
-        name: model.prompt().kernel(c.index).unwrap().unwrap().name.into(),
-        bytes: c.parameters.to_vec(),
-        grid: c.grid,
-        block: c.block,
-    }
-}
+use crate::flash::runtime::tests::{ObservedCall as Observed, observe_call as observe};
 fn scalar_bytes(name: &str, bytes: &[u8]) -> Vec<u8> {
     let mut out = bytes.to_vec();
     let offsets: &[usize] = if name.contains("bf16_f32_mmvf_multi_kernel") {
@@ -124,171 +109,176 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
             let data = flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = flash::Prompt::parse(catalogue::load()).unwrap();
-            let mut owner = support::Owner::new();
-            let states = state_maps(&model, &mut owner);
-            let state_refs: Vec<_> = states.iter().collect();
-            let bank = unsafe {
-                BankBinding::after_activation(model.slot_schema(0), &state_refs)
-            };
-            let learned = weights(&model, &mut owner, &states);
-            let arena = owner.map(0xb800000000, 8 << 20);
-            let mut maps = state_refs.clone();
-            maps.extend(learned.iter());
-            maps.push(&arena);
-            let source: serde_json::Value = serde_json::from_slice(
-                &std::fs::read(catalogue::source_path(
-                    "/workspaces/.agent-state/lanes/ws/dev/flash-compose/native-ple-source.json",
-                ))
-                .unwrap(),
-            )
-            .unwrap();
-            for rows in 1..=8 {
-                let p = buffers(rows, &bank, &arena);
-                let mut calls = Vec::new();
-                model
-                    .native_ple_calls(&p, &maps, &mut |c| {
-                        calls.push(observe(&model, c));
-                        Ok(())
-                    })
-                    .unwrap();
-                assert_eq!(calls.len(), 2 + 8 * rows as usize);
-                let history =
-                    crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().ple_history()
-                        .0;
-                for row in 0..rows as usize {
-                    let c = &calls[2 + 8 * row..2 + 8 * (row + 1)];
-                    for (v, key) in c.iter().zip([
-                        NORM_KEY,
-                        NORM_KEY,
-                        GATE_KEY,
-                        BROADCAST_KEY,
-                        NORM_KEY,
-                        CONV_KEY,
-                        ADVANCE_KEY,
-                        COPY_KEY,
-                    ]) {
-                        assert!(v.name.ends_with(key));
+            crate::flash::runtime::tests::with_entries(&model, |registry| {
+                let name = |call: &Observed| model.prompt().kernel(call.role).unwrap().unwrap().name;
+                let mut owner = support::Owner::new();
+                let states = state_maps(&model, &mut owner);
+                let state_refs: Vec<_> = states.iter().collect();
+                let bank = unsafe {
+                    BankBinding::after_activation(model.slot_schema(0), &state_refs)
+                };
+                let learned = weights(&model, &mut owner, &states);
+                let arena = owner.map(0xb800000000, 8 << 20);
+                let mut maps = state_refs.clone();
+                maps.extend(learned.iter());
+                maps.push(&arena);
+                let source: serde_json::Value = serde_json::from_slice(
+                    &std::fs::read(catalogue::source_path(
+                        "/workspaces/.agent-state/lanes/ws/dev/flash-compose/native-ple-source.json",
+                    ))
+                    .unwrap(),
+                )
+                .unwrap();
+                for rows in 1..=8 {
+                    let p = buffers(rows, &bank, &arena);
+                    let mut calls = Vec::new();
+                    model
+                        .native_ple_calls(registry, &p, &maps, &mut |c| {
+                            assert!(c.cluster.is_none());
+                            assert_eq!(c.shared, 0);
+                            calls.push(observe(&model, c));
+                            Ok(())
+                        })
+                        .unwrap();
+                    assert_eq!(calls.len(), 2 + 8 * rows as usize);
+                    let history =
+                        crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().ple_history()
+                            .0;
+                    for row in 0..rows as usize {
+                        let c = &calls[2 + 8 * row..2 + 8 * (row + 1)];
+                        for (v, key) in c.iter().zip([
+                            NORM_KEY,
+                            NORM_KEY,
+                            GATE_KEY,
+                            BROADCAST_KEY,
+                            NORM_KEY,
+                            CONV_KEY,
+                            ADVANCE_KEY,
+                            COPY_KEY,
+                        ]) {
+                            assert!(name(v).ends_with(key));
+                        }
+                        let norm0 = unsafe { modelos_core::image::record::<Norm>(&c[0].bytes, 0) }.unwrap();
+                        let norm1 = unsafe { modelos_core::image::record::<Norm>(&c[1].bytes, 0) }.unwrap();
+                        let norm2 = unsafe { modelos_core::image::record::<Norm>(&c[4].bytes, 0) }.unwrap();
+                        assert_eq!(norm0.input, p.key.address() + row as u64 * 4 * 2560 * 4);
+                        assert_eq!(
+                            norm1.input,
+                            p.residual.address() + row as u64 * 4 * 2560 * 4
+                        );
+                        assert_eq!(norm1.output, norm2.output);
+                        assert_eq!(norm2.input, p.gated.address());
+                        let conv = unsafe { modelos_core::image::record::<ConvResidual>(&c[5].bytes, 0) }.unwrap();
+                        let advance = unsafe { modelos_core::image::record::<Advance>(&c[6].bytes, 0) }.unwrap();
+                        let copy =
+                            unsafe { modelos_core::image::record::<crate::flash::native_qsa::Snapshot>(&c[7].bytes, 0) }
+                                .unwrap();
+                        assert_eq!(conv.history, history);
+                        assert_eq!(conv.hidden, conv.result);
+                        assert_eq!(advance.history, history);
+                        assert_eq!(advance.normalized, conv.normalized);
+                        assert_eq!(copy.input, history);
+                        assert_eq!(copy.vectors, 9 * 4 * 2560 / 4);
+                        assert_eq!(
+                            copy.output,
+                            p.snapshots.address() + row as u64 * copy.vectors * 16
+                        );
                     }
-                    let norm0 = unsafe { modelos_core::image::record::<Norm>(&c[0].bytes, 0) }.unwrap();
-                    let norm1 = unsafe { modelos_core::image::record::<Norm>(&c[1].bytes, 0) }.unwrap();
-                    let norm2 = unsafe { modelos_core::image::record::<Norm>(&c[4].bytes, 0) }.unwrap();
-                    assert_eq!(norm0.input, p.key.address() + row as u64 * 4 * 2560 * 4);
-                    assert_eq!(
-                        norm1.input,
-                        p.residual.address() + row as u64 * 4 * 2560 * 4
-                    );
-                    assert_eq!(norm1.output, norm2.output);
-                    assert_eq!(norm2.input, p.gated.address());
-                    let conv = unsafe { modelos_core::image::record::<ConvResidual>(&c[5].bytes, 0) }.unwrap();
-                    let advance = unsafe { modelos_core::image::record::<Advance>(&c[6].bytes, 0) }.unwrap();
-                    let copy =
-                        unsafe { modelos_core::image::record::<crate::flash::native_qsa::Snapshot>(&c[7].bytes, 0) }
-                            .unwrap();
-                    assert_eq!(conv.history, history);
-                    assert_eq!(conv.hidden, conv.result);
-                    assert_eq!(advance.history, history);
-                    assert_eq!(advance.normalized, conv.normalized);
-                    assert_eq!(copy.input, history);
-                    assert_eq!(copy.vectors, 9 * 4 * 2560 / 4);
-                    assert_eq!(
-                        copy.output,
-                        p.snapshots.address() + row as u64 * copy.vectors * 16
-                    );
-                }
-                if let Some(window) = source
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|w| w["rows"].as_u64() == Some(u64::from(rows)))
-                {
-                    let raw = window["calls"].as_array().unwrap();
-                    let first = raw
+                    if let Some(window) = source
+                        .as_array()
+                        .unwrap()
                         .iter()
-                        .find(|c| {
-                            c["name"]
-                                .as_str()
-                                .unwrap()
-                                .ends_with(flash::native_hc::POST_KEY)
-                        })
-                        .unwrap()["qmd"]
-                        .as_u64()
-                        .unwrap();
-                    let end = raw
-                        .iter()
-                        .find(|c| {
-                            c["qmd"].as_u64().unwrap() > first
-                                && c["name"].as_str().unwrap().contains("fused_gr_cu")
-                        })
-                        .unwrap()["qmd"]
-                        .as_u64()
-                        .unwrap();
-                    // The multi-row source projects PLE before layer 0's
-                    // boundary write; neither product reads that residual.
-                    let mut original: Vec<_> = raw
-                        .iter()
-                        .filter(|c| {
-                            c["qmd"].as_u64().unwrap() < end
-                                && c["name"]
+                        .find(|w| w["rows"].as_u64() == Some(u64::from(rows)))
+                    {
+                        let raw = window["calls"].as_array().unwrap();
+                        let first = raw
+                            .iter()
+                            .find(|c| {
+                                c["name"]
                                     .as_str()
                                     .unwrap()
-                                    .ends_with(native_mmvf::key(rows).unwrap())
-                                && [2560, 10240].contains(&c["grid"][0].as_u64().unwrap())
-                        })
-                        .collect();
-                    assert_eq!(original.len(), 2);
-                    original.extend(raw.iter().filter(|c| {
-                        c["qmd"].as_u64().unwrap() > first
-                            && c["qmd"].as_u64().unwrap() < end
-                            && [
-                                NORM_KEY,
-                                GATE_KEY,
-                                BROADCAST_KEY,
-                                CONV_KEY,
-                                ADVANCE_KEY,
-                                SOURCE_COPY_LABEL,
-                                SOURCE_NORM_LABEL,
-                            ]
+                                    .ends_with(flash::native_hc::POST_KEY)
+                            })
+                            .unwrap()["qmd"]
+                            .as_u64()
+                            .unwrap();
+                        let end = raw
                             .iter()
-                            .any(|key| c["name"].as_str().unwrap().ends_with(key))
-                    }));
-                    assert_eq!(original.len(), calls.len());
-                    for (actual, expected) in calls.iter().zip(original) {
-                        let raw: Vec<u8> = expected["parameters"]
-                            .as_array()
-                            .unwrap()
+                            .find(|c| {
+                                c["qmd"].as_u64().unwrap() > first
+                                    && c["name"].as_str().unwrap().contains("fused_gr_cu")
+                            })
+                            .unwrap()["qmd"]
+                            .as_u64()
+                            .unwrap();
+                        // The multi-row source projects PLE before layer 0's
+                        // boundary write; neither product reads that residual.
+                        let mut original: Vec<_> = raw
                             .iter()
-                            .map(|b| b.as_u64().unwrap() as u8)
+                            .filter(|c| {
+                                c["qmd"].as_u64().unwrap() < end
+                                    && c["name"]
+                                        .as_str()
+                                        .unwrap()
+                                        .ends_with(native_mmvf::key(rows).unwrap())
+                                    && [2560, 10240].contains(&c["grid"][0].as_u64().unwrap())
+                            })
                             .collect();
-                        let source_name = expected["name"].as_str().unwrap();
-                        if source_name != SOURCE_COPY_LABEL
-                            && !source_name.ends_with(SOURCE_COPY_LABEL)
-                            && !source_name.ends_with(SOURCE_NORM_LABEL)
-                        {
-                            assert_eq!(actual.name, source_name);
+                        assert_eq!(original.len(), 2);
+                        original.extend(raw.iter().filter(|c| {
+                            c["qmd"].as_u64().unwrap() > first
+                                && c["qmd"].as_u64().unwrap() < end
+                                && [
+                                    NORM_KEY,
+                                    GATE_KEY,
+                                    BROADCAST_KEY,
+                                    CONV_KEY,
+                                    ADVANCE_KEY,
+                                    SOURCE_COPY_LABEL,
+                                    SOURCE_NORM_LABEL,
+                                ]
+                                .iter()
+                                .any(|key| c["name"].as_str().unwrap().ends_with(key))
+                        }));
+                        assert_eq!(original.len(), calls.len());
+                        for (actual, expected) in calls.iter().zip(original) {
+                            let raw: Vec<u8> = expected["parameters"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|b| b.as_u64().unwrap() as u8)
+                                .collect();
+                            let source_name = expected["name"].as_str().unwrap();
+                            if source_name != SOURCE_COPY_LABEL
+                                && !source_name.ends_with(SOURCE_COPY_LABEL)
+                                && !source_name.ends_with(SOURCE_NORM_LABEL)
+                            {
+                                assert_eq!(name(actual), source_name);
+                            }
+                            assert_eq!(
+                                scalar_bytes(name(actual), &actual.bytes),
+                                scalar_bytes(name(actual), &raw)
+                            );
+                            assert_eq!(serde_json::json!(actual.grid), expected["grid"]);
+                            assert_eq!(serde_json::json!(actual.block), expected["block"]);
                         }
-                        assert_eq!(
-                            scalar_bytes(&actual.name, &actual.bytes),
-                            scalar_bytes(&actual.name, &raw)
-                        );
-                        assert_eq!(serde_json::json!(actual.grid), expected["grid"]);
-                        assert_eq!(serde_json::json!(actual.block), expected["block"]);
                     }
                 }
-            }
-            let p = buffers(8, &bank, &arena);
-            let missing: Vec<_> = maps
-                .iter()
-                .copied()
-                .filter(|m| !core::ptr::eq(*m, &learned[0]))
-                .collect();
-            let mut emitted = 0;
-            assert!(model
-                .native_ple_calls(&p, &missing, &mut |_| {
-                    emitted += 1;
-                    Ok(())
-                })
-                .is_err());
-            assert_eq!(emitted, 0);
+                let p = buffers(8, &bank, &arena);
+                let missing: Vec<_> = maps
+                    .iter()
+                    .copied()
+                    .filter(|m| !core::ptr::eq(*m, &learned[0]))
+                    .collect();
+                let mut emitted = 0;
+                assert!(model
+                    .native_ple_calls(registry, &p, &missing, &mut |_| {
+                        emitted += 1;
+                        Ok(())
+                    })
+                    .is_err());
+                assert_eq!(emitted, 0);
+            });
         })
         .unwrap()
         .join()

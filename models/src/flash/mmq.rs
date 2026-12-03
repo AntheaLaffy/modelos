@@ -125,6 +125,7 @@ impl<'image> Model<'image> {
     /// caller produces identity/bounds and quantizes its FP32 branch first.
     pub(super) fn dense_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Dense<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -148,7 +149,7 @@ impl<'image> Model<'image> {
         } else {
             4096
         };
-        self.product_calls(
+        self.product_calls(registry,
             &p.buffers,
             1,
             p.rows,
@@ -165,6 +166,7 @@ impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     fn product_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         buffers: &ProductBuffers<'_>,
         experts: u32,
         total: u32,
@@ -230,7 +232,7 @@ impl<'image> Model<'image> {
         }
         fd(&mut a, max_rows.div_ceil(best.j))?;
         sink(a.call_with(
-            best.kernel,
+            self.entry(registry, best.kernel)?,
             plan.grid,
             [32, best.threads / 32, 1],
             best.shared,
@@ -255,7 +257,7 @@ impl<'image> Model<'image> {
             a.word(0);
             fd(&mut a, max_rows.div_ceil(best.j))?;
             sink(a.call_with(
-                best.fixup,
+                self.entry(registry, best.fixup)?,
                 [plan.grid[0], best.i / 32, 1],
                 [32, best.threads / 64, 1],
                 0,

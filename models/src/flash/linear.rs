@@ -39,15 +39,15 @@ pub struct Launch {
     pub shared: u32,
 }
 impl Launch {
-    pub(super) fn call(&self) -> Call<'_> {
-        Call {
-            index: self.index,
+    pub(super) fn call<'a>(&'a self, model: &Model<'_>, registry: crate::flash::program::Registry<'a>) -> Result<Call<'a>> {
+        Ok(Call {
+            entry: model.entry(registry, self.index)?,
             parameters: &self.parameters,
             grid: self.grid,
             block: [128, 1, 1],
             shared: self.shared,
             cluster: None, state: None,
-        }
+        })
     }
 }
 impl Matrix {
@@ -152,6 +152,7 @@ impl<'image> Model<'image> {
     /// stages reuse this, without temporary Programs or separate submissions.
     pub(super) fn projection_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Projection<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -187,9 +188,9 @@ impl<'image> Model<'image> {
                 } else {
                     None
                 };
-                sink(first.call())?;
+                sink(first.call(self, registry)?)?;
                 if let Some(second) = second {
-                    sink(second.call())?;
+                    sink(second.call(self, registry)?)?;
                 }
                 Ok(())
             }
@@ -230,14 +231,14 @@ impl<'image> Model<'image> {
                 let gemm = matrix(Precision::F16, input.address(), scratch.address(), false);
                 {
                     sink(Call {
-                        index,
+                        entry: self.entry(registry, index)?,
                         parameters: &args,
                         grid: [grid, 1, 1],
                         block: [256, 1, 1],
                         shared: 0,
                         cluster: None, state: None,
                     })?;
-                    sink(gemm.call())
+                    sink(gemm.call(self, registry)?)
                 }
             }
         }
@@ -304,8 +305,6 @@ mod tests {
             u64::from_le_bytes(first.parameters[304..312].try_into().unwrap()),
             0x400000
         );
-        let call = first.call();
-        assert_eq!((call.block, call.index), ([128, 1, 1], first.index));
     }
     #[test]
     fn encoding_uses_the_supplied_geometry_and_addresses() {

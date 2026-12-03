@@ -79,35 +79,26 @@ impl Places for Port<'_> {
         Ok((self.0.virtual_address(), self.0.bytes()))
     }
 }
-struct Observed {
-    role: u32,
-    bytes: Vec<u8>,
-    grid: [u32; 3],
-    block: [u32; 3],
-}
+use crate::flash::runtime::tests::{ObservedCall as Observed, observe_call as observe};
 struct Trace<'m, 'a, 'image> {
     model: &'m Model<'image>,
+    registry: crate::flash::program::Registry<'m>,
     maps: &'m [&'a Mapping],
     calls: RefCell<Vec<Observed>>,
 }
 impl Trace<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
+        let registry = self.registry;
         let r = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
-        let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
+        let role = |key| self.model.entry_role(registry, key).unwrap();
         let mut sink = |c: Call<'_>| {
             assert_eq!(c.shared, 0);
             assert!(c.cluster.is_none());
-            self.calls.borrow_mut().push(Observed {
-                role: c.index,
-                bytes: c.parameters.to_vec(),
-                grid: c.grid,
-                block: c.block,
-            });
+            self.calls.borrow_mut().push(observe(self.model, c));
             Ok(())
         };
         let result = match op {
-            "native_quantize" => self.model.native_quantize_calls(
-                &native_mmvq::QuantizeInput {
+            "native_quantize" => self.model.native_quantize_calls(&native_mmvq::QuantizeInput {
                     inputs: o[2].value as u32,
                     rows,
                     input: r(0),
@@ -118,7 +109,7 @@ impl Trace<'_, '_, '_> {
             ),
             "native_mmvq" => {
                 assert_eq!(o[4].value, 1);
-                self.model.native_mmvq_calls(
+                self.model.native_mmvq_calls(registry,
                     &native_mmvq::Projection {
                         weight: WeightId::Global {
                             role: o[3].value as u32,
@@ -134,7 +125,7 @@ impl Trace<'_, '_, '_> {
             }
             "native_mmvf" => {
                 assert_eq!(o[3].value, 1);
-                self.model.native_mmvf_calls(
+                self.model.native_mmvf_calls(registry,
                     &native_mmvf::Read {
                         weight: WeightId::Global {
                             role: o[2].value as u32,
@@ -147,7 +138,7 @@ impl Trace<'_, '_, '_> {
                     &mut sink,
                 )
             }
-            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(
+            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(registry,
                 &native_moe::SwigluInput {
                     rows,
                     gate: r(0),
@@ -156,7 +147,7 @@ impl Trace<'_, '_, '_> {
                 },
                 &mut sink,
             ),
-            "native_shared_scale" => self.model.native_shared_scale_calls(
+            "native_shared_scale" => self.model.native_shared_scale_calls(registry,
                 &native_moe::ScaleInput {
                     rows,
                     scalar: r(0),
@@ -164,7 +155,7 @@ impl Trace<'_, '_, '_> {
                 },
                 &mut sink,
             ),
-            "native_router" => self.model.native_router_calls(
+            "native_router" => self.model.native_router_calls(registry,
                 &native_moe::RouterInput {
                     rows,
                     logits: r(0),
@@ -173,7 +164,7 @@ impl Trace<'_, '_, '_> {
                 },
                 &mut sink,
             ),
-            "native_mtp_experts" => self.model.native_mtp_experts_calls(
+            "native_mtp_experts" => self.model.native_mtp_experts_calls(registry,
                 &native_mtp_experts::Buffers {
                     rows,
                     mixed: r(0),
@@ -193,7 +184,7 @@ impl Trace<'_, '_, '_> {
                 self.maps,
                 &mut sink,
             ),
-            "native_combine" => self.model.native_combine_calls(
+            "native_combine" => self.model.native_combine_calls(registry,
                 &native_moe::CombineInput {
                     rows,
                     parts: r(0),
@@ -229,46 +220,48 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         let data=flash::runtime::tests::physical_parts().unwrap();let mut model=Model::parse(&data).unwrap();
         model.prompt=flash::Prompt::parse(catalogue::load()).unwrap();
-        let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
-        let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-        unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
-        let mut owner=Owner::new();let weights=assets(&model,&mut owner);
-        let mixed=owner.map(0xb800000000,2560*4);
-        let graph=Graph::parse(model.architecture(9 + 2 * model.geometry().layers).unwrap()).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
-        let arena=owner.map(0xb900000000,size);let mut maps:Vec<_>=weights.iter().collect();maps.extend([&mixed,&arena]);
-        let trace=Trace{model:&model,maps:&maps,calls:RefCell::new(Vec::new())};
-        assert_eq!(graph::compose(
-            &graph,
-            &Port(&mixed),
-            0..1,
-            SEGMENTS,
-            1,
-            arena.virtual_address(),
-            core::convert::identity,
-            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
-        ).unwrap(),11);
-        let actual=trace.calls.borrow();assert_eq!(actual.len(),15);let mut groups=0;
-        for group in source().as_array().unwrap() {
-            for (a,c) in actual.iter().zip(group.as_array().unwrap()) {
-                let mut raw:Vec<u8>=serde_json::from_value(c["parameters"].clone()).unwrap();
-                let ptrs:&[usize]=match c["kind"].as_str().unwrap() {
-                    "q81"|"scale"=>&[0,8],"gate"|"up"|"down"=>&[8,16],"swiglu"|"route"=>&[0,8,16],
-                    "scalar"|"router"=>&[0,16],"resident"=>&[0,32,40,48,56,64],"quant"=>&[0,8,16],
-                    "gu"|"down0"=>&[0,8,16,24,32,40,48],"swiglu0"=>&[0,16,24],"combine"=>&[0,8,16,24],_=>unreachable!(),
-                };
-                for &at in ptrs {raw[at..at+8].copy_from_slice(&a.bytes[at..at+8]);}
-                assert_eq!(raw,a.bytes,"{}",c["kind"]);assert_eq!(c["grid"],serde_json::json!(a.grid));assert_eq!(c["block"],serde_json::json!(a.block));
-                let name=model.prompt().kernel(a.role).unwrap().unwrap().name;
-                let key=match c["kind"].as_str().unwrap() {"q81"=>native_mmvq::QUANTIZE_KEY,"swiglu"=>native_moe::SWIGLU_KEY,"scale"=>native_moe::SCALE_KEY,
-                    "scalar"|"router"=>native_mmvf::key(1).unwrap(),"route"=>native_moe::router_key(1).unwrap(),"resident"=>native_mtp_experts::RESIDENT_KEY,
-                    "quant"=>native_mtp_experts::QUANTIZE_KEY,"gu"=>native_mtp_experts::GU_KEY,"swiglu0"=>native_mtp_experts::SWIGLU_KEY,"down0"=>native_mtp_experts::DOWN_KEY,
-                    "combine"=>COMBINE_KEY,_=>if c["kind"]=="down" {"24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb1EEEvPKT_PKNS1_8Q81BlockEPfii"} else {"24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb0EEEvPKT_PKNS1_8Q81BlockEPfii"}};
-                assert!(name.ends_with(key));assert!(c["name"].as_str().unwrap().ends_with(key));
-            }groups+=1;
-        }
-        assert!(groups>0);std::println!("Original complete MTP FFN sequences: {groups}");
-        assert!(offsets[15]>offsets[14]);
-        assert_ne!(offsets[3],offsets[6]);
-        assert_eq!(graph.buffer(11).unwrap().element,4);
+        crate::flash::runtime::tests::with_entries(&model, |registry| {
+            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+            let mut owner=Owner::new();let weights=assets(&model,&mut owner);
+            let mixed=owner.map(0xb800000000,2560*4);
+            let graph=Graph::parse(model.architecture(9 + 2 * model.geometry().layers).unwrap()).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
+            let arena=owner.map(0xb900000000,size);let mut maps:Vec<_>=weights.iter().collect();maps.extend([&mixed,&arena]);
+            let trace=Trace{model:&model,registry,maps:&maps,calls:RefCell::new(Vec::new())};
+            assert_eq!(graph::compose(
+                &graph,
+                &Port(&mixed),
+                0..1,
+                SEGMENTS,
+                1,
+                arena.virtual_address(),
+                core::convert::identity,
+                |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
+            ).unwrap(),11);
+            let actual=trace.calls.borrow();assert_eq!(actual.len(),15);let mut groups=0;
+            for group in source().as_array().unwrap() {
+                for (a,c) in actual.iter().zip(group.as_array().unwrap()) {
+                    let mut raw:Vec<u8>=serde_json::from_value(c["parameters"].clone()).unwrap();
+                    let ptrs:&[usize]=match c["kind"].as_str().unwrap() {
+                        "q81"|"scale"=>&[0,8],"gate"|"up"|"down"=>&[8,16],"swiglu"|"route"=>&[0,8,16],
+                        "scalar"|"router"=>&[0,16],"resident"=>&[0,32,40,48,56,64],"quant"=>&[0,8,16],
+                        "gu"|"down0"=>&[0,8,16,24,32,40,48],"swiglu0"=>&[0,16,24],"combine"=>&[0,8,16,24],_=>unreachable!(),
+                    };
+                    for &at in ptrs {raw[at..at+8].copy_from_slice(&a.bytes[at..at+8]);}
+                    assert_eq!(raw,a.bytes,"{}",c["kind"]);assert_eq!(c["grid"],serde_json::json!(a.grid));assert_eq!(c["block"],serde_json::json!(a.block));
+                    let name=model.prompt().kernel(a.role).unwrap().unwrap().name;
+                    let key=match c["kind"].as_str().unwrap() {"q81"=>native_mmvq::QUANTIZE_KEY,"swiglu"=>native_moe::SWIGLU_KEY,"scale"=>native_moe::SCALE_KEY,
+                        "scalar"|"router"=>native_mmvf::key(1).unwrap(),"route"=>native_moe::router_key(1).unwrap(),"resident"=>native_mtp_experts::RESIDENT_KEY,
+                        "quant"=>native_mtp_experts::QUANTIZE_KEY,"gu"=>native_mtp_experts::GU_KEY,"swiglu0"=>native_mtp_experts::SWIGLU_KEY,"down0"=>native_mtp_experts::DOWN_KEY,
+                        "combine"=>COMBINE_KEY,_=>if c["kind"]=="down" {"24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb1EEEvPKT_PKNS1_8Q81BlockEPfii"} else {"24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb0EEEvPKT_PKNS1_8Q81BlockEPfii"}};
+                    assert!(name.ends_with(key));assert!(c["name"].as_str().unwrap().ends_with(key));
+                }groups+=1;
+            }
+            assert!(groups>0);std::println!("Original complete MTP FFN sequences: {groups}");
+            assert!(offsets[15]>offsets[14]);
+            assert_ne!(offsets[3],offsets[6]);
+            assert_eq!(graph.buffer(11).unwrap().element,4);
+        });
     }).unwrap().join().unwrap();
 }

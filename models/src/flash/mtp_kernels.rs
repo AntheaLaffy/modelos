@@ -48,8 +48,9 @@ pub(in crate::flash) struct Hc<'a> {
 impl Model<'_> {
     pub(in crate::flash) fn mtp_rms_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Rms<'_>,
-        grouped_role: Option<u32>,
+        grouped_role: Option<&crate::flash::program::Entry<'_>>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if p.rows == 0 || p.columns == 0 || p.groups == 0 {
@@ -79,7 +80,7 @@ impl Model<'_> {
             if p.groups != 1 {
                 return Err(gpu::Error::Invalid);
             }
-            qsa::rms(
+            qsa::rms(self, registry,
                 sink,
                 input.address(),
                 weight.address(),
@@ -93,7 +94,7 @@ impl Model<'_> {
         &self,
         rows: u32,
         output: MappedRange<'_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if rows == 0 || rows > i32::MAX as u32 {
@@ -112,7 +113,7 @@ impl Model<'_> {
         hidden: MappedRange<'_>,
         embedded: MappedRange<'_>,
         residual: MappedRange<'_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
@@ -139,6 +140,7 @@ impl Model<'_> {
     }
     pub(in crate::flash) fn mtp_projection_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Projection<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -184,8 +186,8 @@ impl Model<'_> {
         for x in [p.rows, 1, 0] {
             a.word(x);
         }
-        sink(a.call_with(quantizer, [p.rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
-        self.dense_calls(
+        sink(a.call_with(self.entry(registry, quantizer)?, [p.rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
+        self.dense_calls(registry,
             &Dense {
                 kind: 8,
                 rows: p.rows,
@@ -199,6 +201,7 @@ impl Model<'_> {
     }
     pub(in crate::flash) fn mtp_hc_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Hc<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -232,7 +235,7 @@ impl Model<'_> {
         }
         a.word(0);
         sink(a.call(
-            1,
+            self.entry(registry, 1)?,
             [p.rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1],
         ))?;
         let matrix = |input, weight, output, columns, depth| {
@@ -251,13 +254,13 @@ impl Model<'_> {
             .build()
         };
         let call = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
-        sink(call.call())?;
+        sink(call.call(self, registry)?)?;
         let mut a = Args::new();
         for x in [lo.address(), lo16.address(), 0, rows * lr] {
             a.wide(x);
         }
         sink(a.call(
-            2,
+            self.entry(registry, 2)?,
             [
                 u32::try_from((rows * lr).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
                 1,
@@ -271,7 +274,7 @@ impl Model<'_> {
             g.n * g.hc,
             g.lr,
         );
-        sink(call.call())?;
+        sink(call.call(self, registry)?)?;
         let mut a = Args::new();
         for x in [
             r.address(),
@@ -287,7 +290,7 @@ impl Model<'_> {
             a.wide(x);
         }
         sink(a.call(
-            3,
+            self.entry(registry, 3)?,
             [
                 u32::try_from((rows * n).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
                 1,

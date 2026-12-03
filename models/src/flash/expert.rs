@@ -79,6 +79,7 @@ impl<'image> Model<'image> {
 
     pub(super) fn combine_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Combine<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -132,7 +133,7 @@ impl<'image> Model<'image> {
                 a.wide(n);
             }
             a.word(0);
-            sink(a.call(22, [p.rows, 1, 1]))
+            sink(a.call(self.entry(registry, 22)?, [p.rows, 1, 1]))
         } else {
             let out = p.intermediate.ok_or(gpu::Error::Missing)?.head(product(&[
                 rows,
@@ -155,7 +156,7 @@ impl<'image> Model<'image> {
             }
             sink(
                 a.call(
-                    23,
+                    self.entry(registry, 23)?,
                     [
                         (rows * u64::from(g.n / 4))
                             .div_ceil(256)
@@ -166,7 +167,7 @@ impl<'image> Model<'image> {
                     ],
                 ),
             )?;
-            self.hc_write_calls(
+            self.hc_write_calls(registry,
                 &super::hc::Write {
                     layer: p.layer,
                     half: super::hc::Half::Ffn,
@@ -184,6 +185,7 @@ impl<'image> Model<'image> {
 
     pub(super) fn shared_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Shared<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -220,15 +222,15 @@ impl<'image> Model<'image> {
             },
             output,
         };
-        self.projection_calls(&proj(29, g.n, g.ff, f16, gate), sink)?;
-        self.projection_calls(&proj(30, g.n, g.ff, f16, up), sink)?;
+        self.projection_calls(registry, &proj(29, g.n, g.ff, f16, gate), sink)?;
+        self.projection_calls(registry, &proj(30, g.n, g.ff, f16, up), sink)?;
         let mut a = Args::new();
         for n in [gate.address(), up.address(), hidden.address(), row] {
             a.wide(n);
         }
         sink(
             a.call(
-                20,
+                self.entry(registry, 20)?,
                 [
                     (row * u64::from(g.ff))
                         .div_ceil(256)
@@ -239,7 +241,7 @@ impl<'image> Model<'image> {
                 ],
             ),
         )?;
-        self.projection_calls(&proj(31, g.ff, g.n, hidden, out), sink)?;
+        self.projection_calls(registry, &proj(31, g.ff, g.n, hidden, out), sink)?;
         let mut best = 32;
         let mut iterations = g.n.div_ceil(64);
         for block in (64..=256).step_by(32) {
@@ -262,7 +264,7 @@ impl<'image> Model<'image> {
             }
             a.word(g.n);
             a.word((p.rows - t0).min(8));
-            sink(a.call_with(50 + (best - 32) / 32, [1, 1, 1], [best, 1, 1], 0))?;
+            sink(a.call_with(self.entry(registry, 50 + (best - 32) / 32)?, [1, 1, 1], [best, 1, 1], 0))?;
         }
         Ok(())
     }

@@ -25,8 +25,6 @@ pub mod native_mmvq;
 pub mod native_moe;
 /// Original resident MTP S2 Expert argument data and scaled Q8_0 planes.
 pub mod native_mtp_experts;
-/// Drafter HC views over the original fused kernels and shared bindings.
-pub mod native_mtp_hc;
 /// Original MTP subset-head probability, ID mapping and chain selection.
 pub mod native_mtp_head;
 /// Original one-row drafter query and dense attention over its own KV pool.
@@ -127,8 +125,8 @@ impl<'a> Model<'a> {
     }
     /// Prompt kernel `index` as the OS binds it: its module's own ELF body
     /// inside this Image's bytes and its original symbol, or `None` for a
-    /// slot the prompt leaves empty. The activation's program list and the
-    /// recorder's entry lookup both name a Flash kernel through this.
+    /// slot the prompt leaves empty. Activation and ordinal-bearing Image
+    /// tables name their exact original source through this.
     pub fn kernel_binding(
         &self,
         index: u32,

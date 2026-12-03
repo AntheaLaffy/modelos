@@ -282,7 +282,7 @@ impl Model<'_> {
     pub(in crate::flash) fn native_quantize_calls(
         &self,
         p: &QuantizeInput<'_>,
-        role: u32,
+        role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let elements = shape(p.inputs, p.rows)?;
@@ -299,6 +299,7 @@ impl Model<'_> {
     }
     pub(in crate::flash) fn native_mmvq_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Projection<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -328,11 +329,7 @@ impl Model<'_> {
             },
             w.ne0,
         )?;
-        let role = self
-            .prompt()
-            .kernel_role(&selection.symbol)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, &selection.symbol)?;
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
             .find_map(|b| b.ok().filter(|b| b.kind == w.kind))

@@ -68,6 +68,7 @@ pub struct GroupWork<'a> {
 impl DeclaredGroups<'_, '_> {
     pub(in crate::flash) fn native_grouped_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         work: &GroupWork<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -81,10 +82,7 @@ impl DeclaredGroups<'_, '_> {
         let gu = grouped_gu_key(layout.gu_type, work.staged)?;
         let down = grouped_down_key(layout.down_type, work.sub16)?;
         let role = |key| {
-            self.model.prompt()
-                .kernel_role(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)
+            self.model.entry_role(registry, key)
         };
         let gu_role = role(gu)?;
         let down_role = role(down)?;

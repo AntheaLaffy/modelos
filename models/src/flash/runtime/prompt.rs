@@ -443,7 +443,7 @@ impl<'a> FlashSlot<'a> {
                         tables,
                         x: x_ready,
                     }),
-                    join: Some(unsafe { c.join_policy(l as u32) }),
+                    join: unsafe { c.join_policy(l as u32) },
                 });
             }
             let plans = unsafe {

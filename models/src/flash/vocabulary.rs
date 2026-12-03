@@ -108,7 +108,6 @@ pub const NATIVE_TARGET_IDS: u32 = 71;
 /// This view is recording metadata; source Mappings remain retained separately.
 #[derive(Clone, Copy)]
 pub struct JoinPolicy<'a> {
-    pub table: modelos_core::model::join::Table<'a>,
     pub(crate) strategy: MappedRange<'a>,
     pub(crate) targets: MappedRange<'a>,
 }
@@ -154,9 +153,8 @@ pub struct GroupPlan<'plan, 'a, 'image> {
     pub work: super::native_moe::GroupWork<'a>,
     /// Input download/H before SHARED; X wait before combine.
     pub exchange: Option<CpuExchange<'plan, 'a>>,
-    /// Optional for independent original-builder comparisons. Runtime groups
-    /// consume the policy table published at their declared Join point.
-    pub join: Option<JoinPolicy<'plan>>,
+    /// The policy published at this group's declared Join point.
+    pub join: JoinPolicy<'plan>,
 }
 
 #[derive(Clone, Copy)]
@@ -202,14 +200,8 @@ impl Places for PlanPlaces<'_, '_, '_> {
             None => return Err(modelos_core::Error::Invalid),
         };
         if matches!(role, JOIN_STRATEGY | JOIN_TABLE) {
-            return Ok(p.join.map_or((0, 0), |join| {
-                let range = if role == JOIN_STRATEGY {
-                    join.strategy
-                } else {
-                    join.targets
-                };
-                (range.address(), range.bytes())
-            }));
+            let range = if role == JOIN_STRATEGY { p.join.strategy } else { p.join.targets };
+            return Ok((range.address(), range.bytes()));
         }
         let range = match role {
             GROUP_PLAN => p.table,
@@ -332,13 +324,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
         let scalar =
             |i| -> gpu::Result<u32> { value(i)?.try_into().map_err(|_| gpu::Error::Bounds) };
-        let role = |symbol| -> gpu::Result<u32> {
-            self.model
-                .prompt()
-                .kernel_role(symbol)
-                .map_err(|_| gpu::Error::Invalid)?
-                .ok_or(gpu::Error::Missing)
-        };
+        let role = |symbol| self.model.entry_role(self.registry, symbol);
         let exchange = self
             .plans
             .iter()
@@ -352,7 +338,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let mut sink = |call: Call<'_>| {
             let state = call.state;
             let parameters = call.parameters;
-            self.model.record_call(self.registry, &mut *sequence, call)?;
+            call.record(&mut *sequence)?;
             if let Some((bank, offsets)) = state {
                 let schema = self.model.slot_schema(bank.selected());
                 let first = self.banks.groups.iter().find(|g| g.bank.selected() == bank.selected()).unwrap().first;
@@ -369,40 +355,34 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         };
         match op {
             "native_mtp_hc" => {
-                use super::native_mtp_hc::Phase;
-                let phase = match scalar(0)? {
-                    0 => Phase::Attention,
-                    1 => Phase::Ffn,
-                    2 => Phase::Output,
+                use mtp::tensor as W;
+                let (norm, down, up, inject) = match scalar(0)? {
+                    0 => (W::HC_NORM, W::HC_DOWN, W::HC_UP, Some(W::ATTENTION_INJECT)),
+                    1 => (W::FFN_NORM, W::FFN_DOWN, W::FFN_UP, Some(W::FFN_INJECT)),
+                    2 => (W::MIXER_NORM, W::MIXER_DOWN, W::MIXER_UP, None),
                     _ => return Err(gpu::Error::Invalid),
                 };
-                self.model.native_mtp_hc_calls(
-                    &super::native_mtp_hc::Buffers {
-                        phase,
-                        read: super::native_hc::ReadBuffers {
-                            rows,
-                            residual: range(2)?,
-                            low: range(3)?,
-                            scales: range(4)?,
-                            injection: if phase == Phase::Output {
-                                None
-                            } else {
-                                Some(range(5)?)
-                            },
-                            mixed: range(6)?,
-                            scratch: range(7)?,
-                            previous: if scalar(1)? != 0 {
-                                Some((range(8)?, range(9)?))
-                            } else {
-                                None
-                            },
-                        },
+                let tensor = |r| self.model.prompt().weights().draft_tensor(r).map_err(|_| gpu::Error::Invalid);
+                self.model.native_hc_bound_calls(&super::native_hc::ReadBuffers {
+                        rows,
+                        residual: range(2)?,
+                        low: range(3)?,
+                        scales: range(4)?,
+                        injection: if inject.is_some() { Some(range(5)?) } else { None },
+                        mixed: range(6)?,
+                        scratch: range(7)?,
+                        previous: if scalar(1)? != 0 { Some((range(8)?, range(9)?)) } else { None },
                     },
+                    super::native_hc::Tensors {
+                        norm: tensor(norm)?, down: tensor(down)?, up: tensor(up)?,
+                        inject: inject.map(tensor).transpose()?,
+                    },
+                    [role(super::native_hc::down_key(rows)?)?, role(super::native_hc::up_key(rows)?)?],
                     self.operands,
                     &mut sink,
                 )
             }
-            "native_mtp_cache" => self.model.native_mtp_cache_calls(
+            "native_mtp_cache" => self.model.native_mtp_cache_calls(self.registry,
                 &super::native_mtp_qsa::Cache {
                     rows, bank: self.banks.one()?, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
                 }, self.operands, &mut sink,
@@ -411,7 +391,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 if rows != 1 {
                     return Err(gpu::Error::Invalid);
                 }
-                self.model.native_mtp_attention_calls(
+                self.model.native_mtp_attention_calls(self.registry,
                     &super::native_mtp_qsa::Buffers {
                         capacity: scalar(0)?,
                         bank: self.banks.one()?,
@@ -428,7 +408,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "native_mtp_head_tail" => self.model.native_mtp_head_tail_calls(
+            "native_mtp_head_tail" => self.model.native_mtp_head_tail_calls(self.registry,
                 &super::native_mtp_head::Tail {
                     rows,
                     draft: scalar(0)?,
@@ -453,7 +433,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 Ok(())
             }
-            "native_expert_quantize" => self.model.native_expert_quantize_calls(
+            "native_expert_quantize" => self.model.native_expert_quantize_calls(self.registry,
                 &super::native_mmvq::QuantizeInput {
                     rows,
                     inputs: scalar(2)?,
@@ -462,7 +442,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_hc_write" => self.model.native_hc_write_calls(
+            "native_hc_write" => self.model.native_hc_write_calls(self.registry,
                 &super::native_hc::Write {
                     rows,
                     residual: range(0)?,
@@ -482,12 +462,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 if let Some(cpu) = &exchange {
                     sequence.wait_external(cpu.x)?;
                 }
-                self.model.native_combine_calls(&p, &mut |call| {
-                    self.model.record_call(self.registry, &mut *sequence, call)
+                self.model.native_combine_calls(self.registry, &p, &mut |call| {
+                    call.record(&mut *sequence)
                 })
             }
-            "native_quantize" => self.model.native_quantize_calls(
-                &super::native_mmvq::QuantizeInput {
+            "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
                     inputs: scalar(2)?,
                     rows,
                     input: range(0)?,
@@ -507,7 +486,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     [i.elements.div_ceil(256), 1, 1],
                 ))
             }
-            "native_mmvq" => self.model.native_mmvq_calls(
+            "native_mmvq" => self.model.native_mmvq_calls(self.registry,
                 &super::native_mmvq::Projection {
                     weight: match scalar(4)? {
                         0 => WeightId::Layer {
@@ -529,7 +508,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.operands,
                 &mut sink,
             ),
-            "native_greedy" => self.model.native_greedy_calls(
+            "native_greedy" => self.model.native_greedy_calls(self.registry,
                 &super::native_head::Pick {
                     rows,
                     logits: range(0)?,
@@ -538,7 +517,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_head_mix" => self.model.native_head_mix_calls(
+            "native_head_mix" => self.model.native_head_mix_calls(self.registry,
                 &super::native_head::Mix {
                     rows,
                     residual: range(0)?,
@@ -566,8 +545,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         .tensor(layer, base + role)
                         .map_err(|_| gpu::Error::Invalid)
                 };
-                self.model.native_hc_bound_calls(
-                    &super::native_hc::ReadBuffers {
+                self.model.native_hc_bound_calls(&super::native_hc::ReadBuffers {
                         rows,
                         residual: range(2)?,
                         low: range(3)?,
@@ -612,7 +590,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "mtp_rms" => {
                 let groups = scalar(4)?;
-                self.model.mtp_rms_calls(
+                self.model.mtp_rms_calls(self.registry,
                     &mtp::Rms {
                         input: range(0)?,
                         weight: range(1)?,
@@ -628,7 +606,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(
+            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(self.registry,
                 &super::native_moe::SwigluInput {
                     rows,
                     gate: range(0)?,
@@ -637,7 +615,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_shared_scale" => self.model.native_shared_scale_calls(
+            "native_shared_scale" => self.model.native_shared_scale_calls(self.registry,
                 &super::native_moe::ScaleInput {
                     rows,
                     scalar: range(0)?,
@@ -654,7 +632,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     1 => WeightId::Global { role: scalar(2)? },
                     _ => return Err(gpu::Error::Invalid),
                 };
-                self.model.native_mmvf_calls(
+                self.model.native_mmvf_calls(self.registry,
                     &super::native_mmvf::Read {
                         weight,
                         rows,
@@ -665,7 +643,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "native_mtp_experts" => self.model.native_mtp_experts_calls(
+            "native_mtp_experts" => self.model.native_mtp_experts_calls(self.registry,
                 &super::native_mtp_experts::Buffers {
                     rows,
                     mixed: range(0)?,
@@ -685,7 +663,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.operands,
                 &mut sink,
             ),
-            "native_router" => self.model.native_router_calls(
+            "native_router" => self.model.native_router_calls(self.registry,
                 &super::native_moe::RouterInput {
                     rows,
                     logits: range(0)?,
@@ -695,7 +673,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "resident_plan" if self.plans.iter().any(|p| p.layer == layer && !p.device_plan) => Ok(()),
-            "resident_plan" => self.model.resident_plan_calls(
+            "resident_plan" => self.model.resident_plan_calls(self.registry,
                 &super::native_moe::PlanInput {
                     layer,
                     rows,
@@ -703,7 +681,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_qsa_index_projection" => self.model.native_mmvf_calls(
+            "native_qsa_index_projection" => self.model.native_mmvf_calls(self.registry,
                 &super::native_mmvf::Read {
                     weight: WeightId::Layer { layer, role: scalar(2)? },
                     rows,
@@ -752,8 +730,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     role(qsa::FWHT_KEY)?,
                     role(qsa::kv_append_key(true))?,
                 ];
-                self.model.native_qsa_banked_kv_calls(
-                    &input,
+                self.model.native_qsa_banked_kv_calls(&input,
                     self.banks,
                     roles,
                     self.operands,
@@ -762,8 +739,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "native_qsa_query" => {
                 use super::native_qsa as qsa;
-                self.model.native_qsa_query_calls(
-                    &qsa::QueryInput {
+                self.model.native_qsa_query_calls(&qsa::QueryInput {
                         layer,
                         rows,
                         query_gate: range(0)?,
@@ -796,8 +772,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     role(qsa::SCORES_KEY)?,
                     role(qsa::TOPK_KEY)?,
                 ];
-                self.model.native_qsa_banked_index_calls(
-                    &input,
+                self.model.native_qsa_banked_index_calls(&input,
                     self.banks,
                     roles,
                     self.operands,
@@ -827,8 +802,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     snapshot: range(2)?,
                 };
                 let roles = role(c::index_key(true))?;
-                self.model.native_qsa_banked_commit_calls(
-                    &input,
+                self.model.native_qsa_banked_commit_calls(&input,
                     self.banks,
                     roles,
                     self.operands,
@@ -876,8 +850,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     2 => Phase::Recurrence,
                     _ => return Err(gpu::Error::Invalid),
                 };
-                self.model.native_gdn_banked_phase_calls(
-                    &input,
+                self.model.native_gdn_banked_phase_calls(&input,
                     self.banks,
                     roles,
                     phase,
@@ -894,7 +867,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let bounds = range(7)?;
                 let offset = if factor == 1 { 0 } else { 8 };
                 let bounds = bounds.sub(offset, 8);
-                self.model.mtp_projection_calls(
+                self.model.mtp_projection_calls(self.registry,
                     &mtp::Projection {
                         rows: rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?,
                         columns: scalar(1)?,
@@ -912,15 +885,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "mtp_add" => self.model.mtp_add_calls(
-                rows,
+            "mtp_add" => self.model.mtp_add_calls(rows,
                 range(0)?,
                 range(1)?,
                 range(2)?,
                 role(mtp::ADD_STREAMS)?,
                 &mut sink,
             ),
-            "mtp_hc" => self.model.mtp_hc_calls(
+            "mtp_hc" => self.model.mtp_hc_calls(self.registry,
                 &mtp::Hc {
                     rows,
                     residual: range(0)?,
@@ -937,7 +909,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "dense_mmq" => self.model.dense_calls(
+            "dense_mmq" => self.model.dense_calls(self.registry,
                 &Dense {
                     rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,
                     columns: scalar(1)?,
@@ -956,14 +928,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_embedding" => {
-                let role = self
-                    .model
-                    .prompt()
-                    .kernel_role(prelude::NATIVE_EMBEDDING)
-                    .map_err(|_| gpu::Error::Invalid)?
-                    .ok_or(gpu::Error::Missing)?;
-                self.model.native_embedding_calls(
-                    &NativeEmbedding {
+                let role = self.model.entry_role(self.registry, prelude::NATIVE_EMBEDDING)?;
+                self.model.native_embedding_calls(&NativeEmbedding {
                         rows,
                         tokens: range(0)?,
                         embeddings: range(1)?,
@@ -974,14 +940,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "broadcast_streams" => {
-                let role = self
-                    .model
-                    .prompt()
-                    .kernel_role(prelude::BROADCAST_STREAMS)
-                    .map_err(|_| gpu::Error::Invalid)?
-                    .ok_or(gpu::Error::Missing)?;
-                self.model.broadcast_calls(
-                    &Broadcast {
+                let role = self.model.entry_role(self.registry, prelude::BROADCAST_STREAMS)?;
+                self.model.broadcast_calls(&Broadcast {
                         rows,
                         embeddings: range(0)?,
                         residual: range(1)?,
@@ -994,13 +954,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let destination = range(1)?;
                 let source = range(0)?;
 
-                let copy = self
-                    .model
-                    .prompt()
-                    .kernel_role("27copy_i32_from_mapped_kernelE")
-                    .ok()
-                    .flatten()
-                    .ok_or(gpu::Error::Invalid)?;
+                let copy = role("27copy_i32_from_mapped_kernelE")?;
                 let mut args = Args::new();
                 args.wide(destination.address());
                 args.wide(source.address());
@@ -1008,15 +962,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 sink(args.call_with(copy, [1, 1, 1], [128, 1, 1], 0))
             }
             "embedding" => {
-                let prompt = self.model.prompt();
-                let role = |name| {
-                    prompt
-                        .kernel_role(name)
-                        .map_err(|_| gpu::Error::Invalid)?
-                        .ok_or(gpu::Error::Missing)
-                };
-                self.model.native_embedding_calls(
-                    &NativeEmbedding {
+                self.model.native_embedding_calls(&NativeEmbedding {
                         rows,
                         tokens: range(2)?,
                         embeddings: range(0)?,
@@ -1025,8 +971,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     self.operands,
                     &mut sink,
                 )?;
-                self.model.broadcast_calls(
-                    &Broadcast {
+                self.model.broadcast_calls(&Broadcast {
                         rows,
                         embeddings: range(0)?,
                         residual: range(1)?,
@@ -1054,7 +999,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     snapshots: range(9)?,
                 };
                 self.model
-                    .native_ple_banked_calls(&input, self.banks, self.operands, &mut sink)
+                    .native_ple_banked_calls(self.registry, &input, self.banks, self.operands, &mut sink)
             }
             "ple" => {
                 let p = Ple {
@@ -1073,7 +1018,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .ple_calls(&p, self.operands, &mut sink)
+                    .ple_calls(self.registry, &p, self.operands, &mut sink)
             }
             "hc_output" => {
                 let p = Output {
@@ -1093,7 +1038,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_output_calls(&p, &mut sink)
+                    .hc_output_calls(self.registry, &p, &mut sink)
             }
             "hc_read" => {
                 let p = Read {
@@ -1116,7 +1061,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_read_calls(&p, &mut sink)
+                    .hc_read_calls(self.registry, &p, &mut sink)
             }
             "gdn" => {
                 let p = Gdn {
@@ -1141,7 +1086,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .gdn_calls(&p, self.operands, &mut sink)
+                    .gdn_calls(self.registry, &p, self.operands, &mut sink)
             }
             "qsa" => {
                 let p = Qsa {
@@ -1169,7 +1114,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .qsa_calls(&p, self.operands, &mut sink)
+                    .qsa_calls(self.registry, &p, self.operands, &mut sink)
             }
             "router" => {
                 // Strata: `bf16_proj` of `ffn_gate_inp` over the mixed rows
@@ -1193,13 +1138,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                     output: logits,
                 };
-                self.model.projection_calls(&p, &mut sink)?;
+                self.model.projection_calls(self.registry, &p, &mut sink)?;
                 let mut a = Args::new();
                 a.wide(logits.address());
                 a.wide(ids.address());
                 a.wide(weights.address());
                 a.wide(u64::from(rows));
-                sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+                sink(a.call_with(self.model.entry(self.registry, ROUTE_KERNEL)?, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
             "route_readback" if self.plans.iter().any(|p| p.layer == layer && p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
@@ -1214,8 +1159,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .ok_or(gpu::Error::Missing)?;
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 if !p.device_plan { sequence.wait_external(cpu.tables)?; }
-                p.groups.native_grouped_calls(&p.work, &mut |call| {
-                    self.model.record_call(self.registry, &mut *sequence, call)
+                p.groups.native_grouped_calls(self.registry, &p.work, &mut |call| {
+                    call.record(&mut *sequence)
                 })
             }
             "shared" => {
@@ -1236,8 +1181,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         .exchange_input_download(p.rows, p.input, cpu, &mut *sequence)?;
                 }
                 self.model
-                    .shared_calls(&p, self.operands, &mut |call| {
-                        self.model.record_call(self.registry, &mut *sequence, call)
+                    .shared_calls(self.registry, &p, self.operands, &mut |call| {
+                        call.record(&mut *sequence)
                     })
             }
             "combine" => {
@@ -1272,8 +1217,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     sequence.wait_external(cpu.x)?;
                 }
                 self.model
-                    .combine_calls(&p, self.operands, &mut |call| {
-                        self.model.record_call(self.registry, &mut *sequence, call)
+                    .combine_calls(self.registry, &p, self.operands, &mut |call| {
+                        call.record(&mut *sequence)
                     })
             }
             "hc_write" => {
@@ -1298,7 +1243,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     next,
                 };
                 self.model
-                    .hc_write_calls(&p, self.operands, &mut sink)
+                    .hc_write_calls(self.registry, &p, self.operands, &mut sink)
             }
             _ => Err(gpu::Error::Unsupported),
         }
@@ -1341,3 +1286,7 @@ impl<'image> Model<'image> {
 #[cfg(test)]
 #[path = "vocabulary_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "native_mtp_hc_tests.rs"]
+mod mtp_hc_tests;

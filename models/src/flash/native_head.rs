@@ -61,6 +61,7 @@ pub struct Mix<'a> {
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_head_mix_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Mix<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -90,10 +91,7 @@ impl<'image> Model<'image> {
         let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4);
 
         let role = |key| {
-            self.prompt()
-                .kernel_role(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)
+            self.entry_role(registry, key)
         };
         let roles = [role(keys[0])?, role(keys[1])?];
         let mut args = [Row::default(); MAX_ROWS];
@@ -123,7 +121,7 @@ impl<'image> Model<'image> {
             (roles[1], [g.n / 16, 1, 1], 0),
         ] {
             sink(Call {
-                index: role,
+                entry: role,
                 parameters: args.bytes(),
                 grid,
                 block: [256, 1, 1],
@@ -137,6 +135,7 @@ impl<'image> Model<'image> {
     /// Architecture stages append this call to their existing recorder.
     pub(in crate::flash) fn native_greedy_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Pick<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -146,11 +145,7 @@ impl<'image> Model<'image> {
             .head(u64::from(p.rows) * u64::from(p.vocabulary) * 4);
         let ids = p.ids.head(u64::from(p.rows) * 4);
 
-        let role = self
-            .prompt()
-            .kernel_role(GREEDY_KEY)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, GREEDY_KEY)?;
         let args = Greedy {
             logits: logits.address(),
             vocabulary: p.vocabulary,
@@ -158,7 +153,7 @@ impl<'image> Model<'image> {
         }
         .parameters();
         sink(Call {
-            index: role,
+            entry: role,
             parameters: args.bytes(),
             grid: [8, p.rows, 1],
             block: [1024, 1, 1],

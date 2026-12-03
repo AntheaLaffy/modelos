@@ -151,7 +151,7 @@ impl Model<'_> {
         &self,
         p: &ReadBuffers<'_>,
         tensors: Tensors,
-        roles: [u32; 2],
+        roles: [&crate::flash::program::Entry<'_>; 2],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -220,7 +220,7 @@ impl Model<'_> {
             (roles[1], [g.n / 16, 1, 1], 0),
         ] {
             sink(Call {
-                index: role,
+                entry: role,
                 parameters: args.bytes(),
                 grid,
                 block: [256, 1, 1],
@@ -249,7 +249,7 @@ pub struct Post {
     pub scale: u32,
 }
 impl Post {
-    pub fn parameters(&self) -> PostParameters {
+    pub fn parameters(&self) -> ArgumentBytes<48> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.residual);
         bytes.wide(self.value);
@@ -258,16 +258,9 @@ impl Post {
         bytes.word(self.width);
         bytes.word(self.streams);
         bytes.word(self.scale);
-        PostParameters(bytes)
+        bytes
     }
 }
-pub struct PostParameters(ArgumentBytes<48>);
-impl PostParameters {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-}
-
 /// Original boundary write; exact residual/output alias is intentional.
 pub(in crate::flash) struct Write<'a> {
     pub rows: u32,
@@ -278,6 +271,7 @@ pub(in crate::flash) struct Write<'a> {
 impl Model<'_> {
     pub(in crate::flash) fn native_hc_write_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Write<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -288,11 +282,7 @@ impl Model<'_> {
         let value = p.value.head(bytes);
         let injection = p.injection.head(u64::from(p.rows) * u64::from(g.hc) * 4);
 
-        let role = self
-            .prompt()
-            .kernel_role(POST_KEY)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, POST_KEY)?;
         let args = Post {
             residual: residual.address(),
             value: value.address(),
@@ -303,7 +293,7 @@ impl Model<'_> {
             scale: 0.25f32.to_bits(),
         }
         .parameters();
-        sink(args.0.call_with(
+        sink(args.call_with(
             role,
             [(g.n * g.hc).div_ceil(256), p.rows, 1],
             [256, 1, 1],

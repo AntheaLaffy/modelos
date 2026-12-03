@@ -34,6 +34,7 @@ pub(in crate::flash) struct CombineInput<'a> {
 impl super::super::Model<'_> {
     pub(in crate::flash) fn native_combine_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &CombineInput<'_>,
         sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -42,10 +43,7 @@ impl super::super::Model<'_> {
             return Err(Error::Unsupported);
         }
         let role = |key| {
-            self.prompt()
-                .kernel_role(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)
+            self.entry_role(registry, key)
         };
         let combine_role = role(COMBINE_KEY)?;
         let args = Combine {

@@ -371,3 +371,27 @@ fn flash_declares_and_retains_the_c7_preparation_handoff() {
         owner.retire(mapping);
     }).unwrap().join().unwrap();
 }
+
+use crate::flash;
+#[path = "../../../tests/support/gpu_program.rs"]
+mod entry_support;
+use entry_support::Owner;
+#[path = "../../../tests/support/flash_registry.rs"]
+mod entry_registry;
+pub(crate) use entry_registry::with_all as with_entries;
+pub(crate) fn call_index(model: &Model<'_>, call: &crate::flash::program::Call<'_>) -> u32 {
+    model.prompt().kernel_role(core::str::from_utf8(call.entry.source().entry).unwrap()).unwrap().unwrap()
+}
+
+pub(crate) struct ObservedCall {
+    pub role: u32,
+    pub bytes: std::vec::Vec<u8>,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub shared: u32,
+    pub cluster: Option<modelos_core::gpu::launch::Cluster>,
+}
+pub(crate) fn observe_call(model: &Model<'_>, call: crate::flash::program::Call<'_>) -> ObservedCall {
+    ObservedCall { role: call_index(model, &call), bytes: call.parameters.to_vec(),
+        grid: call.grid, block: call.block, shared: call.shared, cluster: call.cluster }
+}

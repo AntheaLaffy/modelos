@@ -72,6 +72,7 @@ impl<'image> Model<'image> {
     /// Data values/visibility remain part of unsafe Submission preparation.
     pub(super) fn hc_read_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Read<'_>,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -92,7 +93,7 @@ impl<'image> Model<'image> {
         let wi = weights
             .tensor(p.layer, role + 3)
             .map_err(|_| gpu::Error::Invalid)?;
-        self.read_calls(
+        self.read_calls(registry,
             p.rows,
             p.normalized,
             &p.buffers,
@@ -107,6 +108,7 @@ impl<'image> Model<'image> {
     }
     pub(super) fn hc_output_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Output<'_>,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -120,10 +122,11 @@ impl<'image> Model<'image> {
         };
         // Strata's lm_head_mix reads these three engine forms, without an
         // injection weight (src/core/layer.cpp).
-        self.read_calls(p.rows, false, &p.buffers, &w, sink)
+        self.read_calls(registry, p.rows, false, &p.buffers, &w, sink)
     }
     fn read_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         rows: u32,
         is_normalized: bool,
         buffers: &Buffers<'_>,
@@ -258,12 +261,12 @@ impl<'image> Model<'image> {
         }
         {
             if !is_normalized {
-                sink(norm.call(1, [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1]))?;
+                sink(norm.call(self.entry(registry, 1)?, [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1]))?;
             }
-            sink(down.call())?;
+            sink(down.call(self, registry)?)?;
             sink(
                 silu.call(
-                    2,
+                    self.entry(registry, 2)?,
                     [
                         u32::try_from((row * u64::from(g.lr)).div_ceil(256))
                             .map_err(|_| gpu::Error::Bounds)?,
@@ -273,10 +276,10 @@ impl<'image> Model<'image> {
                 ),
             )?;
             if let Some(up) = up {
-                sink(up.call())?;
+                sink(up.call(self, registry)?)?;
                 sink(
                     mix.call(
-                        3,
+                        self.entry(registry, 3)?,
                         [
                             u32::try_from((row * u64::from(g.n)).div_ceil(256))
                                 .map_err(|_| gpu::Error::Bounds)?,
@@ -286,10 +289,10 @@ impl<'image> Model<'image> {
                     ),
                 )?;
             } else {
-                sink(mix.call(14, [g.n / 32, rows.div_ceil(128), 1]))?;
+                sink(mix.call(self.entry(registry, 14)?, [g.n / 32, rows.div_ceil(128), 1]))?;
             }
             if let Some(injection) = inject_gemm {
-                sink(injection.call())?;
+                sink(injection.call(self, registry)?)?;
             }
             Ok(())
         }
@@ -298,6 +301,7 @@ impl<'image> Model<'image> {
     /// the half's actual value/injection producers before this segment.
     pub(super) fn hc_write_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Write<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -345,6 +349,6 @@ impl<'image> Model<'image> {
             )
         };
 
-        sink(args.call(index, [grid, 1, 1]))
+        sink(args.call(self.entry(registry, index)?, [grid, 1, 1]))
     }
 }

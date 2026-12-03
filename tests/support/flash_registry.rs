@@ -31,7 +31,7 @@ pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) 
         flash::native_qsa::norm_rope_key(true), flash::native_qsa::index_append_key(true),
         flash::native_qsa::kv_append_key(true), flash::native_qsa::SNAPSHOT_KEY,
     ] {
-        indices.push(prompt.kernel_role(key).unwrap().expect("prompt row-table entry"));
+        indices.push((0..prompt.kernels()).find(|&i| prompt.kernel(i).unwrap().is_some_and(|e| e.name.contains(key))).expect("prompt row-table entry"));
     }
     let mut types: Vec<_> = (0..model.experts().layers())
         .flat_map(|layer| {
@@ -197,4 +197,24 @@ pub fn register_payload<'a, 'image: 'a>(
         })
         .collect();
     (entries, functions)
+}
+
+pub fn with_all(model: &flash::Model<'_>, check: impl FnOnce(flash::program::Registry<'_>)) {
+    let mut owner = Owner::new();
+    let extra: Vec<_> = (0..model.prompt().kernels()).filter(|&i| model.prompt().kernel(i).unwrap().is_some()).collect();
+    let Modules { modules, code, indices, mut templates, .. } = modules_with(model, &mut owner, &extra);
+    let mut data = Vec::new();
+    for i in 0..model.prompt().modules() {
+        let span = model.prompt().module_source(i).unwrap();
+        data.resize(data.len().max((span.offset + span.bytes) as usize), 0);
+        data[span.offset as usize..(span.offset + span.bytes) as usize].copy_from_slice(model.prompt().module(i).unwrap());
+    }
+    let payload = modelos_core::image::ProgramPayload::new(modelos_core::image::FileRange {
+        offset: model.image().prompt_offset(), bytes: data.len() as u64,
+    }, &data).unwrap();
+    let (entries, functions) = register_payload(model, &indices, &modules, &code, &mut templates, 0x4000000000,
+        &DriverWindows { shared: 0x5000000000, local: 0x5800000000 }, payload);
+    check(flash::program::Registry { entries: &entries, functions: &functions });
+    drop((entries, functions));
+    for mapping in code { owner.retire(mapping); }
 }

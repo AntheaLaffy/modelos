@@ -66,6 +66,7 @@ pub(in crate::flash) struct Read<'a> {
 impl super::Model<'_> {
     pub(in crate::flash) fn native_mmvf_calls(
         &self,
+        registry: crate::flash::program::Registry<'_>,
         p: &Read<'_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
@@ -83,11 +84,7 @@ impl super::Model<'_> {
         let input = p.input.head(u64::from(p.rows) * u64::from(w.ne0) * 4);
         let output = p.output.head(u64::from(p.rows) * u64::from(outputs) * 4);
 
-        let role = self
-            .prompt()
-            .kernel_role(key)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let role = self.entry_role(registry, key)?;
         let args = Projection {
             input: input.address(),
             input_stride: u64::from(w.ne0),
