@@ -1,0 +1,469 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ3",
+      "baseline": "XSched",
+      "points": [
+        "rq3-xsched-chat-agent"
+      ],
+      "receipt": "/workspaces/modelos/jobs/base-xsched-function-r3",
+      "raw_data": [
+        "eval/bench/evidence/xsched-function-r3.json",
+        "/workspaces/modelos/jobs/base-xsched-function-r3"
+      ],
+      "kind": "recorded_native_function_failure",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Failed released CUDA-alias GPU function configuration; not a performance/SLO result or universal hardware verdict"
+    },
+    {
+      "part": "RQ3",
+      "baseline": "LithOS",
+      "receipt": "eval/bench/evidence/libsmctrl-function-r2.json",
+      "commit": "9c8350fcfcba00565fe75a2d2ff83a3b6b7fb8c4",
+      "kind": "recorded_native_function_failure",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Original author global/next/stream mask tests on RTX5090/sm_120; all three native tests refuse this exact runtime configuration. Not a LithOS or inference benchmark.",
+      "raw_data": [
+        "eval/bench/evidence/libsmctrl-function-r2.json",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/native-test-results.json",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/memory.json",
+        "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2-driver.exit",
+        "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2.exit",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_global_mask.log",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_next_mask.log",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_stream_mask.log"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ3": {
+      "budget_s": 900,
+      "jobs": [
+        {
+          "build_options": [
+            "--disable-copy-engines"
+          ],
+          "cargo_features": [
+            "no-copy-engines"
+          ],
+          "points": [
+            "rq3-copy-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796337010626264516",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-copy-27b-off-sample20: full planned request accounting",
+            "rq3-copy-27b-off-sample20/ax-11-897.done_offset_ns",
+            "rq3-copy-27b-off-sample20/ax-11-1084.done_offset_ns",
+            "rq3-copy-27b-off-sample20/ax-1-3195.done_offset_ns",
+            "rq3-copy-27b-off-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 55.541,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796337010626264516",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-copy-27b-off-sample20-1796337010626264516.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-large-pages"
+          ],
+          "cargo_features": [
+            "no-large-pages"
+          ],
+          "points": [
+            "rq3-pages-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656/window-0.json'",
+            "rq3-pages-27b-off-sample20.requests",
+            "rq3-pages-27b-off-sample20.complete",
+            "rq3-pages-27b-off-sample20.ttft_p50_ms",
+            "rq3-pages-27b-off-sample20.ttft_p99_ms",
+            "rq3-pages-27b-off-sample20.tpot_p50_ms",
+            "rq3-pages-27b-off-sample20.tpot_p99_ms",
+            "rq3-pages-27b-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656/window-0-observed.jsonl'",
+            "rq3-pages-27b-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 50.52,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-pages-27b-off-sample20-1796337066168150656.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-demand-paging"
+          ],
+          "cargo_features": [
+            "no-demand-paging"
+          ],
+          "points": [
+            "rq3-faults-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796337116688818602",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-faults-27b-off-sample20: full planned request accounting",
+            "rq3-faults-27b-off-sample20/ax-11-897.done_offset_ns",
+            "rq3-faults-27b-off-sample20/ax-11-1084.done_offset_ns",
+            "rq3-faults-27b-off-sample20/ax-1-3195.done_offset_ns",
+            "rq3-faults-27b-off-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 54.982,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796337116688818602",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-faults-27b-off-sample20-1796337116688818602.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-counter-placement"
+          ],
+          "cargo_features": [
+            "no-counter-placement"
+          ],
+          "points": [
+            "rq3-counters-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796337171671162043",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-counters-27b-off-sample20: full planned request accounting",
+            "rq3-counters-27b-off-sample20/ax-11-897.done_offset_ns",
+            "rq3-counters-27b-off-sample20/ax-11-1084.done_offset_ns",
+            "rq3-counters-27b-off-sample20/ax-1-3195.done_offset_ns",
+            "rq3-counters-27b-off-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 55.615,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796337171671162043",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-counters-27b-off-sample20-1796337171671162043.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "rq3-copy-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796337227287061615",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-copy-27b-on-sample20: full planned request accounting",
+            "rq3-copy-27b-on-sample20/ax-11-897.done_offset_ns",
+            "rq3-copy-27b-on-sample20/ax-11-1084.done_offset_ns",
+            "rq3-copy-27b-on-sample20/ax-1-3195.done_offset_ns",
+            "rq3-copy-27b-on-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 54.744,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796337227287061615",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-copy-27b-on-sample20-1796337227287061615.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "rq3-pages-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796337282030985287",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-pages-27b-on-sample20: full planned request accounting",
+            "rq3-pages-27b-on-sample20/ax-11-897.done_offset_ns",
+            "rq3-pages-27b-on-sample20/ax-11-1084.done_offset_ns",
+            "rq3-pages-27b-on-sample20/ax-1-3195.done_offset_ns",
+            "rq3-pages-27b-on-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 53.595,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796337282030985287",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-pages-27b-on-sample20-1796337282030985287.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "rq3-faults-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796337335626289994",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-faults-27b-on-sample20: full planned request accounting",
+            "rq3-faults-27b-on-sample20/ax-11-897.done_offset_ns",
+            "rq3-faults-27b-on-sample20/ax-11-1084.done_offset_ns",
+            "rq3-faults-27b-on-sample20/ax-1-3195.done_offset_ns",
+            "rq3-faults-27b-on-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 55.174,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796337335626289994",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-faults-27b-on-sample20-1796337335626289994.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "rq3-counters-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796337390801130639",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq3-counters-27b-on-sample20: full planned request accounting",
+            "rq3-counters-27b-on-sample20/ax-11-897.done_offset_ns",
+            "rq3-counters-27b-on-sample20/ax-11-1084.done_offset_ns",
+            "rq3-counters-27b-on-sample20/ax-1-3195.done_offset_ns",
+            "rq3-counters-27b-on-sample20/ax-38-2229.done_offset_ns"
+          ],
+          "elapsed_s": 53.427,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796337390801130639",
+            "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite/bench-rq3-counters-27b-on-sample20-1796337390801130639.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq3-copy-27b-off-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-pages-27b-off-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-faults-27b-off-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-counters-27b-off-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-copy-27b-on-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-pages-27b-on-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-faults-27b-on-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-counters-27b-on-sample20"
+          ],
+          "limit_s": 105,
+          "window_s": 2,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        }
+      ],
+      "deferred_jobs": [],
+      "sum_job_caps_s": 840,
+      "hard_bound_s": 900,
+      "unverified_timing": [
+        [
+          "rq3-copy-27b-off-sample20"
+        ],
+        [
+          "rq3-pages-27b-off-sample20"
+        ],
+        [
+          "rq3-faults-27b-off-sample20"
+        ],
+        [
+          "rq3-counters-27b-off-sample20"
+        ],
+        [
+          "rq3-copy-27b-on-sample20"
+        ],
+        [
+          "rq3-pages-27b-on-sample20"
+        ],
+        [
+          "rq3-faults-27b-on-sample20"
+        ],
+        [
+          "rq3-counters-27b-on-sample20"
+        ]
+      ],
+      "setup_exceeds_cap": [],
+      "page_observations": [
+        {
+          "scene": "rq3-pages-27b-off-sample20",
+          "source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656/window-0.json",
+          "commit": "9c8350fcfcba00565fe75a2d2ff83a3b6b7fb8c4",
+          "censored": false,
+          "measurements": {
+            "partial": null,
+            "requests": null,
+            "complete": null,
+            "tpot_p50_ms": null,
+            "tpot_p99_ms": null
+          },
+          "request_source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796337066168150656/window-0-observed.jsonl",
+          "request_timings": [],
+          "weight_tlb_misses": null,
+          "tlb_evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+        },
+        {
+          "scene": "rq3-pages-27b-on-sample20",
+          "source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796337282030985287/window-0.json",
+          "commit": "9c8350fcfcba00565fe75a2d2ff83a3b6b7fb8c4",
+          "censored": false,
+          "measurements": {
+            "partial": true,
+            "requests": 1,
+            "complete": 1,
+            "tpot_p50_ms": 12.672585217391305,
+            "tpot_p99_ms": 12.672585217391305
+          },
+          "request_source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796337282030985287/window-0-observed.jsonl",
+          "request_timings": [
+            {
+              "case_id": "ax-25-2208",
+              "input_tokens": 448,
+              "output_tokens": 24,
+              "complete": true,
+              "tpot_ms": 12.672585217391305
+            },
+            {
+              "case_id": "ax-11-897",
+              "input_tokens": 27648,
+              "output_tokens": 0,
+              "complete": false,
+              "tpot_ms": null
+            },
+            {
+              "case_id": "ax-11-1084",
+              "input_tokens": 48064,
+              "output_tokens": 0,
+              "complete": false,
+              "tpot_ms": null
+            },
+            {
+              "case_id": "ax-1-3195",
+              "input_tokens": 75520,
+              "output_tokens": 0,
+              "complete": false,
+              "tpot_ms": null
+            },
+            {
+              "case_id": "ax-38-2229",
+              "input_tokens": 156224,
+              "output_tokens": 0,
+              "complete": false,
+              "tpot_ms": null
+            }
+          ],
+          "weight_tlb_misses": null,
+          "tlb_evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+        }
+      ]
+    }
+  },
+  "missing_outputs": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ3",
+  "commit": "9c8350fcfcba00565fe75a2d2ff83a3b6b7fb8c4",
+  "runner": "modelos-lab",
+  "time": "2026-12-03T22:30:10.390951+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47217989132",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47217989132-1-modelos-lab/suite",
+  "unavailable": [
+    "RQ3 LithOS: no bench scene",
+    "RQ3 TLB miss collection: runtime backend incomplete"
+  ],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796337444.5140908,
+  "total_hard_bound_s": 900,
+  "figure_numbers": [],
+  "elapsed_s": 434.084,
+  "batch_complete": false
+}
