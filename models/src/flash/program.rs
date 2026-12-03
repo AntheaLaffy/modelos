@@ -38,9 +38,6 @@ pub(super) struct RowPatch {
     pub scale: u64,
 }
 impl<'a> Call<'a> {
-    pub(super) fn record(self, sequence: &mut Sequence<'_>) -> Result<()> {
-        self.entry.launch(sequence, self.parameters, self.grid, self.block, self.shared, self.cluster)
-    }
     pub(super) fn row(mut self, row: u32) -> Self { self.row = Some(row); self }
     pub(super) fn patch(mut self, patches: &'a [RowPatch]) -> Self { self.patches = patches; self }
     pub(super) fn state(mut self, bank: &'a modelos_core::image::BankBinding<'a>, parameters: &'a [usize]) -> Self {

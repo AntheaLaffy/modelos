@@ -138,8 +138,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut previous = None;
         for (position, rows, generated) in [(157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
-            let window = unsafe { native.window_rows(&tokens,
-                &(position..position + rows).collect::<std::vec::Vec<_>>(), rows == 1) }.unwrap();
+            let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
+                native.inputs.stage(&tokens, layout.window.capacity, position..position + rows).unwrap(), rows == 1,
+                native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
             let mut fronts = [const { None }; MAX_WINDOW];
             for row in 0..rows - u32::from(generated != 0) {
                 let (position, input) = NativeMtpInput::from_target(&window, row).unwrap();

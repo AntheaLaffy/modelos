@@ -123,9 +123,13 @@ impl<'a> FlashSlot<'a> {
         let c = self.composition;
         let operands = c.operand_mappings();
         let (inputs, window) = if let Some(plan) = plan.as_ref() {
+            let layout = frame.layout;
             let window = unsafe {
-                frame.window_rows(&plan.tokens[..plan.rows as usize],
-                    &plan.positions[..plan.rows as usize], solo && plan.rows == 1)
+                NativeWindowFrame::initialize_rows(&layout.window,
+                    frame.inputs.stage(&plan.tokens[..plan.rows as usize], layout.window.capacity,
+                        plan.positions[..plan.rows as usize].iter().copied())?, solo && plan.rows == 1,
+                    frame.cpu(layout.window_host), frame.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                    frame.workspace.sub(layout.window_device.offset, layout.window_device.bytes))
             }?;
             (*window.inputs(), Some(window))
         } else {

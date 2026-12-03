@@ -4,7 +4,7 @@
 use super::{
     native_frame::append,
     NativeInputFrame, Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
-    NativeWindowFrame, NativeWindowLayout, MAX_WINDOW,
+    NativeWindowLayout, MAX_WINDOW,
 };
 use crate::{activation::preparation::{retention_error, Preparation}, flash::Model};
 use crate::flash::state::allocation::{array, Span};
@@ -33,8 +33,8 @@ pub struct NativeExecutionLayout<'a> {
     pub banks: u32,
     /// Token cells per Request in the charged argument frame.
     pub sequence_capacity: u32,
-    window_host: Span,
-    window_device: Span,
+    pub(super) window_host: Span,
+    pub(super) window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
     workers: [Span; 2],
@@ -293,11 +293,11 @@ impl<'a> NativeExecutionArguments<'a> {
 
 /// Model rows and a borrow of C7's retained Program preparation.
 pub struct NativeExecutionFrame<'a> {
-    inputs: NativeInputFrame<'a>,
-    layout: &'a NativeExecutionLayout<'a>,
+    pub(super) inputs: NativeInputFrame<'a>,
+    pub(super) layout: &'a NativeExecutionLayout<'a>,
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
-    workspace: MappedRange<'a>,
+    pub(super) workspace: MappedRange<'a>,
     preparation: &'a Preparation<'a>,
     /// Actual coherent CPU aliases, bound once with the retained Live ports.
     pub(crate) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
@@ -471,7 +471,7 @@ impl<'a> NativeExecutionFrame<'a> {
         let version = unsafe { self.version_record(bank).read() }.checkpoint().ok()?;
         (version.position != 0).then_some(version)
     }
-    unsafe fn cpu(&self, span: Span) -> &'a mut [u8] {
+    pub(super) unsafe fn cpu(&self, span: Span) -> &'a mut [u8] {
         core::slice::from_raw_parts_mut(
             self.cpu
                 .as_ptr()
@@ -479,25 +479,6 @@ impl<'a> NativeExecutionFrame<'a> {
                 .add((span.offset - self.layout.window_host.offset) as usize)
                 .cast_mut(),
             span.bytes as usize,
-        )
-    }
-    /// Original per-row positions for a batch of retained Request banks.
-    /// # Safety
-    /// Prior window consumers drained; retain these actual Objects/mappings
-    /// through body, Commit, MTP and cancellation. No state is initialized here.
-    pub(crate) unsafe fn window_rows(
-        &self,
-        tokens: &[u32],
-        positions: &[u32],
-        self_commit: bool,
-    ) -> Result<NativeWindowFrame<'a>> {
-        NativeWindowFrame::initialize_rows(
-            &self.layout.window,
-            self.inputs.stage(tokens, self.layout.window.capacity, positions.iter().copied())?,
-            self_commit,
-            self.cpu(self.layout.window_host),
-            self.host.sub(self.layout.window_host.offset, self.layout.window_host.bytes),
-            self.workspace.sub(self.layout.window_device.offset, self.layout.window_device.bytes),
         )
     }
     /// # Safety

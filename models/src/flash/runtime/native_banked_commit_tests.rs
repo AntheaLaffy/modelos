@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual retained bank/frame mappings and original ABIs, without device math.
 use super::*;
-use crate::flash::runtime::{NativeCommitInputs, Stage};
+use crate::flash::runtime::{NativeCommitInputs, NativeWindowFrame, Stage};
 use crate::flash::{
     arch, native_commit as c, native_ple as ple, native_qsa as qsa,
     vocabulary::{self as v, BankGroup, BankGroups},
@@ -65,22 +65,17 @@ pub(super) fn exercise(
     native: &NativeExecutionFrame<'_>,
 ) {
     let groups = [
-        BankGroup {
-            bank: &banks[1],
-            first: 0,
-            rows: 2,
-        },
-        BankGroup {
-            bank: &banks[0],
-            first: 2,
-            rows: 1,
-        },
+        BankGroup { bank: &banks[1], first: 0, rows: 2 },
+        BankGroup { bank: &banks[0], first: 2, rows: 1 },
     ];
     let groups = BankGroups::new(&groups, 3);
     assert_eq!((groups.groups().len(), groups.rows()), (2, 3));
     let layout = native.layout;
     let window = unsafe {
-        native.window_rows(&[17, 19, 23], &[30, 31, 7], false)
+        NativeWindowFrame::initialize_rows(&layout.window,
+            native.inputs.stage(&[17, 19, 23], layout.window.capacity, [30, 31, 7].iter().copied()).unwrap(), false,
+            native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+            native.workspace.sub(layout.window_device.offset, layout.window_device.bytes))
     }
     .unwrap();
     let version0 = native.version(0);
@@ -450,7 +445,10 @@ pub(super) fn exercise(
             );
         }
         for part in 0..4 {
-            let window = unsafe { native.window_rows(&[17, 19, 23], &[30, 31, 7], false) }.unwrap();
+            let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
+                native.inputs.stage(&[17, 19, 23], layout.window.capacity, [30, 31, 7].iter().copied()).unwrap(), false,
+                native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
             unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
             let mut stage = vec![0; 1 << 20];
             let mut push = vec![0; 1024];
@@ -488,7 +486,10 @@ pub(super) fn exercise(
             for variant in &variants {
                 let rows = variant.iter().map(|g| g.rows).sum::<u32>();
                 let banks = BankGroups::new(variant, rows);
-                let next = unsafe { native.window_rows(&[29, 31, 37][..rows as usize], &[50, 51, 11][..rows as usize], false) }.unwrap();
+                let next = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
+                    native.inputs.stage(&[29, 31, 37][..rows as usize], layout.window.capacity, [50, 51, 11][..rows as usize].iter().copied()).unwrap(), false,
+                    native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                    native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
                 unsafe { next.prepare_banked_commit(banks, &variant.iter().map(|g| g.rows).collect::<Vec<_>>()) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
                 slot.begin_recording();
@@ -540,7 +541,10 @@ pub(super) fn exercise(
                   let selected = if banked { groups } else { v::BankGroups::new(&single, 3) };
                   let mut original = None;
                   for known_seed in [None, Some(41)] {
-                    let next = unsafe { native.window_rows(&[17, 19, 23], &[30, 31, 32], false) }.unwrap();
+                    let next = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
+                        native.inputs.stage(&[17, 19, 23], layout.window.capacity, [30, 31, 32].iter().copied()).unwrap(), false,
+                        native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                        native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
                     let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
                     seeds[0] = Some((full(&seed).sub(0,4), known_seed));
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };

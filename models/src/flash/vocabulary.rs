@@ -377,11 +377,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
         }
         let mut sink = |call: Call<'_>| {
-            let state = call.state;
-            let parameters = call.parameters;
-            let row = call.row;
-            let patches = call.patches;
-            call.record(&mut *sequence)?;
+            let Call { entry, parameters, grid, block, shared, cluster, state, row, patches } = call;
+            entry.launch(&mut *sequence, parameters, grid, block, shared, cluster)?;
             let mut bind_state = |bank: &BankBinding<'_>, first: u32, offsets: &[usize]| {
                 let schema = self.model.slot_schema(bank.selected());
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
@@ -516,7 +513,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     sequence.wait_external(cpu.x)?;
                 }
                 self.model.native_combine_calls(self.registry, &p, &mut |call| {
-                    call.record(&mut *sequence)
+                    call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
                 })
             }
             "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
@@ -1234,7 +1231,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 if !p.device_plan { sequence.wait_external(cpu.tables)?; }
                 p.groups.native_grouped_calls(self.registry, &p.work, &mut |call| {
-                    call.record(&mut *sequence)
+                    call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
                 })
             }
             "shared" => {
@@ -1256,7 +1253,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 self.model
                     .shared_calls(self.registry, &p, self.operands, &mut |call| {
-                        call.record(&mut *sequence)
+                        call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
                     })
             }
             "combine" => {
@@ -1292,7 +1289,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 self.model
                     .combine_calls(self.registry, &p, self.operands, &mut |call| {
-                        call.record(&mut *sequence)
+                        call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
                     })
             }
             "hc_write" => {

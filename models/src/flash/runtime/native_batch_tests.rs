@@ -34,32 +34,10 @@ pub(in crate::flash::runtime) fn exercise<'a>(
 ) {
     let host_va = host.address();
     let works = [
-        Work {
-            handle: modelos_core::Handle {
-                slot: 0,
-            },
-            request: 1,
-            position: 0,
-            token: 11,
-            count: 2,
-        },
-        Work {
-            handle: modelos_core::Handle {
-                slot: 1,
-            },
-            request: 2,
-            position: 0,
-            token: 21,
-            count: 1,
-        },
+        Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 0, token: 11, count: 2 },
+        Work { handle: modelos_core::Handle { slot: 1 }, request: 2, position: 0, token: 21, count: 1 },
     ];
-    let mixed = [
-        works[0],
-        Work {
-            position: 1,
-            ..works[1]
-        },
-    ];
+    let mixed = [works[0], Work { position: 1, ..works[1] }];
     let publication_batches: [[Work; 1]; 4] = core::array::from_fn(|mode| [Work {
         request: 10 + mode as u32, position: u32::from(mode >= 2), count: 2, ..works[0]
     }]);
@@ -89,14 +67,15 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
     assert_eq!(&solo.positions[..2], &plan.positions[..2]);
     assert_eq!(&solo.previous[..2], &plan.previous[..2]);
-    assert!(slot
-        .requests
-        .iter()
-        .flatten()
-        .all(|r| r.bank.is_none() && slot.request_version(r).position == 0));
+    assert!(slot.requests.iter().flatten().all(|r|
+        r.bank.is_none() && slot.request_version(r).position == 0));
     let frame = slot.native_execution;
+    let execution = frame.layout;
     let window =
-        unsafe { frame.window_rows(&plan.tokens[..3], &plan.positions[..3], false) }
+        unsafe { NativeWindowFrame::initialize_rows(&execution.window,
+            frame.inputs.stage(&plan.tokens[..3], execution.window.capacity, plan.positions[..3].iter().copied()).unwrap(), false,
+            frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
             .unwrap();
     for bank in 0..2 {
         let record = unsafe { frame.version_record(bank) };
@@ -290,7 +269,10 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let frame = slot.native_execution;
     let unchanged = frame.version(0).unwrap();
     let window =
-        unsafe { frame.window_rows(&plan.tokens[..1], &plan.positions[..1], false) }
+        unsafe { NativeWindowFrame::initialize_rows(&execution.window,
+            frame.inputs.stage(&plan.tokens[..1], execution.window.capacity, plan.positions[..1].iter().copied()).unwrap(), false,
+            frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
             .unwrap();
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
@@ -385,7 +367,10 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             request.drafts[0] = 201;
         }
         let tokens = if mode >= 2 { [17, 201] } else { [11, 12] };
-        let window = unsafe { frame.window_rows(&tokens, &[position, position + 1], false) }.unwrap();
+        let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
+            frame.inputs.stage(&tokens, execution.window.capacity, [position, position + 1].iter().copied()).unwrap(), false,
+            frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
         let planned = slot.native_row_plan(batch, true, 2, 0).unwrap().unwrap();
         let mut r = round(maps, planned, window);
@@ -444,7 +429,10 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // reusing the slot then leaves the new prompt and bank untouched.
     slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
     let plan = slot.native_row_plan(&works[..1], true, 2, 0).unwrap().unwrap();
-    let window = unsafe { frame.window_rows(&plan.tokens[..2], &plan.positions[..2], false) }.unwrap();
+    let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
+        frame.inputs.stage(&plan.tokens[..2], execution.window.capacity, plan.positions[..2].iter().copied()).unwrap(), false,
+        frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+        frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
     sample(&window, cpu, host_va, &[101, 102]);
     let mut r = round(maps, plan, window);
     r.native_tail = Some(super::window::NativeTail {
