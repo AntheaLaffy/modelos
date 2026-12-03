@@ -15,6 +15,6 @@ The workflow retains the lab's avoided intervals and its existing concurrency.
 
 Installed scripts, crontabs, locks, receipts and logs live under
 `/workspaces/.agent-state/actions-runner/device-schedule`. The installer starts
-cron immediately and hooks the runner's `run.sh` so restarting the runner also
+cron in a detached session and hooks the runner's `run.sh` so restarting the runner also
 starts the same cron daemon; its lock prevents duplicate daemons. The token is
 read from the Workspace's existing credential mount on each invocation.

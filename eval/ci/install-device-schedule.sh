@@ -23,8 +23,8 @@ python3 - <<'PYTHON'
 from pathlib import Path
 runner = Path('/workspaces/.agent-state/actions-runner/run.sh')
 text = runner.read_text()
-start = 'nohup /workspaces/.agent-state/actions-runner/device-schedule/start.sh </dev/null >>/workspaces/.agent-state/actions-runner/device-schedule/start.log 2>&1 &\n'
+start = 'nohup setsid /workspaces/.agent-state/actions-runner/device-schedule/start.sh </dev/null >>/workspaces/.agent-state/actions-runner/device-schedule/start.log 2>&1 &\n'
 if start not in text:
     runner.write_text(text.replace('#!/bin/bash\n', '#!/bin/bash\n' + start, 1))
 PYTHON
-nohup "$state/start.sh" </dev/null >>"$state/start.log" 2>&1 &
+nohup setsid "$state/start.sh" </dev/null >>"$state/start.log" 2>&1 &
