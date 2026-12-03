@@ -12,17 +12,20 @@ jobs:
   unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/cargo
+      CARGO_BUILD_JOBS: 4
     steps:
       - uses: actions/checkout@v4
       - name: Host-only dependencies
         run: sudo apt-get update && sudo apt-get install -y g++ pkg-config libcurl4-openssl-dev libjson-c-dev
-      - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
+      - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy --component rust-src
       - run: ./modelos test unit --output "${{ runner.temp }}/unit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: unit-results
-          path: ${{ runner.temp }}/unit/result.json
+          path: ${{ runner.temp }}/unit/unit.json
   # CPU boot is a local post-push acceptance check until the same canonical image
   # can be built from public/pinned inputs and the frozen affinity/KVM contract
   # is supported. See docs/environment.md for exact capture/toolchain/runner

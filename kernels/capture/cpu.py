@@ -20,9 +20,7 @@ source = paths['offload_source']
 ggml = paths['llama_source']/'ggml'
 musl = paths['math_source']
 out = state/'cpu-production'
-out.mkdir(parents=True,exist_ok=True)
-(state/'tmp').mkdir(exist_ok=True)
-env = dict(os.environ, TMPDIR=str(state/'tmp'))
+env = dict(os.environ)
 flags = ['-O3', '-DNDEBUG', '-mavx2', '-mfma', '-mf16c', '-mbmi2',
          '-mno-red-zone', '-mcmodel=kernel', '-fno-pic', '-fno-pie',
          '-ffunction-sections', '-fdata-sections', '-fno-stack-protector',
@@ -109,6 +107,9 @@ if args.abi_only:
     emit_abi(args.abi_only)
     sys.exit(0)
 
+out.mkdir(parents=True, exist_ok=True)
+(state/'tmp').mkdir(exist_ok=True)
+env['TMPDIR'] = str(state/'tmp')
 with (state/'cpu-build.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     compile(source/'src/kernels/cpu/nvfp4_avx2.cpp', 'strata-nvfp4', True)

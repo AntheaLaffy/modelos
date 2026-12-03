@@ -1,7 +1,6 @@
 """Run the test suites: the Rust unit tests, the Python checks, and the VM jobs."""
 
 import argparse
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -18,9 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def unit(args):
     """Every crate's library tests, then every `test_*.py` beside the code."""
-    base = paths["results"]
-    base.mkdir(exist_ok=True)
-    output = args.output or Path(tempfile.mkdtemp(prefix="unit-", dir=base))
+    output = args.output
+    if output is None:
+        paths["results"].mkdir(parents=True, exist_ok=True)
+        output = Path(tempfile.mkdtemp(prefix="unit-", dir=paths["results"]))
     output.mkdir(parents=True, exist_ok=True)
     crates, modules = unit_inputs(ROOT)
     result = record(
@@ -29,13 +29,11 @@ def unit(args):
         configuration={"manifests": [crate["path"] for crate in crates],
                        "python_tests": modules},
     )
-    env = dict(os.environ, CARGO_TARGET_DIR=str(paths["build"] / "cargo"))
     for crate in crates:
         features = ["--features", ",".join(crate["features"])] if crate["features"] else []
         subprocess.run(
-            ["cargo", "test", "--offline", "--manifest-path",
+            ["cargo", "test", "--manifest-path",
              str(ROOT / crate["path"] / "Cargo.toml"), *features],
-            env=env,
             check=True,
         )
     # One file, discovered by the same rule as the crates: a Python check sits

@@ -50,7 +50,7 @@ fn default_policy(os: &std::path::Path) {
     let target = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("policy-default");
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
-        .args(["build", "--offline", "--release", "--target", "x86_64-unknown-linux-gnu"])
+        .args(["build", "--release", "--target", "x86_64-unknown-linux-gnu"])
         .args(["-Zbuild-std=core,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem"])
         .arg("--manifest-path")
         .arg(os.join("policy-default/Cargo.toml"))
