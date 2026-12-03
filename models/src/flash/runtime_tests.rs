@@ -152,6 +152,7 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
     use std::io::{Read, Seek, SeekFrom};
     let path = path.as_ref();
     let mut file = std::fs::File::open(path).ok()?;
+    let lease = paths::image_lease();
     let capacity = file.metadata().ok()?.len();
     let mut header = [0u8; 512];
     file.read_exact(&mut header).ok()?;
@@ -163,6 +164,7 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
     let mut input = std::vec![0; usize::try_from(bytes).ok()?];
     file.seek(SeekFrom::Start(directory)).ok()?;
     file.read_exact(&mut input).ok()?;
+    drop(lease);
     architecture::declare(&mut input, path);
     catalogue::attach(&mut input);
     Some(input)
@@ -170,15 +172,6 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
 
 #[path = "../../../tests/support/flash_arch.rs"]
 mod architecture;
-
-/// The G2 probe build, when this host has it: the one Image family with
-/// `prefill` templates (505 and 512 rows) and no window wider than 8.
-
-/// Several Requests run one slot round: each gets a state slot of its own,
-/// its own row of the window, and - for a Request that has not run yet - a
-/// reset of that slot. This is design piece B's "several requests share one
-/// Program": the slot port and the window-slots template are the Image's,
-/// and the assignment is `FlashSlot::slot_rows`.
 
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;

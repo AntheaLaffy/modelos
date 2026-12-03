@@ -35,16 +35,15 @@ jobs:
           git -C /workspaces/repository worktree add --detach "$WORKTREE" "$GITHUB_SHA"
           git -C /workspaces/repository worktree lock "$WORKTREE"
       - name: Refresh retained model declarations
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: flock --shared /workspaces/core/mtp-build.lock flock --shared /workspaces/core/mtp-build/.build.lock
         run: |
           set -eu
           mkdir -p "$UNIT_OUTPUT"
           cd "$WORKTREE"
-          for model in 0.6b 8b; do
-            image=/local-nvme/assets/qwen3-$model-native-image-recipe-r3
-            for record in graph recipe; do
-              cargo run --release --manifest-path tools/arch/Cargo.toml -- "dense-$record" "$image/image.bin" "$UNIT_OUTPUT/$model-$record.bin"
-            done
-          done
+          cargo run --release --manifest-path tools/arch/Cargo.toml -- records \
+            /local-nvme/assets/qwen3-0.6b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/0.6b" \
+            /local-nvme/assets/qwen3-8b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/8b"
           python3 - <<'PYTHON'
           import json, os
           from pathlib import Path
@@ -54,7 +53,7 @@ jobs:
           out = Path(os.environ['UNIT_OUTPUT'])
           for model in ('0.6b', '8b'):
               image = paths['local_nvme'] / f'assets/qwen3-{model}-native-image-recipe-r3'
-              records = {('modelos.arch' if name == 'graph' else 'modelos.recipe'): (out / f'{model}-{name}.bin').read_bytes() for name in ('graph', 'recipe')}
+              records = {'modelos.'+name: (out / model / (name+'.bin')).read_bytes() for name in ('arch', 'recipe')}
               with build_locks(paths['build']):
                   existing = {row['name']: row.get('inline_bytes') for row in json.loads((image / 'image.json').read_text())['layout']['tensors']}
               if any(existing.get(name) != data.hex() for name, data in records.items()):
@@ -77,12 +76,7 @@ jobs:
           ulimit -c 0
           mkdir -p "$UNIT_OUTPUT"
           cd "$WORKTREE"
-          python3 - <<'PYTHON' 2>&1 | tee "$UNIT_OUTPUT/unit.log"
-          import os, subprocess
-          from tools.paths import build_locks, paths
-          with build_locks(paths['build']):
-              raise SystemExit(subprocess.call(['./modelos', 'test', 'unit', '--output', os.environ['UNIT_OUTPUT']]))
-          PYTHON
+          ./modelos test unit --output "$UNIT_OUTPUT" 2>&1 | tee "$UNIT_OUTPUT/unit.log"
       - name: Remove the unit checkout
         if: always()
         run: |

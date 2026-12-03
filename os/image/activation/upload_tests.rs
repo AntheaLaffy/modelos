@@ -24,6 +24,7 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
         io::{Seek, SeekFrom},
     };
     let mut file = File::open(paths::present(paths::native_image("8b"))).unwrap();
+    let lease = paths::image_lease();
     let mut page = [0; 4096];
     file.read_exact(&mut page).unwrap();
     let header =
@@ -32,6 +33,7 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     file.seek(SeekFrom::Start(header.directory().offset))
         .unwrap();
     file.read_exact(&mut bytes).unwrap();
+    drop(lease);
     let directory = header.bind(&bytes).unwrap();
     let targets = [
         super::super::large(header.weights().bytes).unwrap(),

@@ -5,13 +5,15 @@ The archive stage is explicit: it never publishes a boot-qualified receipt.
 No model tensors, dimensions or Programs are compiled into this runtime.
 """
 import argparse
-from contextlib import ExitStack
+import fcntl
 import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
+import time
 import tomllib
 from tools.paths import build_locks, paths
 from eval.result import source_identity
@@ -32,7 +34,7 @@ def commands(build, cargo_features=()):
 def untracked_diff(root):
     """Retain untracked WIP as evidence, without creating a source copy.
 
-    The caller holds both build leases exclusively. Git supplies the same
+    The caller owns the canonical writer transaction. Git supplies the same
     non-ignored file set reported by status; binary patches preserve bytes too.
     This records inputs, and never admits, rejects or classifies source files.
     """
@@ -55,12 +57,8 @@ def publish(path, data):
     candidate.replace(path)
 
 
-def native_images(inputs, refresh):
+def native_images(inputs):
     from kernels.capture.image.model_disk import catalog_inputs,tokenizer_input,text_inputs
-    if refresh:
-        from tools.arch.publish import with_records
-        with_records((model["directory"], model["directory"])
-                     for model in inputs.get("native_models") or [inputs["native_model"]])
     rows=catalog_inputs(inputs,default_catalog=inputs.get("catalog"))
     tokenizer=tokenizer_input(rows[0])
     return rows,tokenizer,text_inputs(rows,tokenizer)
@@ -179,41 +177,29 @@ def main():
                     receipt=str(receipt),scope="system"),indent=2))
                 raise SystemExit(0)
     build.mkdir(parents=True,exist_ok=True)
-    # The public builder owns both locks. Callers do not hold another EX lease
-    # around this process; readers retain both SH leases while using artifacts.
-    with build_locks(build, exclusive=not a.dry_run) as held:
+    with build_locks(build):
         spec=json.loads(a.inputs.read_text())
-        rows,tokenizer,text=native_images(spec, refresh=not a.dry_run)
-        graphs=graph_images(spec,rows,refresh=not a.dry_run)
         if a.dry_run:
+            rows,tokenizer,text=native_images(spec)
+            graphs=graph_images(spec,rows,refresh=False)
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
                 output=str(build),command=commands(build,cargo_features),cargo_features=cargo_features,debug_info=a.debug_info,
                 production_math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")],
                 production_math_output=str(build/"offload/cpu-production/production.o"),
                 models=[r["disk"] for r in rows],graphs=graphs),indent=2))
             return
-        # The canonical Kbuild is permanent for this source tree. Never put
-        # the retired C envelope back after a build or an archive-only check.
+    print(f"{time.time():.6f} build phase: waiting for writer lease", flush=True)
+    with (build/".writer.lock").open("a") as writer:
+        fcntl.flock(writer,fcntl.LOCK_EX)
+        from tools.arch.publish import records, publish as publish_image
+        record_env=dict(os.environ,CARGO_TARGET_DIR=str(build/'cargo'),CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=shlex.join(
+            ['flock','--shared',str(build)+'.lock','flock','--shared',str(build/'.build.lock')]))
+        print(f"{time.time():.6f} build phase: native Image records", flush=True)
+        produced=list(records(((model["directory"],model["directory"])
+            for model in spec.get("native_models") or [spec["native_model"]]), env=record_env))
         linux=paths["sources"]/"linux"
-        makefile=linux/"init/modelos_role/Makefile"
-        kbuild=(ROOT/"os/boot/Kbuild").read_bytes()
-        if makefile.read_bytes()!=kbuild:
-            makefile.write_bytes(kbuild)
-        old_receipt=build/"build-done.json"
-        if old_receipt.exists():
-            prior=json.loads(old_receipt.read_text())
-            history=paths["state"]/"evidence/build-receipts"
-            history.mkdir(parents=True,exist_ok=True)
-            saved=history/(str(prior.get("repo","unknown"))+".json")
-            if not saved.exists():saved.write_bytes(old_receipt.read_bytes())
-            old_receipt.unlink()
         receipt=build/"runtime-build.json"
         identity=source_identity(ROOT)
-        # What reuse is decided on: the source and input state as it stood
-        # before this build touched anything. A build that changes its own
-        # inputs (a generated file it then tracks) is not reusable, so the
-        # state is compared again after the image is written.
-        initial=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
         # The kernel's `make LLVM=1` resolves `clang`, `ld.lld` and the
         # `llvm-*` tools by bare name; the toolchain ships them unversioned
         # only under its llvm-19 bin directory, so that directory is on PATH
@@ -233,10 +219,7 @@ def main():
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
             debug_info=a.debug_info,cargo_features=cargo_features,rustflags=env['RUSTFLAGS'],
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
-            # Both EX leases are held: retain the exact tracked WIP that the
-            # compiler consumes, not just a list of dirty filenames.
-            # A peer may publish a commit without changing the frozen files.
-            # Anchor this patch to the recorded identity, never a later HEAD.
+            # Retain tracked/untracked inputs against the recorded commit.
             source_diff_base=identity["commit"],
             source_diff=subprocess.check_output(["git","diff","--no-ext-diff","--binary",identity["commit"],"--"],cwd=ROOT,text=True),
             source_untracked_diff=untracked_diff(ROOT),
@@ -245,22 +228,14 @@ def main():
         # These are retired Cargo outputs, never jobs, recordings or results.
         shutil.rmtree(build/"role-runtime/target",ignore_errors=True)
         shutil.rmtree(build/"core-target",ignore_errors=True)
+        print(f"{time.time():.6f} build phase: role archive", flush=True)
         subprocess.run(commands(build,cargo_features),cwd=ROOT,env=env,check=True)
         archive=build/"cargo"/TARGET/"release/libmodelos_role_runtime.a"
         out=build/"init/modelos_role/role-runtime.o";out.parent.mkdir(parents=True,exist_ok=True)
         tc=paths["toolchain"]/"usr"
         linker=tc/"lib/llvm-19/bin/ld.lld"
-        # The text component is the one part built over `std`: it carries the
-        # tokenizer and the SSE encoders, and the role links it as the same
-        # staticlib the host loads over `dlopen`. It is a second cargo build
-        # because it is genuinely a different crate with a different profile.
-        # Its own flags: the role's `-Ccode-model=kernel -Cpanic=abort` with no
-        # unwinder is for a freestanding image, and this crate sets its own
-        # `panic = "abort"` profile for the host target. No jump tables, because
-        # objtool cannot follow a switch's table into a Rust frame.
-        # `-Zbuild-std` because the flag has to reach `core` itself: a
-        # precompiled std still carries its own jump tables, which is exactly
-        # the switch objtool cannot follow.
+        # The std text archive uses its own flags; build std too so core's
+        # jump tables cannot reintroduce an objtool-incompatible switch.
         # This guest supplies no Linux getrandom syscall. Use upstream's
         # CPUID-checked RDRAND backend, also shared by std's libc entropy call.
         text_flags='-Cjump-tables=no --cfg getrandom_backend="rdrand"'
@@ -270,90 +245,100 @@ def main():
             "--lib","--crate-type","staticlib"]
         record['text']=dict(command=text_command,rustflags=text_flags,
             entropy_backend="upstream getrandom0.3.4 RDRAND; no Linux syscall")
+        print(f"{time.time():.6f} build phase: text archive", flush=True)
         subprocess.run(text_command,cwd=ROOT,env=dict(env,RUSTFLAGS=text_flags),check=True)
         text_archive=build/"cargo"/HOST/"release"/"libmodelos_production_text.a"
-        # The CPU lane's Rust adapter calls the unchanged vendor kernels.
-        # This is their sole producer/output; it runs under these same two EX
-        # leases and the producer's own CPU-object lease, never in a cache.
-        math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")]
-        subprocess.run(math_command,cwd=ROOT,env=env,check=True)
-        math_object=build/"offload/cpu-production/production.o"
-        record["production_math"]=dict(command=math_command,object=metadata(math_object),
-            undefined=subprocess.check_output(["nm","-u",str(math_object)],text=True).splitlines(),
-            sources=[metadata(p)for p in [
-                paths["offload_source"]/"src/kernels/cpu/nvfp4_avx2.cpp",
-                paths["offload_source"]/"src/kernels/cpu/iq_avx2.cpp",
-                paths["offload_source"]/"src/kernels/cpu/q2_avx2.cpp",
-                paths["llama_source"]/"ggml/src/ggml-cpu/arch/x86/quants.c"]])
-        # One archive: the NIC stack is a module of the core crate, so there is
-        # no second object and no second copy of `core` to reconcile. The whole
-        # archive is kept because the role's roots are referenced from
-        # `head.o`, not from inside it.
-        #
-        # The text crate is `std`, so it carries its own copy of `core` and of
-        # the compiler builtins - 221 symbols the core archive also defines.
-        # One object holds both archives, which is what keeps `obj-y` at one
-        # object and lets the first definition of a builtin win, the same one
-        # the role already used. The merge is also required: separate objects
-        # are refused by the `vmlinux.o` stage over the second copy of
-        # `__rust_probestack`, before the final link that would allow it.
-        #
-        # A script, because `ld.lld -r` without one drops `SHF_TLS` from the
-        # sections it merges while keeping the `STT_TLS` symbols, and the
-        # final link then refuses the object.
-        script = build/"init/modelos_role/tls.lds"
-        script.write_text(
-            "SECTIONS {\n"
-            " .tdata : { *(.tdata .tdata.*) }\n"
-            " .tbss : { *(.tbss .tbss.*) *(.tls_common) }\n"
-            "}\n")
-        # The text archive is pulled, not kept whole: its `mos_text_*` are the
-        # only members the runtime references, and keeping all of it drags in
-        # compiler-builtin bodies (`fma`) that objtool cannot decode and
-        # nothing calls. `-u` names the roots, because the reference from the
-        # runtime object is resolved in this same merge.
-        subprocess.run([str(linker),"-r","--script",str(script),
-            "--whole-archive",str(archive),"--no-whole-archive",
-            "-u","mos_text_init","-u","mos_text_http_event","-u","mos_text_http_prepare",
-            "-u","mos_text_http_adopt","-u","mos_text_http_reserve","-u","mos_text_http_available","-u","mos_text_http_drop",
-            str(text_archive),str(math_object),"--allow-multiple-definition","-o",str(out)],check=True)
-        record.update(pass_=True,archive=metadata(archive),object=metadata(out),
-            models=[r["disk"] for r in rows],graphs=graphs,
-            boundary="Rust archive only; no linked kernel, boot, device or serving qualification")
-        publish(receipt,record)
-        if a.runtime_only:
-            print(json.dumps(record,indent=2));return
+        print(f"{time.time():.6f} build phase: waiting for artifact leases", flush=True)
+        with build_locks(build,exclusive=True):
+            print(f"{time.time():.6f} build phase: native Image publication", flush=True)
+            for source,output,values in produced:publish_image(source,output,values)
+            rows,tokenizer,text=native_images(spec)
+            print(f"{time.time():.6f} build phase: graph Image directory", flush=True)
+            graphs=graph_images(spec,rows,refresh=True)
+            # The canonical Kbuild is permanent for this source tree. Never put
+            # the retired C envelope back after a build or an archive-only check.
+            makefile=linux/"init/modelos_role/Makefile"
+            kbuild=(ROOT/"os/boot/Kbuild").read_bytes()
+            if makefile.read_bytes()!=kbuild:
+                makefile.write_bytes(kbuild)
+            old_receipt=build/"build-done.json"
+            if old_receipt.exists():
+                prior=json.loads(old_receipt.read_text())
+                history=paths["state"]/"evidence/build-receipts"
+                history.mkdir(parents=True,exist_ok=True)
+                saved=history/(str(prior.get("repo","unknown"))+".json")
+                if not saved.exists():saved.write_bytes(old_receipt.read_bytes())
+                old_receipt.unlink()
+            initial=state(ROOT,a.inputs,linux_source=linux)
+            # The CPU lane's Rust adapter calls the unchanged vendor kernels.
+            # This is their sole producer/output; it runs under these same two EX
+            # leases and the producer's own CPU-object lease, never in a cache.
+            math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")]
+            print(f"{time.time():.6f} build phase: CPU math", flush=True)
+            subprocess.run(math_command,cwd=ROOT,env=env,check=True)
+            math_object=build/"offload/cpu-production/production.o"
+            record["production_math"]=dict(command=math_command,object=metadata(math_object),
+                undefined=subprocess.check_output(["nm","-u",str(math_object)],text=True).splitlines(),
+                sources=[metadata(p)for p in [
+                    paths["offload_source"]/"src/kernels/cpu/nvfp4_avx2.cpp",
+                    paths["offload_source"]/"src/kernels/cpu/iq_avx2.cpp",
+                    paths["offload_source"]/"src/kernels/cpu/q2_avx2.cpp",
+                    paths["llama_source"]/"ggml/src/ggml-cpu/arch/x86/quants.c"]])
+            # Merge the runtime and std text archives before Kbuild, keeping the
+            # runtime's first definition of shared builtins. Preserve SHF_TLS
+            # with the linker script so the final kernel link accepts TLS symbols.
+            script = build/"init/modelos_role/tls.lds"
+            script.write_text(
+                "SECTIONS {\n"
+                " .tdata : { *(.tdata .tdata.*) }\n"
+                " .tbss : { *(.tbss .tbss.*) *(.tls_common) }\n"
+                "}\n")
+            print(f"{time.time():.6f} build phase: runtime link", flush=True)
+            # The text archive is pulled, not kept whole: its `mos_text_*` are the
+            # only members the runtime references, and keeping all of it drags in
+            # compiler-builtin bodies (`fma`) that objtool cannot decode and
+            # nothing calls. `-u` names the roots, because the reference from the
+            # runtime object is resolved in this same merge.
+            subprocess.run([str(linker),"-r","--script",str(script),
+                "--whole-archive",str(archive),"--no-whole-archive",
+                "-u","mos_text_init","-u","mos_text_http_event","-u","mos_text_http_prepare",
+                "-u","mos_text_http_adopt","-u","mos_text_http_reserve","-u","mos_text_http_available","-u","mos_text_http_drop",
+                str(text_archive),str(math_object),"--allow-multiple-definition","-o",str(out)],check=True)
+            record.update(pass_=True,archive=metadata(archive),object=metadata(out),
+                models=[r["disk"] for r in rows],graphs=graphs,
+                boundary="Rust archive only; no linked kernel, boot, device or serving qualification")
+            publish(receipt,record)
+            if a.runtime_only:
+                print(json.dumps(record,indent=2));return
 
-        # The client every job runs, installed from the tree rather than
-        # compiled beside the kernel: `eval/loadgen/client.py` is the only
-        # implementation (9711ddba), and a job names `<job>/loadgen CONFIG`
-        # for ModelOS and for every baseline alike. Nothing used to write this
-        # path, so `eval/job.py` fell back to the ELF files a job had cached
-        # from 2026-11-14, whose C source was already deleted.
-        client=build/"client"
-        client.mkdir(parents=True,exist_ok=True)
-        loadgen=client/"loadgen"
-        shutil.copyfile(ROOT/"eval/loadgen/client.py",loadgen)
-        loadgen.chmod(0o755)
-        # A path, not a nested record: `eval/job.py:1139` copies whatever
-        # this names, and it falls back to the same path when absent.
-        record["loadgen"]=str(loadgen)
-        publish(receipt,record)
-        shutil.copyfile(ROOT/"kernel/modelos.config",build/".config")
-        subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","olddefconfig"],env=env,check=True)
-        subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","-j4","bzImage"],env=env,check=True)
-        product=image(build,spec,rows,tokenizer,graphs)
-        after=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
-        final=dict(pass_=True,repo=identity["commit"],source_identity=identity,
-            kernel=str(build/"arch/x86/boot/bzImage"),runtime=record,
-            loadgen=record["loadgen"],native_text_catalog=text,
-            image_inputs=str(a.inputs.resolve()),
-            reuse_state=initial if after==initial else None,
-            reuse_outputs=[metadata(build/"arch/x86/boot/bzImage"),
-                metadata(product["disk"])],
-            **product)
-        publish(build/"build-done.json",final)
-        print(json.dumps(final,indent=2))
+            # Install the shared loadgen implementation instead of a cached ELF.
+            client=build/"client"
+            client.mkdir(parents=True,exist_ok=True)
+            loadgen=client/"loadgen"
+            shutil.copyfile(ROOT/"eval/loadgen/client.py",loadgen)
+            loadgen.chmod(0o755)
+            # A path, not a nested record: `eval/job.py:1139` copies whatever
+            # this names, and it falls back to the same path when absent.
+            record["loadgen"]=str(loadgen)
+            publish(receipt,record)
+            shutil.copyfile(ROOT/"kernel/modelos.config",build/".config")
+            print(f"{time.time():.6f} build phase: kernel link", flush=True)
+            subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","olddefconfig"],env=env,check=True)
+            subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","-j4","bzImage"],env=env,check=True)
+            print(f"{time.time():.6f} build phase: boot Image", flush=True)
+            product=image(build,spec,rows,tokenizer,graphs)
+            after=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
+            final=dict(pass_=True,repo=identity["commit"],source_identity=identity,
+                kernel=str(build/"arch/x86/boot/bzImage"),runtime=record,
+                loadgen=record["loadgen"],native_text_catalog=text,
+                image_inputs=str(a.inputs.resolve()),
+                reuse_state=initial if after==initial else None,
+                reuse_outputs=[metadata(build/"arch/x86/boot/bzImage"),
+                    metadata(product["disk"])],
+                **product)
+            publish(build/"build-done.json",final)
+            print(f"{time.time():.6f} build phase: published", flush=True)
+            print(json.dumps(final,indent=2))
 
 
 if __name__=="__main__":main()

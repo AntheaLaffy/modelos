@@ -13,6 +13,11 @@ use modelos_core::{
     image::NativeHeader,
     memory::{self, Kind, Location, ObjectMemory, Range, Tier},
 };
+#[cfg(test)]
+mod paths {
+    extern crate std;
+    include!("paths.rs");
+}
 #[derive(Default)]
 struct Mmu {
     words: BTreeMap<u64, u64>,
@@ -155,6 +160,8 @@ pub fn preparation(storage: modelos_core::model::program::SlotStorage<'_>) -> mo
 }
 pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
     let mut f = File::open(path).unwrap();
+    #[cfg(test)]
+    let _lease = paths::image_lease();
     let size = f.metadata().unwrap().len();
     let mut h = [0; 4096];
     f.read_exact(&mut h).unwrap();

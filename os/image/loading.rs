@@ -309,6 +309,7 @@ mod tests {
         extern crate std;
         use std::io::{Read, Seek, SeekFrom};
         let mut file = std::fs::File::open(paths::present(paths::flash_parts())).unwrap();
+        let lease = paths::image_lease();
         let capacity = file.metadata().unwrap().len();
         let mut header = [0u8; 512];
         file.read_exact(&mut header).unwrap();
@@ -317,6 +318,7 @@ mod tests {
         let mut input = alloc::vec![0u8; bytes as usize];
         file.seek(SeekFrom::Start(at)).unwrap();
         file.read_exact(&mut input).unwrap();
+        drop(lease);
         let directory = Directory::parse(&input).unwrap();
         let segment = |device, bytes, sector| BootSegment {
             kind: 0,

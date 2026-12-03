@@ -144,15 +144,17 @@ def plan(history):
                  "activation-27b-vllm-sleep1-long-sample20", "activation-27b-vllm-sleep2-long-sample20",
                  "agentx-flash-strata-sessions20"):
         add("RQ2", name, 60, window=None, vendor=True)
-    # Budget on/off is already RQ1's twins. Keep each input set together;
-    # consecutive default arms reuse the same build, with independent guests.
+    # Keep input sets together. The first role gets 90 s; subsequent roles
+    # get 70 s, including preparation. Actual elapsed time spends the 900 s
+    # part budget, rather than reserving every point's worst-case timeout.
     for model in ("27b", "flash"):
         for state in ("off", "on"):
             for mechanism in ("copy", "pages", "faults", "counters"):
-                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 38, window=2)
+                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20",
+                    90 if state == 'off' and mechanism == 'copy' and os.environ.get('RUNNER_NAME') != 'modelos-lab' else 70, window=2)
     for model in ("flash", "27b"):
         for state in ("on", "no-priority", "no-preemption"):
-            add("RQ3", f"rq3-chat-{model}-{state}-sample20", 38, window=2)
+            add("RQ3", f"rq3-chat-{model}-{state}-sample20", 70, window=2)
     evidence = ROOT/'eval/bench/evidence/xsched-function-r3.json'
     failure = json.loads(evidence.read_text())
     reused.append(dict(part="RQ3", baseline="XSched", points=["rq3-xsched-chat-agent"],
@@ -889,6 +891,8 @@ def main():
         items = [j for j in items if runnable(j['names'][0])]
         jobs, selected = {part: items}, {part: seconds}
     for part, items in jobs.items():
+        if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
+            continue
         scale = (selected[part]-60)/sum(j['limit_s'] for j in items) if items else 1
         if part != 'RQ3':
             scale = min(1, scale)

@@ -530,6 +530,7 @@ mod metadata_admission_tests {
         unsafe {
             let _host = objects::HostPool::new(64 << 20);
             let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
+            let lease = paths::image_lease();
             let disk_bytes = file.metadata().unwrap().len();
             let mut page = [0; 4096];
             file.read_exact(&mut page).unwrap();
@@ -538,6 +539,7 @@ mod metadata_admission_tests {
             let mut bytes = std::vec![0;span.bytes as usize];
             file.seek(SeekFrom::Start(span.offset)).unwrap();
             file.read_exact(&mut bytes).unwrap();
+            drop(lease);
             let bytes = alloc::boxed::Box::leak(bytes.into_boxed_slice());
             let directory = header.bind(bytes).unwrap();
             objects::with_memory(|memory| {

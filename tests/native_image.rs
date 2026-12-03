@@ -19,6 +19,7 @@ mod paths;
 fn current(model: &str) -> (NativeHeader, Vec<u8>) {
     let path = paths::present(paths::native_image(model));
     let mut f = File::open(path).unwrap();
+    let _lease = paths::image_lease();
     let size = f.metadata().unwrap().len();
     let mut page = [0; 4096];
     f.read_exact(&mut page).unwrap();
@@ -135,6 +136,7 @@ impl Owner {
 #[test]
 fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
     for (name, hidden, layers) in [("0.6b", 1024, 28), ("8b", 4096, 36)] {
+        let _lease = paths::image_lease();
         let (header, data) = current(name);
         let directory = header.bind(&data).unwrap();
         let mut owner = Owner::new();
@@ -234,8 +236,10 @@ fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     data[tensor_at + 32..tensor_at + 36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
     data[tensor_at + 36..tensor_at + 40].copy_from_slice(&inline.to_le_bytes());
     let mut stream = File::open(paths::present(paths::native_image("0.6b"))).unwrap();
+    let lease = paths::image_lease();
     let mut page = [0; 4096];
     stream.read_exact(&mut page).unwrap();
+    drop(lease);
     let locator = page.windows(8).position(|s| s == b"MOSDESC1").unwrap();
     let bytes = (old.directory().offset + total + 4095) & !4095;
     page[16..24].copy_from_slice(&bytes.to_le_bytes());

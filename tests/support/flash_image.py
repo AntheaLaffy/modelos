@@ -14,12 +14,12 @@ def captured_initializer():
     """The rebuilt capture's kind8 subrange, independent of the native initializer."""
     import os
     from contextlib import contextmanager
-    from tools.paths import paths
+    from tools.paths import paths,build_locks
     from kernels.capture.image.flash_parts import HEADER
     path=Path(os.environ.get('MODELOS_FLASH_PARTS',paths['cache']/'flash-live8-captured/flash-parts.raw'))
     @contextmanager
     def opened():
-        with path.open('rb') as stream:
+        with build_locks(paths['build']), path.open('rb') as stream:
             header=HEADER.unpack(stream.read(HEADER.size))
             yield stream,header[7],header[8]
     return opened()

@@ -1,0 +1,23 @@
+--- a/cargo
++++ b/cargo
+@@ -7,6 +7,18 @@
+ L=/workspaces/.agent-state/coordinator/bin/slots; T=/local-nvme/lane-targets; mkdir -p $L $T
+ REAL=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -v coordinator/bin | paste -sd:) command -v cargo)
+ export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0
+-while :; do for i in 1 2 3; do exec 9>$L/$i; if flock -n 9; then
++P=0; exec 8>$L/canonical; exec 7>$L/queue
++if [ "${CARGO_TARGET_DIR:-}" = /workspaces/core/mtp-build/cargo ]; then
++  P=1; printf '%s cargo slot: waiting canonical\n' "$(date +%s.%N)" >&2; flock -s 8
++else
++  flock 7
++fi
++while :; do for i in 1 2 3; do
++  [ "$P" = 1 ] || flock -xn 8 || break
++  exec 9>$L/$i; if flock -n 9; then
++  flock -u 8; flock -u 7
++  [ "$P" = 0 ] || printf '%s cargo slot: acquired %s\n' "$(date +%s.%N)" "$i" >&2
+   if [ -z "${CARGO_TARGET_DIR:-}" ] && { [ "$(df --output=avail -BG $T | tail -1 | tr -dc 0-9)" -lt 200 ] || [ "$(du -s -BG $T/slot-$i 2>/dev/null | cut -f1 | tr -dc 0-9)" -gt 20 ]; }; then rm -rf $T/slot-$i; fi
+-  CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$T/slot-$i} nice -n 15 ionice -c 3 "$REAL" "$@"; rc=$?; flock -u 9; exit $rc; fi; done; sleep 3; done
++  CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$T/slot-$i} nice -n 15 ionice -c 3 "$REAL" "$@"; rc=$?; flock -u 9; exit $rc; fi
++  [ "$P" = 1 ] || flock -u 8
++done; sleep 3; done

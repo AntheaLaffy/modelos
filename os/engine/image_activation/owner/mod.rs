@@ -1764,6 +1764,7 @@ mod cold_tests {
                 let _host = crate::platform::objects::HostPool::new(64 << 20);
                 let mut entries = Entries(vec![]);
                 let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
+                let lease = paths::image_lease();
                 let disk_bytes = file.metadata().unwrap().len();
                 let mut page = [0; 4096];
                 file.read_exact(&mut page).unwrap();
@@ -1772,6 +1773,7 @@ mod cold_tests {
                 let mut bytes = vec![0; span.bytes as usize];
                 file.seek(SeekFrom::Start(span.offset)).unwrap();
                 file.read_exact(&mut bytes).unwrap();
+                drop(lease);
                 let directory = header.bind(Box::leak(bytes.into_boxed_slice())).unwrap();
                 let (source, neighbour) = crate::platform::objects::with_memory(|memory| {
                     memory.add_range(Tier::Disk, Range { address: 0, bytes: disk_bytes }).unwrap();

@@ -449,12 +449,14 @@ mod tests {
         extern crate std;
         use std::io::{Read, Seek, SeekFrom};
         let mut file = std::fs::File::open(paths::present(paths::flash_parts())).unwrap();
+        let lease = paths::image_lease();
         let mut header = [0u8; 512];
         file.read_exact(&mut header).unwrap();
         let u64at = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
         let mut input = alloc::vec![0u8; u64at(56) as usize];
         file.seek(SeekFrom::Start(u64at(48))).unwrap();
         file.read_exact(&mut input).unwrap();
+        drop(lease);
         let directory = crate::image::Directory::parse(&input).unwrap();
         let alias = directory.alias(0).unwrap();
         let bytes = directory.bank(alias.bank).unwrap().bytes;

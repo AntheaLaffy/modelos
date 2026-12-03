@@ -32,10 +32,10 @@ def unit(args):
     rust_passed = True
     for crate in crates:
         features = ["--features", ",".join(crate["features"])] if crate["features"] else []
-        rust_passed &= subprocess.run(
-            ["cargo", "test", "--no-fail-fast", "--manifest-path",
-             str(ROOT / crate["path"] / "Cargo.toml"), *features],
-        ).returncode == 0
+        command = ["cargo", "test", "--manifest-path", str(ROOT / crate["path"] / "Cargo.toml"), *features]
+        # Image readers retain their leases only while reading metadata.
+        rust_passed &= subprocess.run([*command, "--lib", "--tests", "--no-fail-fast"]).returncode == 0
+        rust_passed &= subprocess.run([*command, "--doc", "--no-fail-fast"]).returncode == 0
     # One file, discovered by the same rule as the crates: a Python check sits
     # beside the code it checks.
     suite = python_suite(ROOT, [m for m in modules if m.endswith("test_framework.py")])

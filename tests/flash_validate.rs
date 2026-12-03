@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Whether a byte string is one admitted Flash graph Image.
-//!
-//! The check a factory makes before it selects this model. The real Image is
-//! read from the build's model disk when it is present; a host without it
-//! still runs the rejection cases, which need no payload.
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -13,17 +9,10 @@ mod paths;
 
 use modelos_models::flash;
 
-/// The Flash model disk to read: `MODELOS_FLASH_PARTS` when set, else the
-/// one `paths.toml` names. A host without the disk still runs the rejection
-/// cases below (each test reports and returns).
-fn parts_path() -> std::path::PathBuf {
-    paths::flash_parts()
-}
-
-/// The parts of a `MOSFLC01` container: the directory bytes a graph Image
-/// parses, taken from the disk the build wrote.
+/// Read the published MOSFLC01 directory.
 fn physical_parts(path: &Path) -> Option<Vec<u8>> {
     let mut file = File::open(path).ok()?;
+    let _lease = paths::image_lease();
     let capacity = file.metadata().ok()?.len();
     let mut header = [0u8; 512];
     file.read_exact(&mut header).ok()?;
@@ -53,7 +42,7 @@ fn the_builds_own_flash_image_is_admitted() {
         .unwrap();
 }
 fn the_builds_own_flash_image_is_admitted_body() {
-    let path = parts_path();
+    let path = paths::flash_parts();
     let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!(
@@ -101,7 +90,7 @@ fn the_factory_selects_a_flash_image_and_refuses_other_bytes_body() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::Factory as _;
     use modelos_models::activation::FACTORY;
-    let path = parts_path();
+    let path = paths::flash_parts();
     let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!(

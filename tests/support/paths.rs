@@ -1,14 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host roots for the tests, read from `paths.toml`.
-//
-// Review item 11: a test read `/local-nvme/...` as a literal and returned
-// quietly when the file was absent, so a run on a host laid out differently
-// passed without testing anything. These helpers read the same
-// `paths.toml` the CLI and the queued workers read, and a missing asset
-// names the path it wanted instead of passing.
-//
-// Plain `//` rather than `//!` because an in-crate test module includes
-// this file with `include!`, which cannot carry inner doc comments.
+// Host roots and short Image read leases, from paths.toml.
 use std::{
     collections::BTreeMap,
     format, fs, panic,
@@ -17,10 +8,8 @@ use std::{
     sync::LazyLock,
 };
 
-type Table = BTreeMap<String, String>;
-
 /// The `[paths]` table of the repository's `paths.toml`, resolved once.
-static PATHS: LazyLock<Table> = LazyLock::new(|| {
+static PATHS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
     // Crates and the architecture host tool share the repository's paths.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors()
         .find(|root| root.join("paths.toml").is_file())
@@ -28,7 +17,7 @@ static PATHS: LazyLock<Table> = LazyLock::new(|| {
     let file = root.join("paths.toml");
     let text =
         fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
-    let mut table: Table = BTreeMap::new();
+    let mut table = BTreeMap::<String, String>::new();
     let mut section = false;
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -67,16 +56,22 @@ static PATHS: LazyLock<Table> = LazyLock::new(|| {
     table
 });
 
-fn table() -> &'static Table {
-    &PATHS
-}
-
 /// One named root from `paths.toml`, so a test can build a path under it.
 pub fn root(name: &str) -> PathBuf {
-    match table().get(name) {
+    match PATHS.get(name) {
         Some(value) => PathBuf::from(value),
         None => panic!("paths.toml has no [paths] {name:?}"),
     }
+}
+
+#[cfg(test)]
+pub fn image_lease() -> [std::fs::File; 2] {
+    let build = root("build");
+    [PathBuf::from(format!("{}.lock", build.display())), build.join(".build.lock")].map(|path| {
+        let file = std::fs::File::open(path).unwrap();
+        file.lock_shared().unwrap();
+        file
+    })
 }
 
 /// An asset of the one boot base, `{boot_base}/{rest}`.
@@ -90,15 +85,13 @@ pub fn native_image(model: &str) -> PathBuf {
         .map(PathBuf::from).unwrap_or_else(|| root("local_nvme").join(format!("assets/qwen3-{model}-native-image-recipe-r3/image.bin")))
 }
 
-/// Replay fixtures use the captured input rebuilt with the current schema.
-/// An explicit `MODELOS_FLASH_PARTS` still selects its input.
+/// The current replay fixture, or explicit `MODELOS_FLASH_PARTS`.
 pub fn flash_parts() -> PathBuf {
     std::env::var_os("MODELOS_FLASH_PARTS").map(PathBuf::from)
         .unwrap_or_else(|| root("cache").join("flash-live8-captured/flash-parts.raw"))
 }
 
-/// `path` as a string, asserting it exists: a test that needs an asset names
-/// the one it wanted rather than passing on a host without it.
+/// An existing asset path as a string.
 pub fn present(path: PathBuf) -> String {
     assert!(
         path.exists(),
@@ -108,8 +101,7 @@ pub fn present(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// A `PathBuf` under the host's assets root by its own name,
-/// `{local_nvme}/assets/{rest}`, checked to exist.
+/// An existing asset under `{local_nvme}/assets`.
 pub fn asset(rest: &str) -> String {
     present(root("local_nvme").join("assets").join(rest))
 }

@@ -20,13 +20,14 @@ def metadata(path):
 def state(repo, inputs, catalog=None, linux_source=None):
     """Stat source and declared input trees; never read model payloads.
 
+    Results are outputs, so appending a receipt cannot invalidate the build.
     Input JSON may name payloads outside its bundle, so follow its file
     references too. Only explicitly configured directories are walked;
     producer provenance directories are not additional build inputs.
     """
     repo, inputs = Path(repo).resolve(), Path(inputs).resolve()
     names = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=repo
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ".", ":(exclude)results"], cwd=repo
     ).decode().split("\0")
     source = [metadata(repo/name) for name in sorted(set(names)) if name]
     files, walked, parsed, directory_ids = {}, set(), set(), set()

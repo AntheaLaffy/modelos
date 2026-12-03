@@ -27,6 +27,8 @@ pub fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 }
 pub fn published_input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut file = File::open(image()).unwrap();
+    #[cfg(test)]
+    let _lease = paths::image_lease();
     let mut page = vec![0; 4096];
     file.read_exact(&mut page).unwrap();
     let h = NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
@@ -46,9 +48,7 @@ pub fn published_input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     (page, directory, schema)
 }
 
-/// Read the retained producer's original module slices directly into the
-/// emulated upload payload. No image or second build is written. Python's CSV
-/// library reads the existing TSV receipt; module bytes remain raw evidence.
+/// Read original module slices into the emulated upload payload.
 pub fn preview_programs(header: NativeHeader) -> Vec<u8> {
     let root =
         PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("MTP metadata receipt"));

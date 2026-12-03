@@ -15,11 +15,6 @@ use std::{
 mod paths;
 #[path = "support/flash_arch.rs"]
 mod architecture;
-/// The Flash parts disk to read: `MODELOS_FLASH_PARTS` when set, else the
-/// one this Workspace's build writes, as `paths.toml` names it.
-fn parts_path() -> std::path::PathBuf {
-    paths::flash_parts()
-}
 fn access_region(
     raw: &[u8],
     address: u64,
@@ -29,8 +24,9 @@ fn access_region(
     Ok(shape.access_region_index(address, bytes, shape.access_region_count()?).map(|(_, region)| region))
 }
 fn current() -> Vec<u8> {
-    let path = parts_path();
+    let path = paths::flash_parts();
     let mut f = File::open(&path).unwrap();
+    let lease = paths::image_lease();
     let mut h = [0; 512];
     f.read_exact(&mut h).unwrap();
     let n = |at| u64::from_le_bytes(h[at..at + 8].try_into().unwrap());
@@ -39,6 +35,7 @@ fn current() -> Vec<u8> {
     let mut data = vec![0; bytes as usize];
     f.seek(SeekFrom::Start(at)).unwrap();
     f.read_exact(&mut data).unwrap();
+    drop(lease);
     architecture::declare(&mut data, &path);
     data
 }
@@ -463,7 +460,10 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
             };
             let path =
                 paths::root("build").join("capture/flash-8k/strata-model-initialization.bin");
-            let mut input = std::fs::read(&path).unwrap();
+            let mut input = {
+                let _lease = paths::image_lease();
+                std::fs::read(&path).unwrap()
+            };
             architecture::declare(&mut input, &path);
             let directory = Directory::parse(&input).unwrap();
             let parsed = flash::Model::parse(&input).unwrap();

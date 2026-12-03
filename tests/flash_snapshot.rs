@@ -22,6 +22,7 @@ fn schema() -> Vec<u64> {
     // `MODELOS_FLASH_PARTS` when set, else the one `paths.toml` names.
     let path = paths::flash_parts();
     let mut f = File::open(path).unwrap();
+    let _lease = paths::image_lease();
     let mut h = [0u8; 512];
     f.read_exact(&mut h).unwrap();
     let n = |h: &[u8], at| u64::from_le_bytes(h[at..at + 8].try_into().unwrap());

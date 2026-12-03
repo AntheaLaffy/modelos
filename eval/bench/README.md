@@ -104,6 +104,13 @@ build/runtime and retains requested `build_options` beside the raw job directory
 Missing inputs remain null; trace does not add a scene or alter request lengths.
 Use the next scheduled hour to verify a change; do not dispatch another device run.
 
+RQ3 on g485 allows 90 seconds for the first off/copy point of each model and
+70 seconds for the other points, including preparation. These are independent
+timeouts, not reservations: every point spends actual elapsed time against the
+same 900-second deadline. Their sum is not rescaled into 38-second caps. Lab
+retains eight 105-second caps. The two-second observation windows, requests,
+repeats and all point/figure definitions remain unchanged.
+
 RQ4's frozen AgentX sample20 corpora and sample manifests are regular files in
 Git, so both runners read the same original bytes without external corpus
 symlinks. Lab suite jobs use CPUs 0–23: Flash's unchanged offload profile needs
@@ -143,8 +150,8 @@ RQ2 also schedules the existing 27B sleep1/2 long-context scenes and Flash
 Strata sessions20 once when they have no receipt. Strata serializes the same
 76 turns at N=1; native Flash keeps N=1/2/4 windows. Original lengths, tool
 gaps and session dependencies remain. Full-suite cold starts use three fresh
-guests; hourly batches use one. Full and hourly parts share the existing cap
-scaling, reserving 60 seconds per part. The itemized coverage and remaining
+guests; hourly batches use one. Other than g485 RQ3, full and hourly parts share
+the existing cap scaling, reserving 60 seconds per part. The itemized coverage and remaining
 baseline/measurement gaps are in `results/suite-coverage-20261203.json`.
 Recorded LithOS-related function failures and KTransformers source support
 limits remain references; their absent performance scenes stay unavailable.

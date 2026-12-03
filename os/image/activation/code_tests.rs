@@ -161,6 +161,7 @@ fn first_program(
     extern crate std;
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
+    let lease = paths::image_lease();
     let mut page = [0; 4096];
     file.read_exact(&mut page).unwrap();
     let header = crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
@@ -173,6 +174,7 @@ fn first_program(
     let mut bytes = std::vec![0; program.bytes as usize];
     file.seek(SeekFrom::Start(program.offset)).unwrap();
     file.read_exact(&mut bytes).unwrap();
+    drop(lease);
     let payload = ProgramPayload::new(
         crate::image::FileRange {
             offset: program.offset,

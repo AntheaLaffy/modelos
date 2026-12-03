@@ -88,6 +88,7 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
     // are outside this routing regression.
     let path = paths::present(paths::native_image("0.6b"));
     let mut file = std::fs::File::open(path).unwrap();
+    let lease = paths::image_lease();
     let mut header = [0; 4096];
     file.read_exact(&mut header).unwrap();
     let h =
@@ -96,6 +97,7 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
     let mut raw = vec![0; extent.bytes as usize];
     file.seek(SeekFrom::Start(extent.offset)).unwrap();
     file.read_exact(&mut raw).unwrap();
+    drop(lease);
     let directory = h.bind(&raw).unwrap();
     assert!(
         directory.tensor_inline_named(b"modelos.qwen3_5").is_err(),
