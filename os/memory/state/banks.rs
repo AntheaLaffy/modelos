@@ -56,25 +56,20 @@ impl<'a> Bank<'a> {
     pub fn selected(&self) -> u32 {
         self.selected
     }
-    pub fn select(&self, slot: u32) -> Result<Self, BankError> {
-        if slot >= self.slots {
-            return Err(BankError::Invalid);
-        }
-        Ok(Self {
+    /// Select an owner-assigned slot from the admitted row layout.
+    pub fn select(&self, slot: u32) -> Self {
+        Self {
             selected: slot,
             ..*self
-        })
-    }
-    /// Return the canonical address, selected address and byte count.
-    pub fn range(&self, index: u32) -> Result<(u64, u64, u64), BankError> {
-        if index >= self.ranges {
-            return Err(BankError::Invalid);
         }
-        Ok((
+    }
+    /// Project a recorded range index to its canonical/selected addresses and byte count.
+    pub fn range(&self, index: u32) -> (u64, u64, u64) {
+        (
             self.word(index, 1),
             self.word(index, self.selected + 1),
             self.word(index, 0),
-        ))
+        )
     }
     pub fn locate(&self, address: u64) -> Result<(u32, u64), BankError> {
         for i in 0..self.ranges {
@@ -116,8 +111,8 @@ mod tests {
         let b = Bank::new(&rows, 3, 0).unwrap();
         assert_eq!(b.address(0x40000), Err(BankError::Missing));
         assert_eq!(b.address(0x1fffc), Ok(0x1fffc));
-        assert_eq!(b.select(1).unwrap().address(0x1fffc), Ok(0x5fffc));
-        assert_eq!(b.select(2).unwrap().address(0x20010), Ok(0x100010));
+        assert_eq!(b.select(1).address(0x1fffc), Ok(0x5fffc));
+        assert_eq!(b.select(2).address(0x20010), Ok(0x100010));
         assert_eq!(Bank::identity().address(0x10000), Ok(0x10000));
         // Borrowed wire data need not be naturally aligned.
         let mut unaligned = std::vec![0];

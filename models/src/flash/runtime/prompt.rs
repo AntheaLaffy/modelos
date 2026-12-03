@@ -332,7 +332,7 @@ impl<'a> FlashSlot<'a> {
         let arguments = |port: usize| {
             let ranges = schema.ranges() as usize;
             let group = round.groups.iter().flatten().find(|g| g.first as usize == port / ranges).unwrap();
-            schema.select(group.bank as u32).unwrap().range((port % ranges) as u32).unwrap().1
+            schema.select(group.bank as u32).range((port % ranges) as u32).1
         };
         if let Some(window) = round.window {
             let known = round.native_tail.as_ref().map(|tail| tail.known);

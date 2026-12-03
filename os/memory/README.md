@@ -20,8 +20,8 @@ owns one actual KV Object and private Request spans, using the existing broker
 and original Object pins. It tracks pending appends without early Version
 publication. It allocates no second page table, cache or transport. Metadata
 capacity is explicitly caller-charged; it is not a fixed model batch size.
-Bank construction checks borrowed row geometry without scanning the declared
-addresses.
+Bank construction checks borrowed row geometry and initial selection without
+scanning declared addresses; slot/range projections read the owner's metadata directly.
 State transfers use `CopyOperands::chunks`, emitting each Restore mirror
 immediately after its primary chunk.
 
@@ -54,10 +54,10 @@ Memory retains the allocator, pins, pending versions and commit/cancel checks.
 Snapshot consumes shared exact Tickets/Completions without importing Engine.
 A Move description grants no copy, MMU fence or publication by itself.
 
-Bank projection reports `state::BankError::Invalid` for malformed rows/extents
-and `Missing` for an uncovered canonical span. A late error preserves every
-Region, including mirrors. Image binding translates these named classes at
-its own boundary without introducing a device dependency into Memory.
+`Bank::new` reports `state::BankError::Invalid` for malformed row layouts;
+address lookup reports `Missing` for an uncovered canonical address. Image binding
+translates these named classes at its own boundary without introducing a device
+dependency into Memory.
 
 The existing role GlobalAlloc (bound in `server::text_binding`) is also the
 backing for Rust IO Vec storage and smoltcp's owned TCP buffers. It obtains

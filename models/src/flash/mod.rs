@@ -407,8 +407,7 @@ impl<'a> Model<'a> {
         let schema = self.slot_schema(slot)?;
         if schema.ranges() != 0 {
             for index in 0..schema.ranges() {
-                let (canonical, selected, bytes) =
-                    schema.range(index).map_err(|_| Error::Invalid)?;
+                let (canonical, selected, bytes) = schema.range(index);
                 each(canonical, selected, bytes)?;
             }
         } else {

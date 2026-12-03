@@ -757,7 +757,7 @@ impl RamTier {
             None => 0,
         }
     }
-    /// Largest ordered source prefix that can be held without replacing a
+    /// Largest ordered prefix of distinct Experts held without replacing a
     /// profile-kept blob or another assignment's live pin. This reads only
     /// metadata; assign() still claims the slots and provides no I/O fence.
     pub fn claimable_prefix(&self, layer: u32, entries: &[u32]) -> Result<usize, crate::Error> {
@@ -766,12 +766,10 @@ impl RamTier {
         for (at, &expert) in entries.iter().enumerate() {
             let slot = map[layer as usize * self.experts() as usize + expert as usize];
             let kept = slot != 0 && clock[slot as usize - 1] & KEPT != 0;
-            if !kept && !entries[..at].contains(&expert) {
-                if room == 0 {
-                    return Ok(at);
-                }
-                room -= 1;
+            if !kept && room == 0 {
+                return Ok(at);
             }
+            room -= usize::from(!kept);
         }
         Ok(entries.len())
     }
@@ -887,7 +885,7 @@ mod tests {
             );
             assert_eq!(tier.available(), 3, "refused claims must release their pins");
             assert!(refused.iter().all(|&expert| tier.slot_of(63, expert).is_none()));
-            assert_eq!(tier.available(), 3);
+            assert_eq!(tier.claimable_prefix(63, &refused), Ok(3));
             let mut slots = [0];
             let mut need = [0];
             assert_eq!(tier.assign(63, &[511], &mut slots, &mut need), Ok(1));
@@ -902,7 +900,7 @@ mod tests {
                 "a kept blob's current reader still pins it"
             );
             tier.release(&slots, &[], false);
-            assert!(tier.kept(hot));
+            assert_eq!(tier.claimable_prefix(63, &[511, 510, 509, 508]), Ok(3));
             for expert in [510, 509] {
                 assert_eq!(tier.assign(63, &[expert], &mut slots, &mut need), Ok(1));
                 tier.release(&slots, &need, false);

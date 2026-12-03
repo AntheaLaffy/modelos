@@ -225,7 +225,7 @@ pub(super) fn exercise(
             let schema = model.slot_schema(0).unwrap();
             let ranges = schema.ranges() as usize;
             let group = groups.groups().iter().find(|g| g.first as usize == port / ranges).unwrap();
-            schema.select(group.bank.selected()).unwrap().range((port % ranges) as u32).unwrap().1
+            schema.select(group.bank.selected()).range((port % ranges) as u32).1
         };
         let mut calls = Vec::new();
         let role = |name| model.prompt().kernel_role(name).unwrap().unwrap();

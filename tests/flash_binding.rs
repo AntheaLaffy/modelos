@@ -198,7 +198,7 @@ fn actual() {
         let mut leases = Vec::new();
         let mut maps = Vec::new();
         for i in 0..schema.ranges() {
-            let (_, address, bytes) = schema.range(i).unwrap();
+            let (_, address, bytes) = schema.range(i);
             let id = owner
                 .memory
                 .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
@@ -367,15 +367,15 @@ fn actual() {
             let partial = unsafe {
                 BankBinding::after_activation(schema, &retained[..retained.len() - 1])
             };
-            let (last, _, bytes) = schema.range(schema.ranges() - 1).unwrap();
+            let (last, _, bytes) = schema.range(schema.ranges() - 1);
             assert!(partial.range(last, bytes).is_err());
             let duplicate: Vec<_> = retained.iter().copied().chain([retained[0]]).collect();
             let duplicate = unsafe { BankBinding::after_activation(schema, &duplicate) };
-            let (first, _, bytes) = schema.range(0).unwrap();
+            let (first, _, bytes) = schema.range(0);
             assert_eq!(duplicate.range(first, bytes).unwrap().mapping().object(), retained[0].object());
             assert_eq!(mapped.selected(), slot);
             for i in 0..schema.ranges() {
-                let (canonical, address, _) = schema.range(i).unwrap();
+                let (canonical, address, _) = schema.range(i);
                 let bound = mapped.range(canonical + 4, 8).unwrap();
                 assert_eq!(bound.address(), address + 4);
                 assert_eq!(bound.mapping().object(), leases[i as usize].object());
@@ -383,8 +383,8 @@ fn actual() {
                 assert_eq!(bound.bytes(), 8);
                 assert_eq!(owner.memory.free(bound.mapping().object()), Err(memory::Error::Busy));
             }
-            let (a, a_address, _) = schema.range(0).unwrap();
-            let (b, b_address, b_bytes) = schema.range(1).unwrap();
+            let (a, a_address, _) = schema.range(0);
+            let (b, b_address, b_bytes) = schema.range(1);
             let mut regions = [Region {
                 address: a + 8,
                 mirror: b + 4,

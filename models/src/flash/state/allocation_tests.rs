@@ -156,7 +156,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             for selected in 0..layout.banks {
                 let schema = context.model.slot_schema(selected).unwrap();
                 let bank = unsafe { BankBinding::after_activation(schema, &live) };
-                let (base, address, bytes) = schema.range(0).unwrap();
+                let (base, address, bytes) = schema.range(0);
                 for seam in seams {
                     if seam <= address || seam >= address + bytes {
                         continue;

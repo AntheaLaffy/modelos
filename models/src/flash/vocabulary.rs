@@ -391,7 +391,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
                     let address = u64::from_le_bytes(parameters[offset..offset + 8].try_into().unwrap());
                     let (i, base) = (0..schema.ranges()).find_map(|i| {
-                        let (_, base, bytes) = schema.range(i).unwrap();
+                        let (_, base, bytes) = schema.range(i);
                         (address >= base && address - base < bytes).then_some((i, base))
                     }).expect("declared state pointer belongs to its bank");
                     sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base)?;

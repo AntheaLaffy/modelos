@@ -43,7 +43,7 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
     if schema.ranges() != 0 {
         return (0..schema.ranges())
             .map(|i| {
-                let (_, address, bytes) = schema.range(i).unwrap();
+                let (_, address, bytes) = schema.range(i);
                 owner.map(address, bytes)
             })
             .collect();
