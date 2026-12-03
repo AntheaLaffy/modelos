@@ -19,7 +19,7 @@ def summary(job):
     perf = read(job / "perf-done.json")
     progress = read(job / "client-done.json") or read(job / "client-progress.json")
     measured = perf if perf.get("closed_loops") or perf.get("measurements") else progress or perf
-    loops = measured.get("closed_loops") or ([measured["closed_loop"]] if measured.get("closed_loop") else [])
+    loops = (measured.get("closed") or measured).get("closed_loops") or ([measured["closed_loop"]] if measured.get("closed_loop") else [])
     groups = collections.defaultdict(list)
     for row in loops:
         groups[row.get("batch"), row.get("input_tokens"), row.get("output_tokens")].append(row)

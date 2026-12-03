@@ -85,12 +85,16 @@
       "limit_s": 16,
       "term_at_limit_minus_s": 15,
       "guest_started": false
-    }
+    },
+    "grouped_batch_fixture_cases_passed": 3,
+    "ci_run": "success",
+    "ci_result_commit": "5fe6dcaa0",
+    "ci_worktree_cleanup": "success"
   },
   "rust_production_line_delta": 0,
   "test_line_delta": 0,
   "shell_python_production_line_delta": 0,
-  "deployment_state": "The registered g485 runner is online. No workflow has run yet. The existing private hourly path remains active until the scheduled CI handoff.",
+  "deployment_state": "g485 run 47031902107 completed successfully and committed its result as 5fe6dcaa0. Four scenes exited 0; short requests and 27B exited 143 before a named job was submitted. The canonical-target wrapper was installed after the run. No scenario was rerun.",
   "scheduled_window_utc": "2026-12-03T04:00:00Z",
   "lab_state": "No lab runner is registered. This pod has only the g485 GPU at VFIO group 14; lab access is not available here.",
   "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-0246-ci-device-bench/evidence",
@@ -113,6 +117,67 @@
       "child_exit_propagated": 17,
       "real_build_started": false
     },
-    "installation": "After completion of run 47031902107; no scenario rerun. The builder already sets CARGO_TARGET_DIR to its canonical build directory. Default development calls continue to use the same three-slot queue."
-  }
+    "installation": {
+      "utc": "2026-12-03T04:20:36.237158+00:00",
+      "path": "/workspaces/.agent-state/coordinator/bin/cargo",
+      "changed": true,
+      "installed": true,
+      "ci_run_completed_before_install": true,
+      "patch_commit": "95e986788",
+      "canonical_target": "/workspaces/core/mtp-build/cargo",
+      "default_slots": 3,
+      "scenario_rerun": false
+    }
+  },
+  "initial_deployment_state": "The registered g485 runner is online. No workflow has run yet. The existing private hourly path remains active until the scheduled CI handoff.",
+  "ci_delivery": {
+    "run": "https://github.com/yunwei37/modelos/actions/runs/47031902107",
+    "source_commit": "735c317109a64a30b4b1b8732cc5c519a86b3e09",
+    "result_commit": "5fe6dcaa0",
+    "result_path": "results/bench/20261203T040006Z-735c31710-modelos-g485.json",
+    "result_bytes": 10648475,
+    "result_matches_committed_bytes": true,
+    "bench_exits": [
+      {
+        "scene": "flash-sharegpt-1client-function",
+        "exit": "0",
+        "job": "bench-flash-sharegpt-1client-function-1796270406736117917"
+      },
+      {
+        "scene": "short-requests-modelos",
+        "exit": "143",
+        "job": null
+      },
+      {
+        "scene": "qwen38-27b-nvfp4-modelos",
+        "exit": "143",
+        "job": null
+      },
+      {
+        "scene": "activation-modelos-qwen",
+        "exit": "0",
+        "job": "bench-activation-modelos-qwen-1796271067461176600"
+      },
+      {
+        "scene": "cold-start-modelos",
+        "exit": "0",
+        "job": "bench-cold-start-modelos-1796271197552784614"
+      },
+      {
+        "scene": "cold-start-27b-modelos-sample20",
+        "exit": "0",
+        "job": "bench-cold-start-27b-modelos-sample20-1796271302610823886"
+      }
+    ],
+    "raw_index_bytes": 37235967,
+    "resolved_scenes_retained": 6,
+    "ci_worktree_removed": true,
+    "private_scheduler_running": true,
+    "lab_runner_registered": false
+  },
+  "remaining": [
+    "Register and connect the lab GPU runner; this pod has no lab execution access.",
+    "The coordinator retires dc-at-turn.sh -> dc.sh -> device-check.sh -> run20.sh after this CI delivery. The old scheduler is still running; its 04:00 window was reserved for CI.",
+    "Observe the already scheduled next window for process-group cleanup, canonical-target reuse and nested activation batch aggregation; no extra repeat was started."
+  ]
 }
