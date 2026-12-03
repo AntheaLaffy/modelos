@@ -162,7 +162,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                     assert_eq!(calls.len(), 2);
                     let mut launches: Vec<_> = (0..reference.qmds())
                         .filter_map(|i| {
-                            let w = reference.qmd(i).unwrap().words;
+                            let w = reference.qmd(i).words;
                             (w[39] != 0 && w[40] & 65535 != 0 && w[41] & 65535 != 0)
                                 .then(|| (reference.rank(i).unwrap(), w))
                         })

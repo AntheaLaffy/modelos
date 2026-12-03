@@ -220,17 +220,15 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     for i in 0..image.graphs.count() {
         let t = image.graphs.get(i).map_err(|_| "template")?;
         for j in 0..t.qmds() {
-            t.qmd(j).map_err(|_| "qmd")?;
+            t.qmd(j);
             t.rank(j).map_err(|_| "rank")?;
         }
         for j in 0..t.pushes() {
-            t.push(j).map_err(|_| "push")?;
+            t.push(j);
         }
         for j in 0..t.waits() {
-            t.wait(j).map_err(|_| "wait")?;
+            t.wait(j);
         }
-        assert!(t.qmd(t.qmds()).is_err());
-        assert!(t.push(t.pushes()).is_err());
     }
     assert!(image.graphs.get(image.graphs.count()).is_err());
     for group in [&image.tensors, image.controls()] {

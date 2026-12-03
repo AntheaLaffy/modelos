@@ -367,10 +367,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 continue;
             };
             for q in 0..template.qmds() {
-                if let Ok(qmd) = template.qmd(q) {
-                    let words = qmd.words[37];
-                    most = most.max(((words & 0xffff) + (words >> 16)).saturating_mul(16));
-                }
+                let words = template.qmd(q).words[37];
+                most = most.max(((words & 0xffff) + (words >> 16)).saturating_mul(16));
             }
         }
         most

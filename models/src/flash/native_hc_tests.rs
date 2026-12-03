@@ -72,7 +72,7 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
         // PDL and ordinary entries share this argument ABI. This fixture
         // admits neither launch variant and tests their row data only.
         let q = (0..t.qmds())
-            .map(|i| t.qmd(i).unwrap().words)
+            .map(|i| t.qmd(i).words)
             .find(|q| {
                 let program = (u64::from(q[32]) << 4) | (u64::from(q[33] & 0x1fffff) << 36);
                 (0..image.program_aliases()).any(|i| {

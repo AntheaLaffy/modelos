@@ -459,7 +459,7 @@ impl<'a> Sequence<'a> {
                 }
             }
             for i in 0..template.waits() {
-                let wait = template.wait(i).map_err(|_| Error::Invalid)?;
+                let wait = template.wait(i);
                 if let Some(entry) = indices.get_mut(wait.consumer as usize) {
                     entry.1.get_or_insert(wait);
                 }
@@ -471,7 +471,7 @@ impl<'a> Sequence<'a> {
             for &(q, _, _) in &indices {
                 let Some(q) = q else { continue };
                 if q == template.patch_before() { patch(sequence)?; }
-                let words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
+                let words = template.qmd(q).words;
                 if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 { continue; }
                 if let Some(wait) = indices[q as usize].1 {
                     let flag = sequence.workers.iter().copied().find(|flag|
@@ -1295,7 +1295,7 @@ struct Invocation {
         let mut push = [0; 128];
         let data = capture_image(false, 0);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
-        let original = template.qmd(2).unwrap().words;
+        let original = template.qmd(2).words;
         let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
@@ -1315,7 +1315,7 @@ struct Invocation {
         assert_eq!(read_qmd(&stage.0[..384])[32], 2);
         assert_eq!(read_qmd(&stage.0[..384])[42], original[42]);
         assert_eq!(read_qmd(&stage.0[512..896])[32], 0);
-        assert_eq!(template.qmd(2).unwrap().words, original);
+        assert_eq!(template.qmd(2).words, original);
         let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
@@ -1365,7 +1365,7 @@ struct Invocation {
         let workers = [&flag];
         let data = capture_image(true, u32::MAX);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
-        let original = template.qmd(0).unwrap().words;
+        let original = template.qmd(0).words;
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,

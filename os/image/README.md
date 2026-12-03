@@ -58,8 +58,10 @@ without interpreting model names or geometry. `StagingRanges` composes
 opaque part extents for the original reader/upload owners. Both are pure views;
 actual runtime ownership, DMA and publication remain in activation.
 
-Metadata, graph templates and retained bank bindings return `image::Result`
-with named `image::Error` classes. `bank_binding::Bank::new` admits bank rows
+Metadata parsing, template selection and retained bank bindings return
+`image::Result` with named `image::Error` classes. Graph templates borrow bounded
+QMD, push and wait tables and payload bytes; their table accessors read directly
+and panic for indices outside that table. `bank_binding::Bank::new` admits bank rows
 and selection geometry; address projection reports `Missing` for an uncovered
 canonical address, while `BankBinding` resolves retained mappings.
 Invalid, missing and no-device remain distinct. `TensorBinding::range` projects a caller's subrange through

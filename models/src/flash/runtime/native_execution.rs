@@ -355,7 +355,7 @@ impl<'a> NativeExecutionFrame<'a> {
                 if entry.is_some() { continue; }
                 let count = template.waits() as usize;
                 self.program_workers(at, (0..template.waits()).map(|i| {
-                    let wait = template.wait(i).map_err(|_| gpu::Error::Invalid)?;
+                    let wait = template.wait(i);
                     Ok(gpu::program::CoherentFlag::after_prepare(
                         modelos_core::image::retained_range(composition.operand_mappings(), wait.flag, 4)?, wait.value))
                 }), 0..0)?;

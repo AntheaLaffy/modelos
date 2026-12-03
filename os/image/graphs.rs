@@ -4,7 +4,7 @@
 //! using registered kernels alone may leave Context to the activation owner.
 use super::record;
 use super::{Error, Result};
-use core::mem::size_of;
+use core::{mem::size_of, ptr};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -104,11 +104,15 @@ pub struct Push<'a> {
 pub struct Template<'a> {
     data: &'a [u8],
     wire: Wire,
+    qmds: &'a [[u8; size_of::<Qmd>()]],
+    pushes: &'a [[u8; size_of::<WirePush>()]],
+    waits: &'a [[u8; size_of::<Wait>()]],
 }
 #[derive(Clone, Copy)]
 pub struct Graphs<'a> {
     data: &'a [u8],
     header: Header,
+    templates: &'a [[u8; size_of::<Wire>()]],
     pushes: u64,
     publications: u32,
     counters: u32,
@@ -124,28 +128,28 @@ fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
     }
     end.checked_next_multiple_of(8).ok_or(Error::Invalid)
 }
+// Called only after parse has bounded the table; byte arrays need no alignment.
+fn table<const N: usize>(data: &[u8], at: u32, count: u32) -> &[[u8; N]] {
+    data[at as usize..][..count as usize * N].as_chunks().0
+}
 impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
         let h: Header = unsafe { record(data, at as u64) }?;
         unsafe { record::<Context>(data, h.context as u64) }?;
         if h.producer > 1 { return Err(Error::Invalid); }
+        extent(data, u64::from(h.templates), u64::from(h.count), size_of::<Wire>() as u64)?;
         let mut g = Self {
             data,
             header: h,
+            templates: table(data, h.templates, h.count),
             pushes: 0,
             publications: 0,
             counters: 0,
             waits: 0,
         };
-        extent(
-            data,
-            u64::from(h.templates),
-            u64::from(h.count),
-            size_of::<Wire>() as u64,
-        )?;
         // Per template: every table it names lies inside the directory.
         for i in 0..h.count {
-            let w = g.template(i)?;
+            let w: Wire = unsafe { ptr::read_unaligned(g.templates[i as usize].as_ptr().cast()) };
             let table = |at: u32, count: u32, stride: usize| {
                 extent(data, u64::from(at), u64::from(count), stride as u64)
             };
@@ -166,8 +170,8 @@ impl<'a> Graphs<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            for k in 0..w.push_count {
-                let p = g.push(w, k)?;
+            for bytes in self::table::<{ size_of::<WirePush>() }>(data, w.pushes, w.push_count) {
+                let p: WirePush = unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) };
                 extent(data, u64::from(p.bytes), u64::from(p.length), 1)?;
             }
             g.pushes = g
@@ -179,18 +183,6 @@ impl<'a> Graphs<'a> {
             g.waits = g.waits.max(w.wait_count);
         }
         Ok(g)
-    }
-    fn template(&self, i: u32) -> Result<Wire> {
-        unsafe { record(
-            self.data,
-            self.header.templates as u64 + i as u64 * size_of::<Wire>() as u64,
-        ) }
-    }
-    fn push(&self, w: Wire, i: u32) -> Result<WirePush> {
-        unsafe { record(
-            self.data,
-            w.pushes as u64 + i as u64 * size_of::<WirePush>() as u64,
-        ) }
     }
     /// Image configuration: composition by default, captured windows when selected.
     pub fn captured(&self) -> bool { self.header.producer == 1 }
@@ -206,9 +198,12 @@ impl<'a> Graphs<'a> {
         Ok(context)
     }
     pub fn get(&self, index: u32) -> Result<Template<'a>> {
-        Ok(Template {
-            data: self.data,
-            wire: self.template(index)?,
+        let bytes = self.templates.get(index as usize).ok_or(Error::Invalid)?;
+        let wire: Wire = unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) };
+        Ok(Template { data: self.data, wire,
+            qmds: table(self.data, wire.qmds, wire.qmd_count),
+            pushes: table(self.data, wire.pushes, wire.push_count),
+            waits: table(self.data, wire.waits, wire.wait_count),
         })
     }
 }
@@ -240,32 +235,19 @@ impl<'a> Template<'a> {
     pub fn waits(&self) -> u32 {
         self.wire.wait_count
     }
-    pub fn qmd(&self, index: u32) -> Result<Qmd> {
-        unsafe { record(
-            self.data,
-            self.wire.qmds as u64 + index as u64 * size_of::<Qmd>() as u64,
-        ) }
+    pub fn qmd(&self, index: u32) -> Qmd {
+        unsafe { ptr::read_unaligned(self.qmds[index as usize].as_ptr().cast()) }
     }
-    pub fn push(&self, index: u32) -> Result<Push<'a>> {
-        let p: WirePush = unsafe { record(
-            self.data,
-            self.wire.pushes as u64 + index as u64 * size_of::<WirePush>() as u64,
-        ) }?;
-        let bytes = self
-            .data
-            .get(p.bytes as usize..p.bytes as usize + p.length as usize)
-            .ok_or(Error::Invalid)?;
-        Ok(Push {
-            bytes,
+    pub fn push(&self, index: u32) -> Push<'a> {
+        let p: WirePush = unsafe { ptr::read_unaligned(self.pushes[index as usize].as_ptr().cast()) };
+        Push {
+            bytes: &self.data[p.bytes as usize..][..p.length as usize],
             tail: p.tail,
             value: p.value,
-        })
+        }
     }
-    pub fn wait(&self, index: u32) -> Result<Wait> {
-        unsafe { record(
-            self.data,
-            self.wire.waits as u64 + index as u64 * size_of::<Wait>() as u64,
-        ) }
+    pub fn wait(&self, index: u32) -> Wait {
+        unsafe { ptr::read_unaligned(self.waits[index as usize].as_ptr().cast()) }
     }
     pub fn inputs(&self) -> u32 { self.wire.input_count }
     /// Declared QMD, Live role, pointer offset and original CB0 bytes.
@@ -432,14 +414,13 @@ mod tests {
         let t = g.get(0).unwrap();
         assert_eq!(t.kind(), PREFILL);
         assert_eq!(t.patch_before(), t.qmds());
-        assert_eq!(
-            (t.qmds(), t.pushes(), t.waits()),
-            (1, 1, 1)
-        );
-        assert_eq!(t.qmd(0).unwrap().source, 1 << 20);
-        let p = t.push(0).unwrap();
+        assert_eq!((t.qmds(), t.pushes(), t.waits()), (1, 1, 1));
+        assert!(std::panic::catch_unwind(|| t.qmd(t.qmds())).is_err());
+        assert!(std::panic::catch_unwind(|| t.push(t.pushes())).is_err());
+        assert_eq!(t.qmd(0).source, 1 << 20);
+        let p = t.push(0);
         assert_eq!((p.bytes.len(), p.value, p.tail), (20, 7, 1 << 20));
-        assert_eq!(t.wait(0).unwrap().flag, 1 << 20);
+        assert_eq!(t.wait(0).flag, 1 << 20);
         assert_eq!(t.rank(0).unwrap(), 0);
     }
 

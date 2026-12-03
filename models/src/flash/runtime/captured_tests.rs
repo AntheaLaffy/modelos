@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory() as d:
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
         let preparation = frame.preparation();
-        let original = model.image().graphs.get(index).unwrap().qmd(0).unwrap().words;
+        let original = model.image().graphs.get(index).unwrap().qmd(0).words;
         for rows in [1usize, 2, 4, 5, 6] {
             let tokens: Vec<_> = (0..rows).map(|i| 17+i as u32).collect();
             let positions: Vec<_> = (0..rows).map(|i| 30+i as u32).collect();
@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as d:
             let workers = unsafe { frame.program_workers(0, [], start..start + count) }.unwrap();
             assert_eq!(workers.len(), template.waits() as usize);
             for (i, flag) in workers.iter().enumerate() {
-                assert_eq!(flag.range().address(), template.wait(i as u32).unwrap().flag);
+                assert_eq!(flag.range().address(), template.wait(i as u32).flag);
             }
             let mut expected = None;
             for replay in [false, true] {
@@ -212,7 +212,7 @@ with tempfile.TemporaryDirectory() as d:
                     assert_eq!(template.inputs(), 3);
                     for index in 0..template.inputs() {
                         let (qmd, role, parameter, constants, _) = template.input(index).unwrap();
-                        let original = template.qmd(qmd).unwrap().words;
+                        let original = template.qmd(qmd).words;
                         let rebound = compiled.descriptors.chunks_exact(256).enumerate().find_map(|(index, _)| {
                             let at = index * 256;
                             let bytes = compiled.descriptors.get(at..at+384)?;
@@ -240,7 +240,7 @@ with tempfile.TemporaryDirectory() as d:
                 drop(bound);
             }
         }
-        assert_eq!(model.image().graphs.get(index).unwrap().qmd(0).unwrap().words, original);
+        assert_eq!(model.image().graphs.get(index).unwrap().qmd(0).words, original);
         drop(frame);
         drop(mappings);
         for mapping in aliases.into_iter().chain(staging) { owner.retire(mapping); }
