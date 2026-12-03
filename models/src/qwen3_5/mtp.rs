@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original MTP weight/program bindings in the same model-owned Image schema.
 //! No allocation, state lease, queue, execution loop or Version publication.
-use crate::qwen::binding::Model;
 use super::{
-    binding::Tensor,
     image::{wide, word, Schema},
 };
 use modelos_core::gpu::{program::{Recipe, MAX_PARAMETERS}, Error, Result};
@@ -178,49 +176,6 @@ impl Projection {
         Ok(recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(entry)?, &args, &[0; 4])?.semaphore_bytes)
     }
 }
-pub struct Weights<'a> {
-    pub descriptor: Descriptor<'a>,
-    pub fc: Tensor<'a>,
-    pub qkv: Tensor<'a>,
-    pub output: Tensor<'a>,
-    pub gate_up: Tensor<'a>,
-    pub down: Tensor<'a>,
-    pub embedding_norm: Tensor<'a>,
-    pub hidden_norm: Tensor<'a>,
-    pub input_norm: Tensor<'a>,
-    pub output_norm: Tensor<'a>,
-    pub norm: Tensor<'a>,
-    pub query_norm: Tensor<'a>,
-    pub key_norm: Tensor<'a>,
-    pub rotary: Tensor<'a>,
-    pub key_scale: Tensor<'a>,
-    pub value_scale: Tensor<'a>,
-}
-impl Model<'_, Schema<'_>> {
-    pub fn mtp(&self) -> Result<Weights<'_>> {
-        let descriptor = self.schema().mtp();
-        let get = |n: &[u8]| self.tensor(n);
-        Ok(Weights {
-            descriptor,
-            fc: get(Weight::Fc.name())?,
-            qkv: get(Weight::Qkv.name())?,
-            output: get(Weight::Output.name())?,
-            gate_up: get(Weight::GateUp.name())?,
-            down: get(Weight::Down.name())?,
-            embedding_norm: get(b"mtp.pre_fc_norm_embedding.weight")?,
-            hidden_norm: get(b"mtp.pre_fc_norm_hidden.weight")?,
-            input_norm: get(b"mtp.layers.0.input_layernorm.weight")?,
-            output_norm: get(b"mtp.layers.0.post_attention_layernorm.weight")?,
-            norm: get(b"mtp.norm.weight")?,
-            query_norm: get(b"mtp.layers.0.self_attn.q_norm.weight")?,
-            key_norm: get(b"mtp.layers.0.self_attn.k_norm.weight")?,
-            rotary: get(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache")?,
-            key_scale: get(b"mtp.layers.0.self_attn.attn._k_scale")?,
-            value_scale: get(b"mtp.layers.0.self_attn.attn._v_scale")?,
-        })
-    }
-}
-
 #[cfg(test)]
 mod descriptor_tests {
     use super::{Descriptor, Weight, HEADER, RECORD};

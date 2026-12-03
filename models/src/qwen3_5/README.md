@@ -206,7 +206,9 @@ MLPs use the original fused SiLU quantizer. Native snapshots use the existing
 Memory projector; the recipe has no separate SGLang prefix-cache destination.
 Parallel prefill and 2..15-row padding remain work.
 
-The wave borrows the owner's prebound `binding::Layer` frame. Schema retains
+The wave borrows the owner's `binding::Layer` frame of layer kinds and state
+ordinals. Tensor operands resolve directly from graph weight ports; verification
+looks up its four GDN weights when recording. Schema retains
 the compiled table, MTP descriptor, Program graph and maximum template workspace parsed once
 at Image admission; each Wave only computes its row/chunk-dependent layout.
 The frame and all mapped tensor owners remain
@@ -244,7 +246,7 @@ GPU initialization before it can execute requests.
 
 `activation::FACTORY` supplies the existing OS model ports over one charged
 context and parameter frame. It borrows directory metadata, keeps the owner's
-actual state stride, and retains prebound layers beside the common native
+actual state stride, and retains layer kinds and state ordinals beside the common native
 `Binding`. Binding carries GDN and attention ranks through the layer traversal;
 state addresses use those ordinals without scanning Schema prefixes. The
 executable factory can delegate this checked schema to it;

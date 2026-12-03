@@ -4,20 +4,6 @@
 use modelos_core::gpu::{program::{Recipe, Step}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
-/// Borrowed operands of the original SGLang convolution alone. Separating
-/// this entry lets verification retain each temporal prefix before recurrence.
-#[derive(Clone, Copy)]
-pub struct ConvolutionBuffers<'a> {
-    pub projected_qkvz: MappedRange<'a>,
-    pub projected_ba: MappedRange<'a>,
-    pub state: MappedRange<'a>,
-    pub weight: MappedRange<'a>,
-    pub indices: MappedRange<'a>,
-    pub qkv: MappedRange<'a>,
-    pub z: MappedRange<'a>,
-    pub b: MappedRange<'a>,
-    pub a: MappedRange<'a>,
-}
 /// Parameter element types of the original vLLM fused GDN MTP entry.
 #[derive(Clone, Copy)]
 pub enum MtpBias {
@@ -47,84 +33,46 @@ pub struct Mtp {
     pub scale_bits: u32,
     pub epsilon_bits: u32,
 }
-pub struct MtpBuffers<'a> {
-    pub mixed_qkv: MappedRange<'a>,
-    pub a: MappedRange<'a>,
-    pub b: MappedRange<'a>,
-    pub a_log: MappedRange<'a>,
-    pub dt_bias: MappedRange<'a>,
-    pub state_indices: MappedRange<'a>,
-    pub cu_seqlens: MappedRange<'a>,
-    pub accepted: MappedRange<'a>,
-    pub state: MappedRange<'a>,
-    pub gate: MappedRange<'a>,
-    pub norm_weight: MappedRange<'a>,
-    pub output: MappedRange<'a>,
-}
 /// Original SG convolution plus original fused MTP GDN recurrence. The SG
 /// convolution runs serially for each Request's candidate tokens; each compact
 /// history is saved by an ordered copy. This retains the original SG layout
 /// rather than allocating the vLLM convolution's large fixed slot strides.
-/// It builds commands only: no lease, writer, queue, fence or Commit is added.
-pub struct MtpVerification<'a, 'r> {
-    pub requests: &'r [super::forward::Request],
-    pub conv: ConvolutionBuffers<'a>,
-    /// Restore, per-column snapshot and canonical restore ports in recipe order.
-    pub copies: &'r [modelos_core::gpu::program::CopyOperands],
-    pub gdn: MtpBuffers<'a>,
-}
-impl MtpVerification<'_, '_> {
-    /// The enclosing Program initializes fresh rows, retains all operands and
-    /// publishes only the accepted prefix after completion. Histories remain
-    /// keyed by the lease slot across batch reorder, never by transient row.
-    /// On completion the convolution's canonical cell is its FIRST candidate
-    /// prefix. The caller stages GDN column0 as its canonical recurrent cell
-    /// too; accepted cached suffixes are promoted before their own Commit.
-    pub fn build(
-        &self,
-        recipe: &Recipe<'_>,
-        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
-    ) -> Result<()> {
-        let b = self.conv;
-        let g = &self.gdn;
-        let pointers = [
-            (b"projected_qkvz" as &[u8], b.projected_qkvz), (b"projected_ba", b.projected_ba),
-            (b"conv_state", b.state), (b"conv_weight", b.weight), (b"indices", b.indices),
-            (b"conv.qkv", b.qkv), (b"conv.z", b.z), (b"conv.b", b.b), (b"conv.a", b.a),
-            (b"qkv", g.mixed_qkv), (b"a", g.a), (b"b", g.b),
-            (b"a_log", g.a_log), (b"dt_bias", g.dt_bias), (b"state_indices", g.state_indices),
-            (b"cu_seqlens", g.cu_seqlens), (b"accepted", g.accepted), (b"recurrent_state", g.state),
-            (b"z", g.gate), (b"norm_weight", g.norm_weight), (b"normalized", g.output),
-        ];
-        let mut port = 0;
-        let mut run = |name: &[u8], request: usize, token: u32| {
-            let copy = self.copies.get(port);
-            let input = |name: &[u8]| -> Result<i64> {
-                if let Some((_,v)) = pointers.iter().find(|(n,_)| *n == name) { return Ok(v.address() as i64); }
-                Ok(match name {
-                    b"copy.source" => copy.unwrap().source as i64, b"copy.destination" => copy.unwrap().destination as i64,
-                    b"copy.bytes" => copy.unwrap().bytes.into(),
-                    b"token" => token.into(), b"request" => request as i64, b"requests" => self.requests.len() as i64,
-                    _ => return Err(modelos_core::gpu::Error::Invalid),
-                })
-            };
-            recipe.stage(name, 0, input, &[], &mut |step, _| {
-                if matches!(step, Step::Copy { .. }) { port += 1; }
-                super::commands::emit_recipe(step, &mut sink)
+/// The owner retains pointers and COPY operands through the enclosing Program fence.
+pub fn verify(
+    recipe: &Recipe<'_>,
+    requests: &[super::forward::Request],
+    copies: &[modelos_core::gpu::program::CopyOperands],
+    pointers: &[(&[u8], MappedRange<'_>)],
+    mut sink: impl FnMut(Step<'_, (u32, super::Op)>) -> Result<()>,
+) -> Result<()> {
+    let mut port = 0;
+    let mut run = |name: &[u8], request: usize, token: u32| {
+        let copy = copies.get(port);
+        let input = |name: &[u8]| -> Result<i64> {
+            if let Some((_,v)) = pointers.iter().find(|(n,_)| *n == name) { return Ok(v.address() as i64); }
+            Ok(match name {
+                b"copy.source" => copy.unwrap().source as i64, b"copy.destination" => copy.unwrap().destination as i64,
+                b"copy.bytes" => copy.unwrap().bytes.into(),
+                b"token" => token.into(), b"request" => request as i64, b"requests" => requests.len() as i64,
+                _ => return Err(modelos_core::gpu::Error::Invalid),
             })
         };
-        // Restore every prior selection before replacing any history bank.
-        for i in 0..self.requests.len() {
-            run(b"gdn_verify_begin", i, 0)?;
-        }
-        let mut token = 0;
-        for (i, q) in self.requests.iter().enumerate() {
-            for column in 0..q.tokens {
-                run(b"gdn_verify_row", i, token + column)?;
-            }
-            token += q.tokens;
-        }
-        for i in 0..self.requests.len() { run(b"gdn_verify_end",i,0)?; }
-        run(b"gdn_verify_finish",0,0)
+        recipe.stage(name, 0, input, &[], &mut |step, _| {
+            if matches!(step, Step::Copy { .. }) { port += 1; }
+            super::commands::emit_recipe(step, &mut sink)
+        })
+    };
+    // Restore every prior selection before replacing any history bank.
+    for i in 0..requests.len() {
+        run(b"gdn_verify_begin", i, 0)?;
     }
+    let mut token = 0;
+    for (i, q) in requests.iter().enumerate() {
+        for column in 0..q.tokens {
+            run(b"gdn_verify_row", i, token + column)?;
+        }
+        token += q.tokens;
+    }
+    for i in 0..requests.len() { run(b"gdn_verify_end",i,0)?; }
+    run(b"gdn_verify_finish",0,0)
 }

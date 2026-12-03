@@ -95,20 +95,20 @@ pub fn dense(
 /// selects the segments it visits. Buffer extents are facts: the owner-charged
 /// workspace of `layout`, which a round replaces with its own.
 pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
-    use modelos_models::qwen3_5::{binding::{Layer, Mixing}, mtp};
+    use modelos_models::qwen3_5::{binding::Layer, image::Layer as Kind, mtp};
     let mut facts = [0; COUNT + 1];
     for b in Buffer::ALL { facts[b as usize] = layout.buffer_bytes(b) as u32; }
     facts[COUNT] = layout.rows();
     let mut w = Writer::<{ COUNT + 1 }, COUNT, 512, 16384>::new(facts);
     for b in Buffer::ALL {
-        w.buffer(b as u32, b.name(), 1, [Term::fact(b as u32), Term::constant(1), Term::constant(1)]).unwrap();
+        w.buffer(b as u32, &format!("{b:?}"), 1, [Term::fact(b as u32), Term::constant(1), Term::constant(1)]).unwrap();
     }
     let ports = super::recipe::record(Some(model.schema()), None).1;
-    let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32, l: &Layer<'_>| {
+    let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32, l: &Layer| {
         let (_, names) = ports.iter().find(|(name, _)| &name[..name.len()-4] == recipe.as_bytes()).unwrap();
         let mut operands: Vec<_> = names.iter().map(|&name| {
             if name.is_empty() { return Operand { kind: Operand::STATE, index: 0 }; }
-            if let Some(b) = Buffer::ALL.into_iter().find(|b| b.name() == name) {
+            if let Some(b) = Buffer::ALL.into_iter().find(|b| format!("{b:?}") == name) {
                 return match b { Buffer::Zeros => Operand::live(5), Buffer::Tokens => Operand::live(6),
                     _ => Operand { kind: Operand::BUFFER, index: b as u32 } };
             }
@@ -128,40 +128,37 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
                     "norm" => b"mtp.norm.weight", _ => unreachable!(),
                 };
                 model.schema().named(name).unwrap().ordinal
-            } else if let Some((group, field)) = name.split_once('.') {
-                let tensor = match group {
-                    "gate_up" | "down" | "head" => {
-                        let head;
-                        let w = match group { "gate_up" => &l.gate_up, "down" => &l.down, _ => {head = model.head().unwrap(); &head} };
-                        match field { "weight" => w.weight, "scale" => w.input_scale_inv, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => unreachable!() }
-                    }
-                    "mix" | "out" => {
-                        let (mix, out) = match &l.mixing { Mixing::GatedDelta(w) => (&w.qkvz, &w.output), Mixing::Attention(w) => (&w.qkv, &w.output) };
-                        let w = if group == "mix" { mix } else { out };
-                        match field { "weight" => w.weight, "scale" => w.input_scale, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => unreachable!() }
-                    }
-                    _ => unreachable!(),
-                };
-                tensor.view.ordinal
             } else {
-                match name {
-                    "embedding" => model.schema().named(b"model.embed_tokens.weight").unwrap().ordinal,
-                    "final_norm" => model.schema().named(b"model.norm.weight").unwrap().ordinal,
-                    "input_norm" => l.input_norm.view.ordinal, "output_norm" => l.output_norm.view.ordinal,
-                    "ba" | "conv_weight" | "a_log" | "dt_bias" | "gdn_norm" => {
-                        let Mixing::GatedDelta(w) = &l.mixing else { unreachable!() };
-                        match name { "ba" => w.ba, "conv_weight" => w.convolution, "a_log" => w.a_log, "dt_bias" => w.dt_bias, _ => w.norm }.view.ordinal
-                    }
-                    _ if recipe == "draft" => model.schema().named(format!("mtp.layers.0.self_attn.{}", match name {
+                let gdn = l.kind == Kind::GatedDelta;
+                let tensor = if let Some((group, field)) = name.split_once('.') {
+                    let base = match group {
+                        "gate_up" => "mlp.gate_up_proj", "down" => "mlp.down_proj", "head" => "lm_head",
+                        "mix" if gdn => "linear_attn.in_proj_qkvz", "out" if gdn => "linear_attn.out_proj",
+                        "mix" => "qkv_proj", "out" => "o_proj", _ => unreachable!(),
+                    };
+                    let fp4 = matches!(group, "gate_up" | "down" | "head");
+                    let suffix = match field {
+                        "weight" => "weight", "scale" if fp4 => "input_scale_inv", "scale" => "input_scale",
+                        "alpha" if fp4 => "alpha", "alpha" => "sm120_fp8_alpha",
+                        "weight_scale" if fp4 => "weight_scale_interleaved", "weight_scale" => "weight_scale", _ => unreachable!(),
+                    };
+                    if group == "head" { format!("{base}.{suffix}") }
+                    else { format!("model.layers.{layer}.{base}.{suffix}") }
+                } else {
+                    let suffix = match name {
+                        "embedding" => "model.embed_tokens.weight", "final_norm" => "model.norm.weight",
+                        "input_norm" => "input_layernorm.weight", "output_norm" => "post_attention_layernorm.weight",
+                        "ba" => "linear_attn.in_proj_ba.weight", "conv_weight" => "linear_attn.attn.conv_weights",
+                        "a_log" => "linear_attn.attn.A_log", "dt_bias" => "linear_attn.attn.dt_bias", "gdn_norm" => "linear_attn.norm.weight",
                         "query_norm" => "q_norm.weight", "key_norm" => "k_norm.weight", "rotary" => "rotary_emb.cos_sin_cache",
-                        "key_scale" => "attn._k_scale", "value_scale" => "attn._v_scale", _ => unreachable!(),
-                    }).as_bytes()).unwrap().ordinal,
-                    _ => {
-                        let Mixing::Attention(w) = &l.mixing else { unreachable!() };
-                        match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary,
-                            "axis_map" => w.axis_map, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => unreachable!() }.view.ordinal
-                    }
-                }
+                        "axis_map" => "rotary_emb.axis_map", "key_scale" if recipe == "draft" => "attn._k_scale",
+                        "value_scale" if recipe == "draft" => "attn._v_scale", "key_scale" => "attn.k_scale", "value_scale" => "attn.v_scale", _ => unreachable!(),
+                    };
+                    if matches!(name, "embedding" | "final_norm") { suffix.to_string() }
+                    else if recipe == "draft" { format!("mtp.layers.0.self_attn.{suffix}") }
+                    else { format!("model.layers.{layer}.{suffix}") }
+                };
+                model.schema().named(tensor.as_bytes()).unwrap().ordinal
             };
             Operand::weight(ordinal)
         }).collect();
@@ -175,12 +172,12 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
     for layer in 0..layers {
         if layer != 0 { l = bound.next().unwrap().unwrap(); }
         stage("input_norm", "input_norm", seg::COMMON, layer, &l);
-        match &l.mixing {
-            Mixing::GatedDelta(_) => {
+        match l.kind {
+            Kind::GatedDelta => {
                 stage("gated_delta", "gated_delta", seg::DECODE_MIXING, layer, &l);
                 stage("gated_delta", "gdn_prompt", seg::PROMPT_MIXING, layer, &l);
             }
-            Mixing::Attention(_) => stage("attention", "attention", seg::COMMON, layer, &l),
+            Kind::Attention => stage("attention", "attention", seg::COMMON, layer, &l),
         }
         stage("feed_forward", "feed_forward", seg::COMMON, layer, &l);
     }

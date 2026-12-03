@@ -7,8 +7,8 @@ use modelos_core::gpu::program::{CopyOperands, Step};
 use core::{mem::MaybeUninit, ops::Range};
 use crate::qwen::binding::Model;
 use super::{
-    binding::{Layer, Mixing},
-    image::Schema,
+    binding::Layer,
+    image::{Layer as Kind, Schema},
     layers::Scratch,
     plan, prompt, prompt_tables, sampling, state,
     workspace::Buffer as B,
@@ -72,7 +72,7 @@ pub enum Round<'a> {
 }
 pub struct Wave<'m, 'a> {
     pub model: &'m Model<'a, Schema<'a>>,
-    pub layers: &'m [Layer<'a>],
+    pub layers: &'m [Layer],
     pub scratch: Scratch<'a>,
     pub state_layout: state::Layout,
     pub state: MappedRange<'a>,
@@ -117,7 +117,7 @@ impl Wave<'_, '_> {
         if self.inputs.verification.is_some() && !matches!(self.round, Round::Prompt(..)) {
             let cell = self.state_layout.cell_bytes()[0];
             for layer in self.layers {
-                if !matches!(layer.mixing, Mixing::GatedDelta(_)) { continue; }
+                if layer.kind != Kind::GatedDelta { continue; }
                 let (conv, _) = self.state_layout.gdn(layer.state_rank, self.state);
                 let histories = self.state_layout.convolution_histories(layer.state_rank, self.state);
                 let addresses = |q: &Request, column: u32| {
@@ -198,7 +198,13 @@ impl Wave<'_, '_> {
     fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
-        let Mixing::GatedDelta(w) = &self.layers[i as usize].mixing else { return Err(Error::Invalid); };
+        let base = crate::qwen::binding::layer_name(i).map_err(|_| Error::Bounds)?;
+        let weight = |suffix| {
+            use core::fmt::Write;
+            let mut name = base.clone();
+            name.write_str(suffix).map_err(|_| Error::Bounds)?;
+            self.model.tensor(name.as_bytes()).map(|t| t.range)
+        };
         let v = self.inputs.verification.unwrap();
         let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
         let state = state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes));
@@ -208,21 +214,16 @@ impl Wave<'_, '_> {
         let count = self.inputs.requests.len() * 2 + self.inputs.requests.iter().map(|q| q.tokens as usize).sum::<usize>();
         let mut port = start;
         ports.histories.start += count;
-        super::gdn::MtpVerification {
-            requests: self.inputs.requests,
-            conv: super::gdn::ConvolutionBuffers {
-                projected_qkvz: s.at(&o[1]), projected_ba: s.at(&o[2]),
-                state: conv, weight: w.convolution.range, indices: modelos_core::memory::state::transfer::MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes),
-                qkv: s.at(&o[3]), z: s.get(B::Z), b: s.get(B::B), a: s.get(B::A),
-            },
-            copies: &ports.operands[start..start + count],
-            gdn: super::gdn::MtpBuffers {
-                mixed_qkv: s.at(&o[3]), a: s.get(B::A), b: s.get(B::B),
-                a_log: w.a_log.range, dt_bias: w.dt_bias.range,
-                state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
-                state: recurrent, gate: s.get(B::Z), norm_weight: w.norm.range, output: s.at(&o[5]),
-            },
-        }.build(&m.schema().recipe, &mut |command: Step<'_, (u32, Op)>| {
+        super::gdn::verify(&m.schema().recipe, self.inputs.requests, &ports.operands[start..start + count], &[
+                (b"projected_qkvz", s.at(&o[1])), (b"projected_ba", s.at(&o[2])),
+                (b"conv_state", conv), (b"conv_weight", weight("linear_attn.attn.conv_weights")?),
+                (b"indices", MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes)),
+                (b"conv.qkv", s.at(&o[3])), (b"conv.z", s.get(B::Z)), (b"conv.b", s.get(B::B)), (b"conv.a", s.get(B::A)),
+                (b"qkv", s.at(&o[3])), (b"a", s.get(B::A)), (b"b", s.get(B::B)),
+                (b"a_log", weight("linear_attn.attn.A_log")?), (b"dt_bias", weight("linear_attn.attn.dt_bias")?),
+                (b"state_indices", v.state_indices), (b"cu_seqlens", v.cu_seqlens), (b"accepted", v.accepted),
+                (b"recurrent_state", recurrent), (b"z", s.get(B::Z)), (b"norm_weight", weight("linear_attn.norm.weight")?), (b"normalized", s.at(&o[5])),
+            ], &mut |command: Step<'_, (u32, Op)>| {
             let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };
             sink(command, copy)
         })?;
@@ -252,7 +253,7 @@ impl Wave<'_, '_> {
                 "cores" => self.device.compute_units.into(),
                 "causal" => i64::from(self.inputs.causal),
                 "kv_slots" => i64::from(self.state_layout.kv_tokens())+1,
-                "materialized" => i64::from(matches!(self.round, Round::Prompt(..)) || matches!(l.mixing, Mixing::Attention(_))),
+                "materialized" => i64::from(matches!(self.round, Round::Prompt(..)) || l.kind == Kind::Attention),
                 "semaphore_bytes" => scratch.get(B::Semaphores).bytes() as i64,
                 "zero_bytes" => scratch.get(B::Zeros).bytes() as i64,
                 _ => return Err(Error::Invalid),

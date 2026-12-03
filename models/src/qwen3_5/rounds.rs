@@ -17,7 +17,7 @@ pub struct Rounds<'a> {
     pub(crate) workspace: MappedRange<'a>,
     pub(crate) state: MappedRange<'a>,
     pub(crate) metadata: &'a Port<'a>,
-    layers: &'a [Layer<'a>],
+    layers: &'a [Layer],
     layout: state::Layout,
     device: sampling::Device,
 }
@@ -29,7 +29,7 @@ impl<'a> Rounds<'a> {
     /// State is the exact Memory pool with exclusive Request row-slot leases.
     pub unsafe fn after_mapping(
         model: &'a Model<'a, Schema<'a>>,
-        layers: &'a [Layer<'a>],
+        layers: &'a [Layer],
         workspace: MappedRange<'a>,
         state: MappedRange<'a>,
         metadata: &'a Port<'a>,

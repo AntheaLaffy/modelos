@@ -20,12 +20,12 @@ use modelos_core::{
 };
 
 fn frame_layout(m: &Model<'_, Schema<'_>>) -> Result<(Layout, usize)> {
-    let end = m.schema().facts().layers as usize * size_of::<Layer<'_>>();
+    let end = m.schema().facts().layers as usize * size_of::<Layer>();
     let runtime = (end + align_of::<Option<Binding<'_>>>() - 1)
         & !(align_of::<Option<Binding<'_>>>() - 1);
     let layout = Layout::from_size_align(
         runtime + size_of::<Option<Binding<'_>>>(),
-        align_of::<Layer<'_>>().max(align_of::<Option<Binding<'_>>>()),
+        align_of::<Layer>().max(align_of::<Option<Binding<'_>>>()),
     )
     .map_err(|_| Error::Capacity)?;
     Ok((layout, runtime))
@@ -33,7 +33,7 @@ fn frame_layout(m: &Model<'_, Schema<'_>>) -> Result<(Layout, usize)> {
 
 /// The layer table and runtime slot in the owner's argument frame.
 pub(crate) struct Arguments<'a> {
-    pub(crate) layers: &'a [Layer<'a>],
+    pub(crate) layers: &'a [Layer],
     pub(crate) runtime: *mut Option<Binding<'a>>,
     pub(crate) state: MappedRange<'a>,
 }
@@ -104,7 +104,7 @@ impl<'a> Model<'a, Schema<'a>> {
             .kv_tokens();
         let (_, runtime) = frame_layout(self)?;
         let count = self.schema().facts().layers as usize;
-        let layers = frame.as_mut_ptr().cast::<Layer<'a>>();
+        let layers = frame.as_mut_ptr().cast::<Layer>();
         for (i, layer) in self.layers().enumerate() {
             layers.add(i).write(layer?);
         }

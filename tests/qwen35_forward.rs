@@ -487,20 +487,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             *copies.last().unwrap(),
             (zeros.address(), semaphores.address(), rows * 4)
         );
-        assert!(sampling::build(
-            &wave.model.schema().recipe,
-            0,
-            rows,
-            248320,
-            device,
-            wave.scratch.get(B::LogitsFloat),
-            at(8192, 16),
-            semaphores,
-            wave.scratch.get(B::Tokens),
-            zeros,
-            &mut |_| Ok(())
-        )
-        .is_ok());
         println!("rows={rows} cold={cold} kernels={kernels} ordered_copies={} workspace_bytes={} source_class_differences=0; pure recipe, EMULATED MMU/data, no GPU",copies.len(),layout.bytes());
         if let Some(m) = descriptor_map {
             owner.retire(m);

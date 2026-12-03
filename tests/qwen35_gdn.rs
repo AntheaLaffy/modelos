@@ -225,7 +225,7 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
 fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overwrite() {
     use modelos_models::qwen3_5::{
         forward::Request,
-        gdn::{ConvolutionBuffers, MtpBuffers, MtpVerification},
+        gdn::verify,
     };
     let f = fixture();
     let (page,directory,data) = hybrid_input::input();
@@ -287,43 +287,20 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     for q in requests { copy(histories.address() + (u64::from(q.slot) * 3 + u64::from(q.previous - 1)) * cell, state.address() + u64::from(q.slot) * cell); }
     for q in requests { for column in 0..q.tokens { copy(state.address() + u64::from(q.slot) * cell, histories.address() + (u64::from(q.slot) * 3 + u64::from(column)) * cell); } }
     for q in requests { copy(histories.address() + u64::from(q.slot) * 3 * cell, state.address() + u64::from(q.slot) * cell); }
-    let verification = MtpVerification {
-        requests: &requests,
-        conv: ConvolutionBuffers {
-            projected_qkvz: packed,
-            projected_ba: ba,
-            state,
-            weight,
-            indices,
-            qkv,
-            z,
-            b,
-            a,
-        },
-        copies: &copies,
-        gdn: MtpBuffers {
-            mixed_qkv: qkv,
-            a,
-            b,
-            a_log,
-            dt_bias: dt,
-            state_indices: temporal,
-            cu_seqlens: cu,
-            accepted,
-            state: recurrent,
-            gate: z,
-            norm_weight: norm,
-            output,
-        },
-    };
+    let pointers: &[(&[u8], MappedRange<'_>)] = &[
+        (b"projected_qkvz", packed), (b"projected_ba", ba), (b"conv_state", state), (b"conv_weight", weight), (b"indices", indices),
+        (b"conv.qkv", qkv), (b"conv.z", z), (b"conv.b", b), (b"conv.a", a),
+        (b"qkv", qkv), (b"a", a), (b"b", b), (b"a_log", a_log), (b"dt_bias", dt),
+        (b"state_indices", temporal), (b"cu_seqlens", cu), (b"accepted", accepted), (b"recurrent_state", recurrent),
+        (b"z", z), (b"norm_weight", norm), (b"normalized", output),
+    ];
     #[derive(Debug, PartialEq)]
     enum Event {
         Copy(u64, u64, u32),
         Kernel(u32, [u32; 3], Vec<u8>),
     }
     let mut events = Vec::new();
-    verification
-        .build(&recipe, |c| {
+    verify(&recipe, &requests, &copies, pointers, |c| {
             events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
                 Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
@@ -397,8 +374,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let mut fresh_events = Vec::new();
     let mut fresh_copies = copies.clone();
     fresh_copies[1].source = fresh_copies[1].destination;
-    MtpVerification { requests: &fresh, copies: &fresh_copies, ..verification }
-        .build(&recipe, |c| {
+    verify(&recipe, &fresh, &fresh_copies, pointers, |c| {
             fresh_events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
                 Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
