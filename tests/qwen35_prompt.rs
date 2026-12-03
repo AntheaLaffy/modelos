@@ -27,11 +27,12 @@ mod support;
 /// The original KKT's ten stored16x16 blocks are marked with a sentinel; no
 /// model arithmetic is emulated. Its consumer must see zero in every block
 /// that that original producer deliberately leaves unwritten.
-fn verify_kkt_reset(recipe: &Wave<'_, '_>, requests: &[Request]) {
+fn verify_prompt_copies(recipe: &Wave<'_, '_>, requests: &[Request]) {
     let chunk = recipe.model.schema().compiled().unique(Op::PrefillKkt).unwrap().constants()[3] as usize;
     let heads = recipe.model.schema().linear_geometry()[1] as usize;
     let a = recipe.scratch.get(B::PromptA);
     let zeros = recipe.scratch.get(B::Zeros);
+    let head = recipe.scratch.get(B::HeadHidden);
     let row_bytes = heads * chunk * 2;
     let live = requests.iter().map(|r| r.tokens as usize).sum::<usize>() * row_bytes;
     let mut data = vec![0xa5; a.bytes() as usize];
@@ -40,12 +41,18 @@ fn verify_kkt_reset(recipe: &Wave<'_, '_>, requests: &[Request]) {
     for poison in [0xa5, 0x5b] {
         data.fill(poison);
         let (mut producer, mut consumer) = (0, 0);
+        let (mut gathered, mut tail) = (0, 0);
         hybrid_input::walk(recipe, true, |command|{match command{
             Step::Copy{source,destination,bytes}if a.address()<=destination&&destination<a.address()+a.bytes()=>{
                 assert_eq!(producer,0,"only the first layer initializes shared KKT scratch");
                 let d=(destination-a.address())as usize;let n=bytes as usize;assert!(d+n<=live);
                 if source==zeros.address(){assert!(bytes as u64<=zeros.bytes());data[d..d+n].fill(0);}
                 else{let s=source.checked_sub(a.address()).unwrap()as usize;assert!(s+n<=d,"zeroing copies must consume an already initialized nonoverlapping prefix");data.copy_within(s..s+n,d);}
+            },
+            Step::Copy { source, destination, bytes } if head.address() <= destination && destination < head.address() + requests.len() as u64 * 10240 => {
+                tail += requests[gathered].tokens;
+                assert_eq!((source, destination, bytes), (recipe.scratch.get(B::Hidden).address() + u64::from(tail - 1) * 10240, head.address() + gathered as u64 * 10240, 10240));
+                gathered += 1;
             },
             Step::Kernel { role: (_, op), parameters, .. }if op==Op::PrefillKkt=>{
                 assert_eq!(u64::from_le_bytes(parameters[24..32].try_into().unwrap()),a.address());
@@ -79,6 +86,7 @@ fn verify_kkt_reset(recipe: &Wave<'_, '_>, requests: &[Request]) {
                 consumer += 1;
             },_=>{},}Ok(())}).unwrap();
         assert_eq!((producer, consumer), (48, 48));
+        assert_eq!(gathered, requests.len());
     }
 }
 #[test]
@@ -119,14 +127,6 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
     assert_eq!(offsets, [0, 2, 3, 5]);
     assert_eq!(chunks, [0, 0, 0, 1, 1, 0, 2, 0, 2, 1]);
     assert_eq!(
-        [
-            plan.last_row(0),
-            plan.last_row(1),
-            plan.last_row(2)
-        ],
-        [64, 65, 192]
-    );
-    assert_eq!(
         (prompt_rows(125).unwrap(), prompt_rows(193).unwrap()),
         (128, 2048)
     );
@@ -139,7 +139,7 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
         }];
         Plan::new(&temporary, 64)
     };
-    assert_eq!((retained.last_row(0), retained.chunk()), (6, 64));
+    assert_eq!((retained.shape().tokens, retained.chunk()), (7, 64));
 }
 fn exercise(record: bool, whole: bool) {
     let (page, directory_raw, _schema) = hybrid_input::input();
@@ -427,7 +427,7 @@ fn exercise(record: bool, whole: bool) {
             initialize_slots: &fresh,
             round: forward::Round::Prompt(plan, tables),
         };
-        verify_kkt_reset(&full, &req);
+        verify_prompt_copies(&full, &req);
         if requests == 16 {
             let mixed: Vec<_> = (0..16)
                 .map(|slot| Request {
@@ -438,7 +438,7 @@ fn exercise(record: bool, whole: bool) {
                 .collect();
             let plan = Plan::new(&mixed, 64);
             let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
-            verify_kkt_reset(
+            verify_prompt_copies(
                 &Wave {
                     scratch: mixed_scratch,
                     round: forward::Round::Prompt(plan, tables),
@@ -546,7 +546,7 @@ fn exercise(record: bool, whole: bool) {
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);
         }
         let mut gathered = Vec::new();
-        prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
+        prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..requests).map(|i| (i + 1) * tokens / requests - 1), &mut |c| {
             if let Step::Copy {
                 source,
                 destination,
@@ -566,7 +566,7 @@ fn exercise(record: bool, whole: bool) {
                 (source, destination, bytes),
                 (
                     scratch.get(B::Hidden).address()
-                        + plan.last_row(i as u32) as u64 * 10240,
+                        + u64::from((i as u32 + 1) * tokens / requests - 1) * 10240,
                     head.get(B::HeadHidden).address() + i as u64 * 10240,
                     10240
                 )
@@ -609,6 +609,10 @@ fn exercise(record: bool, whole: bool) {
                 }}
             }Ok(())}).unwrap();
             hybrid_input::walk(&full, false, |command| {
+            if let Step::Copy { destination, .. } = command {
+                let head = full.scratch.get(B::HeadHidden);
+                assert!(destination < head.address() || destination >= head.address() + head.bytes());
+            }
             if let Step::Kernel { role: (_, op), .. } = command {
                 assert!(!matches!(op, Op::ArgMax | Op::LogitsFloat32));
             }
@@ -671,29 +675,11 @@ fn exercise(record: bool, whole: bool) {
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
     // unused head lanes. No dummy Request or token-row logits allocation.
-    let req = [
-        Request {
-            slot: 2,
-            tokens: 65,
-            has_initial: true,
-        },
-        Request {
-            slot: 15,
-            tokens: 1,
-            has_initial: false,
-        },
-        Request {
-            slot: 3,
-            tokens: 127,
-            has_initial: true,
-        },
-    ];
-    let plan = Plan::new(&req, 64);
     let scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
     let head = scratch.sample();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();
-    prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
+    prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], [64, 65, 192].into_iter(), &mut |c| {
         let Step::Copy {
             source,
             destination,

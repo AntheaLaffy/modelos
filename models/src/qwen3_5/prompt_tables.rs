@@ -16,7 +16,7 @@ pub struct Tables<'a> {
 }
 #[derive(Clone, Copy)]
 pub struct Plan {
-    requests: [Request; 16],
+    pub(super) requests: [Request; 16],
     chunk: u32,
     shape: Shape,
 }
@@ -46,13 +46,6 @@ impl Plan {
     }
     pub fn chunk(&self) -> u32 {
         self.chunk
-    }
-    pub fn last_row(&self, index: u32) -> u32 {
-        self.requests[..=index as usize]
-            .iter()
-            .map(|r| r.tokens)
-            .sum::<u32>()
-            - 1
     }
     /// CPU tables stay unpublished until their owner's metadata copy and consuming Step fence.
     pub fn write(&self, t: Tables<'_>) {
@@ -87,11 +80,6 @@ mod tests {
         let s = plan.shape();
         assert_eq!((s.tokens, s.sequences, s.chunks, s.maximum), (135, 3, 4, 70));
         assert_eq!(plan.chunk(), 64);
-    }
-    #[test]
-    fn last_row_is_the_running_token_total_minus_one() {
-        let plan = Plan::new(&requests(), 64);
-        assert_eq!([plan.last_row(0), plan.last_row(1), plan.last_row(2)], [69, 133, 134]);
     }
     #[test]
     fn tables_hold_slots_prefix_sums_and_per_chunk_pairs() {

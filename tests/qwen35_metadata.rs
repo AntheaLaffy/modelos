@@ -562,7 +562,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 }
                 row += 1;
             }
-            assert_eq!(plan.last_row(i as u32), row - 1);
             page += (w.position + w.count) as usize;
         }
         assert_eq!(word(tables.indptr, work.len()), tokens);

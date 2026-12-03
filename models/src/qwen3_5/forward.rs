@@ -170,9 +170,13 @@ impl Wave<'_, '_> {
             let sequences = prompt.map_or(1, |plan| plan.shape().sequences);
             let rows = if self.inputs.requests.is_empty() { self.inputs.summary.rows }
                 else { self.inputs.requests.iter().map(|q| q.tokens).sum() };
+            let mut row = 0;
             prompt::gather_head(self.model, &self.scratch,
                 [self.scratch.get(B::Hidden), self.scratch.get(B::HeadHidden)],
-                (0..sequences).map(|i| prompt.map_or(rows - 1, |plan| plan.last_row(i))),
+                (0..sequences).map(|i| {
+                    row += prompt.map_or(rows, |plan| plan.requests[i as usize].tokens);
+                    row - 1
+                }),
                 &mut |command| {
                     let Step::Copy { source, destination, bytes } = command else { unreachable!() };
                     storage[count].write(CopyOperands { source, destination, bytes }); count += 1; Ok(())

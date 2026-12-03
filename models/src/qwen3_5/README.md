@@ -371,8 +371,8 @@ Physical matrix padding creates no
 Request or state row; ordered CE copies clear unused normalized rows before
 quantization. `prompt::gather_head` copies each actual final token's normalized
 hidden row into the existing head view and zeros unused head lanes. The caller
-must put these copies after final normalization and before the head in the
-same Step. Scratch views and recipes perform no allocation, admission or
+finds these tails in one request-order scan and puts the copies after final
+normalization and before the head in the same Step. Scratch views and recipes perform no allocation, admission or
 completion publication.
 
 `prompt::Wave` now selects parallel GDN inside the same all-layer forward
