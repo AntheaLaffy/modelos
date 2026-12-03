@@ -1642,45 +1642,7 @@ impl<'a> Instance<'a> {
                     return Ok(Some(1));
                 }
             }
-            // These answers were produced and committed by an earlier
-            // Step. Deliver them through the same transport acknowledgement
-            // state, without opening an empty Step or touching device queues.
-            for slot in rotation(self.cursor, self.request_slots) {
-                let Some(r) = self.requests[slot].filter(|r| {
-                    r.restoring.is_none() && r.ready()
-                })
-                else {
-                    continue;
-                };
-                let Some(token) = self.engine.native.as_ref().map_or(Ok(None), |native| native.committed_output(Work {
-                    count: 1,
-                    ..r.work()
-                }))?
-                else {
-                    continue;
-                };
-                let r = self.requests[slot].as_mut().unwrap();
-                r.position += 1;
-                if r.position < r.prompt {
-                    r.state = RequestState::Prefill;
-                    continue;
-                }
-                r.sequence += 1;
-                r.token = token;
-                r.state = RequestState::Completing;
-                events[0] = Some(Event {
-                    handle: r.handle,
-                    request: r.admission.request,
-                    session: r.admission.session,
-                    token,
-                    sequence: r.sequence,
-                    terminal: r.sequence == r.admission.output,
-                    cancelled: false,
-                });
-                self.cursor = (slot + 1) % self.request_slots;
-                return Ok(Some(1));
-            }
-            return Ok(Some(0));
+            return self.answer(None, events, false, now).map(Some);
         };
         let n = flight.count;
         if !flight.complete {
@@ -1708,7 +1670,7 @@ impl<'a> Instance<'a> {
         let answered_now = !flight.answered && self.answers_before_publishing(&flight);
         let mut emitted = 0;
         if answered_now {
-            emitted = self.answer(&flight, events, false, now);
+            emitted = self.answer(Some(&flight), events, false, now)?;
             flight.answered = true;
             self.flight = Some(flight);
             if events[..emitted]
@@ -1737,7 +1699,7 @@ impl<'a> Instance<'a> {
         // All request buffers remain owned until compute AND snapshot fences.
         self.flight = None;
         // A Step that answered early still owes its rows cancelled since.
-        emitted += self.answer(&flight, &mut events[emitted..], flight.answered, now);
+        emitted += self.answer(Some(&flight), &mut events[emitted..], flight.answered, now)?;
         // Both source/copy fences drained. A transport already acknowledged
         // its terminal output owes no further callback to release this state.
         for row in 0..n {
@@ -1766,26 +1728,41 @@ impl<'a> Instance<'a> {
                 .is_some_and(|request| request.state != RequestState::Cancelling)
         })
     }
-    /// Advance each row of `flight` past its Step and write its events;
+    /// Publish Step answers, or earlier committed outputs when no Step is open.
     /// `cancelled_only` answers just the rows being cancelled.
     fn answer(
         &mut self,
-        flight: &Flight,
+        flight: Option<&Flight>,
         events: &mut [Option<Event>],
         cancelled_only: bool,
         now: u64,
-    ) -> usize {
-        let (n, phase) = (flight.count, flight.phase);
+    ) -> Result<usize> {
+        let n = flight.map_or(self.request_slots, |f| f.count);
         let mut emitted = 0;
-        for (j, w) in self.batch[..n].iter().enumerate() {
+        for j in 0..n {
+            let (w, token) = if flight.is_some() {
+                (self.batch[j], self.output[j])
+            } else {
+                // Earlier committed answers need no empty Step or device queues.
+                let slot = (self.cursor + j) % self.request_slots;
+                let Some(r) = self.requests[slot].filter(|r| r.restoring.is_none() && r.ready()) else {
+                    continue;
+                };
+                let w = Work { count: 1, ..r.work() };
+                let Some(token) = self.engine.native.as_ref().map_or(Ok(None), |native| native.committed_output(w))? else {
+                    continue;
+                };
+                (w, token)
+            };
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
-            if crate::log::trace::ON && !cancelled_only {
+            let prefill = flight.is_some_and(|f| f.phase == Phase::Prefill && w.position < w.count);
+            if let Some(flight) = flight.filter(|_| crate::log::trace::ON && !cancelled_only) {
                 crate::log::trace::positions(b"TRACE_REQUEST instance=", &[
                     (b"", self.instance), (b" step=", flight.step),
                     (b" session=", r.admission.session), (b" request=", u64::from(w.request)),
                     (b" handle=", u64::from(w.handle.slot)), (b" position=", u64::from(w.position)),
                     (b" rows=", u64::from(self.engine.posted_rows()[j].count)),
-                    (b" prefill=", u64::from(phase == Phase::Prefill && w.position < w.count)),
+                    (b" prefill=", u64::from(prefill)),
                 ]);
             }
             if r.state == RequestState::Cancelling {
@@ -1806,7 +1783,6 @@ impl<'a> Instance<'a> {
                 continue;
             }
             // A decode row riding in a mixed Prefill Step advances one token.
-            let prefill = phase == Phase::Prefill && w.position < w.count;
             r.position = if prefill {
                 r.position
                     .saturating_add(self.engine.posted_rows()[j].count)
@@ -1819,7 +1795,7 @@ impl<'a> Instance<'a> {
                 continue;
             }
             r.sequence += 1;
-            r.token = self.output[j];
+            r.token = token;
             r.state = RequestState::Completing;
             events[emitted] = Some(Event {
                 handle: r.handle,
@@ -1831,8 +1807,12 @@ impl<'a> Instance<'a> {
                 cancelled: false,
             });
             emitted += 1;
+            if flight.is_none() {
+                self.cursor = (w.handle.slot as usize + 1) % self.request_slots;
+                return Ok(emitted);
+            }
         }
-        if !cancelled_only {
+        if let Some(flight) = flight.filter(|_| !cancelled_only) {
             let elapsed_ns = now.saturating_sub(flight.posted_at);
             let busy = self.engine.busy;
             if crate::log::trace::ON {
@@ -1863,7 +1843,7 @@ impl<'a> Instance<'a> {
                 });
             }
         }
-        emitted
+        Ok(emitted)
     }
     /// Close admission and drain: `Drained` at once when nothing is live, else
     /// `Quiescing` until the last `acknowledge`. Must precede `retire`, `retain` and
