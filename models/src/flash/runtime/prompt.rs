@@ -173,7 +173,7 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler;
         let decode = plan
             .as_ref()
-            .is_some_and(|p| p.groups[..p.count].iter().flatten().any(|g| !g.known));
+            .is_some_and(|p| p.groups.iter().flatten().any(|g| !g.known));
         self.serial = serial;
         let draft = if prompt && self.model.composed_draft_declared()? {
             let window = self.model.live().window_cells(self.model.slot_data)?;
@@ -182,7 +182,7 @@ impl<'a> FlashSlot<'a> {
         } else { None };
         let mut fronts = [const { None }; MAX_WINDOW];
         if let (Some(plan), Some(window)) = (plan.as_ref(), window) {
-            for group in plan.groups[..plan.count].iter().flatten() {
+            for group in plan.groups.iter().flatten() {
                 for j in 0..group.rows {
                     if solo && !group.known && plan.drafts != 0 && j + 1 == group.rows { break; }
                     let row = group.first + j;

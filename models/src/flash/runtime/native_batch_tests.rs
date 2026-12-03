@@ -71,7 +71,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();
     let plan = slot.native_row_plan(&works, false, 1, 0).unwrap().unwrap();
-    assert_eq!((plan.count, plan.rows), (2, 3));
+    assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (2, 3));
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
     assert_eq!(&plan.previous[..3], &[[-1, -1], [-1, 11], [-1, -1]]);
@@ -85,7 +85,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.requests[0].as_mut().unwrap().bank = None;
     // Solo windows and slots write the same token/position/history records.
     let solo = slot.native_row_plan(&works[..1], true, 1, 0).unwrap().unwrap();
-    assert_eq!((solo.count, solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
+    assert_eq!((solo.groups.iter().flatten().count(), solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
     assert_eq!(&solo.positions[..2], &plan.positions[..2]);
     assert_eq!(&solo.previous[..2], &plan.previous[..2]);
@@ -254,7 +254,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(intent.entries.len(), 2);
     let prepared = slot.native_row_plan(&works_mixed, false,
         intent.request_passes().next().unwrap()[0].target_rows, 0).unwrap().unwrap();
-    assert_eq!((prepared.count, prepared.rows), (2, 2));
+    assert_eq!((prepared.groups.iter().flatten().count(), prepared.rows), (2, 2));
     assert_eq!(&prepared.tokens[..2], &[105, 22]);
     assert_eq!(&prepared.positions[..2], &[2, 1]);
     assert!(!prepared.groups[0].unwrap().known && prepared.groups[1].unwrap().known);
@@ -286,7 +286,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // row. Release/reuse still leaves its producing bank's Commit intact.
     assert_eq!(slot.committed_output(Work { count: 1, ..mixed[0] }), Ok(Some(12)));
     let plan = slot.native_row_plan(&mixed[1..], false, 1, 0).unwrap().unwrap();
-    assert_eq!((plan.count, plan.rows), (1, 1));
+    assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     let frame = slot.native_execution;
     let unchanged = frame.version(0).unwrap();

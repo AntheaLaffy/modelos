@@ -33,31 +33,31 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     poll(&mut reader).unwrap();
     let slots = [2, 1].map(|expert| source.tier.slot_of(0, expert).unwrap());
     assert_eq!((reader.posted.len(), resolutions.get()), (2, 1));
-    assert_ne!(source.filled.load(Ordering::Acquire), request.fence);
+    assert_ne!(source.filled.load(Ordering::Acquire), request);
     poll(&mut reader).unwrap();
-    assert_eq!((reader.posted.len(), source.cursor.get(), source.serving.get()), (2, 2, request.fence));
+    assert_eq!((reader.posted.len(), source.cursor.get(), source.serving.get()), (2, 2, request));
     assert_eq!([2, 1].map(|expert| source.tier.slot_of(0, expert).unwrap()), slots);
     reader.ready = true;
     for _ in 0..3 { poll(&mut reader).unwrap(); }
-    assert_eq!(source.filled.load(Ordering::Acquire), request.fence);
+    assert_eq!(source.filled.load(Ordering::Acquire), request);
     assert!(!reader.busy());
     let expected: std::vec::Vec<_> = [2, 1].into_iter().flat_map(|expert|
         parts(0, expert).unwrap().map(|part| (part.logical, part.bytes))).collect();
     assert_eq!(reader.posted.iter().map(|r| (r.offset, r.bytes)).collect::<std::vec::Vec<_>>(), expected);
-    assert_eq!(source.quiet.load(Ordering::Acquire), request.fence);
+    assert_eq!(source.quiet.load(Ordering::Acquire), request);
     let next = source.begin(0, &[2, 1]).unwrap();
     poll(&mut reader).unwrap();
-    assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len()), (next.fence, 6));
+    assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len()), (next, 6));
     // A later refusal publishes failure, retaining the accepted target until its disk fence.
     reader.ready = false; reader.fail_at = Some(reader.posted.len() + 1);
     let failed = source.begin(0, &[3, 4]).unwrap();
     assert_eq!(poll(&mut reader), Err(Error::Engine));
-    assert_eq!(source.filled.load(Ordering::Acquire), failed.fence);
-    assert_ne!(source.quiet.load(Ordering::Acquire), failed.fence);
+    assert_eq!(source.filled.load(Ordering::Acquire), failed);
+    assert_ne!(source.quiet.load(Ordering::Acquire), failed);
     assert_eq!(unsafe { source.tier.retire() }, Err(Error::State));
     reader.ready = true;
     poll(&mut reader).unwrap();
-    assert_eq!(source.quiet.load(Ordering::Acquire), failed.fence);
+    assert_eq!(source.quiet.load(Ordering::Acquire), failed);
     assert_eq!([3, 4].map(|expert| source.tier.slot_of(0, expert)), [None; 2]);
     source.start().unwrap();
     assert_eq!(source.failed.load(Ordering::Acquire), 0);

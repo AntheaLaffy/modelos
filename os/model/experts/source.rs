@@ -18,10 +18,6 @@ struct Seeding {
     cursor: Option<crate::memory::tier::seed::Seed<'static>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fill {
-    pub fence: u32,
-}
 pub struct Source {
     /// The walk's request number, its layer, and `entries[..count]`, the
     /// layer's missed Experts. A number, not the step: two rounds' requests
@@ -83,7 +79,7 @@ impl Source {
             landed: Cell::new(0),
         }
     }
-    pub fn begin(&self, layer: u32, experts: &[u32]) -> Result<Fill> {
+    pub fn begin(&self, layer: u32, experts: &[u32]) -> Result<u32> {
         if self.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
         }
@@ -104,7 +100,7 @@ impl Source {
             self.filled.store(fence, Ordering::Release);
             self.quiet.store(fence, Ordering::Release);
         }
-        Ok(Fill { fence })
+        Ok(fence)
     }
     /// Retire only after seeding and every accepted source writer drained.
     /// # Safety

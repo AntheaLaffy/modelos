@@ -77,8 +77,8 @@ impl Filler {
         let mut need = [0; MAX_MISSES];
         let n = source.tier.assign(layer, experts.iter().copied(), &source.slots[..experts.len()], &mut need).unwrap();
         source.tier.release(&source.slots[..experts.len()], &need[..n], false);
-        self.fills.source.filled.store(request.fence, Ordering::Release);
-        self.fills.source.quiet.store(request.fence, Ordering::Release);
+        self.fills.source.filled.store(request, Ordering::Release);
+        self.fills.source.quiet.store(request, Ordering::Release);
     }
 }
 

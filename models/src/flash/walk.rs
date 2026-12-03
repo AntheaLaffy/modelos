@@ -816,8 +816,8 @@ impl<'a> Walk<'a> {
         let source = unsafe { &(*self.fills).source };
         self.mark(step, 3, misses.len());
         let request = source.begin(step, misses)?;
-        while source.quiet.load(Ordering::Acquire) != request.fence {
-            unsafe { modelos_core::platform::wait::mos_role_wait_word(source.quiet.as_ptr(), request.fence, 4096); }
+        while source.quiet.load(Ordering::Acquire) != request {
+            unsafe { modelos_core::platform::wait::mos_role_wait_word(source.quiet.as_ptr(), request, 4096); }
         }
         if source.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);

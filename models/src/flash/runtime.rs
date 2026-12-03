@@ -45,16 +45,11 @@ pub use native_window::NativeWindowLayout;
 pub(crate) use native_window::{NativeCommitInputs, NativeWindowFrame, Stage};
 use modelos_core::model::experts::resident::ResidentSources;
 
-/// What a Flash request needs across a round: its prompt and output budget.
-///
-/// The prompt is copied at admission, so the scheduler's reusable buffer is
-/// not retained, and the budget is what `sample` bounds. Both live here
-/// because Flash commits per token, with no KV page to reserve.
+/// The prompt is copied at admission, retaining tokens across rounds.
 struct Request<'a> {
     work: Work,
     prompt: &'a mut [u32],
     count: usize,
-    budget: u32,
     /// The state slot (`Live::slots`) that holds it, once it ran a row.
     bank: Option<usize>,
     /// The draft head's proposals for the window at `drafts_at`.
@@ -100,8 +95,6 @@ pub(crate) struct FlashSlot<'a> {
     requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// Vacant request entries own disjoint slices of the charged token bank.
     sequences: [Option<&'a mut [u32]>; MAX_REQUESTS],
-    /// The Image's request count from the charged execution Layout.
-    request_capacity: usize,
     serial: u64,
     /// Registry and driver geometry shared by the frame's recorded Programs.
     registry: Registry<'a>,
@@ -254,7 +247,6 @@ impl<'a> FlashSlot<'a> {
                 (index < native_execution.layout().banks as usize)
                     .then(|| unsafe { native_execution.request_sequence(index) })
             }),
-            request_capacity: native_execution.layout().banks as usize,
             serial: 0,
             registry,
             windows,
@@ -371,7 +363,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .expect("a Flash slot's GpuDevice is bound at activation")
     }
     fn training_mappings(&self) -> &'a [&'a Mapping] { self.mappings }
-    fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
+    fn reserve(&mut self, work: Work, prompt: &[u32], _budget: u32) -> Result<()> {
         let index = work.handle.slot as usize;
         let copy = self.sequences[index].take().ok_or(Error::State)?;
         copy[..prompt.len()].copy_from_slice(prompt);
@@ -379,7 +371,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             work,
             prompt: copy,
             count: prompt.len(),
-            budget,
             bank: None,
             drafts: [0; MAX_WINDOW],
             draft_count: 0,

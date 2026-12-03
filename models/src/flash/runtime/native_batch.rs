@@ -15,7 +15,6 @@ pub(super) struct Group {
 #[derive(Clone, Copy)]
 pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) groups: [Option<Group>; MAX_REQUESTS],
-    pub(super) count: usize,
     pub(in crate::flash::runtime) rows: u32,
     pub(super) tokens: [u32; MAX_WINDOW],
     pub(super) positions: [u32; MAX_WINDOW],
@@ -36,7 +35,6 @@ impl<'a> FlashSlot<'a> {
         let frame = self.native_execution;
         let mut plan = NativeBatch {
             groups: [None; MAX_REQUESTS],
-            count: 0,
             rows: 0,
             tokens: [0; MAX_WINDOW],
             positions: [0; MAX_WINDOW],
@@ -50,7 +48,7 @@ impl<'a> FlashSlot<'a> {
                 used[bank] = true;
             }
         }
-        for &work in batch {
+        for (index, &work) in batch.iter().enumerate() {
             let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
@@ -89,7 +87,7 @@ impl<'a> FlashSlot<'a> {
                 plan.previous[row] = previous;
                 previous = [previous[1], token as i32];
             }
-            plan.groups[plan.count] = Some(Group {
+            plan.groups[index] = Some(Group {
                 work,
                 bank,
                 first,
@@ -102,7 +100,6 @@ impl<'a> FlashSlot<'a> {
                 },
                 reset: r.bank.is_none(),
             });
-            plan.count += 1;
         }
         Ok(Some(plan))
     }
