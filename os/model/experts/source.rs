@@ -109,15 +109,6 @@ impl Source {
         }
         Ok(Fill { fence })
     }
-    pub fn wait_quiet(&self, request: Fill) -> Result<()> {
-        while self.quiet.load(Ordering::Acquire) != request.fence {
-            core::hint::spin_loop();
-        }
-        if self.failed.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
-        }
-        Ok(())
-    }
     /// Retire only after seeding and every accepted source writer drained.
     /// # Safety
     /// Serialized activation owner, with no worker using the pool.

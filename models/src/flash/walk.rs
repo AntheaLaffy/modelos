@@ -834,9 +834,16 @@ impl<'a> Walk<'a> {
     /// (`modelos_core::model::experts::source`), then waits until no read of it is left (a
     /// failed read can leave other lanes writing).
     pub(crate) fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
-        let fills = unsafe { &*self.fills };
+        let source = unsafe { &(*self.fills).source };
         self.mark(step, 3, misses.len());
-        fills.source.begin(step, misses).and_then(|request| fills.source.wait_quiet(request))
+        let request = source.begin(step, misses)?;
+        while source.quiet.load(Ordering::Acquire) != request.fence {
+            unsafe { modelos_core::platform::wait::mos_role_wait_word(source.quiet.as_ptr(), request.fence, 4096); }
+        }
+        if source.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        Ok(())
     }
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
