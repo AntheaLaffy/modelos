@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{stage, Binding, RetainedRound, Source};
+use super::{read_cells, stage, Binding, RetainedRound, Source};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -279,12 +279,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let validation = if !publish {
             Err(Error::State)
         } else if *sampled {
-            out[..step_batch.len()].iter_mut().enumerate().try_for_each(|(row, token)| {
-                *token = proof.token(row)
-                    .filter(|value| *value < self.compiler.model.facts().vocab)
-                    .ok_or(Error::Engine)?;
-                Ok(())
-            })
+            match proof.readback() {
+                Some(cells) => read_cells(cells, &mut out[..step_batch.len()], self.compiler.model.facts().vocab),
+                None => Err(Error::Engine),
+            }
         } else {
             out.fill(0);
             Ok(())

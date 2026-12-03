@@ -227,11 +227,9 @@ impl<'a> CompletedStep<'a> {
         self.accepted
     }
 
-    pub fn token(&self, row: usize) -> Option<u32> {
-        self.batch.get(row)?;
-        let cell = self.output?.get(row)?;
-        // Only successful collection sets these retained output cells.
-        u32::try_from(unsafe { core::ptr::read_volatile(cell.get()) }).ok()
+    /// Only successful collection exposes the retained readback in batch order.
+    pub fn readback(&self) -> Option<&'a [UnsafeCell<i64>]> {
+        self.output
     }
 }
 

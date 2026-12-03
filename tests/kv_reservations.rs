@@ -127,7 +127,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let record = r.commit_item(&done, &consumed, 2);
     unsafe { commit_batch(&record, 1) };
     unsafe { r.release_writer_after_fence() };
-    assert_eq!(done.token(0), None);
+    assert!(done.readback().is_none());
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
 
     assert_eq!(r.writer(), None);
