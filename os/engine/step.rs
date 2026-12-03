@@ -226,7 +226,7 @@ impl<'a> Step<'a> {
             return Ok(0);
         }
         let mut posted = 0;
-        for i in 0..self.nodes.len() {
+        for i in self.complete_prefix..self.nodes.len() {
             let node = &self.nodes[i];
             if self.states[i] != State::Pending || usize::from(node.after) > self.complete_prefix {
                 continue;

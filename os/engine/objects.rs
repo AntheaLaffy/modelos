@@ -1583,11 +1583,6 @@ impl<'a> Instance<'a> {
                 flight.publish_cursor += 1;
                 continue;
             }
-            self.refresh_prefix_charge()?;
-            self.engine.prefix.set_capacity(crate::memory::Tier::Ram, 
-                self.host_limit()
-                    .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)),
-            );
             if r.state == RequestState::Cancelling {
                 if let Some(ticket) = flight.publish_ticket {
                     self.engine.prefix.cancel(ticket)?;
@@ -1595,9 +1590,13 @@ impl<'a> Instance<'a> {
             }
             let result = match flight.publish_ticket {
                 Some(ticket) => self.engine.prefix.poll_save(ticket),
-                None => self
-                    .engine
-                    .start_prefix_publish(w, r.admission.sharing_scope),
+                None => {
+                    self.engine.prefix.set_capacity(crate::memory::Tier::Ram,
+                        self.host_limit()
+                            .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)),
+                    );
+                    self.engine.start_prefix_publish(w, r.admission.sharing_scope)
+                }
             };
             match result {
                 Ok(PrefixPublish::Pending(ticket)) => {
