@@ -29,13 +29,15 @@ spec = importlib.util.spec_from_file_location("paper_bench", ROOT / "eval/bench/
 bench = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bench)
 PARTS = {"RQ1": 2700, "RQ4": 1500, "RQ2": 900, "RQ3": 900, "RQ5-M1": 900}
+BATCHES = {"RQ1-small": ("RQ1", 1200), "RQ1-large": ("RQ1", 1500),
+           **{p: (p, seconds) for p, seconds in PARTS.items() if p != "RQ1"}}
 
 
 def canonical(name):
     return name.removesuffix("-window300")
 
 
-def receipts():
+def receipts(prior=()):
     found = {}
     for line in (ROOT / "results/index.jsonl").read_text().split('\n'):
         if not line.strip():
@@ -43,6 +45,14 @@ def receipts():
         row = json.loads(line)
         name = row.get("bench", {}).get("experiment", row.get("case", ""))
         found.setdefault(canonical(name), []).append(row)
+    for report in prior:
+        for part in report.get('parts', {}).values():
+            for job in part['jobs']:
+                if job.get('job') and not job.get('error'):
+                    for name in job['points']:
+                        found.setdefault(canonical(name), []).append(dict(id=Path(job['job']).name,
+                            raw_data=job.get('raw_data'), commit=report.get('commit'),
+                            values={'pass': job.get('exitcode') == 0}))
     return found
 
 
@@ -90,7 +100,7 @@ def plan(history):
         if vendor and history.get(canonical(names[0])):
             r = history[canonical(names[0])][-1]
             reused.append(dict(part=part, scene=names[0], receipt=r["id"],
-                               raw_data=r.get("raw_data"), pass_=r.get("values", {}).get("pass")))
+                               raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass")))
             return
         jobs[part].append(dict(names=names, limit_s=seconds, window_s=window,
                                timing=timing(names, history)))
@@ -136,7 +146,7 @@ def plan(history):
     return jobs, reused
 
 
-def prepare(item, out):
+def prepare(item, out, real_traffic=False):
     """Only parameter changes to existing scenes and original request prefixes."""
     names = item["names"]
     cfg = copy.deepcopy(scene(names[0]))
@@ -195,13 +205,13 @@ def prepare(item, out):
                 timeout_ms=cfg['request_timeout_ms'], closed_clients=True))
     if names[0].startswith("agentx-") and "modelos" in names[0] and not item.get('sessions'):
         model = "27b" if "27b" in names[0] else "flash"
-        if model == "27b":
+        if model == "27b" and not real_traffic:
             floor = scene("qwen38-27b-nvfp4-modelos")
             for key in ("corpus", "reference_corpus", "long_corpus", "closed_shapes", "python", "client_environment", "reference_engine"):
                 if key in floor:
                     cfg[key] = floor[key]
             cfg["artifacts"].extend(floor.get("artifacts", []))
-        else:
+        elif not real_traffic:
             agent = cfg['scene']['windows']
             cfg['scene']['windows'] = []
             for n in (1, 4):
@@ -228,6 +238,10 @@ def prepare(item, out):
                 cfg['scene']['windows'].append(dict(label=label, corpus=str(target),
                     source_corpus=str(source), poisson_rate=rate, source_window_s=10,
                     closed_clients=False, slo=slo, timeout_ms=cfg.get('request_timeout_ms', 120000)))
+    if real_traffic:
+        cfg.pop('closed_shapes', None)
+        if cfg.get('lifecycle'):
+            cfg['lifecycle'].pop('closed_shapes', None)
     cfg["boundary"] = (cfg.get("boundary", "") +
         " Quote565 suite: original request lengths; arrival prefix only; one repeat. "
         "W2 source-prefix arrivals are divided by the labelled Poisson rate. "
@@ -366,7 +380,7 @@ def finish(report):
 
 def figure_inputs(report):
     """Paths alone do not supply the stage CDF or the OS-cost figure."""
-    rq2 = report['parts']['RQ2']
+    rq2 = report['parts'].get('RQ2', dict(park_wake_sources=[]))
     rq2['park_wake_samples'] = []
     for source in rq2['park_wake_sources']:
         path = Path(source)/'parking.json'
@@ -381,7 +395,7 @@ def figure_inputs(report):
         if not breakdown or any(any(row.get(key) is None for key in
                 ('case_id', 'queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')) for row in breakdown):
             report['missing_outputs'].append(f'{perf}: RQ1 per-request queueing/activation/prefill/decode')
-    if not rq2['park_wake_samples']:
+    if 'RQ2' in report['parts'] and not rq2['park_wake_samples']:
         report['missing_outputs'].append('RQ2: park/wake stage CDF samples from RQ1')
     for n, row in enumerate(rq2['park_wake_samples']):
         for action in ('park', 'wake'):
@@ -389,7 +403,7 @@ def figure_inputs(report):
             report['missing_outputs'].extend(f'RQ2.sample{n}.{action}_{stage}_ns'
                 for stage in ('submit', 'copy', 'map', 'fence', 'ready')
                 if stages.get(f'{action}_{stage}_ns') is None)
-    rq5 = report['parts']['RQ5-M1']
+    rq5 = report['parts'].get('RQ5-M1', dict(native_counter_sources=[]))
     rq5['native_counters'] = []
     for source in rq5['native_counter_sources']:
         path = Path(source)/'perf-done.json'
@@ -401,7 +415,7 @@ def figure_inputs(report):
         report['missing_outputs'].extend(f'{path}: RQ5 {field}'
             for field in ('cpu_cycles', 'threads', 'interrupts', 'same_image_linux')
             if data.get(field) is None)
-    if not rq5['native_counters']:
+    if 'RQ5-M1' in report['parts'] and not rq5['native_counters']:
         report['missing_outputs'].append('RQ5: serving counters and same-Image Linux comparison')
 
 
@@ -487,12 +501,32 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--build", default=str(paths["build"]))
+    parser.add_argument("--part", choices=BATCHES, help="One hourly batch of the frozen suite")
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=False)
-    jobs, reused = plan(receipts())
+    started = time.monotonic()
+    prior = [json.loads(p.read_text()) for p in sorted((ROOT/'results/bench').glob('*.json'))
+             if args.part and p.name.endswith('-'+os.environ.get('RUNNER_NAME', 'local')+'.json')]
+    jobs, reused = plan(receipts(prior))
+    selected = dict(PARTS)
+    if args.part:
+        part, seconds = BATCHES[args.part]
+        items = jobs[part]
+        if part == 'RQ1':
+            items = items[:2] if args.part == 'RQ1-small' else items[2:]
+        scale = min(1, (seconds-60)/sum(j['limit_s'] for j in items)) if items else 1
+        for item in items:
+            item['limit_s'] = int(item['limit_s']*scale)
+            if item['window_s'] is not None:
+                item['window_s'] *= scale
+        jobs, selected = {part: items}, {part: seconds}
     report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],
-                  margin_s=300, complete=False,
+                  margin_s=0 if args.part else 300, complete=False,
+                  batch=args.part, commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
+                  runner=os.environ.get('RUNNER_NAME'), time=datetime.now(timezone.utc).isoformat(),
+                  run_url=(f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+                           if os.environ.get('GITHUB_RUN_ID') else None), receipt=str(args.out),
                   unavailable=["RQ1 Aegaeon: no bench scene", "RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
                                "RQ3 access-counter placement, replayable faults, 2MiB pages: no engaged off/on scenes"])
@@ -502,16 +536,20 @@ def main():
         path = ROOT/'eval/bench/evidence'/filename
         evidence = json.loads(path.read_text())
         if evidence[key] is False:
-            reused.append(dict(part=part, baseline=baseline, receipt=str(path), kind=kind,
+            reused.append(dict(part=part, baseline=baseline, receipt=str(path.relative_to(ROOT)), commit=report['commit'], kind=kind,
                 performance_measurement=False, pass_=False,
                 boundary=evidence.get('scope', evidence.get('boundary')),
-                raw_data=[str(path), *evidence.get('raw_receipts', []),
+                raw_data=[str(path.relative_to(ROOT)), *evidence.get('raw_receipts', []),
                     *(test['log'] for test in evidence.get('tests', {}).values()),
                     *(str(Path(evidence['source_root'])/row['file']) for row in evidence.get('evidence', []))]))
             report['unavailable'].remove(f'{part} {baseline}: no bench scene')
+    report['unavailable'] = [v for v in report['unavailable'] if v.split()[0] in selected]
+    report['reused'][:] = [r for r in report['reused'] if r['part'] in selected]
     report['cpu'] = []
     for script, extra in (('m2_model_idle.py', []), ('m3_agentx_state.py', []),
                           ('rq5_static.py', ['lines', '--repo', str(ROOT)])):
+        if args.part and 'RQ5-M1' not in selected:
+            continue
         command = [sys.executable, str(ROOT/'eval'/script), *extra,
                    '--out', str(args.out/script.removesuffix('.py'))]
         if args.dry_run:
@@ -537,12 +575,12 @@ def main():
         folder.mkdir()
         for n, item in enumerate(items):
             try:
-                prepared[part, n] = prepare(item, folder)
+                prepared[part, n] = prepare(item, folder, real_traffic=bool(args.part))
             except (Exception, SystemExit) as error:
                 prepared[part, n] = error
     start = time.monotonic()
-    for part, seconds in PARTS.items():
-        deadline = min(start+6900, time.monotonic()+seconds)
+    for part, seconds in selected.items():
+        deadline = started+seconds if args.part else min(start+6900, time.monotonic()+seconds)
         result = dict(budget_s=seconds, jobs=[], planned_jobs=jobs[part])
         report["parts"][part] = result
         for n, item in enumerate(jobs[part]):
@@ -556,6 +594,9 @@ def main():
                         dry_run=True), scene_override=cfg)
                     result["jobs"].append(dict(points=item["names"], status="resolved"))
                 elif time.monotonic() < deadline-12:
+                    bench.cmd_run(SimpleNamespace(experiment=item["names"][0], build=args.build,
+                        output=paths["jobs"]/("suite-dry-"+str(time.time_ns())), wait=True,
+                        dry_run=True), scene_override=cfg)
                     report["gpu_started"] = True
                     result["jobs"].append(run_job(item, cfg, args.out, deadline, args.build))
                 else:
@@ -570,11 +611,21 @@ def main():
             if timing_row['setup_s'] is None]
         result['setup_exceeds_cap'] = [j for j in jobs[part]
             if j['timing']['setup_s'] is not None and j['timing']['setup_s'] >= j['limit_s']-10]
-    report["total_hard_bound_s"] = sum(PARTS.values())+300
-    report['parts']['RQ2']['park_wake_sources'] = [j['job'] for j in report['parts']['RQ1']['jobs'] if 'job' in j]
-    report['parts']['RQ5-M1']['native_counter_sources'] = [j['job'] for j in report['parts']['RQ4']['jobs'] if 'job' in j]
-    report['parts']['RQ4']['session_sources'] = [j.get('job', j) for j in report['parts']['RQ2']['jobs']
-        if j['points'] == ['agentx-flash-modelos-sessions20']]
+    report["total_hard_bound_s"] = sum(selected.values())+report['margin_s']
+    def sources(part):
+        if part in report['parts']:
+            return [j for j in report['parts'][part]['jobs'] if 'job' in j]
+        batches = {}
+        for previous in reversed(prior):
+            if part in previous.get('parts', {}):
+                batches.setdefault(previous.get('batch') or part, previous['parts'][part]['jobs'])
+        return [j for jobs in batches.values() for j in jobs if 'job' in j]
+    for part, key, source in (('RQ2', 'park_wake_sources', 'RQ1'),
+                              ('RQ5-M1', 'native_counter_sources', 'RQ4'),
+                              ('RQ4', 'session_sources', 'RQ2')):
+        if part in report['parts']:
+            report['parts'][part][key] = [j['job'] for j in sources(source)
+                if key != 'session_sources' or j['points'] == ['agentx-flash-modelos-sessions20']]
     for reused in report['reused']:
         if 'scene' in reused:
             reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])
@@ -582,8 +633,13 @@ def main():
     if args.dry_run:
         report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')
     figure_inputs(report)
-    report["elapsed_s"] = round(time.monotonic()-start, 3)
+    report["elapsed_s"] = round(time.monotonic()-(started if args.part else start), 3)
     code = finish(report)
+    if args.part:
+        report['batch_complete'] = (not args.dry_run and not report['missing_outputs'] and not report['unavailable']
+            and all(j.get('exitcode') == 0 and not j.get('censored') and not j.get('error')
+                    and j.get('missing_outputs') == [] for p in report['parts'].values() for j in p['jobs']))
+        code = 0 if report['batch_complete'] else 1
     save(args.out/"suite.json", report)
     print(json.dumps(report, indent=1))
     return code

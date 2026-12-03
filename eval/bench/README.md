@@ -34,3 +34,21 @@ not change them.
 
 Dry-run any scene before submitting it (`./modelos bench run <scene> --dry`);
 the harness tests are in `tests/test_bench*.py`.
+
+## Hourly device batches
+
+`device-bench.yml` runs `suite.py --part` on g485 and lab, rotating each UTC hour
+through `RQ1-small`, `RQ1-large`, `RQ4`, `RQ2`, `RQ3`, `RQ5-M1`. RQ1's 45 minutes
+are split into 20 and 25 minutes; RQ4 has 25 minutes, the other parts 15 each.
+Each CI job stops at 30 minutes including setup. The frozen full-suite invocation
+and `docs/osdi/experiments.md` remain unchanged.
+
+Hourly batches keep every figure point and original request length. They shorten
+arrival windows, use one repeat, and proportionally shorten job caps where needed.
+RQ4 replays AgentX and the W2 Poisson rates directly, without the old fixed-shape
+closed loops or Flash functional prompts. Existing baseline receipts are cited;
+prior hourly summaries also supply baseline references and RQ1/RQ4 source jobs.
+Each job is dry-run before submission. Budget termination is recorded separately
+from completion. `results/bench/` summaries name the RQ portion, source commit,
+runner, job paths and reused receipts; the original jobs and logs stay on disk.
+Use the next scheduled hour to verify a change; do not dispatch another device run.
