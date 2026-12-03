@@ -271,12 +271,6 @@ pub(in crate::flash) struct QuantizeInput<'a> {
     pub input: MappedRange<'a>,
     pub output: MappedRange<'a>,
 }
-pub(in crate::flash) struct InterleaveInput<'a> {
-    pub inputs: u32,
-    pub rows: u32,
-    pub input: MappedRange<'a>,
-    pub output: MappedRange<'a>,
-}
 pub(in crate::flash) struct Projection<'a> {
     pub weight: WeightId,
     pub rows: u32,
@@ -302,19 +296,6 @@ impl Model<'_> {
         }
         .parameters();
         sink(args.call(role, [elements.div_ceil(256), 1, 1]))
-    }
-    pub(in crate::flash) fn native_interleave_calls(
-        &self,
-        p: &InterleaveInput<'_>,
-        role: u32,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let i = Interleave::new(p.input.address(), p.output.address(), p.inputs, p.rows)?;
-
-        sink(
-            i.parameters()
-                .call(role, [i.elements.div_ceil(256), 1, 1]),
-        )
     }
     pub(in crate::flash) fn native_mmvq_calls(
         &self,

@@ -247,7 +247,7 @@ pub(super) fn exercise(
                     gate: window.ple_buffer(p::GATE).unwrap(),
                     gated: window.ple_buffer(p::GATED).unwrap(),
                     conv: window.ple_buffer(p::CONV).unwrap(),
-                    snapshots: window.ple_snapshots().unwrap(),
+                    snapshots: window.ple_buffer(ple::decode_ple_buffer::SNAPSHOTS).unwrap(),
                 }, groups, &maps, &mut sink)
             .unwrap();
         assert_eq!(calls.len(), 28);
@@ -270,7 +270,7 @@ pub(super) fn exercise(
                 );
                 assert_eq!(
                     snapshot.output,
-                    window.ple_snapshots().unwrap().address()
+                    window.ple_buffer(ple::decode_ple_buffer::SNAPSHOTS).unwrap().address()
                         + (u64::from(group.first) + row as u64) * history
                 );
             }
@@ -392,7 +392,7 @@ pub(super) fn exercise(
                         2 * stride as u64 * 4,
                     )
                     .unwrap(),
-                    snapshots: window.ple_snapshots().unwrap(),
+                    snapshots: window.ple_buffer(ple::decode_ple_buffer::SNAPSHOTS).unwrap(),
                 }, commit_groups, role(c::COPY_KEY), &mut |call| {
                     calls.push(call.parameters.to_vec());
                     Ok(())
@@ -406,7 +406,7 @@ pub(super) fn exercise(
             );
             assert_eq!(
                 p.input,
-                window.ple_snapshots().unwrap().address() + u64::from(group.first) * history
+                window.ple_buffer(ple::decode_ple_buffer::SNAPSHOTS).unwrap().address() + u64::from(group.first) * history
             );
             assert_eq!(
                 p.output,

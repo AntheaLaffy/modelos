@@ -376,11 +376,6 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         Ok(self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?))
     }
-    /// Per-row post-advance PLE histories. The owner keeps these frozen until
-    /// its accepted-prefix Commit drains; this view publishes no Commit.
-    pub fn ple_snapshots(&self) -> Result<MappedRange<'a>> {
-        self.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)
-    }
     pub fn head(&self) -> &Graph<'a> {
         &self.head.0
     }
@@ -521,7 +516,7 @@ impl NativeWindowFrame<'_> {
         let view = match role {
             V::NATIVE_COMMIT_HOST => window.commit_host.sub(0, bytes),
             V::NATIVE_COMMIT_RECORDS => window.commit_device.sub(0, bytes),
-            V::NATIVE_COMMIT_PLE => window.ple_snapshots()?,
+            V::NATIVE_COMMIT_PLE => window.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)?,
             V::NATIVE_COMMIT_QKV
             | V::NATIVE_COMMIT_CONVOLVED
             | V::NATIVE_COMMIT_GATE

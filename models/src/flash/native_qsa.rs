@@ -955,33 +955,3 @@ impl super::Model<'_> {
     }
 
 }
-
-pub(in crate::flash) struct IndexProjectionInput<'a> {
-    pub layer: u32,
-    pub role: u32,
-    pub rows: u32,
-    pub input: modelos_core::memory::state::transfer::MappedRange<'a>,
-    pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
-}
-impl super::Model<'_> {
-    pub(in crate::flash) fn native_qsa_index_projection_calls(
-        &self,
-        p: &IndexProjectionInput<'_>,
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.native_mmvf_calls(
-            &super::native_mmvf::Read {
-                weight: super::linear::WeightId::Layer {
-                    layer: p.layer,
-                    role: p.role,
-                },
-                rows: p.rows,
-                input: p.input,
-                output: p.output,
-            },
-            operands,
-            sink,
-        )
-    }
-}

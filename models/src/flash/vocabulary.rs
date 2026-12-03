@@ -498,16 +498,15 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             ),
             // The original single-column path consumes plain Q8_1 blocks.
             "native_interleave" if rows == 1 => Ok(()),
-            "native_interleave" => self.model.native_interleave_calls(
-                &super::native_mmvq::InterleaveInput {
-                    inputs: scalar(2)?,
-                    rows,
-                    input: range(0)?,
-                    output: range(1)?,
-                },
-                role(super::native_mmvq::INTERLEAVE_KEY)?,
-                &mut sink,
-            ),
+            "native_interleave" => {
+                let i = super::native_mmvq::Interleave::new(
+                    range(0)?.address(), range(1)?.address(), scalar(2)?, rows,
+                )?;
+                sink(i.parameters().call(
+                    role(super::native_mmvq::INTERLEAVE_KEY)?,
+                    [i.elements.div_ceil(256), 1, 1],
+                ))
+            }
             "native_mmvq" => self.model.native_mmvq_calls(
                 &super::native_mmvq::Projection {
                     weight: match scalar(4)? {
@@ -704,11 +703,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_qsa_index_projection" => self.model.native_qsa_index_projection_calls(
-                &super::native_qsa::IndexProjectionInput {
-                    layer,
+            "native_qsa_index_projection" => self.model.native_mmvf_calls(
+                &super::native_mmvf::Read {
+                    weight: WeightId::Layer { layer, role: scalar(2)? },
                     rows,
-                    role: scalar(2)?,
                     input: range(0)?,
                     output: range(1)?,
                 },

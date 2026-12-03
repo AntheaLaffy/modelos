@@ -105,16 +105,16 @@ impl Slice<'_, '_, '_> {
                 &mut sink,
             ),
             "native_interleave" if rows == 1 => Ok(()),
-            "native_interleave" => self.model.native_interleave_calls(
-                &native_mmvq::InterleaveInput {
-                    rows,
-                    inputs: o[2].value as u32,
-                    input: range(0),
-                    output: range(1),
-                },
-                role(native_mmvq::INTERLEAVE_KEY),
-                &mut sink,
-            ),
+            "native_interleave" => native_mmvq::Interleave::new(
+                range(0).address(), range(1).address(),
+                o[2].value as u32, rows,
+            )
+            .and_then(|i| {
+                sink(i.parameters().call(
+                    role(native_mmvq::INTERLEAVE_KEY),
+                    [i.elements.div_ceil(256), 1, 1],
+                ))
+            }),
             "native_mmvq" => {
                 assert_eq!(o[4].value, 1, "head uses the typed global matrix");
                 self.model.native_mmvq_calls(

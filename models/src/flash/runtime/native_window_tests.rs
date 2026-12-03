@@ -183,7 +183,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             window.head_arena().address()
                                 >= window.ple_arena().address() + window.ple_arena().bytes()
                         );
-                        let snapshots = window.ple_snapshots().unwrap();
+                        let snapshots = window.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS).unwrap();
                         assert_eq!(snapshots.bytes(), u64::from(rows) * 9 * 4 * 2560 * 4);
                         assert!(snapshots.address() >= window.ple_arena().address());
                         assert!(
