@@ -1,10 +1,8 @@
 name: Device benchmark
+run-name: Device benchmark (${{ inputs.device }}, ${{ inputs.part }})
 
 # Each runner rotates through the frozen real-traffic suite once per hour.
 on:
-  schedule:
-    - cron: '0 * * * *'
-    - cron: '30 * * * *'
   workflow_dispatch:
     inputs:
       device:
@@ -19,7 +17,7 @@ on:
         default: hourly
 
 concurrency:
-  group: device-bench-${{ inputs.device || (github.event.schedule == '30 * * * *' && 'modelos-lab' || 'modelos-g485') }}
+  group: device-bench-${{ inputs.device }}
   cancel-in-progress: false
 
 permissions:
@@ -28,12 +26,12 @@ permissions:
 
 jobs:
   bench:
-    runs-on: [self-hosted, modelos-gpu, "${{ inputs.device || (github.event.schedule == '30 * * * *' && 'modelos-lab' || 'modelos-g485') }}"]
+    runs-on: [self-hosted, modelos-gpu, "${{ inputs.device }}"]
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       CARGO_BUILD_JOBS: 4
-      DEVICE: ${{ inputs.device || (github.event.schedule == '30 * * * *' && 'modelos-lab' || 'modelos-g485') }}
+      DEVICE: ${{ inputs.device }}
       PART: ${{ inputs.part || 'hourly' }}
     steps:
       - name: Respect the lab's avoided intervals
