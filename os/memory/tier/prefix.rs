@@ -10,7 +10,7 @@ use crate::{
         page_tables::Mapping,
     },
     memory::{
-        CoherentRam, MemoryRegion,
+        CoherentRam, MemoryRegion, Region,
         self,
         state::{
             prefix::{
@@ -674,6 +674,7 @@ impl Store {
         live: &'static [&'static Mapping],
         serial: &mut u64,
         retired: bool,
+        back_restore: &mut dyn FnMut(&mut Space<'_>, &[Region]) -> Result<bool>,
     ) -> Result<bool> {
         // The same owner services its bound disk before any CPU alias or
         // model RESTORE can touch a relocated frame.
@@ -699,6 +700,7 @@ impl Store {
                     space,
                     native,
                     live,
+                    back_restore,
                 )
             } else {
                 Ok(false)
@@ -755,6 +757,7 @@ impl Store {
         space: &mut Space<'_>,
         native: &mut Binding<'a>,
         live: &'static [&'static Mapping],
+        back_restore: &mut dyn FnMut(&mut Space<'_>, &[Region]) -> Result<bool>,
     ) -> Result<bool> {
         let charged = op.step.is_none().then(|| self.bytes());
         let f = &mut *self.frames[op.slot];
@@ -798,6 +801,9 @@ impl Store {
             } else { Ok(()) }.and_then(|_| f.mapped(space));
             if !Self::mapping_admission(f, op, encoded)? {
                 return Ok(op.done);
+            }
+            if op.kind == Kind::Restore && !back_restore(space, &f.regions)? {
+                return Ok(false);
             }
             let prepared = (|| {
                 let map: Option<&'static Mapping> = f

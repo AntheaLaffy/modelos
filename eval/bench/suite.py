@@ -143,6 +143,8 @@ def plan(history):
     for state in ("off", "on"):
         add("RQ3", f"rq3-faults-27b-{state}-sample20", 52, window=5)
         add("RQ3", f"rq3-counters-27b-{state}-sample20", 52, window=5)
+    for state in ("off", "on"):
+        add("RQ3", f"rq3-faults-flash-{state}-sample20", 52, window=5)
     for item in jobs['RQ3']:
         item['limit_s'] = min(item['limit_s'], (PARTS['RQ3'] - 60) // len(jobs['RQ3']))
     evidence = ROOT/'eval/bench/evidence/xsched-function-r3.json'
@@ -625,7 +627,7 @@ def main():
                            if os.environ.get('GITHUB_RUN_ID') else None), receipt=str(args.out),
                   unavailable=["RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
-                               "RQ3 Flash access-counter block placement, Flash replayable faults and TLB miss collection: runtime backends incomplete"])
+                               "RQ3 Flash access-counter block placement and TLB miss collection: runtime backends incomplete"])
     for part, baseline, filename, key, kind in (
         ('RQ3', 'LithOS', 'libsmctrl-function-r2.json', 'native_function_pass', 'recorded_native_function_failure'),
         ('RQ4', 'KTransformers', 'ktransformers-v0.7.2-architecture.json', 'supported', 'recorded_source_support_limitation')):

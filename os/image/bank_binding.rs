@@ -9,6 +9,7 @@ use crate::{
 pub struct BankBinding<'a> {
     bank: Bank<'a>,
     mappings: &'a [&'a Mapping],
+    state: Option<MappedRange<'a>>,
 }
 impl<'a> BankBinding<'a> {
     /// Bind the activation's existing state assignment, whose actual mapping
@@ -20,14 +21,23 @@ impl<'a> BankBinding<'a> {
     /// and their backing, excludes relocation/reassignment and orders all
     /// state readers/writers until the same Step drains. A matching VA alone
     /// does not establish that assignment or initialize the state.
-    pub unsafe fn after_activation(bank: Bank<'a>, mappings: &'a [&'a Mapping]) -> Self {
-        Self { bank, mappings }
+    /// `state` retains the complete state reservation, including its declared
+    /// first-touch holes; the activation's fault owner stays live with it.
+    pub unsafe fn after_activation(
+        bank: Bank<'a>, mappings: &'a [&'a Mapping], state: Option<MappedRange<'a>>,
+    ) -> Self {
+        Self { bank, mappings, state }
     }
     pub fn selected(&self) -> u32 {
         self.bank.selected()
     }
     pub fn range(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
         let address = self.bank.address(address).map_err(bank_error)?;
+        if let Some(state) = self.state {
+            if address >= state.address() && address - state.address() < state.bytes() {
+                return Ok(state.sub(address - state.address(), bytes));
+            }
+        }
         retained_range(self.mappings, address, bytes).map_err(|error| match error {
             crate::gpu::Error::Missing => Error::Missing,
             _ => Error::Invalid,
@@ -135,7 +145,7 @@ mod tests {
         }
         let held = [&slot0, &slot1];
         let bank = Bank::new(&rows, 2, 1).unwrap();
-        let binding = unsafe { BankBinding::after_activation(bank, &held) };
+        let binding = unsafe { BankBinding::after_activation(bank, &held, None) };
         assert_eq!(binding.selected(), 1);
         assert_eq!(binding.range(canonical + 16, 32).unwrap().address(), BASE + 8192 + 16);
         // Address lookup still reports an absent canonical range.
@@ -148,7 +158,10 @@ mod tests {
         // A range with no retained Mapping is refused when it is requested.
         let only = [&slot0];
         let bank = Bank::new(&rows, 2, 1).unwrap();
-        let binding = unsafe { BankBinding::after_activation(bank, &only) };
+        let binding = unsafe { BankBinding::after_activation(bank, &only, None) };
         assert_eq!(binding.range(canonical, 4096).err(), Some(Error::Missing));
+        let bank = Bank::new(&rows, 2, 1).unwrap();
+        let binding = unsafe { BankBinding::after_activation(bank, &only, Some(MappedRange::new(&slot0, 0, 16384))) };
+        assert_eq!(binding.range(canonical + 16, 32).unwrap().address(), BASE + 8192 + 16);
     }
 }

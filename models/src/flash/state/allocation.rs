@@ -109,7 +109,7 @@ pub struct StateLayout {
 impl StateLayout {
     // Append produces Q8/scales and pooled rows before their readers. Reset
     // initializes recurrence, history and index tail/dead/position only.
-    fn zero_spans(&self) -> impl Iterator<Item = Span> + '_ {
+    fn zero_spans(&self) -> impl Iterator<Item = Span> + Clone + '_ {
         core::iter::once(Span { offset: 0, bytes: self.main.offset }).chain((0..self.qsa).flat_map(|layer| {
             let base = self.main.offset + u64::from(layer) * self.main_pool.layout.size() as u64;
             let f = &self.main_pool.fields;
@@ -120,6 +120,25 @@ impl StateLayout {
     pub(crate) fn reset_count(&self) -> usize {
         self.zero_spans().map(|span| span.bytes.div_ceil(ZERO_BYTES as u64) as usize).sum::<usize>()
             + 1 + usize::from(self.rotary.bytes != 0)
+    }
+
+    pub fn demand_tail(&self) -> Option<modelos_core::gpu::page_tables::demand::KvTail> {
+        use modelos_core::gpu::page_tables::demand::{KvTail, KV_CHUNK};
+        let spans = (0..self.banks).flat_map(|bank| self.zero_spans().map(move |span| {
+            modelos_core::memory::Range {
+                address: u64::from(bank) * self.bank_bytes as u64 + span.offset,
+                bytes: span.bytes,
+            }
+        }));
+        let mut chunk = KV_CHUNK;
+        loop {
+            let tail = KvTail::from_heads(self.device.size() as u64, spans.clone(), chunk)?;
+            if tail.extents() <= (modelos_core::memory::state::layout::TAIL_WORDS * 64)
+                .min(modelos_core::platform::objects::OBJECTS) as u64 {
+                return Some(tail);
+            }
+            chunk *= 2;
+        }
     }
 
     pub fn access_count(&self) -> usize {

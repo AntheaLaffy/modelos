@@ -900,6 +900,21 @@ impl<'a> Space<'a> {
         pool: &crate::memory::state::kv::KvPool<P>,
         fault: crate::gpu::fault::Fault,
     ) -> memory::Result<crate::gpu::page_tables::demand::Served> {
+        let context = self.fault_context(fault)?;
+        let s = &mut *self.state;
+        objects::with_memory(|memory| {
+            tail.fault(
+                pool,
+                s.tables.as_mut().unwrap(),
+                memory,
+                s.mmu.as_mut().unwrap(),
+                context,
+                fault,
+            )
+        })
+    }
+    unsafe fn fault_context(&self, fault: crate::gpu::fault::Fault)
+        -> memory::Result<crate::gpu::page_tables::demand::Context<'static>> {
         let s = &mut *self.state;
         // The Space's own binding, in its metadata for the domain's life,
         // which the pending demand's context keeps until its replay.
@@ -917,17 +932,28 @@ impl<'a> Space<'a> {
             tier: if aperture == 0 { Tier::Ram } else { Tier::Vram },
             address,
         };
-        let context = crate::gpu::page_tables::demand::Context::inherit(binding, root);
-        objects::with_memory(|memory| {
-            tail.fault(
-                pool,
-                s.tables.as_mut().unwrap(),
-                memory,
-                s.mmu.as_mut().unwrap(),
-                context,
-                fault,
-            )
-        })
+        Ok(crate::gpu::page_tables::demand::Context::inherit(binding, root))
+    }
+    /// # Safety
+    /// The input's GPU read follows its producer semaphore in this Space.
+    pub unsafe fn place_input(&mut self, input: &mut crate::gpu::page_tables::demand::Input,
+        fault: crate::gpu::fault::Fault) -> memory::Result<crate::gpu::page_tables::demand::Served> {
+        let context = self.fault_context(fault)?;
+        let s = &mut *self.state;
+        objects::with_memory(|memory| input.fault(s.tables.as_mut().unwrap(), memory,
+            s.mmu.as_mut().unwrap(), context, fault))
+    }
+    /// # Safety
+    /// Same serialized owner as `place_input`.
+    pub unsafe fn replay_input(&mut self, input: &mut crate::gpu::page_tables::demand::Input) -> memory::Result<usize> {
+        let s = &mut *self.state;
+        input.poll(s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap())
+    }
+    /// # Safety
+    /// All input readers and producers drained before their alias retires.
+    pub unsafe fn release_input(&mut self, input: &mut crate::gpu::page_tables::demand::Input) -> memory::Result<bool> {
+        let s = &mut *self.state;
+        objects::with_memory(|memory| input.release(s.tables.as_mut().unwrap(), memory, s.mmu.as_mut().unwrap()))
     }
     /// Advance the replay of a declared tail's placed extents one step
     /// (`demand::Tail::poll`): how many extents a finished replay served.
@@ -961,6 +987,17 @@ impl<'a> Space<'a> {
                 s.mmu.as_mut().unwrap(),
             )
         })
+    }
+    /// Back the drained runtime's Snapshot destinations before COPY.
+    /// # Safety
+    /// Same serialized owner; all state readers and writers have drained.
+    pub unsafe fn back_tail<const W: usize, const P: usize>(
+        &mut self, tail: &mut crate::gpu::page_tables::demand::Tail<W>,
+        pool: &crate::memory::state::kv::KvPool<P>, address: u64, bytes: u64,
+    ) -> memory::Result<bool> {
+        let s = &mut *self.state;
+        objects::with_memory(|memory| tail.back(pool, s.tables.as_mut().unwrap(), memory,
+            s.mmu.as_mut().unwrap(), address, bytes))
     }
     /// Unmap everything a declared tail maps and free the extents its
     /// faults placed, in the one object memory (`demand::Tail::release`):

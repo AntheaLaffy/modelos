@@ -15,15 +15,16 @@ pub enum Direction {
     Save,
     Restore,
 }
-/// A subrange of actual MMU-fenced Mappings: one Mapping, or a run of them
-/// each starting in VA where the one before it ends (a KV built from several
-/// extents, `Space::reserve_run`). The mappings' Object pins are held by
-/// this borrow; a nominal Image bank address cannot construct one.
+/// A range retaining its original Mapping owners. Dense extents follow in
+/// VA order; state reservations may include first-touch holes, and an input
+/// alias borrows its initialized source until its fault mapping fences.
+/// The owner retains those reservations and services their faults. A nominal
+/// Image address alone cannot construct a range or supply backing.
 #[derive(Clone, Copy)]
 pub struct MappedRange<'a> {
     mapping: &'a Mapping,
     more: &'a [&'a Mapping],
-    offset: u64,
+    address: u64,
     bytes: u64,
 }
 impl<'a> MappedRange<'a> {
@@ -53,13 +54,18 @@ impl<'a> MappedRange<'a> {
         Self {
             mapping: first,
             more,
-            offset,
+            address: first.virtual_address() + offset,
             bytes,
         }
     }
     pub fn address(&self) -> u64 {
-        self.mapping.virtual_address() + self.offset
+        self.address
     }
+    /// Retain the source Object behind a reserved first-touch alias.
+    /// # Safety
+    /// The owner retains this exact VA reservation and services its faults
+    /// from this initialized source; the alias is not command storage.
+    pub unsafe fn alias(self, address: u64) -> Self { Self { address, ..self } }
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
@@ -78,7 +84,7 @@ impl<'a> MappedRange<'a> {
         let first = if at == 0 { self.mapping } else { self.more[at - 1] };
         let more = &self.more[at..];
         let count = more.partition_point(|m| m.virtual_address() < start + bytes);
-        Self::over(first, &more[..count], start - first.virtual_address(), bytes)
+        Self { mapping: first, more: &more[..count], address: start, bytes }
     }
     pub fn head(self, bytes: u64) -> Self {
         self.sub(0, bytes)

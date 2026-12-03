@@ -20,7 +20,7 @@ pub(crate) struct NativeInputLayout {
     steps: Span,
     positions: Span,
     ple_rows: Span,
-    ple: Span,
+    pub(crate) ple: Span,
     planes: [Span; 3],
     heads: [u32; 3],
     block: u32,
@@ -45,7 +45,7 @@ impl NativeInputLayout {
             };
             positions = next;
         }
-        let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
+        let mut host = Layout::from_size_align(0, 4096).map_err(|_| Error::Capacity)?;
         let parsed = append(&mut host, Layout::new::<[NativeInputShape<'_>; 2]>())?;
         let facts = append(&mut host, Layout::new::<[[[u8; 4]; 4]; 2]>())?;
         let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
@@ -61,7 +61,7 @@ impl NativeInputLayout {
                 u64::from(capacity)
                     * crate::flash::ple::HEADS as u64
                     * crate::flash::ple::HEAD_DIM as u64,
-            )?,
+            )?.align_to(4096).map_err(|_| Error::Capacity)?.pad_to_align(),
         )?;
         let graph = Graph::parse(model.architecture(5)?)?;
         let values = [capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes);
@@ -111,7 +111,7 @@ impl NativeInputLayout {
             let mut offsets = [0; MAX_BUFFERS];
             graph.layout(capacity, &mut offsets)?;
             parsed.add(index).write(NativeInputShape {
-                layout, graph, offsets: UnsafeCell::new(offsets), rows: Cell::new(capacity),
+                layout, graph, offsets: UnsafeCell::new(offsets), rows: Cell::new(capacity), ple: Cell::new(None),
             });
         }
         Ok(())
@@ -128,6 +128,7 @@ struct NativeInputShape<'a> {
     graph: Graph<'a>,
     offsets: UnsafeCell<[u64; MAX_BUFFERS]>,
     rows: Cell<u32>,
+    ple: Cell<Option<u64>>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct NativeInputFrame<'a> {
@@ -139,6 +140,9 @@ pub(crate) struct NativeInputFrame<'a> {
     device: MappedRange<'a>,
 }
 impl<'a> NativeInputFrame<'a> {
+    pub(crate) fn bind_ple_alias(&self, range: MappedRange<'a>) {
+        for shape in self.shapes { shape.ple.set(Some(range.address())); }
+    }
     /// # Safety
     /// The fixed graph is initialized and all charged mappings and CPU aliases
     /// belong to this layout. Retain them and the Image through every frame reader.
@@ -330,7 +334,10 @@ impl<'a> NativeInputFrame<'a> {
             V::NATIVE_WINDOW_TOKENS | V::PROMPT_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes),
             V::NATIVE_WINDOW_STEPS => f.host.sub(l.steps.offset, l.steps.bytes),
             V::NATIVE_WINDOW_POSITIONS | V::PROMPT_POSITIONS => f.host.sub(l.positions.offset, l.positions.bytes),
-            V::PLE_INPUT => f.host.sub(l.ple.offset, l.ple.bytes),
+            V::PLE_INPUT => {
+                let source = f.host.sub(l.ple.offset, l.ple.bytes);
+                f.shape.ple.get().map_or(source, |va| unsafe { source.alias(va) })
+            }
             V::QSA_INDEX_STEPS => f.buffer(arch::window_input::STEPS)?,
             V::QSA_QUERY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[0].offset, l.planes[0].bytes),
             V::QSA_KEY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[1].offset, l.planes[1].bytes),

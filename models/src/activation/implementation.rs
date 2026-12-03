@@ -94,6 +94,8 @@ pub struct FlashContext<'a> {
     >,
     state_banks:
         UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
+    state_range: UnsafeCell<Option<MappedRange<'a>>>,
+    ngram: core::cell::Cell<Option<MappedRange<'a>>>,
     pool_mappings: core::cell::Cell<&'a [&'a Mapping]>,
     /// The runtime this context hands the OS at activation. It lives in the
     /// same charged frame as the model, so one parse of the Image serves
@@ -467,6 +469,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             page_tokens: 1,
         })
     }
+    fn state_tail(&self) -> Result<Option<modelos_core::gpu::page_tables::demand::KvTail>> {
+        Ok(if self.model.state.is_none() {
+            flash::state::allocation::StateLayout::for_model(&self.model)?.demand_tail()
+        } else { None })
+    }
     fn execution_layout(
         &self,
         bank: usize,
@@ -517,6 +524,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         // The native state spans the KV's one VA range, over every extent.
         let kv = kv
             .head(layout.device.size() as u64);
+        *self.state_range.get() = Some(kv);
         self.model.bind_native_state(layout.bind_with_rotary(
             source,
             cpu,
@@ -545,6 +553,15 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .ok_or(Error::State)?
             .bind_mapping(&self.model, range)
     }
+    fn argument_demand(&self) -> Option<modelos_core::memory::Range> {
+        if self.model.state.is_some() { return None; }
+        let layout = unsafe { (&*self.composition_layout.get()).as_ref()? };
+        let input = layout.composition.inputs.ple;
+        Some(modelos_core::memory::Range {
+            address: layout.composition.input_host.offset + input.offset, bytes: input.bytes,
+        })
+    }
+    unsafe fn bind_argument_demand(&self, range: MappedRange<'a>) { self.ngram.set(Some(range)); }
     /// Detach has acknowledged every AP before its borrowed views are cleared.
     unsafe fn retire(&self) {
         assert!(self.assignments.iter().all(|slot| {
@@ -561,6 +578,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         *self.execution.get() = None;
         *self.preparation.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
+        *self.state_range.get() = None;
+        self.ngram.set(None);
         for i in 0..self.assignments.len() {
             *self.assignments[i].get() = None;
             *self.walks[i].get() = None;
@@ -593,6 +612,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             let graph = self.model.graph;
             let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
             let (composition, native) = frame.finish(graph, workspace, preparation)?;
+            if let Some(range) = self.ngram.get() { composition.inputs.bind_ple_alias(range); }
             composition.publish_mappings(mappings, self.pool_mappings.get());
             let original = &self.model.live().plan;
             native.bind_window_ports(
@@ -638,7 +658,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
         for (index, bank) in banks.iter_mut().enumerate().take(self.model.live().slots.count as usize) {
             *bank = Some(modelos_core::image::BankBinding::after_activation(
-                self.model.slot_schema(index as u32), mappings));
+                self.model.slot_schema(index as u32), mappings, *self.state_range.get()));
         }
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
@@ -739,6 +759,8 @@ impl modelos_core::model::Factory for Models {
             preparation: UnsafeCell::new(None),
             execution: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
+            state_range: UnsafeCell::new(None),
+            ngram: core::cell::Cell::new(None),
             pool_mappings: core::cell::Cell::new(&[]),
             slot: UnsafeCell::new(None),
             queues: [const { UnsafeCell::new(modelos_core::engine::CpuQueue::new()) };

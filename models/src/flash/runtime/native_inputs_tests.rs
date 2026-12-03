@@ -65,10 +65,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 );
                 assert_eq!(layout.planes[0].offset, 0);
                 assert_eq!(layout.planes[1].offset, layout.planes[0].bytes);
-                assert_eq!(
-                    layout.planes[2].offset,
-                    layout.planes[0].bytes + layout.planes[1].bytes
-                );
+                assert_eq!(layout.planes[2].offset, layout.planes[0].bytes + layout.planes[1].bytes);
                 let allocation =
                     Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
                         .unwrap();
@@ -93,7 +90,6 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 for rows in [1, 3, 8, 260, 3, 1, 8].into_iter().filter(|&n| n <= active_capacity) {
                     for (position, active_capacity) in [0, 3, 4096].into_iter().flat_map(|p| [active_capacity, capacity, active_capacity].map(move |c| (p, c))) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
-                        // The PLE worker owns its output, which row preparation preserves.
                         unsafe { cpu.add(layout.ple.offset as usize).write(0x7b) };
                         let frame = unsafe {
                             NativeInputFrame::bind(layout,
@@ -104,6 +100,10 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         let layout = frame.shape.layout;
                         assert_eq!((frame.rows(), layout.capacity, frame.graph().fact(0).unwrap()), (rows, active_capacity, active_capacity));
                         assert_eq!(unsafe { cpu.add(layout.ple.offset as usize).read() }, 0x7b);
+                        let ple = frame.live(crate::flash::vocabulary::PLE_INPUT).unwrap().unwrap();
+                        frame.bind_ple_alias(unsafe { ple.alias(0xd500000000) });
+                        assert_eq!(frame.live(crate::flash::vocabulary::PLE_INPUT).unwrap().unwrap().address(), 0xd500000000);
+                        frame.bind_ple_alias(ple);
                         let places = InputPlaces(&frame);
                         let ids = unsafe {
                             core::slice::from_raw_parts(

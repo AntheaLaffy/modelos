@@ -10,6 +10,7 @@ use crate::memory::Object;
 /// Non-Copy: a different Object/version needs a fresh producing completion.
 pub struct DataReady {
     object: Object,
+    offset: u64,
 }
 impl DataReady {
     /// # Safety
@@ -22,6 +23,7 @@ impl DataReady {
     ) -> Result<Self, Error> {
         Ok(Self {
             object: memory.get(id)?,
+            offset: 0,
         })
     }
     pub fn object(&self) -> Object {
@@ -90,7 +92,7 @@ impl<const T: usize> PageTables<T> {
         };
         let result = self.map_backing(memory, hw, object.location, object.bytes, va, granule);
         let mapping = Mapping {
-            offset: 0,
+            offset: ready.offset,
             id: object.id,
             va,
             bytes: object.bytes,
@@ -240,6 +242,9 @@ pub struct KvTail {
     bytes: u64,
     rows: u64,
     chunk: u64,
+    /// Irregular fixed ranges, such as Flash's recurrent/history and index
+    /// state between append-owned payloads. Offsets are relative to `va`.
+    heads: Option<[crate::memory::Range; 256]>,
 }
 /// One first-touch extent inside a declared range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,6 +288,32 @@ impl KvTail {
             bytes: envelope.kv_bytes,
             rows,
             chunk,
+            heads: None,
+        })
+    }
+    /// Fixed initialized spans in VA order; everything between them is
+    /// append-owned and gets backing on its first GPU write.
+    pub fn from_heads(
+        bytes: u64,
+        spans: impl Iterator<Item = crate::memory::Range>,
+        chunk: u64,
+    ) -> Option<Self> {
+        let mut heads = [crate::memory::Range { address: 0, bytes: 0 }; 256];
+        let mut count = 0;
+        for span in spans.filter(|s| s.bytes != 0) {
+            let start = span.address & !(PAGE - 1);
+            let end = (span.address + span.bytes).next_multiple_of(PAGE);
+            if count != 0 && start <= heads[count - 1].address + heads[count - 1].bytes {
+                let head = &mut heads[count - 1];
+                head.bytes = end.max(head.address + head.bytes) - head.address;
+            } else {
+                *heads.get_mut(count)? = crate::memory::Range { address: start, bytes: end - start };
+                count += 1;
+            }
+        }
+        (count != 0).then_some(Self {
+            va: 0, stride: 0, planes: count as u64, prefix: 0, bytes, rows: 0,
+            chunk, heads: Some(heads),
         })
     }
     /// The same tail at `va`: the KV's VA once the activation reserved it.
@@ -302,6 +333,10 @@ impl KvTail {
     /// The pages plane `plane`'s head spans: from the page its first row is
     /// in to the page past its last backed row.
     pub fn head(&self, plane: u64) -> (u64, u64) {
+        if let Some(heads) = &self.heads {
+            let head = heads[plane as usize];
+            return (self.va + head.address, self.va + head.address + head.bytes);
+        }
         let start = self.va + self.prefix + plane * self.stride;
         (
             if plane == 0 { self.va } else { start & !(PAGE - 1) },
@@ -312,7 +347,7 @@ impl KvTail {
     /// the last plane's to the page past the pool.
     fn tail(&self, plane: u64) -> (u64, u64) {
         let end = if plane + 1 < self.planes {
-            (self.va + self.prefix + (plane + 1) * self.stride) & !(PAGE - 1)
+            self.head(plane + 1).0
         } else {
             (self.va + self.bytes() + PAGE - 1) & !(PAGE - 1)
         };
@@ -381,7 +416,14 @@ impl KvTail {
     /// extents align to their size so the MMU can use its original large leaves.
     pub fn touch(&self, address: u64) -> Option<Touch> {
         let offset = address.checked_sub(self.va + self.prefix)?;
-        let plane = (offset / self.stride).min(self.planes.checked_sub(1)?);
+        let plane = if self.heads.is_some() {
+            (0..self.planes).find(|&plane| {
+                let (start, end) = self.tail(plane);
+                address >= start && address < end
+            })?
+        } else {
+            (offset / self.stride).min(self.planes.checked_sub(1)?)
+        };
         let (start, end) = self.tail(plane);
         if address < start || address >= end {
             return None;
@@ -515,6 +557,75 @@ pub enum Served {
     Outside,
 }
 
+/// An initialized coherent input, mapped at a reserved alias on its first GPU
+/// read. The producer's semaphore precedes that read; retirement keeps the
+/// original source and alias until replay and unmap have both fenced.
+pub struct Input {
+    source: crate::memory::state::transfer::MappedRange<'static>,
+    va: u64,
+    demand: Option<Demand<'static, u64>>,
+    replay: Option<Replays<u64>>,
+    mapping: Option<Mapping>,
+    unmapping: Option<PendingMap<u64>>,
+}
+impl Input {
+    pub fn new(source: crate::memory::state::transfer::MappedRange<'static>, va: u64) -> Self {
+        Self { source, va, demand: None, replay: None, mapping: None, unmapping: None }
+    }
+    /// # Safety
+    /// The faulting read is ordered after the original CPU producer's release.
+    pub unsafe fn fault<const T: usize, const O: usize, const R: usize, H: Hardware<Fence = u64>>(
+        &mut self, tables: &mut PageTables<T>, memory: &mut ObjectMemory<O, R>,
+        hw: &mut H, context: Context<'static>, fault: Fault,
+    ) -> Result<Served, Error> {
+        if fault.address < self.va || fault.address - self.va >= self.source.bytes() { return Ok(Served::Outside); }
+        if self.demand.is_some() || self.mapping.is_some() {
+            context.binding.accepts(&fault)?;
+            return Ok(Served::Repeated);
+        }
+        let mut object = memory.get(self.source.mapping().object())?;
+        let offset = self.source.mapping().object_offset() + self.source.address() - self.source.mapping().virtual_address();
+        object.location.address += offset;
+        object.bytes = self.source.bytes();
+        let ready = DataReady { object, offset };
+        self.demand = Some(tables.first_touch(memory, hw, context, fault, ready, self.va).map_err(|(e, _)| e)?);
+        self.replay = Some(Replays::new(context.root));
+        Ok(Served::Mapped)
+    }
+    pub fn poll<const T: usize, H: Hardware<Fence = u64>>(
+        &mut self, tables: &mut PageTables<T>, hw: &mut H,
+    ) -> Result<usize, Error> {
+        let Some(replay) = self.replay.as_mut() else { return Ok(0); };
+        if replay.poll(self.demand.iter_mut(), tables, hw)? == Progress::Pending { return Ok(0); }
+        let demand = self.demand.take().unwrap();
+        match demand.into_mapping() {
+            Ok(mapping) => { self.mapping = Some(mapping); self.replay = None; Ok(1) }
+            Err(demand) => { self.demand = Some(demand); Err(Error::Uncertain) }
+        }
+    }
+    /// # Safety
+    /// All readers and the CPU producer drained, including cancelled Steps.
+    pub unsafe fn release<const T: usize, const O: usize, const R: usize, H: Hardware<Fence = u64>>(
+        &mut self, tables: &mut PageTables<T>, memory: &mut ObjectMemory<O, R>, hw: &mut H,
+    ) -> Result<bool, Error> {
+        if self.demand.is_some() { self.poll(tables, hw)?; return Ok(false); }
+        if let Some(pending) = self.unmapping.take() {
+            match pending.finish(tables, hw) {
+                Ok(mapping) => mapping.release(memory),
+                Err((error, pending)) => { self.unmapping = Some(pending); return if error == Error::Busy { Ok(false) } else { Err(error) }; }
+            }
+        }
+        if let Some(mapping) = self.mapping.take() {
+            match tables.unmap(memory, hw, mapping, &Quiescent::after_work_fence()) {
+                Ok(pending) => self.unmapping = Some(pending),
+                Err((error, mapping)) => { self.mapping = Some(mapping); return Err(error); }
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
+
 /// What the owner keeps for one declared tail: the declaration and its
 /// placed set (`Declared`), the heads' Mappings over the pool's extents
 /// (`heads`, `map_heads`), the demands mapped since the replay in flight
@@ -537,6 +648,8 @@ pub struct Tail<const WORDS: usize> {
     listed: usize,
     /// A head's map waiting for its MMU fence (`map_heads`).
     pending: Option<PendingMap<u64>>,
+    /// A drained Snapshot destination being backed before its COPY posts.
+    restoring: Option<(Touch, PendingMap<u64>)>,
     /// The unmap in flight while the tail is released, and the placed
     /// extent it frees once it fences (`release`).
     unmapping: Option<(PendingMap<u64>, Option<ObjectId>)>,
@@ -563,6 +676,7 @@ impl<const WORDS: usize> Tail<WORDS> {
             run,
             listed: 0,
             pending: None,
+            restoring: None,
             unmapping: None,
             freeing: None,
         }
@@ -613,7 +727,56 @@ impl<const WORDS: usize> Tail<WORDS> {
                 .chain(self.heads.iter())
                 .all(Option::is_none)
             && self.pending.is_none()
+            && self.restoring.is_none()
             && self.unmapping.is_none()
+    }
+    fn finish_backing<const T: usize, H: Hardware<Fence = u64>>(
+        &mut self, tables: &mut PageTables<T>, hw: &mut H,
+    ) -> Result<bool, Error> {
+        let Some((touch, pending)) = self.restoring.take() else { return Ok(true); };
+        match pending.finish(tables, hw) {
+            Ok(mapping) => {
+                let kept = self.mapped[touch.index as usize].insert(mapping) as *const Mapping;
+                self.declared.placed[(touch.index / 64) as usize] |= 1 << (touch.index % 64);
+                unsafe { self.list(kept)?; }
+                Ok(true)
+            }
+            Err((error, pending)) => {
+                self.restoring = Some((touch, pending));
+                if error == Error::Busy { Ok(false) } else { Err(error) }
+            }
+        }
+    }
+    /// Back absent destination pages while the original runtime is drained.
+    /// COPY then produces their contents; no fault or replay is fabricated.
+    /// # Safety
+    /// No Step uses this tail; retain the mapped destinations through COPY.
+    pub unsafe fn back<const T: usize, const O: usize, const R: usize, const P: usize,
+        H: Hardware<Fence = u64>>(
+        &mut self, pool: &KvPool<P>, tables: &mut PageTables<T>,
+        memory: &mut ObjectMemory<O, R>, hw: &mut H, address: u64, bytes: u64,
+    ) -> Result<bool, Error> {
+        if !self.finish_backing(tables, hw)? { return Ok(false); }
+        let range = self.range();
+        for plane in 0..range.planes() {
+            let (start, end) = range.tail(plane);
+            let mut at = start.max(address);
+            let end = end.min(address + bytes);
+            while at < end {
+                let touch = range.touch(at).unwrap();
+                if !self.declared.placed(at) {
+                    let alignment = if touch.bytes >= LARGE && touch.va & (LARGE - 1) == 0 { LARGE } else { PAGE };
+                    let id = pool.place(memory, touch.bytes, alignment)?;
+                    match tables.map_part(memory, hw, id, 0, touch.bytes, touch.va, &Quiescent::after_work_fence()) {
+                        Ok(pending) => self.restoring = Some((touch, pending)),
+                        Err(error) => { let _ = memory.free(id); return Err(error); }
+                    }
+                    if !self.finish_backing(tables, hw)? { return Ok(false); }
+                }
+                at = touch.va + touch.bytes;
+            }
+        }
+        Ok(true)
     }
     /// Map the heads from `pool`'s extents (`KvTail::pieces`) through the
     /// same MMU owner a placed extent goes through, one map and its fence at
@@ -696,6 +859,7 @@ impl<const WORDS: usize> Tail<WORDS> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
     ) -> Result<bool, Error> {
+        if !self.finish_backing(tables, hw)? { return Ok(false); }
         if self.next.iter().chain(&self.flight).any(Option::is_some) {
             self.poll(tables, hw)?;
             return Ok(false);
@@ -937,8 +1101,8 @@ mod tests {
             crate::memory::KvBacking::reserve(&mut memory, Tier::Vram, 0x6000, PAGE, 64, 1)
                 .unwrap();
         let pool = KvPool::from_backing(pool_backing).unwrap();
-        let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
-            .unwrap();
+        let range = KvTail::from_heads(0x20000, [Range { address: 0, bytes: 0x2100 },
+            Range { address: 0x10000, bytes: 0x2100 }].into_iter(), 0x4000).unwrap().at(VA);
         let tail = tail(range, pool.extents().len());
         Fixture {
             memory,
@@ -1116,16 +1280,14 @@ mod tests {
             assert_eq!(f.translate(va), None);
         }
         assert!(f.tail.mapping(VA + 0x4000).is_none());
-        // Released again: nothing left to do.
         f.release();
-        // Its pool maps again, as a restore does, and the tail starts empty:
-        // the same fault places a fresh extent.
         f.map_heads();
         assert_eq!(f.tail.mappings().len(), 2);
-        assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
-        assert_eq!(f.replay(), 1);
+        while !unsafe { f.tail.back(&f.pool, &mut f.tables, &mut f.memory,
+            &mut f.mmu, VA + 0x18123, 4096) }.unwrap() {}
+        assert!(f.translate(VA + 0x18123).is_some());
+        assert_eq!(f.fault(VA + 0x18123), Ok(Served::Repeated));
         assert_eq!(f.blocks().len(), 1);
-        // And the pool retires once the tail lets it go.
         f.release();
         let Fixture {
             mut memory, pool, ..
@@ -1216,34 +1378,34 @@ mod tests {
         assert!(!f.tail.is_empty());
     }
     #[test]
-    fn a_fault_outside_the_declared_tail_is_refused() {
+    fn faults_keep_their_declared_owner_and_initialized_input_alias() {
         let mut f = fixture();
-        // Below the pool, in plane 0's and plane 1's backed heads, and past
-        // the pool: the Step's own failure.
         for address in [VA - PAGE, VA + 0x1000, VA + 0x12000, VA + 0x20000] {
             assert_eq!(f.fault(address), Ok(Served::Outside));
         }
-        // Inside the tail, but another channel's instance: refused before
-        // anything is placed.
-        let other = Fault {
-            instance: BINDING.instance + 0x1000,
-            ..fault(VA + 0x4000)
-        };
-        let refused = unsafe {
-            let context = Context::inherit(&BINDING, ROOT);
-            f.tail.fault(
-                &f.pool,
-                &mut f.tables,
-                &mut f.memory,
-                &mut f.mmu,
-                context,
-                other,
-            )
-        };
-        assert_eq!(refused, Err(Error::Missing));
-        assert_eq!(f.replay(), 0);
-        assert!(f.blocks().is_empty());
-        assert!(f.mmu.words.is_empty() && f.mmu.replays == 0);
-        assert!(f.tail.is_empty() && f.tail.mapping(VA + 0x4000).is_none());
+        let context = unsafe { Context::inherit(&BINDING, ROOT) };
+        let other = Fault { instance: BINDING.instance + 0x1000, ..fault(VA + 0x4000) };
+        assert_eq!(unsafe { f.tail.fault(&f.pool, &mut f.tables, &mut f.memory,
+            &mut f.mmu, context, other) }, Err(Error::Missing));
+        assert!(f.blocks().is_empty() && f.mmu.words.is_empty() && f.tail.is_empty());
+        f.map_heads();
+        let source = MappedRange::new(f.tail.mappings()[0], PAGE, PAGE);
+        let id = source.mapping().object();
+        let alias = VA + 0x60000;
+        let mut input = Input::new(source, alias);
+        assert_eq!(f.translate(alias), None);
+        assert_eq!(unsafe { input.fault(&mut f.tables, &mut f.memory,
+            &mut f.mmu, context, fault(alias)) }, Ok(Served::Mapped));
+        assert_eq!(unsafe { input.fault(&mut f.tables, &mut f.memory,
+            &mut f.mmu, context, fault(alias + 8)) }, Ok(Served::Repeated));
+        assert_eq!((0..4).map(|_| input.poll(&mut f.tables, &mut f.mmu).unwrap()).sum::<usize>(), 1);
+        assert_eq!(f.translate(alias), f.translate(VA + PAGE));
+        assert_eq!(input.mapping.as_ref().unwrap().object_offset(), PAGE);
+        while !unsafe { input.release(&mut f.tables, &mut f.memory, &mut f.mmu) }.unwrap() {}
+        assert_eq!(f.translate(alias), None);
+        assert!(f.translate(VA + PAGE).is_some() && f.memory.get(id).is_ok());
+        assert_eq!(f.memory.free(id), Err(Error::Busy));
+        f.release();
+        assert!(f.pool.retire(&mut f.memory).is_ok());
     }
 }

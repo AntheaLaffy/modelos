@@ -1465,6 +1465,18 @@ impl<'c> Resources<'c> {
             None => Ok(0),
         }
     }
+    /// The Store's drained restore backs its actual destination regions
+    /// before posting COPY; ordinary appends continue to place on GPU faults.
+    pub(crate) unsafe fn back_restore(&mut self, space: &mut Space<'_>, regions: &[memory::Region]) -> Result<bool> {
+        let Some(tail) = self.tail.as_deref_mut() else { return Ok(true); };
+        let pool = self.pool.as_ref().and_then(Option::as_ref).ok_or(Error::State)?;
+        for r in regions {
+            for address in [r.address, r.mirror].into_iter().filter(|&address| address != 0) {
+                if !space.back_tail(tail, pool, address, r.bytes)? { return Ok(false); }
+            }
+        }
+        Ok(true)
+    }
     /// Map the KV's extents, each at its offset in the KV's one VA range:
     /// `Ok(true)` once every extent's mapping is fenced. An error names the
     /// slot whose map, or its finish, the MMU refused. A declared tail maps

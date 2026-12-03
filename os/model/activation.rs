@@ -204,6 +204,11 @@ pub trait Model<'a> {
     }
     /// State extent requests, without allocating or reserving a Request.
     fn state_layout(&self) -> Result<StateLayout>;
+    /// Fixed initialized spans interspersed with append-owned state. The
+    /// resource owner retains this declaration through park and retirement.
+    fn state_tail(&self) -> Result<Option<crate::gpu::page_tables::demand::KvTail>> {
+        Ok(None)
+    }
     /// Layout for an owner-selected token capacity, bounded by this Image.
     /// Fixed-state models retain their declared layout; this is only a query,
     /// never allocation, readiness or permission to replace live state.
@@ -293,6 +298,12 @@ pub trait Model<'a> {
     unsafe fn bind_argument_mapping(&self, _range: MappedRange<'a>) -> Result<()> {
         Ok(())
     }
+    /// Page-aligned initialized input inside the charged argument frame.
+    /// Its GPU reader waits on the original CPU producer's semaphore.
+    fn argument_demand(&self) -> Option<crate::memory::Range> { None }
+    /// # Safety
+    /// Same source Object, with its VA alias reserved and fault service retained.
+    unsafe fn bind_argument_demand(&self, _range: MappedRange<'a>) {}
     /// Drop private serializer/model views before their original backing retires.
     /// # Safety
     /// Runtime detached its real idle Channel, every Request/output drained,

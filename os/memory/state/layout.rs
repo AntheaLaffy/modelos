@@ -62,6 +62,11 @@ impl KvLayout {
         model: &dyn crate::model::Model<'_>,
         backed: crate::model::StateLayout,
     ) -> Result<Self> {
+        if !cfg!(feature = "no-demand-paging") {
+            if let Some(tail) = model.state_tail()? {
+                return Ok(Self { state: backed, tail: Some((tail, backed.kv_tokens)) });
+            }
+        }
         {
             let ceiling = model.facts().kv_slots.saturating_sub(1);
             match model.state_layout_for_tokens(ceiling) {

@@ -454,6 +454,7 @@ impl<'a> Gpu<'a> {
         space: &mut crate::gpu::device::space::Space<'_>,
         live: &'static [&'static crate::gpu::page_tables::Mapping],
         retired: bool,
+        back_restore: &mut dyn FnMut(&mut crate::gpu::device::space::Space<'_>, &[crate::memory::Region]) -> Result<bool>,
     ) -> Result<bool> {
         if self.task.is_some() || self.training_active() {
             return Ok(false);
@@ -464,6 +465,7 @@ impl<'a> Gpu<'a> {
             live,
             &mut self.serial,
             retired,
+            back_restore,
         )
     }
     /// Reset serving state; training keeps its cancelled task and operand

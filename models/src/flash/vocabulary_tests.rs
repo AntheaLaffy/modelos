@@ -36,7 +36,7 @@ pub(crate) fn record_graph<'a, 'p, 'image: 'p>(
         }
         sequence.append(|sequence| compose(fragment.graph.as_ref().unwrap(), &places,
             layers.clone(), *segments, fragment.rows, fragment.arena, gpu::Error::from,
-            |op, layer, rows, resolved| Vocabulary { model, banks, operands, registry, plans, positions }
+            |op, layer, rows, resolved| Vocabulary { model, banks, operands, registry, plans, positions, input: None }
                 .emit(sequence, op, layer, rows, resolved, &mut copies)))?;
         if let Some((window, super::super::runtime::Stage::Head)) = places.window {
             window.record_acceptance(model, registry, sequence)?;

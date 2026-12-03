@@ -491,6 +491,7 @@ impl<'a> FlashSlot<'a> {
                         round.window.unwrap().record_acceptance(model, registry, sequence)
                     } else {
                         Vocabulary { model, banks: *banks, operands: round.operands, registry, plans,
+                            input: round.inputs.live(crate::flash::vocabulary::PLE_INPUT).map_err(|_| modelos_core::gpu::Error::Invalid)?,
                             positions: round.window.is_none().then(|| unsafe { round.inputs.coherent_positions() }) }
                             .emit(sequence, op, layer, rows, operands, &mut compiled)
                     }

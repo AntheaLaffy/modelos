@@ -75,8 +75,8 @@ pub struct CompositionLayout {
     pub staging: StagingLayout,
     device: [Span; 3],
     host: [Span; 23],
-    inputs: NativeInputLayout,
-    input_host: Span,
+    pub(crate) inputs: NativeInputLayout,
+    pub(crate) input_host: Span,
     input_device: Span,
 }
 fn bytes(parts: &[u64]) -> u64 {
@@ -168,6 +168,10 @@ impl CompositionLayout {
                     + model.image().controls().maps() as usize
                     + model.prompt().kernels() as usize + 3
                     + modelos_core::model::activation::RESOURCE_MAPPINGS
+                    + if model.state.is_none() {
+                        crate::flash::state::allocation::StateLayout::for_model(model)?.demand_tail()
+                            .map_or(0, |tail| tail.head_pieces(modelos_core::memory::state::kv::KV_EXTENTS) as usize)
+                    } else { 0 }
                     + modelos_core::model::activation::ACCEPTANCE_MAPS
                     + 2 // C7 preparation RAM and descriptor VRAM backings
                     + modelos_core::model::MAX_CACHE_CHUNKS
@@ -283,7 +287,7 @@ impl<'a> CompositionFrame<'a> {
 /// Borrowed buffers for one model; runtime stages retain the activation's
 /// actual mappings, not nominal addresses or another allocation.
 pub struct Composition<'a> {
-    pub(super) inputs: NativeInputFrame<'a>,
+    pub(crate) inputs: NativeInputFrame<'a>,
     pub graph: Graph<'a>,
     pub arena: MappedRange<'a>,
     frame: CompositionFrame<'a>,

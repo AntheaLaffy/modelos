@@ -155,7 +155,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             let mut crossed = 0;
             for selected in 0..layout.banks {
                 let schema = context.model.slot_schema(selected);
-                let bank = unsafe { BankBinding::after_activation(schema, &live) };
+                let bank = unsafe { BankBinding::after_activation(schema, &live, None) };
                 let (base, address, bytes) = schema.range(0);
                 for seam in seams {
                     if seam <= address || seam >= address + bytes {
@@ -175,7 +175,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                 }
                 if address + bytes > seams[0] {
                     // A range spanning absent extents cannot be resolved.
-                    let partial = unsafe { BankBinding::after_activation(schema, &live[..3]) };
+                    let partial = unsafe { BankBinding::after_activation(schema, &live[..3], None) };
                     assert!(partial.range(base, bytes).is_err());
                 }
                 // The running state's Save plan resolves through the extents.
@@ -219,7 +219,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 (19, 2, false),
                 (8192, 1, true),
                 (8192, 1, false),
-                (262144, 1, true),
+                (262144, 8, true),
             ] {
                 let enabled = StateLayout::new_with_draft(geometry, context, banks, block, page, true).unwrap();
                 let layout =
@@ -268,18 +268,18 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     unsafe { layout.bind_with_rotary(full(&source), cpu, full(&destination), full(&kv), &[]) }
                         .unwrap();
                 let main = state.shape().qsa_layer(0);
-                assert_eq!(
-                    (
-                        main.context,
-                        main.pool.logical_pages,
-                        main.pool.physical_slots
-                    ),
-                    (
-                        u64::from(context),
-                        context.div_ceil(page),
-                        context.div_ceil(page)
-                    )
-                );
+                assert_eq!((main.context, main.pool.logical_pages, main.pool.physical_slots),
+                    (u64::from(context), context.div_ceil(page), context.div_ceil(page)));
+                let demand = layout.demand_tail().unwrap();
+                if context >= 8192 { assert!(demand.head_bytes() < layout.device.size() as u64); }
+                if context >= 8192 { assert!(demand.touch(main.pool.key - kv.virtual_address() + 8192).is_some()); }
+                for span in (0..banks).flat_map(|bank| layout.zero_spans().map(move |span|
+                    (u64::from(bank) * layout.bank_bytes as u64 + span.offset, span.bytes))) {
+                    assert!((0..demand.planes()).any(|plane| {
+                        let (start, end) = demand.head(plane);
+                        span.0 >= start && span.0 + span.1 <= end
+                    }));
+                }
                 assert_eq!(state.shape().positional.len(), layout.qsa as usize + usize::from(draft));
                 if draft {
                     let pool = state.shape().draft_pool();
@@ -306,10 +306,10 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 assert_eq!(complete.0, space.0, "contiguous pages retain one COPY per plane even at 262K");
                 assert!(complete.1 >= space.1);
                 let maps = [&kv, &destination, &source];
-                let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
+                let snapshot = owner.map_in(Tier::Ram, 0xf400000000, space.1);
                 for selected in 0..banks {
                     let schema = state.bank.select(selected);
-                    let bank = unsafe { BankBinding::after_activation(schema, &maps) };
+                    let bank = unsafe { BankBinding::after_activation(schema, &maps, Some(full(&kv))) };
                     let range = bank.range(main.pool.key, 1).unwrap();
                     assert_eq!(range.mapping().object(), kv_id);
                     assert_eq!(
@@ -347,7 +347,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     assert!(regions.iter().filter(|region| region.role != 10).all(|region| region.address
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
                 }
-                // Exercise the actual activation metadata hook at the Image's
                 if context == 8192 {
                     let mut graphs = std::vec::Vec::new();
                     let mut context = native_context(&input, &original, &mut graphs);
@@ -382,7 +381,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     let active = raw.qsa_layer(0);
                     assert_eq!(active.pool.key, main.pool.key);
                     let selected = context.model.slot_schema(0);
-                    let bank = unsafe { BankBinding::after_activation(selected, &maps) };
+                    let bank = unsafe { BankBinding::after_activation(selected, &maps, None) };
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
                     let used = context
                         .model

@@ -157,7 +157,7 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                 let states = state_maps(&model, &mut owner);
                 let state_refs: Vec<_> = states.iter().collect();
                 let bank = unsafe {
-                    BankBinding::after_activation(model.slot_schema(0), &state_refs)
+                    BankBinding::after_activation(model.slot_schema(0), &state_refs, None)
                 };
                 let weight_maps = weights(&model, &mut owner, &states);
                 let arena = owner.map(0xb800000000, 8 << 20);

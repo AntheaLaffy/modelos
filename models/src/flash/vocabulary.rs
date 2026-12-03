@@ -324,6 +324,7 @@ pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
     /// The round's QSA position records, published by the caller.
     pub(super) positions: Option<PositionRows<'a>>,
+    pub(super) input: Option<MappedRange<'a>>,
 }
 
 fn half(value: u64) -> gpu::Result<Half> {
@@ -338,6 +339,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
+        if let Some(input) = self.input {
+            if r.value >= input.address() && r.value - input.address() < input.bytes() {
+                return Ok(input.sub(r.value - input.address(), r.bytes));
+            }
+        }
         retained_range(self.operands, r.value, r.bytes)
     }
     pub(in crate::flash) fn emit(
@@ -360,7 +366,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             .get(layer as usize)
             .filter(|p| !p.device_plan)
             .and_then(|p| p.exchange);
-        if op == "native_ple" {
+        // Native windows read coherent n-gram rows in the mapped copy before
+        // native_ple. Wait there so first touch observes the completed producer.
+        if (op == "native_ple" && self.input.is_none())
+            || (op == "mapped_i32" && self.input.is_some_and(|input|
+                o.first().is_some_and(|source| source.value == input.address()))) {
             if let Some(plan) = self.plans.first().filter(|p| p.device_plan) {
                 sequence.wait_external(plan.exchange.as_ref().unwrap().x)?;
             }

@@ -192,6 +192,10 @@ impl Resident {
             space,
             maps,
             matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
+            &mut |space, regions| match self.resources.as_mut() {
+                Some(resources) => resources.back_restore(space, regions),
+                None => Ok(true),
+            },
         )?;
         if instance.kv_placement { return Ok(prefix_progress); }
         if self.down == Some(Down::Draining) {
@@ -1025,7 +1029,13 @@ impl Retained {
                     continue;
                 }
                 let previous = crate::platform::objects::act_for(owner.instance);
-                let served = resources.serve_fault(space, *fault);
+                let served = match owner.acceptance.as_mut() {
+                    Some(acceptance) => acceptance.serve_fault(space, *fault),
+                    None => Ok(crate::gpu::page_tables::demand::Served::Outside),
+                }.and_then(|served| match served {
+                    crate::gpu::page_tables::demand::Served::Outside => resources.serve_fault(space, *fault),
+                    served => Ok(served),
+                });
                 crate::platform::objects::act_for(previous);
                 match served {
                     Ok(crate::gpu::page_tables::demand::Served::Mapped) => crate::log::note(
@@ -1041,6 +1051,11 @@ impl Retained {
             }
         }
         for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
+            if let Some(acceptance) = owner.acceptance.as_mut() {
+                if let Err(code) = acceptance.replay_faults(space) {
+                    crate::log::note(b"ROLE_GPU_FAULT input_replay_refused code=", &[(b"", code as u64), (b" instance=", owner.instance)]);
+                }
+            }
             let Some(resources) = owner.resources.as_mut() else {
                 continue;
             };

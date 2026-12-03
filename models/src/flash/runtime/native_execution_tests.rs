@@ -207,7 +207,7 @@ with patch.object(flash_image,'directory',configured):
 
         let maps=[&state_device,&state_kv];
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
-            BankBinding::after_activation(model.slot_schema(bank),&maps)
+            BankBinding::after_activation(model.slot_schema(bank),&maps, None)
         }).collect();
         let (count,payload)=model.state().unwrap().checkpoint_regions(3,&mut []).unwrap();
         let snapshots:Vec<_>=(0u32..2).map(|bank|

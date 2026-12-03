@@ -80,6 +80,8 @@ pub(crate) struct Acceptance {
     started: u64,
     weights_done: bool,
     weights_waited: bool,
+    input: Option<crate::gpu::page_tables::demand::Input>,
+    input_va: Option<crate::gpu::device::space::Reservation>,
 }
 impl Acceptance {
     fn metadata_layout(
@@ -150,6 +152,8 @@ impl Acceptance {
             started: now,
             weights_done: false,
             weights_waited: false,
+            input: None,
+            input_va: None,
         };
         match this.prepare(resources, space) {
             Ok(()) => Ok(this),
@@ -299,13 +303,23 @@ impl Acceptance {
         }
         let maps = core::slice::from_raw_parts(self.refs, map_count);
         if self.execution.frame.size() != 0 {
-            resources.model().bind_argument_mapping(
-                MappedRange::new(
+            let arguments = MappedRange::new(
                     self.mapping(1)?,
                     self.arguments as u64,
                     self.execution.frame.size() as u64,
-                ),
-            )?;
+                );
+            resources.model().bind_argument_mapping(arguments)?;
+            if !cfg!(feature = "no-demand-paging") && self.input.is_none() {
+                if let Some(range) = resources.model().argument_demand() {
+                    let source = arguments.sub(range.address, range.bytes);
+                    let reserved = space.reserve(range.bytes, 4096)?;
+                    crate::log::note(b"ROLE_GPU_FAULT input_range instance=", &[(b"", self.instance),
+                        (b" address=", reserved.range().address), (b" bytes=", range.bytes)]);
+                    resources.model().bind_argument_demand(source.alias(reserved.range().address));
+                    self.input = Some(crate::gpu::page_tables::demand::Input::new(source, reserved.range().address));
+                    self.input_va = Some(reserved);
+                }
+            }
         }
         // Publish the initialized argument frame before the model can record.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
@@ -417,6 +431,16 @@ impl Acceptance {
     pub fn instance(&self) -> u64 {
         self.instance
     }
+    pub(crate) unsafe fn serve_fault(&mut self, space: &mut Space<'_>, fault: crate::gpu::fault::Fault)
+        -> crate::memory::Result<crate::gpu::page_tables::demand::Served> {
+        match self.input.as_mut() {
+            Some(input) => space.place_input(input, fault),
+            None => Ok(crate::gpu::page_tables::demand::Served::Outside),
+        }
+    }
+    pub(crate) unsafe fn replay_faults(&mut self, space: &mut Space<'_>) -> crate::memory::Result<usize> {
+        match self.input.as_mut() { Some(input) => space.replay_input(input), None => Ok(0) }
+    }
     /// Retire original allocation/mapping owners after the model detached.
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
@@ -426,6 +450,16 @@ impl Acceptance {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         self.done = false;
+        if let Some(input) = self.input.as_mut() {
+            if !space.release_input(input)? { return Ok(false); }
+            self.input = None;
+        }
+        if let Some(reserved) = self.input_va.take() {
+            if let Err((error, reserved)) = space.release(reserved) {
+                self.input_va = Some(reserved);
+                return Err(error.into());
+            }
+        }
         if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }

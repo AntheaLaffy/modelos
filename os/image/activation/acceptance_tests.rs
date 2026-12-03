@@ -34,10 +34,10 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
         started,
         weights_done: false,
         weights_waited: false,
+        input: None,
+        input_va: None,
     }
 }
-
-
 #[test]
 fn weight_preparation_fences_precede_acceptance_and_do_not_extend_an_active_watchdog() {
     let mut stage = preparation_fixture(7);

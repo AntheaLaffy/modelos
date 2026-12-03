@@ -101,7 +101,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).collect();
         maps.extend([&host, &workspace, &local]);
         let bank = unsafe { modelos_core::image::BankBinding::after_activation(
-            model.slot_schema(0), &maps) };
+            model.slot_schema(0), &maps, None) };
         let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];

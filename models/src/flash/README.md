@@ -70,6 +70,16 @@ Composition finish borrows the host Mapping retained by activation; its
 initialization frame holds only the CPU bytes and layout.
 Composition clears that host frame once; input graph initialization reuses its zeroed slice.
 State descriptors supply no Commit or copy fence.
+Fresh state retains the page-rounded recurrent, PLE history and index reset
+spans as fixed heads. Main/draft Q8, scales and pooled append payloads keep
+their full bank VA but gain backing through the existing GPU fault owner.
+Bank operands retain that reserved range through their Step; a Snapshot
+restore backs its destination spans before COPY posts. N-gram lookup and
+dequantization keep the existing coherent input buffer and CPU semaphore.
+Its GPU alias maps that same initialized backing on first read, then remains
+mapped until the activation drains and retires. `no-demand-paging` backs the
+whole state and uses the original coherent input mapping. The RQ3 Flash
+faults off/on scenes select these two settings with identical request data.
 Memory retains Versions, Objects and Step tickets;
 the GPU copy planner consumes the declared Regions. Run the `flash_program`
 and `flash_snapshot` model integration targets for the selected Image tests.
