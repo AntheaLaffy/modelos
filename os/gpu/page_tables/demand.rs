@@ -224,24 +224,20 @@ impl<F> Replays<F> {
     }
 }
 
-/// First-touch extents of a declared range: 2 MiB, one large leaf.
+/// Smallest first-touch extent: one 2 MiB leaf; larger ranges batch leaves.
 pub const KV_CHUNK: u64 = LARGE;
 
-/// The demand range a native Image's activation declares: its KV pool laid
-/// out at the Image's envelope, `planes` K and V planes of `stride` bytes
-/// from `va`. The first `rows` bytes of every plane, slot zero and the
-/// tokens the activation backs, are backed at activation by the pool's own
-/// extents: the plane's head, the whole pages holding those rows (`head`).
-/// The rest of each plane, up to the next plane's head, is its tail: no
-/// backing until a GPU fault touches it, then one `chunk` at a time from
-/// the tail's start. A stride need not be a whole number of pages (a model's
-/// planes hold `kv_slots` rows): the page a plane ends in starts the next
-/// plane's head, so it is backed.
+/// The Image's fixed state followed by K/V planes at their envelope stride.
+/// Each plane's startup rows are backed; its remaining pages are placed on
+/// first touch. Plane zero's head includes the fixed prefix, and a shared
+/// boundary page belongs to the following head.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KvTail {
     va: u64,
     stride: u64,
     planes: u64,
+    prefix: u64,
+    bytes: u64,
     rows: u64,
     chunk: u64,
 }
@@ -263,13 +259,8 @@ pub struct Piece {
     pub va: u64,
 }
 impl KvTail {
-    /// The tail of a KV pool laid out at `envelope` whose `startup` tokens
-    /// are backed; both layouts are the same model's. `None` when the KV is
-    /// not whole K/V planes (each layout's `kv_bytes` a whole number of its
-    /// stride, with as many planes in both: state that does not grow with
-    /// the tokens, such as Qwen3.5's recurrent prefix, breaks this), or when
-    /// a plane keeps less than two pages beyond its startup rows: such a pool
-    /// is backed whole.
+    /// Both layouts come from the same Image; only the plane stride grows.
+    /// Fixed banks keep the same stride and retain full backing.
     pub fn from_layouts(
         va: u64,
         startup: &crate::model::StateLayout,
@@ -279,10 +270,7 @@ impl KvTail {
         let (stride, rows) = (envelope.kv_stride, startup.kv_stride);
         if rows == 0
             || stride <= rows
-            || envelope.kv_bytes == 0
-            || envelope.kv_bytes % stride != 0
-            || startup.kv_bytes % rows != 0
-            || envelope.kv_bytes / stride != startup.kv_bytes / rows
+            || envelope.kv_bytes == envelope.kv_prefix
             || stride - rows < 2 * PAGE
         {
             return None;
@@ -290,7 +278,9 @@ impl KvTail {
         Some(Self {
             va,
             stride,
-            planes: envelope.kv_bytes / stride,
+            planes: (envelope.kv_bytes - envelope.kv_prefix) / stride,
+            prefix: envelope.kv_prefix,
+            bytes: envelope.kv_bytes,
             rows,
             chunk,
         })
@@ -304,7 +294,7 @@ impl KvTail {
     }
     /// The whole pool's VA, backed heads included.
     pub fn bytes(&self) -> u64 {
-        self.stride * self.planes
+        self.bytes
     }
     pub fn planes(&self) -> u64 {
         self.planes
@@ -312,9 +302,9 @@ impl KvTail {
     /// The pages plane `plane`'s head spans: from the page its first row is
     /// in to the page past its last backed row.
     pub fn head(&self, plane: u64) -> (u64, u64) {
-        let start = self.va + plane * self.stride;
+        let start = self.va + self.prefix + plane * self.stride;
         (
-            start & !(PAGE - 1),
+            if plane == 0 { self.va } else { start & !(PAGE - 1) },
             (start + self.rows + PAGE - 1) & !(PAGE - 1),
         )
     }
@@ -322,7 +312,7 @@ impl KvTail {
     /// the last plane's to the page past the pool.
     fn tail(&self, plane: u64) -> (u64, u64) {
         let end = if plane + 1 < self.planes {
-            (self.va + (plane + 1) * self.stride) & !(PAGE - 1)
+            (self.va + self.prefix + (plane + 1) * self.stride) & !(PAGE - 1)
         } else {
             (self.va + self.bytes() + PAGE - 1) & !(PAGE - 1)
         };
@@ -378,26 +368,30 @@ impl KvTail {
         })
     }
     fn per_plane(&self) -> u64 {
-        (self.stride - self.rows + PAGE).div_ceil(self.chunk)
+        (0..self.planes).map(|plane| {
+            let (start, end) = self.tail(plane);
+            (end - (start & !(self.chunk - 1))).div_ceil(self.chunk)
+        }).max().unwrap_or(0)
     }
     /// Every extent a fault can place.
     pub fn extents(&self) -> u64 {
         self.planes * self.per_plane()
     }
-    /// The extent holding `address`; `None` outside the pool or inside a
-    /// plane's backed head, where a fault stays the Step's own failure.
+    /// The extent holding `address`, clipped at head/tail boundaries. Interior
+    /// extents align to their size so the MMU can use its original large leaves.
     pub fn touch(&self, address: u64) -> Option<Touch> {
-        let offset = address.checked_sub(self.va)?;
+        let offset = address.checked_sub(self.va + self.prefix)?;
         let plane = (offset / self.stride).min(self.planes.checked_sub(1)?);
         let (start, end) = self.tail(plane);
         if address < start || address >= end {
             return None;
         }
-        let index = (address - start) / self.chunk;
-        let at = start + index * self.chunk;
+        let base = start & !(self.chunk - 1);
+        let index = (address - base) / self.chunk;
+        let at = base + index * self.chunk;
         Some(Touch {
-            va: at,
-            bytes: core::cmp::min(self.chunk, end - at),
+            va: at.max(start),
+            bytes: (at + self.chunk).min(end) - at.max(start),
             index: plane * self.per_plane() + index,
         })
     }
@@ -905,6 +899,7 @@ mod tests {
         StateLayout {
             kv_tokens: tokens,
             kv_stride: stride,
+            kv_prefix: 0,
             kv_bytes: stride * 2,
             input_bytes: 0,
             metadata_bytes: 0,
@@ -1086,7 +1081,7 @@ mod tests {
         let placed = range.mappings().find(|m| m.object() == block.id).unwrap();
         assert_eq!(
             (placed.object(), placed.virtual_address(), placed.bytes()),
-            (block.id, VA + 0x17000, 0x4000)
+            (block.id, VA + 0x18000, 0x4000)
         );
         // The run taken before the fault still names the heads.
         assert_eq!(heads.len(), 2);
@@ -1117,7 +1112,7 @@ mod tests {
             f.memory.stats(Tier::Vram).free_bytes,
             before.free_bytes + 0x8000
         );
-        for va in [VA, VA + 0x4000, VA + 0x10000, VA + 0x17000] {
+        for va in [VA, VA + 0x4000, VA + 0x10000, VA + 0x18000] {
             assert_eq!(f.translate(va), None);
         }
         assert!(f.tail.mapping(VA + 0x4000).is_none());
@@ -1188,7 +1183,7 @@ mod tests {
     fn a_fault_on_the_declared_tail_is_placed_in_the_pool_mapped_and_replayed() {
         let mut f = fixture();
         f.memory.act_for(7);
-        // Plane 1's second extent: VA + 0x17000, 16 KiB.
+        // Plane 1's aligned extent: VA + 0x18000, 16 KiB.
         assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
         let [block] = f.blocks()[..] else {
             panic!("one block");
@@ -1202,7 +1197,7 @@ mod tests {
         assert_eq!(f.mmu.replays, 1);
         for page in 0..4 {
             assert_eq!(
-                f.mmu.translate(ROOT, VA + 0x17000 + page * PAGE),
+                f.mmu.translate(ROOT, VA + 0x18000 + page * PAGE),
                 Some(Location {
                     tier: block.location.tier,
                     address: block.location.address + page * PAGE,
@@ -1212,7 +1207,7 @@ mod tests {
         let mapping = f.tail.mapping(VA + 0x18123).unwrap();
         assert_eq!(
             (mapping.object(), mapping.virtual_address(), mapping.bytes()),
-            (block.id, VA + 0x17000, 0x4000)
+            (block.id, VA + 0x18000, 0x4000)
         );
         // The same extent again places, maps and replays nothing.
         assert_eq!(f.fault(VA + 0x1a000), Ok(Served::Repeated));

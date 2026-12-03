@@ -449,6 +449,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     .checked_mul(layout.banks)
                     .ok_or(Error::Capacity)?,
                 kv_stride: 1,
+                kv_prefix: 0,
                 kv_bytes: layout.device.size() as u64,
                 input_bytes: 0,
                 metadata_bytes: layout.metadata.size() as u64,
@@ -460,6 +461,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         Ok(modelos_core::model::StateLayout {
             kv_tokens,
             kv_stride: 1,
+            kv_prefix: 0,
             kv_bytes: u64::from(kv_tokens),
             input_bytes: 0,
             metadata_bytes: 0,

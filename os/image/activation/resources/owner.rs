@@ -153,6 +153,7 @@ mod pending_state_tests {
             Ok(StateLayout {
                 kv_tokens: tokens,
                 kv_stride: 4096,
+                kv_prefix: 0,
                 kv_bytes: 2 << 20,
                 input_bytes: 4096,
                 metadata_bytes: 4096,
@@ -411,6 +412,7 @@ mod pressure_tests {
         let state = crate::model::StateLayout {
             kv_tokens: 8192,
             kv_stride: 1,
+            kv_prefix: 0,
             kv_bytes: 0x48200000,
             input_bytes: 0,
             metadata_bytes: 0x1f0e0,
@@ -441,6 +443,7 @@ mod kv_layout_tests {
         StateLayout {
             kv_tokens: tokens,
             kv_stride: stride,
+            kv_prefix: 0,
             kv_bytes: stride * 2,
             input_bytes: 4096,
             metadata_bytes: 4096,
@@ -491,18 +494,20 @@ mod kv_layout_tests {
         let whole = KvLayout::within(envelope, envelope);
         assert!(whole.tail().is_none());
         assert_eq!(whole.backed_tokens(), 4095);
-        // Recurrent state before the planes (Qwen3.5's GDN prefix) is not
-        // whole planes, nor is Flash's byte a token: both stay backed whole.
         let prefixed = |layout: StateLayout| StateLayout {
+            kv_prefix: 6 * MIB,
             kv_bytes: layout.kv_bytes + 6 * MIB,
             ..layout
         };
         let kv = KvLayout::within(prefixed(startup), prefixed(envelope));
-        assert!(kv.tail().is_none());
-        assert_eq!(kv.state.kv_tokens, 63);
+        let tail = kv.tail().unwrap();
+        assert_eq!(tail.head(0), (0, 6 * MIB + 0x4000));
+        assert_eq!(tail.head(1), (7 * MIB, 7 * MIB + 0x4000));
+        assert_eq!((kv.backing().unwrap(), kv.state.kv_tokens), (8 * MIB, 4095));
         let bytes = |tokens: u32| StateLayout {
             kv_tokens: tokens,
             kv_stride: 1,
+            kv_prefix: 0,
             kv_bytes: u64::from(tokens),
             ..startup
         };
@@ -510,11 +515,7 @@ mod kv_layout_tests {
             .tail()
             .is_none());
     }
-    /// A native activation's KV, over the host tests'
-    /// simulated MMU: what `Resources` reserves (`KvLayout`, `reserve_kv`,
-    /// `declare_tail`), maps (`map_kv`), serves (`serve_fault`,
-    /// `replay_faults`), ranges (`kv_range`) and releases as it parks or
-    /// retires (`park_tail`, `retire`).
+    /// Fixed state and sparse planes through activation, replay and park/wake.
     #[test]
     fn a_head_only_kv_places_its_tail_on_faults_and_parks_and_retires_with_it() {
         extern crate std;
@@ -559,7 +560,10 @@ mod kv_layout_tests {
             },
         );
         let mut mmu = Mmu::default();
-        let kv = KvLayout::within(planes(63), planes(4095));
+        let prefixed = |l: StateLayout| StateLayout {
+            kv_prefix: 0x100, kv_bytes: l.kv_bytes + 4096, ..l
+        };
+        let kv = KvLayout::within(prefixed(planes(63)), prefixed(planes(65535)));
         let declare = |extents: usize| {
             let range = kv.tail().unwrap().at(VA);
             let slots = |count: u64| (0..count).map(|_| None).collect::<Vec<Option<Mapping>>>();
@@ -578,8 +582,6 @@ mod kv_layout_tests {
             info: 0xc0000082,
             ..Fault::default()
         };
-        // Head-only reservation: the pool backs 2 MiB for the envelope's
-        // 4,095 tokens, and the tail is declared over the rest of its VA.
         let reserve = |memory: &mut ObjectMemory<32, 64>| {
             let backing = KvBacking::reserve_from(
                 memory,
@@ -593,7 +595,7 @@ mod kv_layout_tests {
             Pool::from_backing(backing).ok().unwrap()
         };
         let mut pool = reserve(&mut memory);
-        assert_eq!(pool.bytes(), 2 * MIB);
+        assert_eq!((pool.bytes(), kv.zero_copies().unwrap()), (2 * MIB, 2));
         let mut tail = declare(pool.extents().len());
         let map = |tail: &mut Tail<TAIL_WORDS>,
                    pool: &Pool,
@@ -621,15 +623,14 @@ mod kv_layout_tests {
         map(&mut tail, &pool, &mut tables, &mut memory, &mut mmu);
         let head = pool.extents()[0];
         assert_eq!(
-            mmu.translate(ROOT, VA + MIB + 0x3000),
+            mmu.translate(ROOT, VA + 16 * MIB + 0x3000),
             Some(Location {
                 tier: Tier::Vram,
-                address: head.location.address + 0x7000
+                address: head.location.address + 0x8000
             })
         );
         assert_eq!(mmu.translate(ROOT, VA + 0x80000), None);
-        // A fault beyond plane 1's head: the extent from its head's end to
-        // the pool's end is placed in VRAM, owned by the Instance.
+        // A fault past plane 1's head places its extent in the Instance's VRAM.
         memory.act_for(5);
         let served = unsafe {
             let context = Context::inherit(&BINDING, ROOT);
@@ -639,7 +640,7 @@ mod kv_layout_tests {
                 &mut memory,
                 &mut mmu,
                 context,
-                fault(VA + MIB + 0x80000),
+                fault(VA + 24 * MIB),
             )
         };
         assert_eq!(served, Ok(Served::Mapped));
@@ -650,22 +651,18 @@ mod kv_layout_tests {
         let placed = tail.placed().next().unwrap();
         let block = memory.get(placed.object()).unwrap();
         assert_eq!(
-            (
-                placed.virtual_address(),
-                placed.bytes(),
-                block.location.tier
-            ),
-            (VA + MIB + 0x4000, MIB - 0x4000, Tier::Vram)
+            (placed.virtual_address(), placed.bytes(), block.location.tier),
+            (VA + 24 * MIB, 2 * MIB, Tier::Vram)
         );
         assert_eq!(memory.owner(block.id), Ok(5));
         // The KV's range then covers it, beside the heads.
         let run = tail.mappings();
         let range = MappedRange::over(run[0], &run[1..], 0, kv.va_bytes().unwrap());
-        assert_eq!((range.address(), range.bytes()), (VA, 2 * MIB));
+        assert_eq!((range.address(), range.bytes()), (VA, 34 * MIB));
         assert!(range.mappings().any(|m| m.object() == block.id));
-        assert!(!range.mappings().any(|m| {
-            VA + 0x80000 >= m.virtual_address()
-                && VA + 0x80000 - m.virtual_address() < m.bytes()
+        assert_eq!(mmu.translate(ROOT, VA + 0x80000), None);
+        assert_eq!(mmu.translate(ROOT, VA + 25 * MIB), Some(Location {
+            tier: Tier::Vram, address: block.location.address + MIB,
         }));
         // Park: the placed extent and the heads are released through the
         // ledger, then the pool's extents go; the restore reserves the same
@@ -688,7 +685,7 @@ mod kv_layout_tests {
         tail = declare(pool.extents().len());
         map(&mut tail, &pool, &mut tables, &mut memory, &mut mmu);
         assert_eq!(tail.mappings().len(), 2);
-        assert_eq!(mmu.translate(ROOT, VA + MIB + 0x80000), None);
+        assert_eq!(mmu.translate(ROOT, VA + 24 * MIB), None);
         let served = unsafe {
             let context = Context::inherit(&BINDING, ROOT);
             tail.fault(

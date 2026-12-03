@@ -54,3 +54,10 @@ prefix copies keep the original 1 GiB bound. Both post operand lists through
 Move/Mover on their original channels and retain the Step's actual SYS fence.
 CPU tests use real ObjectMemory/PageTables mapping pins with emulated MMU and
 completion events; they do not establish physical GPU park/wake correctness.
+
+`KvLayout` keeps an Image's fixed state prefix and envelope K/V addresses.
+Startup heads include that prefix and any shared boundary pages. Interior
+first-touch extents align to their size; the existing bitmap and Object record
+capacity determine their granule. `no-demand-paging` retains eager backing and
+owner-driven growth for the paired mechanism scene. All placements, replay,
+zeroing, snapshot transfers and park/wake use their existing owners.

@@ -848,6 +848,7 @@ mod tests {
             StateLayout {
                 kv_tokens: tokens,
                 kv_stride: stride,
+                kv_prefix: 0,
                 kv_bytes: stride * 2,
                 input_bytes: 0,
                 metadata_bytes: 0,
@@ -889,20 +890,20 @@ mod tests {
                 (t.virtual_address(), t.bytes(), t.extents()),
                 (VA, 0x20000, 8)
             );
-            // Plane 1's second extent; a plane's last extent is its 4 KiB rest.
+            // Interior extents align to their size; the first is clipped at its head.
             assert_eq!(
                 t.touch(VA + 0x18123),
                 Some(Touch {
-                    va: VA + 0x17000,
+                    va: VA + 0x18000,
                     bytes: 0x4000,
-                    index: 5
+                    index: 6
                 })
             );
             assert_eq!(
                 t.touch(VA + 0xffff),
                 Some(Touch {
-                    va: VA + 0xf000,
-                    bytes: 0x1000,
+                    va: VA + 0xc000,
+                    bytes: 0x4000,
                     index: 3
                 })
             );
@@ -920,17 +921,17 @@ mod tests {
             let full = layout(255, 0x10000);
             assert_eq!(KvTail::from_layouts(VA, &full, &full, 0x4000), None);
             let startup = layout(32, 0x2100);
-            // A KV that is not whole planes of both layouts (state beside the
-            // planes that does not grow with the tokens) is backed whole.
-            let mut three = full;
-            three.kv_bytes = 0x30000;
-            assert_eq!(KvTail::from_layouts(VA, &startup, &three, 0x4000), None);
-            let mut prefixed = full;
-            prefixed.kv_bytes += 0x8000;
-            assert_eq!(
-                KvTail::from_layouts(VA, &startup, &prefixed, 0x4000),
-                None
-            );
+            let fixed = StateLayout { kv_stride: 1, ..full };
+            assert_eq!(KvTail::from_layouts(VA, &startup, &fixed, 0x4000), None);
+            let prefixed = |l: StateLayout| StateLayout {
+                kv_prefix: 0x8100, kv_bytes: l.kv_bytes + 0x8e00, ..l
+            };
+            let t = KvTail::from_layouts(VA, &prefixed(startup), &prefixed(full), 0x4000).unwrap();
+            assert_eq!(t.head(0), (VA, VA + 0xb000));
+            assert_eq!(t.head(1), (VA + 0x18000, VA + 0x1b000));
+            assert_eq!(t.head_bytes(), 0xe000);
+            assert_eq!(t.touch(VA + 0x8000), None);
+            assert_eq!(t.touch(VA + 0x28000).unwrap().bytes, 0x1000);
             assert_eq!(Declared::<0>::new(t).err(), Some(Error::Capacity));
         }
         #[test]
@@ -939,7 +940,7 @@ mod tests {
             // bytes a plane here, so plane 1 starts 0x100 into a page.
             let t = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10100), 0x4000)
                 .unwrap();
-            assert_eq!((t.bytes(), t.extents()), (0x20200, 8));
+            assert_eq!((t.bytes(), t.extents()), (0x20200, 10));
             // Plane 1's head starts at the page its first row is in.
             assert_eq!(t.head(0), (VA, VA + 0x3000));
             assert_eq!(t.head(1), (VA + 0x10000, VA + 0x13000));
@@ -949,8 +950,8 @@ mod tests {
             assert_eq!(
                 t.touch(VA + 0xfff0),
                 Some(Touch {
-                    va: VA + 0xf000,
-                    bytes: 0x1000,
+                    va: VA + 0xc000,
+                    bytes: 0x4000,
                     index: 3
                 })
             );
@@ -958,9 +959,9 @@ mod tests {
             assert_eq!(
                 t.touch(VA + 0x20100),
                 Some(Touch {
-                    va: VA + 0x1f000,
-                    bytes: 0x2000,
-                    index: 7
+                    va: VA + 0x20000,
+                    bytes: 0x1000,
+                    index: 9
                 })
             );
             assert_eq!(t.touch(VA + 0x21000), None);
@@ -986,7 +987,7 @@ mod tests {
                 panic!("not mapped");
             };
             assert_eq!(blocks(&m), 1);
-            assert!(declared.placed(VA + 0x1a000) && !declared.placed(VA + 0x1b000));
+            assert!(declared.placed(VA + 0x1a000) && !declared.placed(VA + 0x1c000));
             let mut demands = [demand];
             let mut replays = Replays::new(at(Tier::Vram, 0x80000));
             let mut progress = Progress::Pending;
@@ -1002,7 +1003,7 @@ mod tests {
                     mapping.bytes(),
                     mapping.granule
                 ),
-                (VA + 0x17000, 0x4000, PAGE)
+                (VA + 0x18000, 0x4000, PAGE)
             );
             let block = m.get(mapping.object()).unwrap();
             assert_eq!(
@@ -1058,7 +1059,7 @@ mod tests {
                 panic!("not mapped");
             };
             let (writes, records) = (hw.writes, m.objects().count());
-            for address in [VA + 0x3000, VA + 0x6000] {
+            for address in [VA + 0x3000, VA + 0x3fff] {
                 let placed = unsafe {
                     declared.place(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
                 };
@@ -1094,7 +1095,7 @@ mod tests {
             );
             assert_eq!(
                 (first.virtual_address(), second.virtual_address()),
-                (VA + 0x3000, VA + 0x7000)
+                (VA + 0x3000, VA + 0x4000)
             );
             let placed = unsafe {
                 declared.place(

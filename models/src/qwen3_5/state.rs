@@ -25,7 +25,7 @@ pub struct Layout {
     history_layer: u64,
     hidden_offset: u64,
     hidden_row: u64,
-    kv_offset: u64,
+    pub(crate) kv_offset: u64,
     mtp_kv_offset: u64,
     kv_row: u64,
     kv_plane: u64,

@@ -56,14 +56,8 @@ impl KvLayout {
     pub fn of(model: &dyn crate::model::Model<'_>, tokens: u32) -> Result<Self> {
         Self::over(model, Self::backed(model, tokens)?)
     }
-    /// `backed`'s tokens as the activation lays them out: the KV is laid out
-    /// at the Image's envelope (`state_layout_for_tokens` at its `kv_slots`)
-    /// when its KV is whole K/V planes of both layouts (`within`): each
-    /// plane's head holds `backed`'s tokens, the tokens a default build
-    /// backs whole (the model's startup layout, or the tokens the owner
-    /// chose from the Requests waiting for a wake), and the rest of every
-    /// plane is the tail a GPU fault places. A model without a larger
-    /// envelope keeps `backed` whole.
+    /// Keep the Image envelope's fixed prefix and plane addresses. Back
+    /// startup heads now and place the remainder through the existing fault owner.
     pub fn over(
         model: &dyn crate::model::Model<'_>,
         backed: crate::model::StateLayout,
@@ -78,17 +72,19 @@ impl KvLayout {
         }
         Ok(backed.into())
     }
-    /// `backed` laid out at `envelope` with only its heads backed when the
-    /// KV has a tail there (`KvTail::from_layouts`) that a declaration holds
-    /// (`TAIL_WORDS`); else `backed`, backed whole. Qwen3.5's KV holds its
-    /// recurrent prefix before the K/V planes, which is not whole planes,
-    /// so it stays backed whole.
+    /// Use sparse plane tails when the original bitmap can hold them.
     pub fn within(
         backed: crate::model::StateLayout,
         envelope: crate::model::StateLayout,
     ) -> Self {
         use crate::gpu::page_tables::demand::{KvTail, KV_CHUNK};
-        match KvTail::from_layouts(0, &backed, &envelope, KV_CHUNK) {
+        if cfg!(feature = "no-demand-paging") {
+            return backed.into();
+        }
+        let extents = (TAIL_WORDS * 64).min(crate::platform::objects::OBJECTS) as u64;
+        let chunk = KV_CHUNK.max((envelope.kv_bytes - envelope.kv_prefix)
+            .div_ceil(extents).next_power_of_two());
+        match KvTail::from_layouts(0, &backed, &envelope, chunk) {
             Some(tail) if tail.extents() <= TAIL_WORDS as u64 * 64 => Self {
                 state: envelope,
                 tail: Some((tail, backed.kv_tokens)),
@@ -208,6 +204,7 @@ mod tests {
         StateLayout {
             kv_tokens: tokens,
             kv_stride: stride,
+            kv_prefix: 0,
             kv_bytes: stride * 2,
             input_bytes: 4096,
             metadata_bytes: 4096,
@@ -236,7 +233,7 @@ mod tests {
     #[test]
     fn head_backing_retains_the_model_envelope_at_room_check() {
         let mut memory = memory();
-        let layout = KvLayout::within(planes(63), planes(4095));
+        let layout = KvLayout::within(planes(63), planes(8191));
         let backing = KvBacking::reserve(
             &mut memory,
             Tier::Ram,
@@ -247,8 +244,8 @@ mod tests {
         )
         .unwrap();
         let requirements = layout.requirements(Tier::Vram, Some(&backing)).unwrap();
-        assert_eq!(requirements.tokens, 4095);
-        assert_eq!(layout.backed_tokens(), 63);
+        let tokens = if cfg!(feature = "no-demand-paging") { 63 } else { 8191 };
+        assert_eq!((requirements.tokens, layout.backed_tokens(), requirements.backing_bytes), (tokens, 63, ZERO_BYTES));
         assert!(matches!(requirements.backing, StateBacking::Held(_)));
         backing.retire(&mut memory).ok().unwrap();
     }

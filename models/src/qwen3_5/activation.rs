@@ -49,6 +49,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         Ok(port::StateLayout {
             kv_tokens: s.kv_tokens(),
             kv_stride: s.kv_plane_bytes(),
+            kv_prefix: s.kv_offset,
             kv_bytes: s.bytes(),
             input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
             metadata_bytes,

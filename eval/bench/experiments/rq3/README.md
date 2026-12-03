@@ -52,16 +52,17 @@ does not retroactively migrate (`os/engine/owner/mod.rs::set_instance_vram_share
 so it is not a hard partition from boot. A share smaller than the27B footprint
 may fail; retain that observation and do not count an infeasible control as a win.
 
-Faults are currently **not ablatable** on these Images. The27B's fixed recurrent
-GDN prefix breaks whole K/V-plane geometry, so `KvTail::from_layouts` in
-`os/gpu/page_tables/demand.rs` returnsNone and the KV stays backed whole
-(`os/memory/state/layout.rs::KvLayout::within`). Flash's graph and native
-bank layouts both set `kv_stride:1` (`models/src/activation.rs`, Flash state_layout),
-and it does not override the default `state_layout_for_tokens` in
-`os/model/activation.rs`: the query returns the same layout orCapacity. There is
-no growing plane stride/tail for `KvTail` to declare. No dummy faults pair is
-listed, and no builder/runtime feature plumbing is added for a non-engaged path.
-Access-counter-driven block placement still has no off/on scene.
+The `rq3-faults-27b-{off,on}-sample20` pair retains the page pair's original
+single-model traffic. `--disable-demand-paging` selects eager state backing
+and owner-driven growth; the default uses first touch. Both arms invoke the
+same builder and record their actual features. The 27B state declares its fixed
+convolution/recurrent/history/hidden prefix before attention and MTP planes.
+The prefix and startup rows stay backed and initialized, while absent tail
+extents go through the existing fault owner, MMU fences and replay. The Image's
+envelope fixes all plane addresses on the demand arm; eager growth retains its
+original token-sized geometry. No checkpoint, reset or transfer owner is added.
+Inspect `ROLE_GPU_FAULT placed`, state bytes and original request receipts in
+the coordinator's hourly batch before recording device engagement.
 
 The `rq3-pages-{27b,flash}-{off,on}-sample20` pairs use the original single-model
 floor scenes unchanged except for `build_options`. `--disable-large-pages` selects
@@ -77,9 +78,9 @@ The four committed page scenes are the runner inputs; no additional generator
 or configuration layer is needed.
 
 Dry-run and focused adapter checks are setup evidence only. Frozen experiment
-claims, paper prose, model/device code and coordinator runner remain untouched.
+claims, paper prose and the coordinator runner remain untouched.
 
-The remaining four pairs need state ownership work before a scene can engage them:
+The remaining three pairs need state ownership work before a scene can engage them:
 
 - **Counter-driven KV blocks, both models.** `os/memory/access.rs::Usage`
   aggregates a whole Object. `StateCounter` aggregates each declared view's
@@ -95,16 +96,6 @@ The remaining four pairs need state ownership work before a scene can engage the
   while ending their physical mapping borrows. `ObjectMemory::begin_move`
   currently requires no pins. An off switch on `coldest_first` would measure
   whole-Instance parking rather than the frozen block-placement experiment.
-- **27B first touch.** `models/src/qwen3_5/state.rs::Layout::for_tokens`
-  places fixed convolution/recurrent/history/hidden state before attention and
-  MTP K/V planes, with final page padding. `StateLayout` in
-  `os/model/activation.rs` carries total bytes and one stride, without that
-  fixed prefix or explicit plane count. `KvTail::from_layouts` requires whole
-  uniform planes at offset zero, so `KvLayout::within` keeps this backing whole.
-  The missing geometry must keep the fixed state backed and initialized, and
-  retain the Image envelope's plane strides for sparse K/V heads/tails through
-  binding, snapshot, park and wake. The existing `Declared`/`Tail`, fault-ring
-  routing and replay owner remain the mechanism to use.
 - **Flash first touch.** `models/src/activation/implementation.rs::state_layout`
   exposes the composed allocation with `kv_stride: 1` and the model uses the
   default `state_layout_for_tokens`. Its actual
@@ -117,5 +108,6 @@ The remaining four pairs need state ownership work before a scene can engage the
   than the whole bank. Original Q8/scales/page tables, recurrent initialization,
   draft state and reset/Commit/snapshot behavior must follow that same view.
 
-These four pairs have no new scene here. The four page scenes are ready for
-coordinator execution; hardware TLB misses still require the device observer.
+The counter and Flash-fault pairs have no scene yet. The page and 27B-fault
+scenes are ready for coordinator execution; hardware TLB misses require the
+device observer.

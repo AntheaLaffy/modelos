@@ -35,6 +35,7 @@ impl Model<'_> {
         Ok(port::StateLayout {
             kv_tokens,
             kv_stride,
+            kv_prefix: 0,
             kv_bytes: kv_stride * 2 * u64::from(f.layers),
             input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
             metadata_bytes,

@@ -26,6 +26,7 @@ elf_loader = { version = "=0.9.3", default-features = false }
 modelos-policy-abi = { path = "policy-abi" }
 [features]
 no-large-pages = []
+no-demand-paging = []
 role-block = []
 kernel = []
 no-copy-engines = []

@@ -37,6 +37,9 @@ pub const PREPARATION_SLOTS: usize = 2;
 pub struct StateLayout {
     pub kv_tokens: u32,
     pub kv_stride: u64,
+    /// Fixed state before K/V planes at `kv_stride`; always backed.
+    /// The planes may end with less than one page of alignment padding.
+    pub kv_prefix: u64,
     pub kv_bytes: u64,
     pub input_bytes: usize,
     /// Device metadata destination; it survives independent of the publisher.

@@ -19,9 +19,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let total = u64::from_le_bytes(header[16..24].try_into().unwrap());
     let h = modelos_core::image::NativeHeader::parse(&header, total).unwrap();
     let directory = h.bind(&raw).unwrap();
-    let layout = FACTORY
-        .native_layout(&directory)
-        .unwrap_or_else(|error| panic!("composition native_layout: {error:?}"));
+    let layout = FACTORY.native_layout(&directory).expect("composition native_layout");
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, h.weights().bytes);
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
@@ -47,14 +45,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let expected = directory.metadata();
     assert_eq!(
         (f.key, f.hidden, f.layers, f.vocab, f.batch, f.rows),
-        (
-            expected.key,
-            expected.hidden,
-            expected.layers,
-            expected.vocab,
-            expected.batch,
-            expected.rows
-        )
+        (expected.key, expected.hidden, expected.layers, expected.vocab, expected.batch, expected.rows)
     );
     let schema = modelos_models::qwen3_5::image::Schema::parse(
         directory
@@ -70,9 +61,16 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let state = model.state_layout().unwrap();
     assert_eq!(state.kv_bytes, expected_state.bytes());
     let shape = modelos_models::qwen::arch::HYBRID_DECODE_CLASS;
-    let preparation = model
-        .preparation_layout(shape, state, 4096)
-        .unwrap();
+    let kv = modelos_core::memory::state::layout::KvLayout::over(model, state).unwrap();
+    let tail = kv.tail().expect("hybrid attention and MTP demand planes");
+    assert_eq!(tail.planes(), 2 * (expected_state.layer_counts()[1] as u64 + 1));
+    assert_eq!(tail.head(0).0, 0);
+    assert!(tail.head(0).1 > state.kv_prefix);
+    assert_eq!(tail.touch(state.kv_prefix - 1), None);
+    assert!(kv.backing().unwrap() < kv.va_bytes().unwrap());
+    assert!(tail.extents() <= modelos_core::platform::objects::OBJECTS as u64);
+    println!("hybrid_prefix={} heads={} va={} planes={} extents={}", state.kv_prefix, tail.head_bytes(), kv.va_bytes().unwrap(), tail.planes(), tail.extents());
+    let preparation = model.preparation_layout(shape, state, 4096).unwrap();
     assert!(preparation.is_some());
     if let Some(layout) = preparation {
         assert_eq!(layout.worker_copy_max, 0);
