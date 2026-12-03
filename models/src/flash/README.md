@@ -145,7 +145,8 @@ int64 target variants come from the same unchanged upstream template.
 
 The runtime holds its model, composition, native frame, resident sources,
 worker context and recording storage directly from activation. Device and
-COPY channel ownership still move out only after their real readers drain.
+COPY channel ownership move out after their real readers drain. A Step borrows
+COPY only when appending a nonempty prelude or a prompt PCIe Move.
 The slot takes its request capacity from the retained execution layout at construction.
 Activation borrows the runtime through `modelos_core::model::Binding::after_retention`.
 
@@ -300,11 +301,11 @@ Prompt and round workers only observe its release/acquire completion signals;
 they never borrow the owner allocator or the shared source queue.
 Prompt workers use the scratch size and alignment charged by the composition layout.
 
-Coherent seq/flag CPU aliases are bound once with Live ports and retained
-in the native execution frame; prompt and window preparation reset those
-same aliases. CPU dependency construction takes those prepared words directly;
-Step posting and completion retain their acquire/release operations. All address
-resolution uses the OS retained Mapping view. Image parsing and fresh state binding
+Activation binds seq/flag CPU aliases, captured PLE output, device error and
+residency to their retained RAM ports or Image staging. The native frame, runtime
+and workers borrow these same aliases without reconstructing CPU views from GPU
+addresses. Step posting and completion retain their acquire/release operations.
+GPU operand resolution uses the OS retained Mapping view. Image parsing and fresh state binding
 retain one bank view each; choosing a bank only selects from that admitted view.
 
 The activation factory selects the fixed context layout, then parses the admitted

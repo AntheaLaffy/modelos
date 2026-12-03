@@ -614,22 +614,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, Option<os_model::program::SlotLease<'a, 'a>>),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
-        // A refusal names its site and code in the log ring, once.
-        let site = |site: u64| {
-            move |error: Error| {
-                note(b"ROLE_FLASH_PREPARE site=", &[(b"", site), (b" code=", error as u64)]);
-                error
-            }
-        };
         if self.native.is_some() || self.cpu.is_none() {
             return Err(Error::State);
         }
-        self.borrow_copy(checkout).map_err(site(0))?;
-        let bound = self.prepare_round(&mut step, plan.0, plan.1.unwrap())
-            .inspect_err(|_| {
-                // No node has been posted by prepare; return the idle checkout.
-                let _ = self.release_copy();
-            }).map_err(site(1))?;
+        let bound = self.prepare_round(&mut step, plan.0, plan.1.unwrap(), checkout)
+            .inspect_err(|error| {
+                note(b"ROLE_FLASH_PREPARE site=", &[(b"", 1), (b" code=", *error as u64)]);
+            })?;
         Ok(unsafe { bound.prepare_step(step, None) })
     }
     /// Drain the round, and when the caller publishes, read the tokens the

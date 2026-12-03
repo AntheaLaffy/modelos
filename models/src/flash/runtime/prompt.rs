@@ -127,6 +127,7 @@ impl<'a> FlashSlot<'a> {
         step: &mut Step<'a>,
         plan: modelos_core::engine::policy::batch::BatchIntent<'_>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let batch = step.batch();
         let serial = step.id();
@@ -269,9 +270,9 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&mut r, slot)
             .and_then(|bound| {
-                let appended = self.prompt_program(&mut r, step).and_then(|(layers, seq, flag)| {
+                let appended = self.prompt_program(&mut r, step, checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() { self.native_body(&mut r, step, layers, seq, flag) }
-                    else { self.prompt_body(&mut r, step, layers, seq, flag) }
+                    else { self.prompt_body(&mut r, step, layers, seq, flag, checkout) }
                 });
                 match appended {
                     Ok(()) => Ok(bound),
@@ -290,6 +291,7 @@ impl<'a> FlashSlot<'a> {
                 Ok(bound)
             }
             Err(error) => {
+                let _ = self.release_copy();
                 unsafe { filler.finish_prompt_inputs() }?;
                 Err(error)
             }
@@ -551,6 +553,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &mut PromptRound<'a>,
         step: &mut Step<'a>,
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
         let layers = self.model.experts().layers() as usize;
         let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
@@ -567,6 +570,7 @@ impl<'a> FlashSlot<'a> {
             after: 0,
         })?;
         if prelude.declared.list().1 != 0 {
+            self.borrow_copy(checkout)?;
             step.append(Node {
                 device: 2,
                 op: Op::Move { plan: &prelude.declared },

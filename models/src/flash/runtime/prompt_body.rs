@@ -248,6 +248,7 @@ impl<'a> FlashSlot<'a> {
         layers: usize,
         seq: &'a AtomicU32,
         flag: &'a AtomicU32,
+        checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
     ) -> Result<()> {
         let c = self.composition;
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
@@ -282,6 +283,7 @@ impl<'a> FlashSlot<'a> {
         })?;
         self.assist(step, args)?;
         if pcie {
+            self.borrow_copy(checkout)?;
             for l in 0..layers {
                 // Safety: `moves` stays in the binding frame through Step drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
