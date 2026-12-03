@@ -64,6 +64,8 @@ parses Image records into `StateFrame`; composition builds that same view from
 charged storage. Getters and checkpoint planning read these retained
 records directly and emit Memory Regions plus opaque workspace sizes. Access
 counter slices use the charged row count and execution bank count as their stride.
+Reset initializes running state and page maps; append produces Q8/scales and
+pooled rows before their readers, without resetting their full capacity.
 Composition finish borrows the host Mapping retained by activation; its
 initialization frame holds only the CPU bytes and layout.
 Composition clears that host frame once; input graph initialization reuses its zeroed slice.

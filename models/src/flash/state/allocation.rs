@@ -107,12 +107,14 @@ pub struct StateLayout {
     maps_at: usize,
 }
 impl StateLayout {
-    // Q8 codes and scales (including draft KV) are written by append before
-    // attention reads them. Only recurrence, history and index state need zero.
+    // Append produces Q8/scales and pooled rows before their readers. Reset
+    // initializes recurrence, history and index tail/dead/position only.
     fn zero_spans(&self) -> impl Iterator<Item = Span> + '_ {
-        core::iter::once(Span { at: 0, bytes: self.main.at }).chain((0..self.qsa).map(|layer| Span {
-            at: self.main.at + layer as usize * self.main_pool.layout.size() + self.main_pool.fields[4].at,
-            bytes: self.main_pool.layout.size() - self.main_pool.fields[4].at,
+        core::iter::once(Span { at: 0, bytes: self.main.at }).chain((0..self.qsa).flat_map(|layer| {
+            let base = self.main.at + layer as usize * self.main_pool.layout.size();
+            let f = &self.main_pool.fields;
+            [(f[4].at, f[6].at - f[4].at), (f[7].at, f[7].bytes)]
+                .map(move |(at, bytes)| Span { at: base + at, bytes })
         }))
     }
     pub(crate) fn reset_count(&self) -> usize {
@@ -120,12 +122,9 @@ impl StateLayout {
             + 1 + usize::from(self.rotary.bytes != 0)
     }
 
-    pub fn access_count(&self) -> Result<usize> {
-        (self.qsa as usize)
-            .checked_mul(9)
-            .and_then(|n| n.checked_add(self.gdn_layers as usize))
-            .and_then(|n| n.checked_add(1 + 5 * usize::from(self.draft_pool.is_some())))
-            .ok_or(Error::Capacity)
+    pub fn access_count(&self) -> usize {
+        self.qsa as usize * 9 + self.gdn_layers as usize
+            + 1 + 5 * usize::from(self.draft_pool.is_some())
     }
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let mut layout = Self::new_with_draft(

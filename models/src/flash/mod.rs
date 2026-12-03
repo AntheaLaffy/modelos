@@ -250,7 +250,7 @@ impl<'a> Model<'a> {
             for slot in 0..state.banks {
                 let bank = state.bank.select(slot);
                 state.shape().visit_access_regions(|_, region| {
-                    if (5..=8).contains(&region.role) { return Ok(()); }
+                    if (5..=9).contains(&region.role) { return Ok(()); }
                     let (canonical, selected, bytes) = (region.address, bank.address(region.address).map_err(|_| Error::Invalid)?, region.bytes);
                     for at in (0..bytes).step_by(ZERO_BYTES) {
                         copies.push(InitSpan { source: Initialization::Zero, offset: selected + at,
@@ -280,7 +280,7 @@ impl<'a> Model<'a> {
             model.reset_count = model.initialization.len() / live.slots.count as usize;
         } else {
             let layout = state::allocation::StateLayout::for_model(&model)?;
-            model.access_count = layout.access_count()?;
+            model.access_count = layout.access_count();
             model.reset_count = layout.reset_count();
         }
         Ok(model)

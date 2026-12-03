@@ -230,8 +230,8 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     assert!(layout.device.size() < enabled.device.size());
                     assert!(layout.metadata.size() <= enabled.metadata.size());
                     assert_eq!(
-                        layout.access_count().unwrap() + 5,
-                        enabled.access_count().unwrap()
+                        layout.access_count() + 5,
+                        enabled.access_count()
                     );
                 }
                 let pointer = unsafe { alloc(layout.metadata) };
@@ -299,7 +299,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 }
                 assert_eq!(
                     state.shape().access_region_count().unwrap(),
-                    layout.access_count().unwrap()
+                    layout.access_count()
                 );
                 let space = state.shape().checkpoint_regions(u64::from(context.min(13)), &mut []).unwrap();
                 let complete = state.shape().checkpoint_regions(u64::from(context), &mut []).unwrap();
@@ -333,7 +333,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         let end = start + region.bytes;
                         let written: u64 = copies[..n - 1].iter().map(|c|
                             (c.destination + u64::from(c.bytes)).min(end).saturating_sub(c.destination.max(start))).sum();
-                        assert_eq!(written, if (5..=8).contains(&region.role) { 0 } else { region.bytes });
+                        assert_eq!(written, if (5..=9).contains(&region.role) { 0 } else { region.bytes });
                         Ok(())
                     }).unwrap();
                     assert!(copies[..n - 1].iter().all(|c| c.source == source.virtual_address() + layout.zero.at as u64));
