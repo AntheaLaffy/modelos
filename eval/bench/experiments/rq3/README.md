@@ -72,8 +72,16 @@ so model-sized mappings fit the existing Object record budget. Allocation
 alignment, transfer chunks, physical data and inherited firmware/bootstrap PTEs
 are unchanged. Each arm builds through the same builder and its feature-aware
 reuse receipt. Compare original per-request time/token and completion records;
-inspect actual serving-weight PTEs before reporting page engagement. The current
-client has no hardware TLB-miss observer, so that metric remains absent.
+inspect actual serving-weight PTEs before reporting page engagement. The suite's
+`page_observations` retains the original summary and request-level
+`tpot_ms` from `window-0-observed.jsonl` and the aggregate from `window-0.json`:
+first-to-last HTTP token interval divided by observed output tokens minus one
+for complete requests (zero when at most one token was observed). Partial
+requests retain null times and their completion state. `weight_tlb_misses` is explicitly null;
+`eval/bench/evidence/rq3-tlb-public-sources.json` records the checked public
+selectors, profiler interfaces and papers. None supplies a GB100/GB20x TLB-miss
+event with a guest programming/readout sequence. Faults, access notifications,
+cache misses and page-table invalidations are not substituted for TLB misses.
 The four committed page scenes are the runner inputs; no additional generator
 or configuration layer is needed.
 

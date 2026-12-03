@@ -428,6 +428,25 @@ def finish(report):
 
 def figure_inputs(report):
     """Paths alone do not supply the stage CDF or the OS-cost figure."""
+    if 'RQ3' in report['parts']:
+        rq3 = report['parts']['RQ3']
+        rq3['page_observations'] = []
+        for job in rq3['jobs']:
+            for name in job['points']:
+                if not name.startswith('rq3-pages-') or not job.get('job'):
+                    continue
+                path = Path(job['job'])/'window-0.json'
+                data = json.loads(path.read_text()) if path.is_file() else {}
+                raw = path.with_name('window-0-observed.jsonl')
+                observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()] if raw.is_file() else []
+                rq3['page_observations'].append(dict(scene=name, source=str(path),
+                    commit=report['commit'], censored=job.get('censored'),
+                    measurements={key: data.get(key) for key in
+                        ('partial', 'requests', 'complete', 'tpot_p50_ms', 'tpot_p99_ms')},
+                    request_source=str(raw), request_timings=[{key: row.get(key) for key in
+                        ('case_id', 'input_tokens', 'output_tokens', 'complete', 'tpot_ms')} for row in observed],
+                    weight_tlb_misses=None,
+                    tlb_evidence='eval/bench/evidence/rq3-tlb-public-sources.json'))
     rq2 = report['parts'].get('RQ2', dict(park_wake_sources=[]))
     rq2['park_wake_samples'] = []
     for source in rq2['park_wake_sources']:

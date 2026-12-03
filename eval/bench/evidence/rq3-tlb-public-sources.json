@@ -1,0 +1,133 @@
+{
+  "recorded_at": "2026-12-03T13:00:46.531275+00:00",
+  "checked_revision": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+  "mechanism": "RQ3 weight TLB misses and time a token with 2 MiB GPU pages",
+  "status": "public_source_search_complete_guest_tlb_selector_not_found",
+  "gpu_started": false,
+  "conclusion": "No checked source supplies a GB100/GB20x TLB-miss event selector and target programming/readout sequence usable by the bare-metal guest. This is a search result, not evidence that the hardware lacks such counters.",
+  "raw_sources": "/workspaces/.agent-state/coordinator/pod-agents/t-1242-rq3-tlb-source/evidence/sources",
+  "download_manifest": "/workspaces/.agent-state/coordinator/pod-agents/t-1242-rq3-tlb-source/evidence/sources/manifest.json",
+  "source_groups": [
+    {
+      "name": "NVIDIA open GPU kernel modules: Blackwell HWPM and PMU",
+      "checked": [
+        "src/common/inc/swref/published/blackwell/{gb100,gb10b,gb20b}/dev_perf.h",
+        "src/nvidia/src/kernel/gpu/hwpm/arch/blackwell/kern_hwpm_{gb100,gb10b,gb20b}.c",
+        "src/nvidia/src/kernel/gpu/pmu/arch/blackwell/kern_pmu_gb100.c",
+        "src/nvidia/inc/kernel/gpu/pmu/"
+      ],
+      "finding": "The GB100 PERF header has two PMASYS array-size definitions. The Blackwell HWPM implementations return those sizes; the PMU bring-up and interfaces provide no TLB-miss event mapping.",
+      "references": [
+        "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/f6913565e860631c94879f463d0f3e0a7e7da9e2/src/common/inc/swref/published/blackwell/gb100/dev_perf.h#L27",
+        "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/f6913565e860631c94879f463d0f3e0a7e7da9e2/src/nvidia/src/kernel/gpu/hwpm/arch/blackwell/kern_hwpm_gb100.c#L26"
+      ]
+    },
+    {
+      "name": "NVIDIA profiler class and register-operation controls",
+      "checked": [
+        "src/common/sdk/nvidia/inc/class/clb0cc.h",
+        "src/common/sdk/nvidia/inc/ctrl/ctrlb0cc/",
+        "src/nvidia/src/kernel/gpu/hwpm/profiler_v2/kern_profiler_v2_ctrl.c"
+      ],
+      "finding": "MAXWELL_PROFILER is an interface, not an instantiable device class. PMA allocation, get/put and register-operation controls describe generic transport, not the TLB selector, instance aggregation or reset/read semantics. They require the NVIDIA RM/profiler path, which is not present in the guest.",
+      "references": [
+        "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/f6913565e860631c94879f463d0f3e0a7e7da9e2/src/common/sdk/nvidia/inc/class/clb0cc.h#L35",
+        "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/f6913565e860631c94879f463d0f3e0a7e7da9e2/src/common/sdk/nvidia/inc/ctrl/ctrlb0cc/ctrlb0ccprofiler.h#L106"
+      ]
+    },
+    {
+      "name": "NVIDIA open GPU documentation: compute classes and MMU",
+      "checked": [
+        "classes/compute/cl{c5,cd,ce}c0{,qmd}.h",
+        "classes/3d/cl{cd,ce}97.h",
+        "classes/host/clc56f.h",
+        "manuals/*/*/dev_mmu.ref.txt",
+        "open-gpu-kernel-modules: src/common/inc/swref/published/blackwell/gb202/dev_mmu.h; GB100 has no dev_mmu.h in the checked public tree"
+      ],
+      "finding": "Compute classes provide launch, semaphore and shader performance-report controls. MMU headers describe mappings and invalidation. Neither yields a TLB-miss event identity/configuration/readout; no shader-report slot is identified as a TLB counter.",
+      "references": [
+        "https://github.com/NVIDIA/open-gpu-doc/blob/9fdf5c4062007929d9f4e6cbad9c9771fe61b880/classes/compute/clcdc0.h",
+        "https://github.com/NVIDIA/open-gpu-doc/blob/9fdf5c4062007929d9f4e6cbad9c9771fe61b880/classes/compute/clcec0.h",
+        "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/f6913565e860631c94879f463d0f3e0a7e7da9e2/src/common/inc/swref/published/blackwell/gb202/dev_mmu.h"
+      ]
+    },
+    {
+      "name": "envytools and Nouveau performance monitors",
+      "checked": [
+        "envytools: docs/hw/pcounter/{intro,nv10,nv40,tesla,fermi}.rst",
+        "envytools: rnndb/{nv10,nv40,gf100}_pcounter.xml",
+        "Linux v6.6: drivers/gpu/drm/nouveau/nvkm/engine/pm/"
+      ],
+      "finding": "These sources describe older performance domains, muxes and event tables, including unidentified signals. They contain no GB100/GB20x selector table. Old mux numbers cannot identify a Blackwell TLB-miss event.",
+      "references": [
+        "https://github.com/envytools/envytools/blob/f102b82381f3f11cee113d16374c87091db039d9/docs/hw/pcounter/fermi.rst",
+        "https://github.com/envytools/envytools/blob/f102b82381f3f11cee113d16374c87091db039d9/rnndb/gf100_pcounter.xml",
+        "https://github.com/torvalds/linux/tree/v6.6/drivers/gpu/drm/nouveau/nvkm/engine/pm"
+      ]
+    },
+    {
+      "name": "CUPTI, Nsight Compute and prior offline metric enumeration",
+      "checked": [
+        "CUPTI profiling and host metric APIs",
+        "Nsight Compute metric structure, units and CLI queries",
+        "GB100 metric names/descriptions from CUPTI packages 13.5.25 and 12.9.79, retained by the previous task"
+      ],
+      "finding": "The public APIs query named metrics and generate profiler configuration images; their documentation does not publish a Blackwell TLB selector. Prior GB100 offline tables have no TLB/translation/page-table/MMU match. The zero raw-metric enumeration is not an exhaustive physical-event inventory. Cache-sector and scheduler stall metrics do not count weight TLB misses.",
+      "previous_evidence": "eval/bench/evidence/rq3-gb100-tlb-capability.json",
+      "references": [
+        "https://docs.nvidia.com/cupti/main/main.html#perfworks-metric-api",
+        "https://docs.nvidia.com/cupti/api/group__CUPTI__PROFILER__HOST__API.html",
+        "https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-guide",
+        "https://docs.nvidia.com/nsight-compute/NsightComputeCli/index.html#command-line-options-profile"
+      ]
+    },
+    {
+      "name": "NVIDIA developer response, historical scope only",
+      "finding": "The 2019 response by Greg states that the tools do not expose TLB/MMU counters. It is corroborating history, not a Blackwell capability claim.",
+      "references": [
+        "https://forums.developer.nvidia.com/t/performance-counters-similar-to-cpu/74949/2"
+      ]
+    },
+    {
+      "name": "Related papers and supplementary sections",
+      "checked": [
+        "Dissecting GPU Memory Hierarchy through Microbenchmarking, section IV-D",
+        "Increasing GPU Translation Reach by Leveraging Under-Utilized On-Chip Resources, sections 3 and 5",
+        "Characterizing CUDA Locality Domains on Blackwell GPUs, sections 5.4 and 5.7"
+      ],
+      "finding": "The first uses pointer-chase timing to infer older GPU TLB structure. The second uses AMD RX580/roc-profiler and simulation. The Blackwell paper reports LTC-fabric sector counters and driver barrier/invalidation timing. None supplies a guest-readable GB100/GB20x TLB-miss selector in the checked sections.",
+      "references": [
+        "https://arxiv.org/html/1509.02308v1#S4.SS4",
+        "https://jbk5155.github.io/publications/MICRO_2021.pdf",
+        "https://arxiv.org/html/2611.07535v1#S5.SS4",
+        "https://arxiv.org/html/2611.07535v1#S5.SS7"
+      ]
+    }
+  ],
+  "missing_hardware_information": [
+    "Event identity and translation level, with its Blackwell selector/mux.",
+    "Supported guest register or firmware sequence, per-instance aggregation, width/reset/overflow and privilege.",
+    "Attribution to weight translations over the existing request window."
+  ],
+  "runtime_observations": {
+    "faults": "os/gpu/device/events.rs: faults are replayable fault-ring entries, not TLB misses",
+    "access_counters": "os/gpu/device/events.rs: accesses are notification counts, not TLB misses",
+    "mmu": "os/gpu/page_tables/mmu.rs: the existing invalidate fence does not observe translation misses"
+  },
+  "output": {
+    "site": "eval/bench/suite.py: figure_inputs, parts.RQ3.page_observations",
+    "request_source": "window-0-observed.jsonl",
+    "summary_source": "window-0.json",
+    "timing": "Original tpot_ms and tpot_p50_ms/tpot_p99_ms; no rescaling or synthetic replacement. Per-request tpot_ms remains null for incomplete requests; absent receipts retain null summaries and empty request lists.",
+    "weight_tlb_misses": null,
+    "plan": "Existing four rq3-pages off/on scenes, corpora, request limits, builder switches and RQ3 batch budget are unchanged. Device validation uses the scheduled runner batch."
+  },
+  "downloaded_source_files": 88,
+  "downloaded_source_bytes": 8769237,
+  "download_failures": [
+    {
+      "url": "https://pages.cs.wisc.edu/~basu/papers/ispass16.pdf",
+      "result": "HTTP 404; no conclusion drawn from this unavailable paper"
+    }
+  ]
+}
