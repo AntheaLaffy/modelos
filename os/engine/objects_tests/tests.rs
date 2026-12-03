@@ -59,7 +59,7 @@ fn load_instance(
         let mut instance = storage.assume_init();
         // Registration is not readiness: every test that admits a Request
         // holds an activated Instance, as the owner does after its fence.
-        instance.bind_model_activation(binding).ok().unwrap();
+        instance.bind_model_activation(binding);
         Ok(TestInstance {
             instance,
             _workspace: arena,

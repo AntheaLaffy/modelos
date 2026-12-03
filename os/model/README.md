@@ -9,7 +9,8 @@ the actual device completions and retires that same ticket.
 
 The public interface is the root `Factory`/`Model`, followed by
 `Binding`/`Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.
-A binding refusal returns its original Channel or already constructed Binding.
+Binding construction initializes observations; receiving a replacement resets them.
+Reactivation refusal returns the already constructed Binding.
 Step serials come directly from `program::next_id`; retained Programs use their
 disjoint command ranges without another serial.
 Recorders use the model's architecture and the shared composer directly.

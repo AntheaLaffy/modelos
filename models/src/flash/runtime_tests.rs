@@ -73,7 +73,7 @@ impl<'a> FlashSlot<'a> {
                 (index < native_execution.layout().banks as usize)
                     .then(|| unsafe { native_execution.request_sequence(index) })
             }),
-            request_capacity: MAX_REQUESTS,
+            request_capacity: native_execution.layout().banks as usize,
             serial: 0,
             registry: modelos_core::image::modules::Registry { entries: &[], functions: &[] },
             windows: DriverWindows { shared: 0x5000000000, local: 0x5800000000 },

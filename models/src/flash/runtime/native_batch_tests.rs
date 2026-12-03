@@ -72,8 +72,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);
     slot.state_banks = bindings;
-    slot.load(&modelos_core::Image::declared(&model.facts().envelope(), 0, false).unwrap())
-        .unwrap();
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();
     let plan = slot.native_row_plan(&works, false, 1, 0).unwrap().unwrap();

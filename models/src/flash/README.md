@@ -141,6 +141,7 @@ int64 target variants come from the same unchanged upstream template.
 The runtime holds its model, composition, native frame, resident sources,
 worker context and recording storage directly from activation. Device and
 COPY channel ownership still move out only after their real readers drain.
+The slot takes its request capacity from the retained execution layout at construction.
 Activation borrows the runtime through `modelos_core::model::Binding::after_retention`.
 
 Every Request uses its owner's `Work.handle.slot` for the request table and a

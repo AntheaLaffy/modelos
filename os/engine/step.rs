@@ -411,18 +411,12 @@ impl<'a> Gpu<'a> {
     pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) {
         self.copy_pool = Some(pool);
     }
-    fn hold_model(&mut self, native: Binding<'a>) {
+    /// Hold the original model runtime with fresh binding observations.
+    pub fn bind_model(&mut self, native: impl Into<Binding<'a>>) {
+        let mut native = native.into();
+        native.seen = Default::default();
         self.mixed = native.mixed();
         self.native = Some(native);
-    }
-    /// Load `binding` against `image` and hold the model it yields.
-    pub fn bind_model(
-        &mut self,
-        binding: impl Into<Binding<'a>>,
-        image: &crate::Image,
-    ) -> core::result::Result<(), (Error, Binding<'a>)> {
-        self.hold_model(binding.into().load(image)?);
-        Ok(())
     }
     /// The bound model, for callers that read its per-Request state.
     pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
@@ -674,14 +668,10 @@ impl<'a> crate::Instance<'a> {
         binding: Binding<'a>,
         step: u64,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
-        let native = match binding.load(self.image()) {
-            Ok(n) => n,
-            Err(pair) => return Err(pair),
-        };
         if let Err(error) = self.engine.complete_placement(step) {
-            return Err((error, native));
+            return Err((error, binding));
         }
-        self.engine.hold_model(native);
+        self.engine.bind_model(binding);
         // The bound model reads its Instance's policy table from the first Step.
         self.restart_placement();
         if let Err(error) = self.poll_placement() {
@@ -698,21 +688,14 @@ impl<'a> crate::Instance<'a> {
 
     /// Deliver actual fenced model resources to THIS registered Image Instance.
     /// Readiness follows the exact same activation Step used to admit Binding;
-    /// parsing/registering metadata alone cannot reach this boundary. Failure
-    /// returns the original resource owner so its recovery remains reachable.
-    pub fn bind_model_activation(
-        &mut self,
-        binding: impl Into<Binding<'a>>,
-    ) -> core::result::Result<(), (Error, Binding<'a>)> {
-        let binding = binding.into();
-        let native = binding.load(self.image())?;
+    /// parsing/registering metadata alone cannot reach this boundary.
+    pub fn bind_model_activation(&mut self, binding: impl Into<Binding<'a>>) {
         self.complete_activation();
-        self.engine.hold_model(native);
+        self.engine.bind_model(binding);
         // A bound model installs its policy's table before its first Step
         // (design: "Policies produce tables ... the mechanism only reads
         // it"); a control request replaces it between Steps (`set_policy`).
         self.restart_placement();
-        Ok(())
     }
 
 }

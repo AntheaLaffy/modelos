@@ -10,7 +10,7 @@ use crate::{
     memory::Region,
     memory::SchemaWorkspace,
     memory::Version,
-    Error, Image, Phase, Result, Work,
+    Error, Phase, Result, Work,
 };
 use core::ops::{Deref, DerefMut};
 
@@ -66,8 +66,6 @@ pub struct CheckpointLayout {
 /// called by the same engine owner; implementations provide no polling loop.
 /// Failure retains original code, data, channel and compiler storage.
 pub trait Runtime<'a> {
-    /// Bind the real Image's limits; refusal retains the original binding unchanged.
-    fn load(&mut self, image: &Image) -> Result<()>;
     /// Actual OS/runlist queue ID of this model's retained Channel.
     fn queue_id(&self) -> u32;
     /// The same original device used for all submission and completion.
@@ -254,15 +252,6 @@ impl<'a> Binding<'a> {
     /// for this entire borrow. This constructor does not grant Image readiness.
     pub fn after_retention(port: &'a mut dyn Runtime<'a>) -> Self {
         Self { port, seen: Observed::default() }
-    }
-    pub(crate) fn load(mut self, image: &Image) -> core::result::Result<Self, (Error, Self)> {
-        match self.port.load(image) {
-            Ok(()) => {
-                self.seen = Observed::default();
-                Ok(self)
-            }
-            Err(e) => Err((e, self)),
-        }
     }
 }
 /// What the access counters last read from the model's own KV and state

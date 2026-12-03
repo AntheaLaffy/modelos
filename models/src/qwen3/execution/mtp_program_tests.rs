@@ -410,9 +410,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     runtime.compiler.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
         rows: 1, accepted: 0, ms: 1.0, ..Default::default()
     });
-    let image = modelos_core::Image::declared(&model.binding.directory().envelope(), header.weights().bytes, true).unwrap();
     let mut gpu = modelos_core::engine::Gpu::new();
-    gpu.bind_model(modelos_core::model::Binding::after_retention(&mut runtime), &image).ok().unwrap();
+    gpu.bind_model(modelos_core::model::Binding::after_retention(&mut runtime));
     let mut owner_batch = [work; 16];
     unsafe { gpu.bind_batch_storage(owner_batch.as_mut_ptr(), owner_batch.len()); }
     let areas = preparation.slots().reserve().unwrap().storage();

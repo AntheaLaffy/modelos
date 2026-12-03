@@ -106,9 +106,6 @@ pub(crate) fn channel() -> crate::Channel<'static> {
     }
 }
 impl Runtime<'static> for Host {
-    fn load(&mut self, _: &Image) -> Result<()> {
-        Ok(())
-    }
     fn queue_id(&self) -> u32 {
         0
     }

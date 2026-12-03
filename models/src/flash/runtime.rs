@@ -19,7 +19,7 @@ use modelos_core::{
     memory::{Region, Version},
     model::{self as os_model, program::CompletedStep, CheckpointLayout, Runtime, StateCopy},
     step::{Node, Op, Step},
-    Error, Image, Phase, Result, Work,
+    Error, Phase, Result, Work,
 };
 
 mod reset;
@@ -290,7 +290,7 @@ impl<'a> FlashSlot<'a> {
                 (index < native_execution.layout().banks as usize)
                     .then(|| unsafe { native_execution.request_sequence(index) })
             }),
-            request_capacity: MAX_REQUESTS,
+            request_capacity: native_execution.layout().banks as usize,
             serial: 0,
             registry,
             windows,
@@ -395,13 +395,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         };
         l.tokens[..count].copy_from_slice(&tokens[..count]);
         self.lookup = Some(l);
-    }
-    /// A graph Image is the only representation this slot serves, and the
-    /// model's own facts — every field read from that same Image — are the
-    /// identity it must carry.
-    fn load(&mut self, _image: &Image) -> Result<()> {
-        self.request_capacity = self.native_execution.layout().banks as usize;
-        Ok(())
     }
     fn queue_id(&self) -> u32 {
         self.queue_id

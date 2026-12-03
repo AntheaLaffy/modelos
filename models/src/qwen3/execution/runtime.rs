@@ -11,13 +11,10 @@ use modelos_core::{
     gpu::execution::GpuDevice,
     memory::Version,
     model::{self as os_model, Runtime},
-    Error, Image, Phase, Result, Work,
+    Error, Phase, Result, Work,
 };
 
 impl<'a> Runtime<'a> for Binding<'a> {
-    fn load(&mut self, _: &Image) -> Result<()> {
-        Ok(())
-    }
     fn drafts(&mut self, w: Work) -> modelos_core::engine::policy::abi::Drafts {
         let inputs = &self.compiler.inputs;
         let state = inputs.speculation(w);

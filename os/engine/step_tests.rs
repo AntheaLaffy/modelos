@@ -377,9 +377,6 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         worker_stopped: std::rc::Rc<core::cell::Cell<bool>>,
     }
     impl<'a> crate::model::runtime::Runtime<'a> for Port {
-        fn load(&mut self, _: &crate::Image) -> Result<()> {
-            Ok(())
-        }
         fn queue_id(&self) -> u32 {
             3
         }
@@ -448,30 +445,9 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         channel: Some(channel),
         worker_stopped: worker_stopped.clone(),
     }));
-    // The Engine retains the same Binding after loading its runtime.
-    let image = crate::Image::candidate(
-        1,
-        crate::Envelope {
-            host: 60,
-            device: 60,
-            weights_host: 20,
-            weights_device: 20,
-            request_host: 10,
-            request_device: 10,
-            max_prompt: 16,
-            max_output: 16,
-            max_sequence: 32,
-            vocab: 100,
-            max_batch: 8,
-            prefill_quantum: 64,
-        },
-    );
-    let native = crate::model::runtime::Binding::after_retention(port)
-        .load(&image)
-        .ok()
-        .unwrap();
+    // The Engine retains the same runtime Binding until detach succeeds.
     let mut gpu = Gpu::new();
-    gpu.native = Some(native);
+    gpu.bind_model(crate::model::runtime::Binding::after_retention(port));
     assert_eq!(gpu.release_model(), Err(Error::State));
     assert_eq!(gpu.native.as_ref().map(|runtime| runtime.queue_id()), Some(3));
     assert!(gpu.released.is_none());
