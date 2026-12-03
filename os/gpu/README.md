@@ -60,7 +60,7 @@ requires GPU visibility fences before and after DMA.
 DMA-ring mechanism, and `device::events` brings both rings up over the domain
 MMU's BAR0 port (the replayable fault ring at VF 0x3020, access counter 0's
 notify buffer at the published GB100 VF offsets 0x3108 to 0x311C) and services
-them every owner pass: faults are reported as they land, access notifications
+them every owner pass: faults are counted and handed to the owner, access notifications
 are counted. Access attribution returns a borrowed Mapping observation;
 `memory::access::KvUsage` keeps versioned per-Object counts.
 `page_tables::demand` batches admitted KV first-touch mappings, waits all MMU

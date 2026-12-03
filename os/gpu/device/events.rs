@@ -3,7 +3,7 @@
 //! fault ring (C369, `gpu::fault_buffer`) and access counter 0's notify
 //! buffer (C365, `gpu::access`), both over the domain MMU's BAR0 port.
 //!
-//! A fault is drained, decoded, reported and handed to the owner, which
+//! A fault is drained, decoded, counted and handed to the owner, which
 //! places it in the KV tail its Instance declared
 //! (`page_tables::demand::Tail`); outside a declared tail the fault stays
 //! the Step's own failure, which its fence deadline reports. An access
@@ -102,7 +102,7 @@ impl Events {
         Ok(())
     }
     /// One bounded action a pass: bring the fault ring up, then drain up to
-    /// `PER_PASS` entries from each ring. Each fault is reported and handed
+    /// `PER_PASS` entries from each ring. Each fault is counted and handed
     /// to `faulted`, where a declared demand range can place it.
     pub fn service(
         &mut self,
@@ -122,7 +122,6 @@ impl Events {
                             Ok(Some(fault)) => {
                                 self.counts.faults += 1;
                                 self.counts.last_fault = Some(fault);
-                                report(&fault);
                                 faulted(fault);
                             }
                             Ok(None) => break,
@@ -165,15 +164,4 @@ unsafe fn ring(entries: usize) -> Result<MemoryRegion<CoherentRam>> {
     core::ptr::write_bytes(buffer.pointer(), 0, bytes as usize);
     fence(Ordering::SeqCst);
     Ok(buffer)
-}
-fn report(fault: &Fault) {
-    crate::log::note(
-        b"ROLE_GPU_FAULT address=",
-        &[
-            (b"", fault.address),
-            (b" instance=", fault.instance),
-            (b" info=", u64::from(fault.info)),
-            (b" engine=", u64::from(fault.engine)),
-        ],
-    );
 }
