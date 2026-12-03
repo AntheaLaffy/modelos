@@ -37,8 +37,8 @@ impl Window {
         self.segments.iter().find(|s| physical >= s.physical && physical - s.physical < s.bar.bytes)
             .map_or(0, |s| bytes.min(s.bar.bytes - (physical - s.physical)))
     }
-    /// CPU stores into fresh code Objects before their first GPU use. The
-    /// owner retains the UC mapping and serializes this access through Space.
+    /// Eight-byte-aligned code stores precede the fresh Object's first GPU use.
+    /// The owner retains the UC mapping and serializes this access through Space.
     pub(crate) unsafe fn write(&self, cpu: *mut u8, mut physical: u64, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             let segment = self
@@ -49,14 +49,11 @@ impl Window {
             let offset = physical - segment.physical;
             let n = bytes.len().min((segment.bar.bytes - offset) as usize);
             let target = cpu.add((segment.bar.address + offset) as usize);
-            let words = n / 4;
-            for (i, word) in bytes[..words * 4].chunks_exact(4).enumerate() {
-                core::ptr::write_volatile(
-                    target.add(i * 4).cast::<u32>(),
-                    u32::from_le_bytes(word.try_into().unwrap()),
-                );
+            let (words, tail) = bytes[..n].as_chunks::<8>();
+            for (i, word) in words.iter().enumerate() {
+                target.add(i * 8).cast::<u64>().write_volatile(u64::from_le_bytes(*word));
             }
-            for i in words * 4..n {
+            for i in n - tail.len()..n {
                 core::ptr::write_volatile(target.add(i), bytes[i]);
             }
             core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
@@ -229,10 +226,10 @@ mod tests {
             ],
         };
         unsafe {
-            window.write(cpu.as_mut_ptr(), (4 << 20) - 4, &[1, 2, 3, 4, 5, 6, 7]);
+            window.write(cpu.as_mut_ptr(), (4 << 20) - 16, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
         }
-        assert_eq!(&cpu[(4 << 20) - 4..4 << 20], &[1, 2, 3, 4]);
-        assert_eq!(&cpu[6 << 20..(6 << 20) + 3], &[5, 6, 7]);
+        assert_eq!(&cpu[(4 << 20) - 16..4 << 20], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(&cpu[6 << 20..(6 << 20) + 3], &[17, 18, 19]);
         assert!(cpu[..2 << 20]
             .iter()
             .chain(&cpu[4 << 20..6 << 20])
