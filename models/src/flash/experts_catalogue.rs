@@ -199,12 +199,14 @@ impl super::Model<'_> {
         if offsets.len() < entries.len() || chunks.is_empty() {
             return Err(Error::Capacity);
         }
-        let cache = modelos_core::model::Cache {
-            va: self.live().plan.cache_base,
-            blob: self.live().plan.cache_blob,
-            slots: entries.len() as u32,
-        };
-        let limit = cache.chunk(0)?.ok_or(Error::Invalid)?.bytes.checked_add(4096).ok_or(Error::Capacity)?;
+        let blob = self.live().plan.cache_blob;
+        if blob == 0 {
+            return Err(Error::Invalid);
+        }
+        // Bound packed payloads by the largest blob's large-page period.
+        let per = (2u64 << 20) >> blob.trailing_zeros().min(21);
+        let limit = blob.checked_mul((entries.len() as u64).min(per))
+            .and_then(|bytes| bytes.checked_add(4096)).ok_or(Error::Capacity)?;
         let experts = self.experts().experts();
         if experts == 0 {
             return Err(Error::Invalid);
@@ -245,7 +247,8 @@ impl super::Model<'_> {
         // whole chunks past every original alias/window, retaining their
         // packed physical size and the same slot/source identities.
         let image = self.image();
-        let mut next = cache.va;
+        let cache_va = self.live().plan.cache_base;
+        let mut next = cache_va;
         for chunk in &mut chunks[..=c] {
             loop {
                 let end = next.checked_add(chunk.bytes).ok_or(Error::Capacity)?;
@@ -291,7 +294,7 @@ impl super::Model<'_> {
                 }
                 next = after.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
             }
-            let offset = next.checked_sub(cache.va).ok_or(Error::Invalid)?;
+            let offset = next.checked_sub(cache_va).ok_or(Error::Invalid)?;
             let delta = offset.checked_sub(chunk.offset).ok_or(Error::Invalid)?;
             for slot in chunk.first..chunk.first + chunk.slots {
                 offsets[slot as usize] = offsets[slot as usize]

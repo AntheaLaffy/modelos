@@ -82,3 +82,6 @@ reservation, binding and post publish no fence.
 The expert requirement is one owned geometry value across room admission,
 reservation and weight-reader adoption. Flash lends C7 its Image sizing; C7
 passes the same original chunk/table grants back to the source tier.
+
+Resident cache models supply their packed chunks and per-slot byte offsets.
+Models without a cache expose no chunks and refuse slot-offset lookup.

@@ -40,6 +40,8 @@ name actual placement; disk-only records keep slot -1 and preferred candidate
 ranks. Cache placement reads these records directly. Candidates remain unfilled
 until the activation owner completes their transfers. Captured backing still
 requires packed cache chunks to avoid the Image's original aliases and windows.
+The catalogue supplies the activation's packed chunks and slot offsets directly;
+the largest blob's large-page period bounds each chunk's payload.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
 and routed CPU Expert execution (`cpu_layer`). Bank binding requires retained

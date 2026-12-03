@@ -96,7 +96,7 @@ impl PreparationLayout {
     }
 }
 /// A resident cache filled from the weight source disk. `blob` is the largest
-/// slot; a model may supply packed chunks and per-slot offsets. A zero `va`
+/// slot; the model supplies packed chunks and per-slot offsets. A zero `va`
 /// asks the common residency owner to place and bind actual mapped chunks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cache {
@@ -105,33 +105,6 @@ pub struct Cache {
     pub slots: u32,
 }
 pub use crate::memory::tier::resident::{CacheChunk, CachePart, MAX_CACHE_CHUNKS};
-impl Cache {
-    /// Original fixed-stride placement, retained as the port's default.
-    pub fn chunk(self, index: usize) -> Result<Option<CacheChunk>> {
-        if self.blob == 0 {
-            return Err(Error::Invalid);
-        }
-        let (mut a, mut b) = (self.blob, 2 << 20);
-        while b != 0 {
-            (a, b) = (b, a % b);
-        }
-        let per = (2 << 20) / a;
-        let first = u64::try_from(index)
-            .ok()
-            .and_then(|i| i.checked_mul(per))
-            .ok_or(Error::Capacity)?;
-        if first >= u64::from(self.slots) {
-            return Ok(None);
-        }
-        let slots = (u64::from(self.slots) - first).min(per);
-        Ok(Some(CacheChunk {
-            first: u32::try_from(first).map_err(|_| Error::Capacity)?,
-            slots: u32::try_from(slots).map_err(|_| Error::Capacity)?,
-            offset: first.checked_mul(self.blob).ok_or(Error::Capacity)?,
-            bytes: slots.checked_mul(self.blob).ok_or(Error::Capacity)?,
-        }))
-    }
-}
 /// A refusal retains the same actual Channel or already constructed runtime.
 /// Neither variant grants completion, retirement or permission to free backing.
 pub enum BindFailure<'a> {
@@ -350,21 +323,13 @@ pub trait Model<'a> {
         let _ = (va, chunks);
         Err(Error::Invalid)
     }
-    /// Mapping geometry and slot addresses describe the SAME resident
-    /// cache. Defaults retain the original largest-blob stride.
-    fn cache_chunk(&self, index: usize) -> Result<Option<CacheChunk>> {
-        self.cache()
-            .map(|cache| cache.chunk(index))
-            .unwrap_or(Ok(None))
+    /// The model's mapping geometry and slot addresses describe the same
+    /// resident cache. Models without a cache expose neither.
+    fn cache_chunk(&self, _index: usize) -> Result<Option<CacheChunk>> {
+        Ok(None)
     }
-    fn cache_slot_offset(&self, slot: u32) -> Result<u64> {
-        let cache = self.cache().ok_or(Error::Invalid)?;
-        if slot >= cache.slots {
-            return Err(Error::Invalid);
-        }
-        u64::from(slot)
-            .checked_mul(cache.blob)
-            .ok_or(Error::Capacity)
+    fn cache_slot_offset(&self, _slot: u32) -> Result<u64> {
+        Err(Error::Invalid)
     }
     /// Slot `slot`'s parts on the weight source disk; returns how many of
     /// `out` it wrote.
@@ -504,62 +469,5 @@ mod tests {
     #[test]
     fn worker_copy_bytes_refuses_a_batch_the_copy_engine_cannot_hold() {
         assert_eq!(PreparationLayout::worker_copy_bytes(usize::MAX), Err(Error::Capacity));
-    }
-
-    #[test]
-    fn cache_chunk_rejects_a_zero_blob() {
-        let cache = Cache { va: 0, blob: 0, slots: 4 };
-        assert_eq!(cache.chunk(0), Err(Error::Invalid));
-    }
-
-    #[test]
-    fn cache_chunk_packs_whole_slots_into_two_megabyte_chunks() {
-        // 512 KiB blobs: four slots fill one 2 MiB chunk.
-        let cache = Cache { va: 0, blob: 512 << 10, slots: 10 };
-        assert_eq!(
-            cache.chunk(0),
-            Ok(Some(CacheChunk { first: 0, slots: 4, offset: 0, bytes: 2 << 20 }))
-        );
-        assert_eq!(
-            cache.chunk(1),
-            Ok(Some(CacheChunk { first: 4, slots: 4, offset: 4 * (512 << 10), bytes: 2 << 20 }))
-        );
-        // The last chunk holds only the remaining slots.
-        assert_eq!(
-            cache.chunk(2),
-            Ok(Some(CacheChunk { first: 8, slots: 2, offset: 8 * (512 << 10), bytes: 2 * (512 << 10) }))
-        );
-        assert_eq!(cache.chunk(3), Ok(None));
-    }
-
-    #[test]
-    fn cache_chunk_uses_the_gcd_when_the_blob_does_not_divide_a_chunk() {
-        // 768 KiB and 2 MiB share 256 KiB, so a chunk holds 8 slots per 2 MiB / 256 KiB.
-        let blob = 768u64 << 10;
-        let cache = Cache { va: 0, blob, slots: 5 };
-        let per = (2u64 << 20) / (256 << 10);
-        assert_eq!(per, 8);
-        assert_eq!(
-            cache.chunk(0),
-            Ok(Some(CacheChunk { first: 0, slots: 5, offset: 0, bytes: 5 * blob }))
-        );
-        assert_eq!(cache.chunk(1), Ok(None));
-    }
-
-    #[test]
-    fn cache_chunk_with_a_blob_larger_than_a_chunk_places_one_slot_each() {
-        let blob = 4u64 << 20;
-        let cache = Cache { va: 0, blob, slots: 3 };
-        assert_eq!(
-            cache.chunk(2),
-            Ok(Some(CacheChunk { first: 2, slots: 1, offset: 2 * blob, bytes: blob }))
-        );
-        assert_eq!(cache.chunk(3), Ok(None));
-    }
-
-    #[test]
-    fn cache_chunk_reports_an_index_that_overflows_the_placement() {
-        let cache = Cache { va: 0, blob: 512 << 10, slots: 3 };
-        assert_eq!(cache.chunk(usize::MAX), Err(Error::Capacity));
     }
 }
