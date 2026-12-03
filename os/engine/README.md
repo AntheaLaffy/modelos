@@ -146,7 +146,11 @@ order. The owner supplies queue, request, phase, deadline and budget facts;
 the object orders the same ReadyRequest table, and Planner allocates physical
 pass capacity in that order. The default object retains phase rotation,
 deadline selection and the mixed decode prefix. Selection freezes Work counts
-with useful progress in one pass. An absent or refused batch publishes no Step;
+with useful progress in one pass. Step limits come from the Image envelope.
+Restore, cancellation, policy changes and acknowledgements that reorder rows
+invalidate affected plans at the owner transition; ordinary token publication
+preserves the prepared successor. Reuse does not rescan readiness.
+An absent or refused batch publishes no Step;
 admission retains the request's output budget when no scalar Plan is published.
 
 Training uses `POST /modelos/control/training/<instance>` on a Ready Instance

@@ -112,7 +112,6 @@ fn dynamic_shared_prompts_expose_current_state_before_the_last_input() {
             9,
         );
     let mut c = cached(bounds, store);
-    c.budget.prefill_tokens = 128;
     let mut a = admission(1, 1);
     a.output = 1;
     let h = c.admit(a, &[17; 128]).unwrap();

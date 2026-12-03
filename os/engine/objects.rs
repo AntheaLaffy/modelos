@@ -536,7 +536,6 @@ pub struct Instance<'a> {
     waiting_deadline: u64,
     flight: Option<Flight>,
     pub(crate) kv_placement: bool,
-    budget: StepBudget,
     batch: Table<Work>,
     output: Table<u32>,
     ready: Table<crate::engine::policy::batch::ReadyRequest>,
@@ -631,7 +630,6 @@ impl<'a> Instance<'a> {
             device: image.bounds.weights_device,
             ..Accounting::default()
         };
-        let b = image.bounds;
         let request_slots = workspace.slots;
         engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.slots);
         engine.set_placement(policy.placement());
@@ -658,11 +656,6 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).waiting_deadline).write(0);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
         core::ptr::addr_of_mut!((*storage).kv_placement).write(false);
-        core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
-            prefill_tokens: b.prefill_quantum,
-            prefill_batch: b.max_batch,
-            decode_batch: b.max_batch,
-        });
         core::ptr::addr_of_mut!((*storage).batch).write(workspace.batch);
         core::ptr::addr_of_mut!((*storage).output).write(workspace.output);
         core::ptr::addr_of_mut!((*storage).ready).write(workspace.ready);
@@ -1308,6 +1301,7 @@ impl<'a> Instance<'a> {
         Ok(handle)
     }
     fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) {
+        self.engine.planned_slot = None;
         let r = self.requests[slot].as_mut().unwrap();
         match result {
             PrefixRestore::Pending(ticket) => {
@@ -1455,26 +1449,12 @@ impl<'a> Instance<'a> {
             native.committed_output(Work { count: 1, ..request.work() }))
             .is_ok_and(|token| token.is_none())
     }
-    /// Limits may be updated while a Step runs; only its successor sees them.
-    /// Clamp requested upper bounds to the Image's declared capacities.
-    pub fn configure_step_budget(&mut self, mut budget: StepBudget) {
-        budget.prefill_tokens = budget.prefill_tokens.min(
-            self.image
-                .bounds
-                .max_prompt
-                .max(self.image.bounds.prefill_quantum),
-        );
-        budget.prefill_batch = budget.prefill_batch.min(self.image.bounds.max_batch);
-        budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
-        if self.budget != budget { self.engine.planned_slot = None; }
-        self.budget = budget;
-    }
     /// Prepare N+1 in its original slot. The posted row copy remains owned by N.
     pub(crate) fn prepare_step(&mut self) -> Result<bool> {
         if self.engine.training_active() { return Ok(false); }
         if self.kv_placement { return Ok(false) }
         let predecessor = self.flight.is_some();
-        if predecessor && self.engine.planned_slot.is_some() { return Ok(true); }
+        if self.engine.planned_slot.is_some() { return Ok(true); }
         if self.engine.native.as_ref().and_then(|native| native.program_slots(predecessor)).is_none() {
             return Ok(false);
         }
@@ -1493,7 +1473,6 @@ impl<'a> Instance<'a> {
         };
         let (mut n, mut restoring) = (0, false);
         for i in 0..self.request_slots {
-            self.ready[i] = Default::default();
             let Some(r) = requests[i].as_ref() else { continue };
             restoring |= r.restoring.is_some();
             if !r.ready() || !predecessor && !self.request_ready(r) { continue; }
@@ -1505,24 +1484,19 @@ impl<'a> Instance<'a> {
                     tokens = tokens.min(limit);
                 }
             }
-            self.ready[i] = crate::engine::policy::batch::ReadyRequest { key: r.handle, ready_tokens: tokens, proposals: 0, ..Default::default() };
+            self.ready[n] = crate::engine::policy::batch::ReadyRequest { key: r.handle, ready_tokens: tokens, proposals: 0, ..Default::default() };
             n += 1;
         }
         let active = n != 0;
-        if restoring { self.engine.planned_slot = None; return Ok(active); }
-        if let Some(plan) = self.engine.program_planner.as_ref().filter(|_| self.engine.planned_slot.is_some()) {
-            if plan.intent().entries.iter().all(|e| self.ready[e.request.slot as usize].ready_tokens != 0) { return Ok(active); }
-            self.engine.planned_slot = None;
-        }
-        n = 0;
-        for i in 0..self.request_slots {
-            if self.ready[i].ready_tokens != 0 { self.ready[n] = self.ready[i]; n += 1; }
-        }
+        if restoring { return Ok(active); }
         let order = crate::engine::policy::batch::RowPolicy {
             cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.request_slots),
             policy: self.policy as u32,
             last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: self.engine.mixed,
-            max_batch: self.image.bounds.max_batch, budget: self.budget,
+            max_batch: self.image.bounds.max_batch, budget: StepBudget {
+                prefill_tokens: self.image.bounds.prefill_quantum,
+                prefill_batch: self.image.bounds.max_batch, decode_batch: self.image.bounds.max_batch,
+            },
         };
         self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n], info,
             &mut self.loaded, &self.policy_inputs, predecessor)?;
@@ -1808,6 +1782,7 @@ impl<'a> Instance<'a> {
             } else {
                 r.position + 1
             };
+            if flight.is_none() { self.engine.planned_slot = None; }
             if r.position < r.prompt {
                 r.state = RequestState::Prefill;
                 continue;
@@ -1826,7 +1801,6 @@ impl<'a> Instance<'a> {
             });
             emitted += 1;
             if flight.is_none() {
-                self.engine.planned_slot = None;
                 self.cursor = (w.handle.slot as usize + 1) % self.request_slots;
                 return Ok(emitted);
             }

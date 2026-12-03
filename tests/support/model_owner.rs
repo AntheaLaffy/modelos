@@ -330,7 +330,6 @@ fn drive_instance<'a>(
 ) {
     use modelos_core::{
         Admission, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy,
-        StepBudget,
     };
     let key = image.key();
     let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
@@ -369,13 +368,6 @@ fn drive_instance<'a>(
         drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget, round.slots);
         return;
     }
-    let quantum = round.work.iter().map(|w| w.count).max().unwrap();
-    instance
-        .configure_step_budget(StepBudget {
-            prefill_tokens: quantum,
-            prefill_batch: round.work.len(),
-            decode_batch: round.work.len(),
-        });
     let mut handles = Vec::new();
     let mut connection = modelos_core::server::stage::Connection::EMPTY;
     for w in round.work {
@@ -588,7 +580,7 @@ fn drive_instance<'a>(
         "actual Instance lifecycle: Image-key{} batch{} quantum{}; CPU-emulated device",
         key,
         round.work.len(),
-        quantum
+        instance.image().bounds().prefill_quantum
     );
     drop(instance);
     drop(backing);

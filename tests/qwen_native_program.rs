@@ -667,7 +667,14 @@ fn actual_image_projection(
         .unwrap();
     }
 
-    let image = modelos_core::Image::declared(&model.binding.directory().envelope(), h.weights().bytes, true)
+    let mut image_envelope = model.binding.directory().envelope();
+    if sample && phase == 0 && leading == 0 && prefill_replays.is_none()
+        && (!automatic || projection || (!retained_pool && counts.len() == 1))
+    {
+        image_envelope.rows = *counts.iter().max().unwrap();
+        image_envelope.batch = counts.len() as u32;
+    }
+    let image = modelos_core::Image::declared(&image_envelope, h.weights().bytes, true)
         .unwrap()
         .named(model.binding.directory().name().unwrap())
         .unwrap();

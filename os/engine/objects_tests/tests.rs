@@ -263,12 +263,8 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
 
 #[test]
 fn prefill_chunks_yield_to_admitted_decode_deadlines() {
-    let mut c = instance(Policy::Deadline, 1);
-    c.configure_step_budget(StepBudget {
-        prefill_tokens: 4,
-        prefill_batch: 1,
-        decode_batch: 1,
-    });
+    let mut c = load_instance(image(Envelope { prefill_quantum: 4, ..envelope(1) }),
+        host::gpu(false, None), Policy::Deadline).unwrap();
     let mut events = [None; TEST_ROWS];
     let short = c.admit(admission(1, 1), &[1; 4]).unwrap();
     let long = c.admit(admission(2, 1000), &[1; 16]).unwrap();
@@ -360,38 +356,33 @@ fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole()
     }
 }
 #[test]
-fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
-    let mut c = delayed();
+fn a_posted_chunk_keeps_its_rows_while_the_owner_prepares_its_successor() {
+    let mut c = load_instance(image(Envelope { prefill_quantum: 6, ..envelope(2) }),
+        host::gpu(false, None), Policy::Deadline).unwrap();
+    c.knobs.polls.set(2);
+    c.knobs.cap.set(3);
     let mut events = [None; TEST_ROWS];
     let first = c.admit(admission(1, 10), &[1; 12]).unwrap();
     let second = c.admit(admission(2, 10), &[2; 12]).unwrap();
-    c.knobs.cap.set(3);
-    c.configure_step_budget(StepBudget {
-        prefill_tokens: 8,
-        prefill_batch: 1,
-        decode_batch: 2,
-    });
-    assert!(c.requests.iter().flatten().all(|request| c.request_ready(request)));
-    crate::engine::owner_loop::post(&mut c, 0).unwrap();
-    // These limits belong to the successor, not the outstanding descriptor.
-    c.configure_step_budget(StepBudget {
-        prefill_tokens: 6,
-        prefill_batch: 2,
-        decode_batch: 2,
-    });
-    for _ in 0..2 {
-        assert_eq!(c.poll_step(&mut events, 0), Ok(None));
-    }
+    assert_eq!(c.submit_step(0), Ok(true));
+    assert!(c.engine.planned_slot.is_none(), "the host model has one binding slot");
+    for _ in 0..2 { assert_eq!(c.poll_step(&mut events, 0), Ok(None)); }
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
-    assert_eq!(c.requests[first.slot as usize].unwrap().position, 3);
-    assert_eq!(c.requests[second.slot as usize].unwrap().position, 0);
-    c.knobs.cap.set(6);
-    crate::engine::owner_loop::post(&mut c, 0).unwrap();
+    assert_eq!(c.prepare_step(), Ok(true));
+    assert!(c.engine.planned_slot.is_some());
+    assert!(c.engine.posted_rows().iter().all(|w| w.position == 0 && w.count == 3));
+    assert!(c.batch[..2].iter().all(|w| w.position == 3 && w.count == 3));
+    c.knobs.committed_reads.set(0);
+    assert_eq!(c.prepare_step(), Ok(true));
+    assert_eq!(c.submit_step(0), Ok(true));
+    assert_eq!(c.knobs.committed_reads.get(), 0);
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
-    assert_eq!(c.requests[first.slot as usize].unwrap().position, 9);
-    assert_eq!(c.requests[second.slot as usize].unwrap().position, 6);
     for h in [first, second] {
+        assert_eq!(c.requests[h.slot as usize].unwrap().position, 6);
+        assert_eq!(c.prepare_step(), Ok(true));
+        assert!(c.engine.planned_slot.is_some());
         c.cancel(1, h).unwrap();
+        assert!(c.engine.planned_slot.is_none());
         assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
         assert!(events[0].unwrap().cancelled);
         c.acknowledge(1, h, 1).unwrap();
