@@ -11,6 +11,7 @@ pub const GROUP: usize = 16;
 pub struct Tables<'a> {
     pub counts: &'a mut [u32],
     pub offsets: &'a mut [u32],
+    /// Active Experts: prompt GPU groups then CPU tail, captured first occurrence.
     pub order: &'a mut [u32],
     pub slots: &'a mut [i32],
     pub source: &'a mut [i32],
@@ -62,7 +63,7 @@ impl Tables<'_> {
                     if gpu == cpu { continue; }
                     self.offsets[e] = row;
                     row += self.counts[e];
-                    if !cpu && self.counts[e] != 0 {
+                    if self.counts[e] != 0 {
                         self.order[count] = e as u32;
                         count += 1;
                     }
@@ -111,40 +112,34 @@ mod tests {
         };
         let ids = [3, 1, 0, 3, 1, 2, 3, 0];
         let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Probe, &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident], 256, 4), false).unwrap();
-        assert_eq!(
-            s,
-            Summary {
-                experts: 3,
-                gpu_rows: 6,
-                cpu_rows: 2
-            }
-        );
+        assert_eq!(s, Summary { experts: 4, gpu_rows: 6, cpu_rows: 2 });
         assert_eq!(t.counts, &[2, 2, 1, 3]);
         assert_eq!(t.offsets, &[0, 6, 2, 3, 8]);
-        assert_eq!(&t.order[..3], &[0, 2, 3]);
+        assert_eq!(&t.order[..s.experts], &[0, 2, 3, 1]);
         assert_eq!(t.slots, &[3, 6, 0, 4, 7, 2, 5, 1]);
         assert_eq!(t.source, &[1, 3, 2, 0, 1, 3, 0, 2]);
         assert_eq!(t.identity, &[0, 1, 2, 3, 4, 5, 6, 7]);
         let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Probe, &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident], 256, 4), true).unwrap();
         assert_eq!((s.gpu_rows, s.cpu_rows), (6, 2));
         assert_eq!((&t.order[..4], &t.offsets[..], &t.identity[..]), (&[3, 1, 0, 2][..], &[5, 3, 7, 0, 8][..], &[0, 3, 6, 1, 4, 2, 7, 5][..]));
-        for (pcie, room, expected) in [(128, 4, &[2, 3][..]), (256, 1, &[0][..]), (0, 4, &[][..])] {
+        for (pcie, room, gpu, rows, expected) in [(128, 4, 2, 4, &[2, 3, 0, 1][..]), (256, 1, 1, 2, &[0, 1, 2, 3][..]), (0, 4, 0, 0, &[0, 1, 2, 3][..])] {
             let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Probe,
                 &[Target::Probe; 4], pcie, room), false).unwrap();
             assert_eq!(&t.order[..s.experts], expected);
+            assert_eq!((t.order[..s.experts].partition_point(|&e| t.offsets[e as usize] < s.gpu_rows), s.gpu_rows), (gpu, rows));
             assert_eq!(s.gpu_rows + s.cpu_rows, ids.len() as u32);
         }
         // Rebuild the same storage for no GPU groups; no previous rows leak.
         let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Scan, &[Target::Cpu; 4], 0, 0), false).unwrap();
-        assert_eq!(
-            s,
-            Summary {
-                experts: 0,
-                gpu_rows: 0,
-                cpu_rows: 8
-            }
-        );
+        assert_eq!(s, Summary { experts: 4, gpu_rows: 0, cpu_rows: 8 });
         assert_eq!(t.slots, &[5, 2, 0, 6, 3, 4, 7, 1]);
+        assert_eq!(&t.order[..s.experts], &[0, 1, 2, 3]);
+        let resident = Table::from_policy(modelos_core::model::join::Strategy::Resident, &[Target::Resident; 4], 0, 0);
+        let s = t.build(&[3, 0, 3, 0], 2, resident, false).unwrap();
+        assert_eq!((&t.order[..s.experts], s.gpu_rows, s.cpu_rows), (&[0, 3][..], 4, 0));
+        assert_eq!(&t.slots[..4], &[2, 0, 3, 1]);
+        let s = t.build(&[], 2, resident, false).unwrap();
+        assert_eq!(s, Summary { experts: 0, gpu_rows: 0, cpu_rows: 0 });
     }
     #[test]
     fn out_of_range_expert_ids_are_refused() {

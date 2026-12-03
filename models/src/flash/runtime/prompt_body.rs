@@ -4,13 +4,13 @@
 //! publishes its routing readback and expert input on `seq`. The worker, one
 //! Op on the walk's AP, reads the layer's Join and groups, writes the
 //! kept PCIe sources' operands for the layer's declared
-//! COPY Move and waits for its release, writes the routed groups' table (blob
-//! address, entry range) and raises `flag_a`, then shares CPU Experts; its
+//! COPY Move and the routed groups' table (blob address, entry range), waits
+//! for the COPY release and raises `flag_a`, then shares CPU Experts; its
 //! `flag` releases the combine. The Program holds one quantize and one grouped
 //! GU and down launch a layer, recorded once, which read only that table.
 use super::*;
 use crate::flash::{
-    walk::{prompt::GROUP, Share, Walk, MAX_LAYERS, MAX_MISSES, PROMPT},
+    walk::{prompt::GROUP, Share, Walk, MAX_LAYERS, PROMPT},
 };
 use core::{
     cell::{Cell, UnsafeCell},
@@ -88,90 +88,29 @@ impl<'a> PromptBody<'a> {
     pub(crate) unsafe fn step(&self, walk: &mut Walk<'_>, layer: u32) -> Result<()> {
         let c = self.composition;
         let g = c.layout();
-        let experts = g.experts as usize;
         let policy = c.join_bank().layer(layer);
         let (ids, mut tables) = c.routing(self.rows.get());
         let summary = tables.build(ids, g.top_k, policy, false)?;
-        // The PCIe share in group order, then the CPU share.
-        let mut sources = [0u32; MAX_MISSES];
-        let mut gpu = 0;
-        for &expert in &tables.order[..summary.experts] {
-            if policy.target(expert) == Target::Probe {
-                *sources.get_mut(gpu).ok_or(Error::Capacity)? = expert;
-                gpu += 1;
-            }
-        }
-        let mut count = gpu;
-        for expert in 0..experts {
-            if tables.offsets[expert] >= summary.gpu_rows && tables.counts[expert] != 0 {
-                sources[count] = expert as u32;
-                count += 1;
-            }
-        }
-        if gpu > RING {
-            return Err(Error::Capacity);
-        }
-        if self.pcie.get() {
-            let list = &mut *self.list.get();
-            if gpu != 0 {
-                let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
-                let ring = c.device(DeviceBuffer::StreamRing).address();
-                for (k, copy) in list[..gpu].iter_mut().enumerate() {
-                    *copy = CopyOperands {
-                        source: walk.pool_gpu(layer, sources[k]).ok_or(Error::State)?,
-                        destination: ring + k as u64 * bytes,
-                        bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
-                    };
-                }
-            }
-            self.moves[layer as usize].set_list_len(gpu as u32);
-            self.asked.store(layer + 1, Ordering::Release);
-            while self.copied.load(Ordering::Acquire) <= layer {
-                modelos_core::platform::wait::mos_role_wait_word(self.copied.as_ptr(), layer + 1, 4096);
-            }
-        }
-        self.write_groups(layer, &summary, &tables, policy)?;
-        walk.prompt_groups_ready(layer);
-        let share = Share {
-            source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
-            counts: tables.counts.as_ptr(), destinations: tables.identity.as_ptr(),
-            x: c.host_pointer(HostBuffer::Input).cast(),
-            ymiss: c.host_pointer(HostBuffer::Routed).cast(),
-        };
-        // Kept PCIe sources need no fill; CPU reads overlap the GPU groups.
-        let mut at = gpu;
-        while at < count {
-            let n = walk.claimable(layer, &sources[at..count])?;
-            if n == 0 {
-                return Err(Error::Capacity);
-            }
-            walk.fill(layer, &sources[at..at + n])?;
-            walk.share(layer, 0..n, share)?;
-            at += n;
-        }
-        Ok(())
-    }
-    /// Write the layer's group table: one entry per eight rows of a GPU
-    /// Expert, naming its blob (resident in place, or in the ring), in the
-    /// Experts' ascending order. The launches read it after `flag_a`.
-    unsafe fn write_groups(
-        &self,
-        layer: u32,
-        summary: &crate::flash::walk::prompt::Summary,
-        tables: &crate::flash::walk::prompt::Tables<'_>,
-        policy: modelos_core::model::join::Table<'_>,
-    ) -> Result<()> {
-        let (c, model) = (self.composition, self.model);
-        let ring = c.device(DeviceBuffer::StreamRing);
-        let blob_bytes = model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
+        let order = &tables.order[..summary.experts];
+        let (gpu_order, mut cpu) = order.split_at(
+            order.partition_point(|&e| tables.offsets[e as usize] < summary.gpu_rows));
+        let ring = c.device(DeviceBuffer::StreamRing).address();
+        let blob_bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
         let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
         let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();
-        let mut groups = 0;
-        let mut streamed = 0;
-        for &expert in &tables.order[..summary.experts] {
+        let (mut groups, mut gpu) = (0, 0);
+        // Prepare COPY and group operands in the grouping's GPU order.
+        for &expert in gpu_order {
             let address = if policy.target(expert) == Target::Probe {
-                let address = ring.address() + streamed * blob_bytes;
-                streamed += 1;
+                let address = ring + gpu as u64 * blob_bytes;
+                if self.pcie.get() {
+                    *(&mut *self.list.get()).get_mut(gpu).ok_or(Error::Capacity)? = CopyOperands {
+                        source: walk.pool_gpu(layer, expert).ok_or(Error::State)?,
+                        destination: address,
+                        bytes: u32::try_from(blob_bytes).map_err(|_| Error::Capacity)?,
+                    };
+                }
+                gpu += 1;
                 address
             } else {
                 self.resident.blob(layer, expert).ok_or(Error::State)?
@@ -185,6 +124,33 @@ impl<'a> PromptBody<'a> {
         }
         starts.add(groups).write(summary.gpu_rows);
         c.host_pointer(HostBuffer::GroupCounts).cast::<u32>().write(groups as u32);
+        if gpu > RING {
+            return Err(Error::Capacity);
+        }
+        if self.pcie.get() {
+            self.moves[layer as usize].set_list_len(gpu as u32);
+            self.asked.store(layer + 1, Ordering::Release);
+            while self.copied.load(Ordering::Acquire) <= layer {
+                modelos_core::platform::wait::mos_role_wait_word(self.copied.as_ptr(), layer + 1, 4096);
+            }
+        }
+        walk.prompt_groups_ready(layer);
+        let share = Share {
+            source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
+            counts: tables.counts.as_ptr(), destinations: tables.identity.as_ptr(),
+            x: c.host_pointer(HostBuffer::Input).cast(),
+            ymiss: c.host_pointer(HostBuffer::Routed).cast(),
+        };
+        // Kept PCIe sources need no fill; CPU reads overlap the GPU groups.
+        while !cpu.is_empty() {
+            let n = walk.claimable(layer, cpu)?;
+            if n == 0 {
+                return Err(Error::Capacity);
+            }
+            walk.fill(layer, &cpu[..n])?;
+            walk.share(layer, 0..n, share)?;
+            cpu = &cpu[n..];
+        }
         Ok(())
     }
 }
