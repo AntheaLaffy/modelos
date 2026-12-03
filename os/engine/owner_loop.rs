@@ -26,12 +26,6 @@ pub const MAX_INSTANCES: usize = 64;
 /// slices; this initial profile is not an Image's dispatch capacity.
 pub const EVENTS: usize = 32;
 
-/// The runlist a device channel belongs to, if the owner gave it one. A
-/// channel outside the set is unranked.
-fn runlist_of(runlists: &crate::gpu::runlist::Runlists, channel: i32) -> Option<usize> {
-    usize::try_from(channel).ok().filter(|&at| runlists.get(at).is_some())
-}
-
 /// One pass over every Instance: poll each, then post where a channel is free.
 ///
 /// Polling comes first for both reasons: a fence publishes tokens *and* frees
@@ -90,7 +84,7 @@ pub fn pass<'a>(
         pass.posted = post_ranked(
             &mut candidates[..count],
             cursor,
-            |candidate| runlist_of(runlists, candidate.channel),
+            |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
             |list| runlists.get(list).unwrap().priority,
             |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
                 (Some(mine), Some(theirs)) => mine.preempts(&theirs),

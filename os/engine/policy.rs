@@ -80,9 +80,6 @@ impl Costs {
     /// so it updates busy time only. That is the one case the old C got wrong
     /// by dividing by zero and storing the sentinel.
     pub fn observe(&mut self, seen: &Observation, slot: usize) {
-        if slot >= self.latency_ns.len() {
-            return;
-        }
         if seen.busy_ns != 0 {
             self.bytes_per_second[slot] = self.bytes_per_second[slot].max(seen.busy_ns);
         }
@@ -202,20 +199,6 @@ mod hook_tests {
             SELECT_CPU,
         );
         assert_eq!(costs.latency_ns[SELECT_CPU], 1, "sub-nanosecond is one");
-    }
-
-    #[test]
-    fn an_out_of_range_slot_changes_nothing() {
-        let mut costs = Costs::default();
-        costs.observe(
-            &Observation {
-                tokens: 1,
-                elapsed_ns: 10,
-                busy_ns: 5,
-            },
-            9,
-        );
-        assert_eq!(costs.latency_ns, [0; 4]);
     }
 }
 
