@@ -185,16 +185,6 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.buffer_count += 1;
         Ok(())
     }
-    /// The buffers `(index, name, element, dims)` in order.
-    pub fn buffers(&mut self, rows: &[(u32, &str, u32, [Term; 3])]) -> Result<()> {
-        rows.iter()
-            .try_for_each(|&(i, name, element, dims)| self.buffer(i, name, element, dims))
-    }
-    /// The stages `(op, operands)` that run once, at `layer`, in `segment`.
-    pub fn ops(&mut self, layer: u32, segment: u32, rows: &[(&str, &[Operand])]) -> Result<()> {
-        rows.iter()
-            .try_for_each(|&(op, operands)| self.once(op, layer, segment, operands))
-    }
     #[allow(clippy::too_many_arguments)]
     pub fn stage(
         &mut self,
@@ -216,20 +206,6 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             ..StageSpec::default()
         };
         stage.operands[..operands.len()].copy_from_slice(operands);
-        self.push_stage(op, stage)
-    }
-
-    /// A stage that runs once, at `layer`.
-    pub fn once(&mut self, op: &str, layer: u32, segment: u32, operands: &[Operand]) -> Result<()> {
-        self.stage(op, layer, layer, 0, 0, segment, operands)
-    }
-
-    /// A stage that runs at every layer up to `last`.
-    pub fn each(&mut self, op: &str, last: u32, segment: u32, operands: &[Operand]) -> Result<()> {
-        self.stage(op, 0, last, 1, 1, segment, operands)
-    }
-
-    fn push_stage(&mut self, op: &str, mut stage: StageSpec) -> Result<()> {
         if self.stage_count == self.stages.len() {
             return Err(Error::Capacity);
         }
@@ -238,67 +214,12 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.stage_count += 1;
         Ok(())
     }
-    /// Append declarative graph data, binding its ports to this graph's
-    /// operands. Unbound buffers get fresh arena slots; local facts become
-    /// constants. On success `buffers` contains the fragment's operand map.
-    /// A refused append leaves the graph unchanged.
-    /// This serializes one graph; `compose` remains its only execution walk.
-    pub fn append(
-        &mut self,
-        graph: &Graph<'_>,
-        bindings: &[(Operand, Operand)],
-        buffers: &mut [Operand],
-    ) -> Result<()> {
-        let buffers = buffers.get_mut(..graph.buffers.len()).ok_or(Error::Capacity)?;
-        let before = (self.buffer_count, self.stage_count, self.name_bytes);
-        let result = (|| {
-            let binding = |source: Operand| {
-                bindings
-                    .iter()
-                    .find(|(from, _)| *from == source)
-                    .map(|(_, to)| *to)
-            };
-            for (index, buffer) in buffers.iter_mut().enumerate() {
-                let source = Operand { kind: Operand::BUFFER, index: index as u32 };
-                *buffer = if let Some(destination) = binding(source) {
-                    destination
-                } else {
-                    let mut spec: BufferSpec = read(&graph.buffers[index]);
-                    for term in &mut spec.dims {
-                        if term.kind == Term::FACT {
-                            *term = Term::constant(graph.fact_value(term.value));
-                        }
-                    }
-                    let index = self.buffer_count as u32;
-                    self.buffer(index, graph.name(spec.name)?, spec.element, spec.dims)?;
-                    Operand { index, ..source }
-                };
-            }
-            for mut stage in graph.stage_records() {
-                for operand in &mut stage.operands[..stage.count as usize] {
-                    *operand = if operand.kind == Operand::BUFFER {
-                        buffers[operand.index as usize]
-                    } else if let Some(destination) = binding(*operand) {
-                        destination
-                    } else if operand.kind == Operand::FACT {
-                        Operand {
-                            kind: Operand::CONSTANT,
-                            index: graph.fact_value(operand.index),
-                        }
-                    } else {
-                        *operand
-                    };
-                }
-                stage.operands[stage.count as usize..].fill(Operand::default());
-                self.push_stage(graph.name(stage.op)?, stage)?;
-            }
-            Ok(())
-        })();
-        if result.is_err() {
-            (self.buffer_count, self.stage_count, self.name_bytes) = before;
-        }
-        result
+
+    /// A stage that runs once, at `layer`.
+    pub fn once(&mut self, op: &str, layer: u32, segment: u32, operands: &[Operand]) -> Result<()> {
+        self.stage(op, layer, layer, 0, 0, segment, operands)
     }
+
     /// Image-declared physical passes and command capacity at a zero-byte
     /// constant bank. The loader adds Code's actual bank stride, not launches.
     pub fn shape(

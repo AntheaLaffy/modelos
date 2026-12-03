@@ -142,150 +142,6 @@ fn a_malformed_graph_is_refused() {
 }
 
 #[test]
-fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
-    let mut fragment = Writer::<1, 2, 1, 64>::new([8]);
-    for (index, name) in [(0, "input"), (1, "output")] {
-        fragment
-            .buffer(
-                index,
-                name,
-                4,
-                [Term::rows(), Term::fact(0), Term::constant(1)],
-            )
-            .unwrap();
-    }
-    fragment
-        .stage(
-            "consume",
-            2,
-            5,
-            2,
-            1,
-            3,
-            &[
-                buffer(0),
-                buffer(1),
-                live(7),
-                Operand {
-                    kind: Operand::FACT,
-                    index: 0,
-                },
-            ],
-        )
-        .unwrap();
-    let mut raw = [0; 1024];
-    let n = fragment.finish(&mut raw).unwrap();
-    let fragment = Graph::parse(&raw[..n]).unwrap();
-    let mut writer = Writer::<0, 3, 2, 128>::new([]);
-    writer
-        .buffer(
-            0,
-            "root",
-            4,
-            [Term::rows(), Term::constant(8), Term::constant(1)],
-        )
-        .unwrap();
-    let mut first = [Operand::default(); 2];
-    let mut second = first;
-    writer
-        .append(
-            &fragment,
-            &[(buffer(0), buffer(0)), (live(7), buffer(0))],
-            &mut first,
-        )
-        .unwrap();
-    writer
-        .append(
-            &fragment,
-            &[(buffer(0), first[1]), (live(7), first[1])],
-            &mut second,
-        )
-        .unwrap();
-    assert_eq!(first, [buffer(0), buffer(1)]);
-    assert_eq!(second, [buffer(1), buffer(2)]);
-    let mut out = [0; 2048];
-    let n = writer.finish(&mut out).unwrap();
-    let graph = Graph::parse(&out[..n]).unwrap();
-    assert_eq!(graph.facts(), 0);
-    assert_eq!(graph.buffers(), 3);
-    for rows in [1, 3, 8] {
-        let mut offsets = [0; MAX_BUFFERS];
-        graph.layout(rows, &mut offsets).unwrap();
-        let record = Record(RefCell::new(Vec::new()));
-        assert_eq!(
-            compose(
-                &graph,
-                &Fixed,
-                2..5,
-                1 << 3,
-                rows,
-                0x100000,
-                core::convert::identity,
-                |op, layer, rows, operands| record.emit(op, layer, rows, operands),
-            ),
-            Ok(4)
-        );
-        let calls = record.0.into_inner();
-        for pair in calls.chunks_exact(2) {
-            assert_eq!(pair[0].2[1].value, pair[1].2[0].value);
-            assert_eq!(pair[0].2[1].value, pair[1].2[2].value);
-            assert_eq!(pair[0].2[0].value, 0x100000);
-            assert_eq!(pair[1].2[1].value, 0x100000 + offsets[2]);
-            assert_eq!(pair[0].2[3].value, 8);
-            assert_eq!(pair[1].2[3].value, 8);
-            assert_eq!(pair[0].2[0].bytes, u64::from(rows) * 8 * 4);
-        }
-        let none = Record(RefCell::new(Vec::new()));
-        assert_eq!(
-            compose(
-                &graph,
-                &Fixed,
-                2..5,
-                1,
-                rows,
-                0x100000,
-                core::convert::identity,
-                |op, layer, rows, operands| none.emit(op, layer, rows, operands),
-            ),
-            Ok(0)
-        );
-    }
-    assert_eq!(
-        Writer::<0, 1, 1, 64>::new([]).append(&fragment, &[], &mut [Operand::default(); 1]),
-        Err(Error::Capacity)
-    );
-
-    let mut constrained = Writer::<0, 2, 1, 16>::new([]);
-    let mut original = [0; 1024];
-    let original_bytes = constrained.finish(&mut original).unwrap();
-    let mut remapped = [Operand::default(); 2];
-    // The two buffer names fit before the stage name exhausts the arena.
-    assert_eq!(
-        constrained.append(&fragment, &[], &mut remapped),
-        Err(Error::Capacity)
-    );
-    let mut retried = [0; 1024];
-    let refused_bytes = constrained.finish(&mut retried).unwrap();
-    assert_eq!(&retried[..refused_bytes], &original[..original_bytes]);
-
-    constrained
-        .append(&fragment, &[(buffer(0), live(9))], &mut remapped)
-        .unwrap();
-    let used = constrained.finish(&mut retried).unwrap();
-    let graph = Graph::parse(&retried[..used]).unwrap();
-    assert_eq!(remapped, [live(9), buffer(0)]);
-    assert_eq!((graph.buffers(), graph.stages()), (1, 1));
-    assert_eq!(graph.stage(0).unwrap().operands[..2], remapped);
-
-    let mut short = [0xa5; 1024];
-    assert_eq!(
-        constrained.finish(&mut short[..used - 1]),
-        Err(Error::Capacity)
-    );
-    assert!(short.iter().all(|&byte| byte == 0xa5));
-}
-
-#[test]
 fn graph_names_round_trip_without_truncation() {
     let mut writer = Writer::<0, 1, 1, 32>::new([]);
     let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
@@ -473,7 +329,9 @@ fn the_writer_refuses_what_the_format_cannot_hold() {
     assert_eq!(b.buffer(2, "c", 1, dims), Err(Error::Capacity), "a third buffer in two slots");
     b.once("op", 0, 0, &[buffer(0)]).unwrap();
     assert_eq!(b.once("op2", 0, 0, &[]), Err(Error::Capacity), "a second stage in one slot");
-    assert_eq!(b.finish(&mut [0; 8]), Err(Error::Capacity), "a destination too small for the records");
+    let mut short = [0xa5; 8];
+    assert_eq!(b.finish(&mut short), Err(Error::Capacity), "a destination too small for the records");
+    assert!(short.iter().all(|&byte| byte == 0xa5));
 }
 
 #[test]
