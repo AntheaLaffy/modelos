@@ -3,6 +3,45 @@
 //! Caller charges one row per observed KV Object; these rows are policy data,
 //! not a cache, placement table or independent allocator.
 use crate::memory::{Error, Kind, ObjectId, Result};
+/// Owner-clock time over which a row's heat halves. A KV whose Instance
+/// stopped running with heat `h` stays hot for `log2(h) + 1` half-lives: an
+/// agent's tool call shorter than that keeps its KV in VRAM ahead of every
+/// colder one.
+pub const HALF_LIFE_NS: u64 = 1_000_000_000;
+
+/// `heat` after `elapsed_ns` of owner time: halved once per whole half-life.
+pub fn decay(heat: u64, elapsed_ns: u64) -> u64 {
+    let halvings = elapsed_ns / HALF_LIFE_NS;
+    if halvings >= u64::from(u64::BITS) {
+        0
+    } else {
+        heat >> halvings
+    }
+}
+
+/// One retained KV owner's access heat as of `at_ns`. It is hot while
+/// its heat at the reading instant is nonzero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Heat {
+    heat: u64,
+    at_ns: u64,
+}
+
+impl Heat {
+    pub const EMPTY: Self = Self { heat: 0, at_ns: 0 };
+    /// The heat at `now`, decayed since the last observation.
+    pub fn at(&self, now: u64) -> u64 {
+        decay(self.heat, now.saturating_sub(self.at_ns))
+    }
+    /// Add this publication's raw notification counts, already accumulated
+    /// across all retained KV Objects. Object counters remain cumulative policy
+    /// inputs; switching between them cannot recount an earlier sample here.
+    pub fn observe(&mut self, accesses: u64, now: u64) {
+        self.heat = self.at(now).saturating_add(accesses);
+        self.at_ns = self.at_ns.max(now);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AccessCounts {
     pub notifications: u64,
@@ -43,11 +82,18 @@ pub unsafe fn observe<const O: usize, const R: usize>(
     counts.notifications = counts.notifications.saturating_add(1);
     counts.accesses = counts.accesses.saturating_add(observation.count() as u64);
     counts.subregions |= observation.subregions();
+    memory.entries[at].heat.observe(u64::from(event.count), crate::platform::envelope::now_ns());
     Ok(Some(Usage {
         object: object.id,
         version: object.version,
-        counts: *counts,
+        counts: memory.entries[at].counts,
     }))
+}
+
+impl<const O: usize, const R: usize> crate::memory::ObjectMemory<O, R> {
+    pub(crate) fn block_heat(&self, id: ObjectId, now: u64) -> u64 {
+        self.entries[id.slot as usize].heat.at(now)
+    }
 }
 
 /// A model-declared state view in its selected bank's original Mapping.

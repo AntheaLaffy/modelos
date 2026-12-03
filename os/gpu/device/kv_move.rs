@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+//! A placed KV block's ordinary COPY Step, followed by replacement of its
+//! original VA. The activation owner ticks this beside the original queues.
+use crate::{
+    gpu::{copy, device::{mover::Mover, space::{Reservation, Space}},
+        execution::GpuDevice, page_tables::{Mapping, PendingUpdate}, program::CopyOperands},
+    image::activation::retirement::{self, Allocation},
+    memory::{CoherentRam, MemoryRegion, Move, Tier},
+    platform::objects,
+    step::{Device, Node, Op, Status, Step},
+    Error, Result,
+};
+use alloc::{boxed::Box, vec::Vec};
+
+#[derive(Clone, Copy)]
+enum Phase { Setup, Alias, Copy, Remap, Unalias, Finish }
+
+/// Stationary while its Step borrows its plan/operands. An error keeps every
+/// original owner and leaves the Instance's submission hold in place.
+pub(crate) struct BlockMove {
+    pub(crate) instance: u64,
+    source: &'static Mapping,
+    plan: Option<Move>,
+    lease: Option<copy::Lease<'static>>,
+    device: Option<GpuDevice<'static, 'static>>,
+    frame: Option<MemoryRegion<CoherentRam>>,
+    command: Allocation,
+    alias: Option<Reservation>,
+    update: Option<PendingUpdate<u64>>,
+    step: Option<Step<'static>>,
+    operands: Vec<CopyOperands>,
+    phase: Phase,
+    failed: Option<Error>,
+}
+impl BlockMove {
+    /// # Safety
+    /// The source is a whole placed demand block, kept stationary by its
+    /// activation. Instance submission/admission are held and all old users
+    /// drained. Keep that hold through completion, including on error.
+    pub(crate) unsafe fn begin(
+        instance: u64, source: &'static Mapping, tier: Tier, pool: &'static copy::Pool<'static>,
+    ) -> Result<Option<Box<Self>>> {
+        let lease = pool.take(false);
+        if lease.is_none() && pool.table().independent { return Ok(None) }
+        let plan = match objects::with_memory(|m| m.begin_mapped_move(source.owner(), tier)) {
+            Ok(plan) => plan,
+            Err(error) => {
+                // No destination or device operation was admitted.
+                if let Some(lease) = lease { let _ = lease.release(); }
+                return if matches!(error, crate::memory::Error::NoSpace | crate::memory::Error::Busy) {
+                    Ok(None)
+                } else { Err(Error::Capacity) };
+            }
+        };
+        Ok(Some(Box::new(Self {
+            instance, source, plan: Some(plan), lease, device: None,
+            frame: None, command: Allocation::new(), alias: None, update: None,
+            step: None, operands: Vec::new(),
+            phase: Phase::Setup, failed: None,
+        })))
+    }
+    /// True only after COPY, replacement translations and temporary alias
+    /// retirement fenced and Memory published the original Object's new tier.
+    pub(crate) unsafe fn poll(&mut self, space: &mut Space<'_>, native: &mut GpuDevice<'static, 'static>) -> Result<bool> {
+        if self.failed.is_some() { return Ok(false) }
+        let result = self.advance(space, native);
+        if let Err(error) = result { self.failed = Some(error) }
+        result
+    }
+    unsafe fn advance(&mut self, space: &mut Space<'_>, native: &mut GpuDevice<'static, 'static>) -> Result<bool> {
+        if let Some(update) = self.update.as_mut() {
+            if !space.poll_update(update).map_err(|_| Error::Engine)? { return Ok(false) }
+            self.update = None;
+        }
+        match self.phase {
+            Phase::Setup => {
+                if self.frame.is_none() {
+                    let count = self.source.bytes().div_ceil(crate::gpu::dma::COPY_CHUNK_BYTES) as usize;
+                    let bytes = (crate::gpu::dma::batch_words(count).map_err(|_| Error::Capacity)? as u64 * 4 + 4).next_multiple_of(4096);
+                    self.frame = Some(MemoryRegion::allocate(4, bytes, 4096).map_err(|_| Error::Capacity)?);
+                    let id = self.frame.as_ref().unwrap().object();
+                    self.command.id = Some(id);
+                    self.command.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);
+                }
+                if self.command.mapped.is_none() {
+                    if self.command.pending.is_none() {
+                        match space.map(self.command.id.unwrap(), self.command.reservation.take().unwrap()) {
+                            Ok(pending) => self.command.pending = Some(pending),
+                            Err((_, reservation)) => {
+                                self.command.reservation = Some(reservation);
+                                return Err(Error::Engine);
+                            }
+                        }
+                    }
+                    match self.command.pending.take().unwrap().finish(space) {
+                        Ok(mapped) => self.command.mapped = Some(mapped),
+                        Err((crate::memory::Error::Busy, pending)) => {
+                            self.command.pending = Some(pending);
+                            return Ok(false);
+                        }
+                        Err((_, pending)) => { self.command.pending = Some(pending); return Err(Error::Engine) }
+                    }
+                }
+                let plan = self.plan.as_ref().unwrap();
+                self.alias = Some(space.reserve(plan.object().bytes, 2 << 20).map_err(|_| Error::Capacity)?);
+                self.update = Some(space.update_move(plan, self.source, self.alias.as_ref().unwrap(), 0)
+                    .map_err(|_| Error::Engine)?);
+                self.phase = Phase::Alias;
+            }
+            Phase::Alias => {
+                if let Some(lease) = self.lease.as_mut() {
+                    let taken = lease.take().ok_or(Error::State)?;
+                    self.device = Some(GpuDevice::new(taken.channel));
+                }
+                self.operands.extend(CopyOperands::chunks(self.source.virtual_address(),
+                    self.alias.as_ref().unwrap().range().address, self.source.bytes(), crate::gpu::dma::COPY_CHUNK_BYTES));
+                self.plan = Some(self.plan.take().unwrap().listed(self.operands.as_ptr() as u64, self.operands.len() as u32));
+                let plan: &'static Move = &*(self.plan.as_ref().unwrap() as *const Move);
+                self.step = Some(Step::new(1, &[Node { device: 0, op: Op::Move { plan }, after: 0 }], &[])?);
+                self.phase = Phase::Copy;
+            }
+            Phase::Copy => {
+                let step = self.step.as_mut().unwrap();
+                let mapping: &'static Mapping = &*(self.command.mapped.as_ref().unwrap().mapping() as *const Mapping);
+                let mut device = Mover::over_command(self.frame.as_ref().unwrap(), self.device.as_mut().unwrap_or(native), mapping);
+                if let Some(done) = device.poll()? { step.complete(0, done)? }
+                if let Some(error) = step.failure() { return Err(error) }
+                if step.status() != Status::Complete {
+                    step.post_ready(&mut [&mut device])?;
+                    return Ok(false);
+                }
+                self.step = None;
+                self.update = Some(space.update_move(self.plan.as_ref().unwrap(), self.source,
+                    self.alias.as_ref().unwrap(), 1).map_err(|_| Error::Engine)?);
+                self.phase = Phase::Remap;
+            }
+            Phase::Remap => {
+                self.update = Some(space.update_move(self.plan.as_ref().unwrap(), self.source,
+                    self.alias.as_ref().unwrap(), 2).map_err(|_| Error::Engine)?);
+                self.phase = Phase::Unalias;
+            }
+            Phase::Unalias => {
+                if let Err((_, alias)) = space.release(self.alias.take().unwrap()) {
+                    self.alias = Some(alias); return Err(Error::Engine);
+                }
+                let plan = self.plan.take().unwrap();
+                let (object, tier) = (plan.object(), plan.destination().tier);
+                if let Err((_, plan)) = objects::with_memory(|m| m.commit_move(plan)) {
+                    self.plan = Some(plan); return Err(Error::Engine);
+                }
+                let heat = objects::with_memory(|m| m.block_heat(object.id, crate::platform::envelope::now_ns()));
+                crate::log::note(b"ROLE_KV_BLOCK moved instance=", &[(b"", self.instance),
+                    (b" object=", u64::from(object.id.slot)), (b" from=", object.location.tier as u64),
+                    (b" to=", tier as u64), (b" bytes=", object.bytes), (b" heat=", heat)]);
+                if let Some(device) = self.device.take() {
+                    match device.into_channel() {
+                        Ok(channel) => self.lease.as_mut().unwrap().restore(channel),
+                        Err(device) => { self.device = Some(device); return Err(Error::State) }
+                    }
+                    if let Err(lease) = self.lease.take().unwrap().release() {
+                        self.lease = Some(lease); return Err(Error::State);
+                    }
+                }
+                self.phase = Phase::Finish;
+            }
+            Phase::Finish => {
+                if !self.command.retire(space)? { return Ok(false) }
+                retirement::buffer(&mut self.frame)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

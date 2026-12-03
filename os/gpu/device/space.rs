@@ -982,6 +982,29 @@ impl<'a> Space<'a> {
     pub fn counter_armed(&self) -> bool {
         unsafe { &*self.state }.counter == CounterState::Armed
     }
+    /// Move-owned alias and replacement writes on the domain's original MMU.
+    /// # Safety
+    /// All users of the source block have drained; retain its Mapping, Move
+    /// and alias reservation until data, replacement and alias unmap fence.
+    pub(crate) unsafe fn update_move(
+        &mut self, plan: &memory::Move, mapping: &Mapping, alias: &Reservation, phase: u8,
+    ) -> memory::Result<crate::gpu::page_tables::PendingUpdate<u64>> {
+        let s = &mut *self.state;
+        s.counter = s.counter.on(CounterEvent::Remap);
+        objects::with_memory(|memory| {
+            let (tables, hw) = (s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap());
+            match phase {
+                0 => tables.move_destination(memory, hw, plan, alias.range().address),
+                1 => tables.remap_move(memory, hw, mapping, plan),
+                _ => tables.retire_move_alias(memory, hw, alias.range().address, alias.range().bytes),
+            }
+        })
+    }
+    pub(crate) fn poll_update(
+        &mut self, update: &mut crate::gpu::page_tables::PendingUpdate<u64>,
+    ) -> memory::Result<bool> {
+        update.poll(unsafe { (*self.state).mmu.as_mut().unwrap() })
+    }
     /// # Safety
     /// The serialized owner pass posting the counter clear Step.
     pub(crate) unsafe fn begin_counter_clear(&mut self) {

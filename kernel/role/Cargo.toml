@@ -12,6 +12,7 @@ modelos-models = { path = "../../models", features = ["kernel"] }
 [features]
 no-large-pages = ["modelos-core/no-large-pages"]
 no-demand-paging = ["modelos-core/no-demand-paging"]
+no-counter-placement = ["modelos-core/no-counter-placement"]
 no-copy-engines = ["modelos-core/no-copy-engines"]
 no-runlist-priority = ["modelos-core/no-runlist-priority"]
 no-compute-preemption = ["modelos-core/no-compute-preemption"]

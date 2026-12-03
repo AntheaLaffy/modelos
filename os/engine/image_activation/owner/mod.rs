@@ -266,11 +266,21 @@ impl Owner {
                 images.serve_faults(space, &faults[..drained]);
             }
         }
+        let block = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
+            (Some(images), Some(Ok(space))) => match self.copies.place_blocks(space, images) {
+                Ok(progress) => progress,
+                Err(code) => {
+                    crate::log::note(b"ROLE_KV_BLOCK move_refused code=", &[(b"", code as u64)]);
+                    false
+                }
+            },
+            _ => false,
+        };
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
             (Some(images), Some(Ok(space))) => images.poll(space),
             _ => false,
         };
-        placed
+        placed || block
     }
     pub(crate) fn set_copy_table(&self, table: crate::gpu::copy::Table) {
         self.copies.pool.set_table(table);

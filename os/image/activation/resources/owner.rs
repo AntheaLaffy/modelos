@@ -1788,6 +1788,32 @@ impl<'c> Resources<'c> {
     pub(crate) fn access_channel(&self, binding: &crate::gpu::fault::Binding) -> bool {
         self.done && self.failed.is_none() && binding.channel == self.rm_handle as u64
     }
+    /// Heat-ranked placement of independently owned demand blocks. The pool's
+    /// pinned heads stay mandatory; only tail blocks can yield their backing.
+    /// # Safety
+    /// Serialized with the same activation, ObjectMemory and mapping owners.
+    pub(crate) unsafe fn block_placement(&self, share: u64, now: u64) -> Option<(&'static Mapping, Tier)> {
+        use crate::engine::policy::kv::{place_blocks, Block};
+        let tail = self.tail.as_deref()?;
+        let mappings = &tail.mappings()[tail.head_count()..];
+        let mut rows = alloc::vec::Vec::with_capacity(mappings.len());
+        let room = objects::with_memory(|memory| {
+            let mut placed_vram = 0;
+            for mapping in mappings {
+                let object = memory.get(mapping.object()).unwrap();
+                if object.location.tier == Tier::Vram { placed_vram += object.bytes }
+                rows.push(Block { heat: memory.block_heat(object.id, now), target: object.location.tier, object });
+            }
+            let mandatory = memory.owned(self.instance, Tier::Vram).1.saturating_sub(placed_vram);
+            if share == 0 { u64::MAX } else { share.saturating_sub(mandatory) }
+        });
+        place_blocks(&mut rows, room);
+        // Evictions precede promotions so a hot RAM block can use a cold
+        // block's released room even when the tier initially has no free slot.
+        let selected = rows.iter().rev().find(|row| row.target == Tier::Ram && row.object.location.tier == Tier::Vram)
+            .or_else(|| rows.iter().find(|row| row.target == Tier::Vram && row.object.location.tier == Tier::Ram))?;
+        mappings.iter().find(|m| m.object() == selected.object.id).map(|m| (*m, selected.target))
+    }
     /// Original retained KV mapping and pin, supplied only by an active domain
     /// mapping; the owner invalidates it on a mapping change. Observations accumulate here while a Step is in flight;
     /// the Instance publishes a read-only policy row at its existing hook.
@@ -2153,36 +2179,29 @@ impl<'c> Resources<'c> {
     }
     /// The KV this activation holds in VRAM, for the VRAM budget's held
     /// bytes (`policy::budget::Measured::vram_bytes`): its charged KV while
-    /// reserved in VRAM and not parked, with the VRAM extents its declared
-    /// tail placed; 0 in RAM or parked.
+    /// reserved in VRAM and not parked, plus independently placed tail blocks
+    /// in their current tiers, including promotions beside RAM-backed heads.
     pub fn kv_vram_bytes(&self) -> u64 {
-        if self.kv_tier != Tier::Vram || self.parked_state() {
+        if self.parked_state() {
             return 0;
         }
         // A KV that spans tiers holds only its VRAM extents here; before
         // its extents are recorded the whole KV is the reservation's tier.
         let held = if self.kv_count == 0 {
-            self.kv_bytes
+            if self.kv_tier == Tier::Vram { self.kv_bytes } else { 0 }
         } else {
             (0..self.kv_count)
                 .filter(|&k| self.kv_tiers[k] == Tier::Vram)
                 .map(|k| self.kv_extents[k])
                 .sum()
         };
-        held.saturating_add(self.placed_vram_bytes())
-    }
-    /// The VRAM a declared tail's faults placed.
-    fn placed_vram_bytes(&self) -> u64 {
-        if let Some(tail) = self.tail.as_deref() {
-            return tail
-                .placed()
-                .filter(|mapping| {
-                    unsafe { objects::with_memory(|m| m.get(mapping.object())) }
-                        .is_ok_and(|object| object.location.tier == Tier::Vram)
-                })
-                .fold(0u64, |sum, mapping| sum.saturating_add(mapping.bytes()));
-        }
-        0
+        let placed = self.tail.as_deref().map_or(0, |tail| unsafe {
+            objects::with_memory(|memory| tail.placed()
+                .filter_map(|mapping| memory.get(mapping.object()).ok())
+                .filter(|object| object.location.tier == Tier::Vram)
+                .map(|object| object.bytes).sum())
+        });
+        held.saturating_add(placed)
     }
     /// Same logical Core registry Instance, retained from the one Image reader.
     pub fn instance(&self) -> u64 {

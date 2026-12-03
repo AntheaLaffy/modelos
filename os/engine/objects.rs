@@ -542,6 +542,7 @@ pub struct Instance<'a> {
     /// wake is posted.
     waiting_deadline: u64,
     flight: Option<Flight>,
+    pub(crate) kv_placement: bool,
     budget: StepBudget,
     batch: Table<Work>,
     output: Table<u32>,
@@ -663,6 +664,7 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).placement_order).write(0);
         core::ptr::addr_of_mut!((*storage).waiting_deadline).write(0);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
+        core::ptr::addr_of_mut!((*storage).kv_placement).write(false);
         core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
             prefill_tokens: b.prefill_quantum,
             prefill_batch: b.max_batch,
@@ -978,7 +980,7 @@ impl<'a> Instance<'a> {
     /// with it: the Request runs to its terminal event, then the Instance
     /// parks idle.
     pub fn holds_requests(&self) -> bool {
-        self.accounting.live != 0 || self.step_in_flight()
+        self.accounting.live != 0 || self.step_in_flight() || self.kv_placement
     }
     /// Park only after Request/output work has drained. The engine's actual
     /// empty-batch Step owns placement; metadata alone cannot complete it.
@@ -1228,7 +1230,7 @@ impl<'a> Instance<'a> {
     /// fails the Instance.
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
         self.refresh_prefix_charge()?;
-        if self.state != InstanceState::Ready || self.engine.training_active() {
+        if self.state != InstanceState::Ready || self.engine.training_active() || self.kv_placement {
             return Err(Error::State);
         }
         let b = self.image.bounds;
@@ -1475,6 +1477,7 @@ impl<'a> Instance<'a> {
     /// successor's shape is known, its slot keeps its existing command source.
     /// The accepted Work already holds N's useful counts, freeing this table.
     pub(crate) fn prepare_step(&mut self) -> Result<()> {
+        if self.kv_placement { return Ok(()) }
         if self.engine.planned_slot.is_some() { return Ok(()); }
         if !self.engine.prepare_step()? { return Ok(()); }
         for (ready, request) in self.ready.iter_mut().zip(self.requests.iter()) {
@@ -1490,6 +1493,7 @@ impl<'a> Instance<'a> {
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self, now: u64) -> Result<bool> {
+        if self.kv_placement { return Ok(false) }
         if self.step_in_flight() {
             return Err(Error::State);
         }
@@ -1856,7 +1860,7 @@ impl<'a> Instance<'a> {
     /// `Quiescing` until the last `acknowledge`. Must precede `retire`, `retain` and
     /// `park`; a registered but never activated Instance drains here.
     pub fn quiesce(&mut self) -> Result<()> {
-        if self.engine.training_active() { return Err(Error::State); }
+        if self.engine.training_active() || self.kv_placement { return Err(Error::State); }
         // An Instance that never activated holds no Request: admission is
         // closed until the fence, so it drains at once rather than leaking.
         if self.state == InstanceState::Activating && self.accounting.live == 0 {

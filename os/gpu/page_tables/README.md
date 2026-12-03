@@ -29,3 +29,10 @@ bits; those are free slots, while either valid PD0 directory stays reserved.
 
 Mapping tests exercise retained backing through `ObjectMemory::free` and pool
 retirement, including release and remapping after the MMU fence.
+
+A placed demand block can keep its original Mapping through relocation.
+The Move retains a destination alias; COPY completes before the original VA
+is replaced with leaves of the same sizes. Each update and alias retirement
+has an MMU fence. ObjectMemory publishes the new tier and releases the old
+physical range only after all of them; the Object id and original pin remain.
+The unaligned-tail test covers this sequence with delayed MMU completion.

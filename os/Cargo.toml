@@ -27,6 +27,7 @@ modelos-policy-abi = { path = "policy-abi" }
 [features]
 no-large-pages = []
 no-demand-paging = []
+no-counter-placement = []
 role-block = []
 kernel = []
 no-copy-engines = []

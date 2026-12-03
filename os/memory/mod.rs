@@ -477,6 +477,7 @@ struct Entry {
     owner: u32,
     maps: u16,
     counts: access::AccessCounts,
+    heat: access::Heat,
 }
 impl Entry {
     const EMPTY: Self = Self {
@@ -490,6 +491,7 @@ impl Entry {
             accesses: 0,
             subregions: 0,
         },
+        heat: access::Heat::EMPTY,
     };
 }
 
@@ -928,6 +930,17 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         };
         self.entries[at].pending = true;
         Ok(Move::reserved(object, destination))
+    }
+    /// Reserve a placed demand block while its original Mapping keeps the
+    /// sole pin. Its owner excludes work until COPY and replacement PTEs fence.
+    /// # Safety
+    /// Every user of this Mapping has drained. Keep that Mapping and this
+    /// plan until data, remap and temporary-alias retirement complete.
+    pub(crate) unsafe fn begin_mapped_move(
+        &mut self, lease: &Lease, tier: Tier,
+    ) -> Result<Move> {
+        let (at, object) = self.movable_with_pins(lease.id, 1)?;
+        self.reserve_move(at, object, tier, 2 << 20, None)
     }
     /// Exchange the sole mapping lease for a move reservation, atomically.
     /// The owner must first fence every user of that mapping. The page-table

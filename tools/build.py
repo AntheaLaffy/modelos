@@ -149,6 +149,7 @@ def main():
     p.add_argument("--dry-run",action="store_true")
     p.add_argument("--debug-info",action="store_true",help="Keep DWARF in the same canonical runtime/kernel for debugger observations")
     p.add_argument("--disable-demand-paging",action="store_true",help="Use eager KV backing and owner growth instead of first-touch tail placement")
+    p.add_argument("--disable-counter-placement",action="store_true",help="Keep demand KV blocks in their initial tiers; retain counter collection and instance pressure policy")
     p.add_argument("--disable-large-pages",action="store_true",help="Use 4 KiB leaves for managed model mappings")
     p.add_argument("--disable-copy-engines",action="store_true",help="Use compute contexts for data copies; retain control-copy ownership")
     p.add_argument("--disable-runlist-priority",action="store_true",help="Assign new latency and batch Instances to the original Low compute context")
@@ -158,6 +159,7 @@ def main():
     cargo_features=[name for name,chosen in [
         ("no-large-pages",a.disable_large_pages),
         ("no-demand-paging",a.disable_demand_paging),
+        ("no-counter-placement",a.disable_counter_placement),
         ("no-copy-engines",a.disable_copy_engines),
         ("no-runlist-priority",a.disable_runlist_priority),
         ("no-compute-preemption",a.disable_compute_preemption),

@@ -23,6 +23,10 @@ Empty regions keep their existing empty slice representation.
 The initialization Step fences before the model views become available.
 KV access observation walks the retained range's mappings, including heads and
 replayed demand extents, rather than the original allocation slots alone.
+The block placement table uses those independent tail Objects and their own
+heat. Pool heads, recurrent prefix and Request pins stay retained. A selected
+tail block is copied and remapped at its existing VA by the activation owner's
+COPY pool before its new Object placement is published.
 Resources calculates that geometry once, after selecting the retained KV's
 backing tier. The owner consumes C7's `resource_plan` conclusion over those
 asks before consuming the reservation. ObjectMemory owns the charged bytes;

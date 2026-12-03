@@ -235,6 +235,7 @@ pub(crate) use restore::PeerVisibility;
 pub mod events;
 /// `Op::Move` on a channel's copy engine, over the owner's COPY operands.
 pub mod mover;
+pub(crate) mod kv_move;
 /// Actual private domain and original Memory/PTE resource ownership.
 pub mod space;
 

@@ -262,7 +262,7 @@ pub(crate) struct Observed {
     pub(crate) kv: Option<crate::memory::access::Usage>,
     pub(crate) state_pending: Option<crate::memory::access::StateUsage>,
     pub(crate) state: Option<crate::memory::access::StateUsage>,
-    pub(crate) heat: crate::engine::policy::kv::Heat,
+    pub(crate) heat: crate::memory::access::Heat,
 }
 impl<'a> Deref for Binding<'a> {
     type Target = dyn Runtime<'a> + 'a;

@@ -510,6 +510,54 @@ impl<const TABLES: usize> PageTables<TABLES> {
         })();
         result
     }
+    /// The Move owns this alias's destination bytes; it grants no new Object
+    /// or Mapping pin. Keep the plan until this alias is unmapped and fenced.
+    pub(crate) fn move_destination<const O: usize, const R: usize, H: Hardware>(
+        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H,
+        plan: &crate::memory::Move, va: u64,
+    ) -> Result<PendingUpdate<H::Fence>, Error> {
+        let fence = self.map_backing(memory, hw, plan.destination(), plan.object().bytes, va, PAGE)?;
+        Ok(PendingUpdate { root: self.root, fence })
+    }
+    /// Replace only the drained block's original leaves, retaining their size,
+    /// Object id, VA and pin. Publication waits for this invalidate and COPY.
+    pub(crate) fn remap_move<const O: usize, const R: usize, H: Hardware>(
+        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H,
+        mapping: &Mapping, plan: &crate::memory::Move,
+    ) -> Result<PendingUpdate<H::Fence>, Error> {
+        let fence = self.map_backing(memory, hw, plan.destination(), mapping.bytes, mapping.va, mapping.granule)?;
+        Ok(PendingUpdate { root: self.root, fence })
+    }
+    pub(crate) fn retire_move_alias<const O: usize, const R: usize, H: Hardware>(
+        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H, va: u64, bytes: u64,
+    ) -> Result<PendingUpdate<H::Fence>, Error> {
+        let fence = self.clear_backing(memory, hw, va, bytes, PAGE)?;
+        Ok(PendingUpdate { root: self.root, fence })
+    }
+    fn clear_backing<const O: usize, const R: usize, H: Hardware>(
+        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H,
+        va: u64, bytes: u64, granule: u64,
+    ) -> Result<Option<H::Fence>, Error> {
+        let zeros = [0; 512];
+        for (start, length, leaf) in runs(bytes, granule) {
+            let mut off = start;
+            while off < start + length {
+                let slot = self
+                    .slot(memory, hw, va + off, None, leaf)?
+                    .ok_or(Error::Invalid)?;
+                let count = leaf_count(va + off, start + length - off, leaf);
+                hw.write_entries(slot, &zeros[..count * leaf_stride(leaf)])?;
+                off += count as u64 * leaf;
+            }
+        }
+        hw.flush()?;
+        match hw.invalidate(self.root) {
+            Ok(fence) => Ok(Some(fence)),
+            Err(Error::Busy) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn unmap<const O: usize, const R: usize, H: Hardware>(
         &mut self,
         memory: &mut ObjectMemory<O, R>,
@@ -517,30 +565,30 @@ impl<const TABLES: usize> PageTables<TABLES> {
         mapping: Mapping,
         _quiescent: &Quiescent,
     ) -> Result<PendingMap<H::Fence>, (Error, Mapping)> {
-        let result = (|| {
-            let zeros = [0; 512];
-            for (start, length, leaf) in runs(mapping.bytes, mapping.granule) {
-                let mut off = start;
-                while off < start + length {
-                    let slot = self
-                        .slot(memory, hw, mapping.va + off, None, leaf)?
-                        .ok_or(Error::Invalid)?;
-                    let count = leaf_count(mapping.va + off, start + length - off, leaf);
-                    hw.write_entries(slot, &zeros[..count * leaf_stride(leaf)])?;
-                    off += count as u64 * leaf;
-                }
-            }
-            hw.flush()?;
-            match hw.invalidate(self.root) {
-                Ok(fence) => Ok(Some(fence)),
-                Err(Error::Busy) => Ok(None),
-                Err(e) => Err(e),
-            }
-        })();
+        let result = self.clear_backing(memory, hw, mapping.va, mapping.bytes, mapping.granule);
         match result {
             Ok(fence) => Ok(PendingMap { mapping, fence }),
             Err(e) => Err((e, mapping)),
         }
+    }
+}
+
+/// An MMU update whose backing is retained by the original Move owner.
+#[must_use = "Keep the Move and both VA ranges until this update fences"]
+pub(crate) struct PendingUpdate<F> {
+    root: Location,
+    fence: Option<F>,
+}
+impl<F> PendingUpdate<F> {
+    pub(crate) fn poll<H: Hardware<Fence = F>>(&mut self, hw: &mut H) -> Result<bool, Error> {
+        if self.fence.is_none() {
+            match hw.invalidate(self.root) {
+                Ok(fence) => self.fence = Some(fence),
+                Err(Error::Busy) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        hw.completed(self.fence.as_ref().unwrap())
     }
 }
 
@@ -619,18 +667,13 @@ impl<F> PendingMap<F> {
         _tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Mapping, (Error, Self)> {
-        if self.fence.is_none() {
-            match hw.invalidate(self.mapping.root) {
-                Ok(fence) => self.fence = Some(fence),
-                Err(e) => {
-                    return Err((e, self));
-                }
-            }
-        }
-        match hw.completed(self.fence.as_ref().unwrap()) {
+        let mut update = PendingUpdate { root: self.mapping.root, fence: self.fence.take() };
+        let result = update.poll(hw);
+        self.fence = update.fence;
+        match result {
             Ok(true) => Ok(self.mapping),
             Ok(false) => Err((Error::Busy, self)),
-            Err(e) => Err((e, self)),
+            Err(error) => Err((error, self)),
         }
     }
 }
@@ -738,30 +781,11 @@ mod tests {
     #[test]
     fn unaligned_tail_keeps_large_leaves_for_the_body() {
         let mut m = ObjectMemory::<32, 64>::new(93);
-        m.add_range(
-            Tier::Vram,
-            Range {
-                address: 0x200000,
-                bytes: 64 << 20,
-            },
-        )
-        .unwrap();
-        m.add_range(
-            Tier::Ram,
-            Range {
-                address: 0x100000000,
-                bytes: 64 << 20,
-            },
-        )
-        .unwrap();
+        for (tier, address) in [(Tier::Vram, 0x200000), (Tier::Ram, 0x100000000)] {
+            m.add_range(tier, Range { address, bytes: 64 << 20 }).unwrap();
+        }
         let va = 0x4000000000;
-        let mut pt = PageTables::<16>::new(
-            at(Tier::Vram, 0x80000),
-            Range {
-                address: va,
-                bytes: 64 << 20,
-            },
-        );
+        let mut pt = PageTables::<16>::new(at(Tier::Vram, 0x80000), Range { address: va, bytes: 256 << 20 });
         let mut hw = Device::new();
         hw.ready = true;
         let q = unsafe { Quiescent::after_work_fence() };
@@ -791,6 +815,33 @@ mod tests {
                 (original + offset) | 1
             );
         }
+        // The Mapping pin survives relocation of its large body and small tail.
+        let user = m.pin(id).unwrap();
+        assert_eq!(unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.err(), Some(Error::Busy));
+        m.unpin(user).unwrap();
+        let plan = unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.unwrap();
+        let alias = va + (128 << 20);
+        let mut update = pt.move_destination(&mut m, &mut hw, &plan, alias).unwrap();
+        hw.ready = false;
+        assert!(!update.poll(&mut hw).unwrap());
+        assert_eq!(m.get(id).unwrap().location.address, original);
+        assert_eq!(m.pin(id).err(), Some(Error::Busy));
+        hw.ready = true;
+        assert!(update.poll(&mut hw).unwrap());
+        let mut update = pt.remap_move(&mut m, &mut hw, &mapping, &plan).unwrap();
+        hw.ready = false;
+        assert!(!update.poll(&mut hw).unwrap());
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, bytes);
+        hw.ready = true;
+        assert!(update.poll(&mut hw).unwrap());
+        let mut update = pt.retire_move_alias(&mut m, &mut hw, alias, bytes).unwrap();
+        assert!(update.poll(&mut hw).unwrap());
+        m.commit_move(plan).unwrap();
+        let moved = m.get(id).unwrap();
+        assert_eq!((moved.location.tier, moved.version), (Tier::Ram, 2));
+        assert_eq!(small_word(&hw, 0x80000, va + body), pte(at(Tier::Ram, moved.location.address + body)));
+        assert_eq!(small_word(&hw, 0x80000, alias), 0);
+        assert_eq!(m.free(id), Err(Error::Busy));
         pt.unmap(&mut m, &mut hw, mapping, &q)
             .ok()
             .unwrap()

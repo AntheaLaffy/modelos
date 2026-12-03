@@ -14,10 +14,9 @@ LIMITS = ('Every run is capped by the coordinator at 1200 s including boot and t
           'per-request/readiness limits are not an end-to-end watchdog. Incomplete or refused '
           'requests stay in the receipt. Five conditional AgentX requests are independent, '
           'not full sessions or an estimate of the complete output distribution. '
-          'Access-counter block placement has no off/on scene yet; page-size pairs use rq3-pages-*. '
-          'The 27B fixed GDN prefix prevents a KvTail; Flash also uses a fixed bank layout '
-          '(kv_stride=1, default state_layout_for_tokens), so no meaningful demand-faults pair '
-          'exists for either current Image. See README.md for source evidence.')
+          'The 27B counter and fault pairs are direct committed scenes under experiments/rq3. '
+          'Flash still has a fixed bank layout (kv_stride=1), so its counter/fault pairs '
+          'need independent state blocks. Page-size pairs use rq3-pages-*. See README.md.')
 
 
 def rows(name):

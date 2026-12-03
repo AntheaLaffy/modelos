@@ -193,6 +193,7 @@ impl Resident {
             maps,
             matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
         )?;
+        if instance.kv_placement { return Ok(prefix_progress); }
         if self.down == Some(Down::Draining) {
             if instance.state() == crate::InstanceState::Drained
                 && !instance.holds_requests()
@@ -1071,6 +1072,26 @@ impl Retained {
                 instance.stage_state_access(event, binding, configuration);
             }
         }
+    }
+    /// One placement-table change at a time on the shared COPY pool. A hold
+    /// requested while compute runs drains at its ordinary completion hook.
+    pub(crate) unsafe fn block_placement(
+        &self, only: Option<u64>,
+    ) -> Option<(u64, &'static crate::gpu::page_tables::Mapping, crate::memory::Tier)> {
+        use crate::engine::{objects::InstanceState, owner::registry};
+        for owner in self.slots.iter().filter(|owner| owner.suspended.is_none() && only.is_none_or(|id| owner.instance == id)
+            && owner.down.is_none() && owner.shrinking.is_none() && owner.operation.is_none()
+            && !owner.growing)
+        {
+            let Ok(instance) = registry::get(owner.instance) else { continue };
+            if instance.state != InstanceState::Ready || instance.engine.training_active() { continue }
+            let Some(resources) = owner.resources.as_ref() else { continue };
+            let share = registry::vram_share(owner.instance).unwrap_or(0);
+            if let Some((mapping, tier)) = resources.block_placement(share, crate::platform::envelope::now_ns()) {
+                return Some((owner.instance, mapping, tier));
+            }
+        }
+        None
     }
     /// A growth that found no backing asks for RAM through the one reclaim
     /// path (`request_room`, in `policy::budget::RAM_RECLAIM`'s order);

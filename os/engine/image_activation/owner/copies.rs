@@ -16,6 +16,9 @@ pub(super) struct Copies {
     clear: Option<Box<Clear>>,
     clear_lease: Option<Lease<'static>>,
     refused: Option<Taken<'static>>,
+    pub(super) block: Option<Box<crate::gpu::device::kv_move::BlockMove>>,
+    pub(super) block_request: Option<u64>,
+    block_at: u64,
 }
 impl Copies {
     pub(super) fn new() -> Self {
@@ -25,6 +28,9 @@ impl Copies {
             clear: None,
             clear_lease: None,
             refused: None,
+            block: None,
+            block_request: None,
+            block_at: 0,
         }
     }
     /// # Safety
@@ -81,6 +87,7 @@ impl Copies {
         Ok(())
     }
     pub(super) unsafe fn counter(&mut self, space: &mut Space<'_>) -> Result<bool> {
+        if self.block.is_some() || self.block_request.is_some() { return Ok(false) }
         if self.refused.is_some() {
             return Err(Error::State);
         }
@@ -118,5 +125,50 @@ impl Copies {
             Self::give_back(&mut self.clear_lease, &mut self.refused, taken)?;
         }
         Ok(progress)
+    }
+    pub(super) unsafe fn place_blocks(
+        &mut self, space: &mut Space<'_>, images: &mut super::super::Retained,
+    ) -> Result<bool> {
+        if let Some(block) = self.block.as_mut() {
+            let previous = crate::platform::objects::act_for(block.instance);
+            let native = crate::engine::owner::registry::get(block.instance)?
+                .engine.native.as_mut().ok_or(Error::State)?;
+            let result = block.poll(space, native.device_mut());
+            crate::platform::objects::act_for(previous);
+            if result? {
+                let instance = crate::engine::owner::registry::get(block.instance)?;
+                instance.kv_placement = false;
+                self.block = None;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        let now = crate::platform::envelope::now_ns();
+        if self.block_request.is_none() && now >= self.block_at && !cfg!(feature = "no-counter-placement") {
+            self.block_request = images.block_placement(None).map(|row| row.0);
+            self.block_at = now.saturating_add(crate::memory::access::HALF_LIFE_NS);
+        }
+        let Some(id) = self.block_request else { return Ok(false) };
+        let instance = crate::engine::owner::registry::get(id)?;
+        instance.kv_placement = true;
+        instance.engine.planned_slot = None;
+        if instance.step_in_flight() || instance.needs_poll() || !instance.engine.prefix.is_idle()
+            || instance.engine.native.as_ref().is_some_and(|native| !native.is_idle()) { return Ok(false) }
+        // Only this fenced publication consumes the table. Samples observed
+        // while the predecessor drained can change both heat and the choice.
+        let Some((_, mapping, tier)) = images.block_placement(Some(id)) else {
+            instance.kv_placement = false;
+            self.block_request = None;
+            return Ok(false);
+        };
+        let previous = crate::platform::objects::act_for(id);
+        let result = crate::gpu::device::kv_move::BlockMove::begin(id, mapping, tier, self.pool());
+        crate::platform::objects::act_for(previous);
+        self.block_request = None;
+        match result {
+            Ok(Some(block)) => { self.block = Some(block); self.block_at = now; Ok(true) }
+            Ok(None) => { instance.kv_placement = false; Ok(false) }
+            Err(error) => { instance.kv_placement = false; Err(error) }
+        }
     }
 }

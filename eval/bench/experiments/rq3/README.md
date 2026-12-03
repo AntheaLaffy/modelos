@@ -80,22 +80,13 @@ or configuration layer is needed.
 Dry-run and focused adapter checks are setup evidence only. Frozen experiment
 claims, paper prose and the coordinator runner remain untouched.
 
-The remaining three pairs need state ownership work before a scene can engage them:
+The remaining Flash pairs need independent state ownership before a scene can engage them:
 
-- **Counter-driven KV blocks, both models.** `os/memory/access.rs::Usage`
-  aggregates a whole Object. `StateCounter` aggregates each declared view's
-  intersection with an Object; it has no per-counter-granule placement row.
-  `os/engine/image_activation/lifecycle.rs::request_room` reads `Heat` only to
-  reorder whole idle Instances. `Resources::park_state` in
-  `os/image/activation/resources/owner/retained.rs` saves the whole state after
-  detach, then unmaps it. It does not move selected blocks while retaining the
-  Instance. The missing action is a charged block placement/heat table consumed
-  between Steps, with the original COPY completion and MMU remap at the same VA.
-  `os/memory/state/kv.rs::Pins::take` currently pins every pool extent for each
-  Request; a block move must preserve those Requests and their Commit state
-  while ending their physical mapping borrows. `ObjectMemory::begin_move`
-  currently requires no pins. An off switch on `coldest_first` would measure
-  whole-Instance parking rather than the frozen block-placement experiment.
+- **Flash counter-driven KV blocks.** The 27B's demand tail now supplies
+  independent block Objects to a heat-ranked placement table. Its owner uses
+  COPY plus original-VA remap while retaining live Requests and the pool heads.
+  Flash's fixed bank layout below still supplies no independent tail blocks,
+  so it has no counter pair yet.
 - **Flash first touch.** `models/src/activation/implementation.rs::state_layout`
   exposes the composed allocation with `kv_stride: 1` and the model uses the
   default `state_layout_for_tokens`. Its actual
@@ -108,7 +99,13 @@ The remaining three pairs need state ownership work before a scene can engage th
   than the whole bank. Original Q8/scales/page tables, recurrent initialization,
   draft state and reset/Commit/snapshot behavior must follow that same view.
 
-The counter and Flash-fault pairs have no scene yet. The page and 27B-fault
+The `rq3-counters-27b-{off,on}-sample20` pair keeps the 27B fault-on scene's
+traffic and demand backing. Only `--disable-counter-placement` differs. Original
+counter samples and `ROLE_KV_BLOCK moved` records (Object, tiers, bytes and heat)
+show whether a point engaged placement; a point with zero moves records zero.
+The corpus has independent requests and no tool gaps. Full-session tool-call
+behavior is not measured by these points. The Flash counter and fault pairs
+have no scene yet. The page and 27B-fault
 scenes are ready for coordinator execution; hardware TLB misses require the
 device observer.
 
@@ -117,8 +114,9 @@ client observation timer, with one repeat and unchanged input/output lengths.
 All five AgentX sample rows arrive at zero, so an arrival prefix alone does not
 bound the closed-client replay. The timer retains interrupted snapshots; these
 remain partial and do not pass the full-run completion checks. Each of the
-sixteen hardware points has a 52-second build/queue/boot/traffic/cleanup cap:
-832 seconds under the original 900-second batch bound. XSched's existing
+eighteen hardware points has a 46-second build/queue/boot/traffic/cleanup cap:
+828 seconds under the original 900-second batch bound. The suite divides the
+840-second point budget by the scheduled point count. XSched's existing
 `xsched-function-r3.json` and job are cited as a function-failure receipt,
 without retrying that baseline or supplying a performance number. The point
 remains named in the suite's reused receipts. Mixed chat corpora and manifests

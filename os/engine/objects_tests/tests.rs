@@ -871,15 +871,15 @@ fn a_state_refusal_is_taken_once_and_only_while_no_request_is_owned() {
 }
 
 #[test]
-fn an_instance_holds_requests_from_admission_until_acknowledgement() {
+fn block_placement_holds_admission_and_steps_until_the_owner_finishes() {
     let mut c = instance(Policy::Deadline, 1);
-    assert!(!c.holds_requests());
-    assert_eq!(c.retain(), Err(Error::State), "only a Drained Instance retains");
+    c.kv_placement = true;
+    assert_eq!((c.holds_requests(), c.submit_step(0).unwrap(), c.park_idle().unwrap()), (true, false, false));
+    assert_eq!(c.admit(admission(1, 10), &[3, 4]), Err(Error::State));
+    c.kv_placement = false;
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
-    assert!(c.holds_requests());
     c.cancel(1, h).unwrap();
-    assert!(c.holds_requests(), "a cancelled Request is live until settled");
-    assert_eq!(c.retain(), Err(Error::State));
+    assert!(c.holds_requests());
 }
 
 #[test]
