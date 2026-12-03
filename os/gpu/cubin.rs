@@ -13,7 +13,7 @@ use object::elf::{
     SHF_ALLOC, SHF_EXECINSTR, SHN_ABS, SHN_UNDEF, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB,
     STT_FUNC,
 };
-use object::read::elf::{FileHeader, SectionHeader, SectionTable, Sym};
+use object::read::elf::{FileHeader, SectionHeader, SectionTable, Sym, SymbolTable};
 use object::{LittleEndian, SectionIndex};
 
 /// The one module kind this loader reads: little-endian 64-bit ELF.
@@ -235,7 +235,7 @@ impl<'a> Cubin<'a> {
     pub fn section_offset(self, index: usize) -> Result<usize> {
         SectionLayout::default().offset(self, index)
     }
-    fn symbols(self, table: Section<'_>) -> Result<&'a [Symbol]> {
+    fn symbols(self, table: Section<'_>) -> Result<SymbolTable<'a, Elf>> {
         if !table.is_symbol_table() || table.entry_size != core::mem::size_of::<Symbol>() {
             return Err(Error::Invalid);
         }
@@ -243,23 +243,18 @@ impl<'a> Cubin<'a> {
             .sections
             .symbol_table_by_index(ENDIAN, self.blob, SectionIndex(table.index))
             .map_err(|_| Error::Invalid)?;
-        let symbols = symbols.symbols();
         // A table whose declared size is not whole entries has no readable
         // last entry; the crate's own slice is the check.
-        if table.size != symbols.len() * core::mem::size_of::<Symbol>() {
+        if table.size != symbols.symbols().len() * core::mem::size_of::<Symbol>() {
             return Err(Error::Invalid);
         }
         Ok(symbols)
     }
     /// The table's own row: name, raw section index (including `SHN_ABS`),
     /// value and type.
-    fn symbol(self, table: Section<'a>, index: usize) -> Result<(&'a str, usize, u64, u8)> {
-        let symbols = self.symbols(table)?;
-        let symbol = symbols.get(index).ok_or(Error::Bounds)?;
-        let name = self
-            .sections
-            .symbol_table_by_index(ENDIAN, self.blob, SectionIndex(table.index))
-            .map_err(|_| Error::Invalid)?
+    fn symbol(table: &SymbolTable<'a, Elf>, index: usize) -> Result<(&'a str, usize, u64, u8)> {
+        let symbol = table.symbols().get(index).ok_or(Error::Bounds)?;
+        let name = table
             .symbol_name(ENDIAN, symbol)
             .map_err(|_| Error::Invalid)?;
         Ok((
@@ -284,8 +279,9 @@ impl<'a> Cubin<'a> {
             if !table.is_symbol_table() {
                 continue;
             }
-            for j in 0..self.symbols(table)?.len() {
-                let (symbol, section, value, kind) = self.symbol(table, j)?;
+            let symbols = self.symbols(table)?;
+            for j in 0..symbols.symbols().len() {
+                let (symbol, section, value, kind) = Self::symbol(&symbols, j)?;
                 if symbol != name || section == usize::from(SHN_UNDEF) {
                     continue;
                 }
@@ -335,8 +331,9 @@ impl<'a> Cubin<'a> {
             if !table.is_symbol_table() {
                 continue;
             }
-            for j in 0..self.symbols(table)?.len() {
-                let (n, section, value, _) = self.symbol(table, j)?;
+            let symbols = self.symbols(table)?;
+            for j in 0..symbols.symbols().len() {
+                let (n, section, value, _) = Self::symbol(&symbols, j)?;
                 if n == name && section == text.index {
                     entry = Some((table.index, j, value));
                 }
@@ -447,7 +444,7 @@ impl<'a> Cubin<'a> {
         }
         let bank = k.constant(0)?;
         let (_, bank_section, _, _) =
-            self.symbol(self.section(symbol_table)?, k.parameter_symbol as usize)?;
+            Self::symbol(&self.symbols(self.section(symbol_table)?)?, k.parameter_symbol as usize)?;
         if bank_section != bank.index
             || k.parameter_base as usize + k.parameter_bytes as usize > bank.size
         {
@@ -497,11 +494,11 @@ impl<'a> Cubin<'a> {
             if r.entry_size != width || r.data.len() % width != 0 {
                 return Err(Error::Invalid);
             }
-            let table = self.section(r.link)?;
+            let table = self.symbols(self.section(r.link)?)?;
             let target_at = targets.offset(self, target.index)?;
             for at in (0..r.data.len()).step_by(width) {
                 let rel = relocation(r.kind, &r.data[at..at + width])?;
-                let (name, section, value, _) = self.symbol(table, rel.symbol)?;
+                let (name, section, value, _) = Self::symbol(&table, rel.symbol)?;
                 let symbol = if section == usize::from(SHN_UNDEF) {
                     resolve(name).ok_or(Error::Unsupported)?
                 } else if section == usize::from(SHN_ABS) {

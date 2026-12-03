@@ -10,6 +10,7 @@ use crate::{
     qwen3_5,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
+extern crate alloc;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
@@ -373,60 +374,39 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         most
     }
-    /// Every kernel this Image names must be exactly one admitted entry.
-    ///
-    /// The graph Image names kernels by their original mangled entry symbol,
-    /// which is what an admitted `Entry` binds, so the match is the symbol
-    /// itself — not a name, ordinal or a caller's configuration. A symbol
-    /// with no entry, or with two (an ambiguous choice), is refused; more
-    /// admitted entries than the Image needs are the image's own banks.
-    /// The prompt names each kernel's own program bank and its original
-    /// mangled symbol; that pair is what an admitted `Entry` binds, so the
-    /// pairs are the prompt's, in the prompt's order.
+    /// Admit each complete kernel source once, preserving prompt order, then
+    /// append the prompt's callable imports. Role indices remain in Prompt.
     fn kernel_bindings(
         &self,
-        mut out: Option<&mut [modelos_core::image::Program<'a>]>,
+        out: Option<&mut [modelos_core::image::Program<'a>]>,
     ) -> modelos_core::Result<usize> {
         let prompt = self.model.prompt();
-        let mut count = 0;
-        let mut append = |binding| -> Result<()> {
-            if let Some(out) = out.as_deref_mut() {
-                *out.get_mut(count).ok_or(Error::Capacity)? = binding;
-            }
-            count += 1;
-            Ok(())
-        };
+        let mut programs = alloc::vec::Vec::new();
+        programs.try_reserve_exact(prompt.kernels() as usize + 3).map_err(|_| Error::Capacity)?;
         // The prompt names only dispatchable kernels, so each binds as an
-        // `Entry`; its slots are the prompt's, in the prompt's order.
+        // `Entry`, in first-occurrence order. Parse each binding once instead
+        // of rebuilding every preceding binding for each duplicate lookup.
         for index in 0..prompt.kernels() {
-            let Some(binding) = self.model.kernel_binding(index)? else {
-                continue;
-            };
-            // Several operation roles can name the same original entry. The
-            // registry admits that source once; role indices stay in Prompt.
-            let seen = (0..index).try_fold(false, |seen, previous| -> Result<bool> {
-                Ok(seen || self.model.kernel_binding(previous)? == Some(binding))
-            })?;
-            if seen {
-                continue;
+            if let Some(binding) = self.model.kernel_binding(index)? {
+                if !programs.contains(&binding) {
+                    programs.push(binding);
+                }
             }
-            append(binding)?;
         }
-        // The prompt header names the two modules that define the Image's
-        // undefined imports: `vprintf` and `__assertfail` in the first,
-        // `__cuda_syscall_asmFuncs` in the second. 9 of the 24 modules call
-        // them (196 of the 269 kernels). They bind as callable-only programs,
-        // so the one module loader resolves each import to its definition,
-        // as it does for a native Image's callable modules.
+        // Retain the prompt's full callable modules: the shared loader also
+        // resolves their exported symbols beyond these directory entries.
         let (printf_module, asm_module) = prompt.symbol_modules();
         for (module, name) in [
             (printf_module, "vprintf"),
             (printf_module, "__assertfail"),
             (asm_module, "__cuda_syscall_asmFuncs"),
         ] {
-            append(self.model.import_binding(module, name)?)?;
+            programs.push(self.model.import_binding(module, name)?);
         }
-        Ok(count)
+        if let Some(out) = out {
+            out.get_mut(..programs.len()).ok_or(Error::Capacity)?.copy_from_slice(&programs);
+        }
+        Ok(programs.len())
     }
     /// Both Program producers charge the Image's declared state storage.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {

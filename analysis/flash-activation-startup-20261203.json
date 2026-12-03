@@ -1,0 +1,232 @@
+{
+  "task": "Flash cold-start and activation redundant binding parsing",
+  "analysis_date": "2026-12-03T20:10:05.112085+00:00",
+  "implementation_base": "4039471a6",
+  "historical_receipt": {
+    "job": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1795940616315131046",
+    "source_commit": "f79a18edc1fa1a9fca16752f085005cff4c6b81c",
+    "qemu_to_first_ns": 66846291798,
+    "guest_resume_to_first_ns": 63281435594,
+    "boundary": "Adjacent existing guest timestamp markers; intervals include all work between markers and may overlap named asynchronous disk or copy work. Historical commit, not current performance."
+  },
+  "largest_intervals": [
+    {
+      "start": {
+        "line": 79,
+        "guest_ns": 14407180099,
+        "text": "ROLE_GRAPH_RESIDENCY mapped parts=0000000000000052 objects=0000000000000131 capacity=0000000000000555; graph_code_pending"
+      },
+      "end": {
+        "line": 84,
+        "guest_ns": 28769739116,
+        "text": "ROLE_GRAPH_CACHE_UPLOAD fenced chunks=000000000000001a banks=0000000000000036 vram_chunks=000000000000001a tier1_banks=0000000000000036 mapped=0000000000000036 in_vram=0000000000000036 first_va=00000000e3600000; one_reused_staging_original_channel"
+      },
+      "elapsed_ns": 14362559017
+    },
+    {
+      "start": {
+        "line": 150,
+        "guest_ns": 52741192345,
+        "text": "ROLE_GRAPH_RAM_TIER_MAP chunks=000000000000001e"
+      },
+      "end": {
+        "line": 1003,
+        "guest_ns": 64114382846,
+        "text": "ROLE_PREFIX_PLAN skipped reason=no_layout request=0000000000000001 position=0000000000000000 needed=0000000000000000 limit=000000003fed1118 charged=0000000000000000; decision_only"
+      },
+      "elapsed_ns": 11373190501
+    },
+    {
+      "start": {
+        "line": 85,
+        "guest_ns": 34264545393,
+        "text": "ROLE_GRAPH_CODE graph_bound bindings=0000000000000210; graph_acceptance_pending"
+      },
+      "end": {
+        "line": 92,
+        "guest_ns": 41078940314,
+        "text": "ROLE_NATIVE_CODE modules_fenced count=0000000000000210 entries=000000000000020d functions=0000000000000003 staging_bytes=0000000003a78520; kv_inputs_binding_pending"
+      },
+      "elapsed_ns": 6814394921
+    },
+    {
+      "start": {
+        "line": 70,
+        "guest_ns": 7590674632,
+        "text": "ROLE_GRAPH_BODY disk_steps_complete loads=000000000000043b bytes=0000000145915428 zero_filled=0000000000000000 weight_loads=000000000000043a first_move_ns=000000016e623054 last_move_ns=00000001c46ff5fb move_elapsed_ns=00000000560dc5a7 program_arena_error=0000000000000003 program_banks=0000000000000000 bank_first=0000000000000000 bank_last=0000000000000000; graph_upload_pending"
+      },
+      "end": {
+        "line": 71,
+        "guest_ns": 14268766965,
+        "text": "ROLE_GRAPH_VRAM groups=0000000000000006 of=0000000000000006 bytes=0000000149a00000 reserve=00000001b70c4000 share_room=ffffffffffffffff"
+      },
+      "elapsed_ns": 6678092333
+    },
+    {
+      "start": {
+        "line": 95,
+        "guest_ns": 41122686614,
+        "text": "ROLE_NATIVE_RESOURCES progress instance=0000000000000002 site=prepared tokens=0000000000040000 bytes=00000000f5a00000 device_tier=0000000000000001 reclaiming=0000000000000000 vram_share=0000000000000000 pending_tokens=0000000000000000 ram_free=000000054a2fd4a8 ram_largest=00000002b6400000 own_ram=00000000333c39e0 vram_free=00000000aeb72000 vram_largest=00000000ae97f000 own_vram=00000006776ec000 free_records=00000000000003e4 ram_held=0000000000000000; original_resources_construction_boundary"
+      },
+      "end": {
+        "line": 99,
+        "guest_ns": 46863090726,
+        "text": "ROLE_NATIVE_RESOURCES entries_local_fenced instance=0000000000000002 entries=000000000000020d functions=0000000000000003 local_bytes=000000000c000000 local_window=0000000b00000000 shared_window=0000000c00000000 kv_bytes=00000000f5a00000 kv_slots=0000000000040001; context_binding_pending"
+      },
+      "elapsed_ns": 5740404112
+    },
+    {
+      "start": {
+        "line": 84,
+        "guest_ns": 28769739116,
+        "text": "ROLE_GRAPH_CACHE_UPLOAD fenced chunks=000000000000001a banks=0000000000000036 vram_chunks=000000000000001a tier1_banks=0000000000000036 mapped=0000000000000036 in_vram=0000000000000036 first_va=00000000e3600000; one_reused_staging_original_channel"
+      },
+      "end": {
+        "line": 85,
+        "guest_ns": 34264545393,
+        "text": "ROLE_GRAPH_CODE graph_bound bindings=0000000000000210; graph_acceptance_pending"
+      },
+      "elapsed_ns": 5494806277
+    },
+    {
+      "start": {
+        "line": 104,
+        "guest_ns": 47060970749,
+        "text": "ROLE_RAM_SHARE instance=0000000000000001 share=000000009a6b6e50 floor=000000005a5b7ac8 divisible=000000009a6b6e50; ledger_cache_room"
+      },
+      "end": {
+        "line": 131,
+        "guest_ns": 52534276261,
+        "text": "ROLE_NATIVE_ACCEPTANCE bound instance=0000000000000002 descriptor_bytes=0000000000842c00 push_words=000000000004cc6b; context_and_model_execution_pending"
+      },
+      "elapsed_ns": 5473305512
+    }
+  ],
+  "timeout_batch": {
+    "run_url": "https://github.com/yunwei37/modelos/actions/runs/47133222200",
+    "commit": "d4365bb5c5f87f34ce7c1557ac84bda135c5e67f",
+    "points": [
+      {
+        "point": "cold-start-flash-modelos-sample20",
+        "job": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796310322862797703",
+        "job_exists": false,
+        "submission_log": "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-cold-start-flash-modelos-sample20-1796310322862797703.log",
+        "log_bytes": 0,
+        "resolved_scene": "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/eval/bench/scenes/bench-cold-start-flash-modelos-sample20-1796310322862797703.json",
+        "scene_exists": true,
+        "elapsed_s": 170.185,
+        "exitcode": -15,
+        "job_exists_now": false,
+        "log_bytes_now": 0
+      },
+      {
+        "point": "activation-modelos-flash",
+        "job": "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867",
+        "job_exists": false,
+        "submission_log": "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-activation-modelos-flash-1796310493048795867.log",
+        "log_bytes": 0,
+        "resolved_scene": "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/eval/bench/scenes/bench-activation-modelos-flash-1796310493048795867.json",
+        "scene_exists": true,
+        "elapsed_s": 80.247,
+        "exitcode": -15,
+        "job_exists_now": false,
+        "log_bytes_now": 0
+      }
+    ],
+    "boundary": "No retained job directory or submission-log contents; there are no guest-stage timestamps for these two timed-out points."
+  },
+  "binding_work": [
+    {
+      "path": "/local-nvme/model-disks/flash-live8/flash-parts.raw",
+      "parts_bytes": 306222592,
+      "prompt_bytes": 155762560,
+      "kernels": 529,
+      "unique_kernels": 527,
+      "old_kernel_binding_calls_per_enumeration": 139236,
+      "new_kernel_binding_calls_per_enumeration": 529,
+      "enumerations_per_body": 2
+    },
+    {
+      "path": "/workspaces/modelos/cache/flash-live8-captured/flash-parts.raw",
+      "parts_bytes": 723760640,
+      "prompt_bytes": 88653696,
+      "kernels": 529,
+      "unique_kernels": 527,
+      "old_kernel_binding_calls_per_enumeration": 139236,
+      "new_kernel_binding_calls_per_enumeration": 529,
+      "enumerations_per_body": 2
+    }
+  ],
+  "change": "Resolve each prompt kernel binding once per enumeration, deduplicate complete Program records in first-occurrence order, and append the original callable imports. Discard the temporary list after filling Body's charged Program table. Kernel/function symbol walks and each relocation section parse one borrowed ELF symbol/string table and reuse it for all rows, retaining the existing table, row, UTF-8 name and symbol/address checks.",
+  "performance_measurement": false,
+  "pending": "Use the next scheduled RQ2 g485 batch with unchanged benchmark and freeze configuration. New device cold-start and activation values are not available for this change.",
+  "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-1938-flash-activation-perf/evidence",
+  "import_work": {
+    "path": "/local-nvme/model-disks/flash-live8/flash-parts.raw",
+    "modules": 42,
+    "external_relocations": 112,
+    "unique_external_symbols": 2,
+    "external_symbols": {
+      "vprintf": 9,
+      "__cuda_syscall_asmFuncs": 103
+    }
+  },
+  "work_boundary": "Binding parser calls, ELF table construction counts and nested section visits are static counts over the named current Image. They are not elapsed device timings, and are not attributed to the historical guest intervals.",
+  "symbol_table_work": {
+    "path": "/local-nvme/model-disks/flash-live8/flash-parts.raw",
+    "unique_kernel_bindings": 527,
+    "old_symbol_table_parses_in_kernel_lookup": 916099,
+    "new_symbol_table_parses_in_kernel_lookup": 527,
+    "old_section_visits_inside_table_parse": 3266768339,
+    "new_section_visits_inside_table_parse": 873953,
+    "boundary": "Static counts for the symbol lookup loop in Cubin::kernel only; each object::read::elf::SymbolTable::parse enumerates all ELF section headers to locate SHNDX. No elapsed time or device acceleration claim."
+  },
+  "source_images": [
+    {
+      "manifest": "/local-nvme/model-disks/flash-live8/flash-parts.json",
+      "image": "/local-nvme/model-disks/flash-live8/flash-parts.raw",
+      "bytes": 306223104,
+      "mtime_utc": "2026-12-03T16:40:39.814664+00:00",
+      "recorded_commits": []
+    },
+    {
+      "manifest": "/workspaces/modelos/cache/flash-live8-captured/rebuild.json",
+      "image": "/workspaces/modelos/cache/flash-live8-captured/flash-parts.raw",
+      "bytes": 788772864,
+      "mtime_utc": "2026-12-03T19:21:18.214696+00:00",
+      "recorded_commits": [
+        {
+          "field": "program.producer_commit",
+          "value": "da192b7d3c15ce849bc2983c9b9ccc15927bb83e"
+        },
+        {
+          "field": "graph.producer_commit",
+          "value": "da192b7d3c15ce849bc2983c9b9ccc15927bb83e"
+        },
+        {
+          "field": "data.controls.producer_commit",
+          "value": "da192b7d3c15ce849bc2983c9b9ccc15927bb83e"
+        },
+        {
+          "field": "data.tokenizer.producer_commit",
+          "value": "68f38ff317dbb2761bd187188cece4579ce2b75e"
+        },
+        {
+          "field": "data.producer_commit",
+          "value": "da192b7d3c15ce849bc2983c9b9ccc15927bb83e"
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "base": "4039471a6",
+    "os_models_plain_and_kernel_no_run": true,
+    "real_none_role_release_build": true,
+    "focused_cases_per_configuration": 21,
+    "new_failures": 0,
+    "production_rust_delta": -23,
+    "test_line_delta": 0,
+    "physical_device_measurements_for_change": false,
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1938-flash-activation-perf/evidence/test-comparison.json"
+  }
+}

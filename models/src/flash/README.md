@@ -12,6 +12,9 @@ then match the activation Registry exactly. `models/flash/programs.py` fixes
 vocabulary ordinals before variable MMQ rows. Recording launches that Entry directly.
 H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
+Activation enumerates each prompt binding once, deduplicating complete Program
+sources in first-occurrence order before appending callable imports. The
+temporary list is discarded after filling Body's charged Program table.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the

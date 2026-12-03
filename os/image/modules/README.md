@@ -8,6 +8,9 @@ publishing Uploaded. Scratch is retired immediately; code has no retained RAM
 DMA source, command mapping or module-upload Op.
 External symbols resolve against the actual exports of retained callable
 modules, including `vprintf` in the NVIDIA module named by `__assertfail`.
+Kernel and function lookup borrow one parsed ELF symbol/string table per walk.
+Each relocation section reuses its table for all records. The same table bounds
+and symbol-name checks remain in the loader.
 
 `Entry`, `Function` and `Registry` in the parent module borrow that same source
 identity, uploaded code and charged templates. Qwen consumes this shared

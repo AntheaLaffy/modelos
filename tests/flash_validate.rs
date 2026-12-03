@@ -155,18 +155,19 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
             let count = model.kernel_bindings(None).unwrap();
             let mut list = vec![
                 Program {
-                    role: b"",
-                    entry: b"",
-                    offset: 0,
-                    bytes: 0,
-                    max_sequences: 0,
-                    dynamic_shared: 0,
-                    function_only: false,
-                    origin: None
+                    role: b"", entry: b"", offset: 0, bytes: 0,
+                    max_sequences: 0, dynamic_shared: 0, function_only: false, origin: None
                 };
                 count
             ];
-            model.kernel_bindings(Some(&mut list)).unwrap();
+            assert_eq!(model.kernel_bindings(Some(&mut list)), Ok(count));
+            assert_eq!(model.kernel_bindings(Some(&mut list[..count - 1])), Err(modelos_core::Error::Capacity));
+            let original = flash::Model::from_directory(directory).unwrap();
+            for index in 0..original.prompt().kernels() {
+                if let Some(binding) = original.kernel_binding(index).unwrap() {
+                    assert_eq!(list.iter().filter(|&&p| p == binding).count(), 1);
+                }
+            }
             let programs = Programs {
                 list: &list,
                 key: model.facts().key,
@@ -185,8 +186,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
             let execution = model.execution_layout(code.largest_constant, 170).expect(
                 "published Flash declarations cover the native window, MTP and Commit layouts",
             );
-            assert!(execution.frame.size() > 0 && execution.workspace_bytes > 0);
-            assert!(model.state_layout().is_ok());
+            assert!(execution.frame.size() > 0 && execution.workspace_bytes > 0 && model.state_layout().is_ok());
             eprintln!(
                 "published Flash: entries={} functions={} frame={} workspace={}",
                 code.entries,
