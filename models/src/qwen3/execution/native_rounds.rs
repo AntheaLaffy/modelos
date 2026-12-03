@@ -8,6 +8,15 @@ use qwen3::native::{
     workspace::{self, WorkspaceLayout},
 };
 
+/// Per-round data borrowed through this Instance's accepted Step drainage.
+/// This is a payload port, not an input allocator or another execution loop.
+pub struct NativeInputs<'a> {
+    pub range: MappedRange<'a>,
+    /// The KV's one range over every extent (`Model::initialize_metadata`).
+    pub kv: MappedRange<'a>,
+    pub zeros: MappedRange<'a>,
+}
+
 /// Charged workspace, layers and final rows retained by activation.
 /// Mutation is private to Native while no accepted reader exists.
 #[derive(Clone, Copy)]
@@ -44,22 +53,5 @@ impl<'a> NativeRounds<'a> {
             layers,
             inputs,
         })
-    }
-    pub(super) fn checkpoint<'r>(
-        &'r self,
-        reservation: &'r modelos_core::memory::KvReservation,
-        copy: modelos_core::model::runtime::StateCopy,
-        prompt: &[u32],
-    ) -> Result<qwen::checkpoint::Checkpoint<'r, 'r>> {
-        let facts = self.model.binding.directory().metadata();
-        qwen::checkpoint::Checkpoint::dense(
-            self.inputs.kv,
-            self.layers,
-            facts.kv_heads,
-            facts.head_dim,
-            reservation,
-            copy,
-            prompt,
-        )
     }
 }

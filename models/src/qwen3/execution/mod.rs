@@ -23,10 +23,8 @@ mod runtime;
 pub mod activation;
 mod inputs;
 pub use inputs::{Inputs, InputsLayout};
-mod native_inputs;
-pub use native_inputs::NativeInputs;
 mod native_rounds;
-pub use native_rounds::NativeRounds;
+pub use native_rounds::{NativeInputs, NativeRounds};
 // Read the fenced device result into caller scratch before publishing state.
 fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32], vocab: u32) -> Result<()> {
     for (index, cell) in cells.iter().enumerate() {
@@ -59,11 +57,8 @@ pub struct Binding<'a> {
     #[cfg(target_os = "linux")]
     vendor: Option<crate::linux::Vendor<'a>>,
     device: Option<GpuDevice<'a, 'a>>,
-    compiler: Compiler<'a>,
     retained: Option<RetainedRound<'a>>,
     in_place_failed: bool,
-}
-struct Compiler<'a> {
     model: Source<'a>,
     registry: Registry<'a>,
     windows: Option<DriverWindows>,
@@ -88,10 +83,8 @@ impl<'a> Binding<'a> {
     ) -> Self {
         Self {
             queue_id: 0, device: None, vendor: Some(vendor), retained: None, in_place_failed: false,
-            compiler: Compiler {
-                model, inputs, stable_preparation: preparation, mappings: &[],
-                registry, windows: None, local: None,
-            },
+            model, inputs, stable_preparation: preparation, mappings: &[],
+            registry, windows: None, local: None,
         }
     }
     /// # Safety
@@ -128,15 +121,13 @@ impl<'a> Binding<'a> {
             device: Some(device),
             retained: None,
             in_place_failed: false,
-            compiler: Compiler {
-                model,
-                registry,
-                windows: Some(windows),
-                local: Some(local),
-                mappings,
-                stable_preparation: preparation,
-                inputs,
-            },
+            model,
+            registry,
+            windows: Some(windows),
+            local: Some(local),
+            mappings,
+            stable_preparation: preparation,
+            inputs,
         }
     }
 }
@@ -166,8 +157,8 @@ impl<'a> Binding<'a> {
         let bound = if self.device.is_some() {
             let slot = slot.take().unwrap();
             let (program, copies, _) = slot.program.unwrap();
-            let (storage, _) = unsafe { self.compiler.stable_preparation.slot_recording_storage(
-                &slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()) };
+            let (storage, _) = unsafe { self.stable_preparation.slot_recording_storage(
+                &slot, self.windows.unwrap(), self.local.unwrap()) };
             if let RetainedRound::Mtp(flight) = &mut retained { flight.timing = storage.timing; }
             Some(unsafe { modelos_core::model::program::bind(program, slot, storage, (copies, arguments), &[]) }.map_err(stage(7))?)
         } else { None };
@@ -175,19 +166,19 @@ impl<'a> Binding<'a> {
             RetainedRound::Target { sampled } => (*sampled, batch),
             RetainedRound::Mtp(flight) => (flight.round.sampled, &flight.round.work[..batch.len()]),
         };
-        let assignments = self.compiler.inputs.assigned;
+        let assignments = self.inputs.assigned;
         for (work, assignment) in work.iter().zip(assignments) {
             assignment.reservation().begin_write(step.id(), work.position);
         }
         let posted = (|| {
             if let Some(bound) = bound.as_ref() {
-                self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.compiler.mappings) }).map_err(stage(9))?;
+                self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.mappings) }).map_err(stage(9))?;
             }
             step.append(modelos_core::step::Node { device: 0, op: modelos_core::step::Op::Gpu, after: 0 }).map_err(stage(10))
         })();
         if let Err(error) = posted {
             self.clear_prepared()?;
-            for assignment in self.compiler.inputs.assigned {
+            for assignment in self.inputs.assigned {
                 unsafe { assignment.reservation().release_writer_after_fence() };
             }
             return Err(error);
@@ -203,37 +194,34 @@ impl<'a> Binding<'a> {
         { unreachable!() }
         })();
         if result.is_err() {
-            self.compiler.inputs.retain_indices(&[], 0);
-            self.compiler.inputs.assigned = &[];
+            self.inputs.retain_indices(&[], 0);
+            self.inputs.assigned = &[];
         }
         result
     }
 
-    /// The idle owner's reservation and token sequence a checkpoint covers.
-    fn checkpoint_inputs(
-        &self,
-        w: Work,
-        copy: modelos_core::model::runtime::StateCopy,
-    ) -> Result<(&modelos_core::memory::state::kv::KvReservation, &[u32])> {
-        let inputs = &self.compiler.inputs;
+    /// Project the idle owner's exact reservation and input history once.
+    fn checkpoint_view(&self, w: Work, copy: modelos_core::model::runtime::StateCopy)
+        -> Result<Option<crate::qwen::checkpoint::Checkpoint<'_, 'a>>>
+    {
         let prompt = match copy {
-            modelos_core::model::runtime::StateCopy::Restore(_) => inputs.prompt(w),
-            _ => inputs.consumed(w)?,
+            modelos_core::model::runtime::StateCopy::Restore(_) => self.inputs.prompt(w),
+            _ => self.inputs.consumed(w)?,
         };
-        Ok((inputs.reservation(w), prompt))
+        let reservation = self.inputs.reservation(w);
+        match &self.model {
+            Source::Hybrid(rounds) => rounds.checkpoint(reservation, copy, prompt),
+            Source::Qwen(rounds) => {
+                let facts = rounds.model.binding.directory().metadata();
+                crate::qwen::checkpoint::Checkpoint::dense(rounds.inputs.kv, rounds.layers,
+                    facts.kv_heads, facts.head_dim, reservation, copy, prompt).map(Some)
+            }
+        }
     }
     fn clear_prepared(&mut self) -> Result<()> {
         if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
         #[cfg(target_os = "linux")]
         if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
         Ok(())
-    }
-    pub(crate) fn is_idle(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        if self.vendor.is_some() { return self.retained.is_none() && !self.in_place_failed; }
-        self.retained.is_none()
-            && !self.in_place_failed
-            && self.device.as_ref().is_some_and(|device|
-                !device.channel().in_flight())
     }
 }

@@ -16,8 +16,6 @@ use modelos_core::image::modules::Registry;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkspaceLayout {
     pub bytes: u64,
-    pub rows: u32,
-    pub outputs: u32,
     offsets: [u64; 15],
 }
 fn take(at: &mut u64, count: u64, width: u64) -> u64 {
@@ -52,7 +50,7 @@ impl WorkspaceLayout {
             (partial_rows.max(down_partials).max(partial_outputs), 4),
             (b, h * 2), (b, vocab * 2), (b, vocab * 4), (b, 8),
         ]) { *offset = take(&mut at, count, width); }
-        Ok(Self { bytes: at.next_multiple_of(256), rows: f.rows, outputs: f.batch, offsets })
+        Ok(Self { bytes: at.next_multiple_of(256), offsets })
     }
 
     /// Bind the invariant forward arguments to the activation's actual Mapping.
@@ -65,9 +63,7 @@ impl WorkspaceLayout {
         norm_abi: u32,
     ) -> Result<ForwardConfig> {
         let f = model.binding.directory().metadata();
-        let [splits, uneven, residual, hidden, qkv, attention, gate_up, activation,
-            mid, lse, partial, selected, logits, logits_f32, counters] = self.offsets.map(|offset| base + offset);
-        Ok(ForwardConfig {
+        let mut config = ForwardConfig {
             down_splits: DOWN_SPLITS,
             device_cores: compute_units,
             metadata_shared: model
@@ -77,25 +73,10 @@ impl WorkspaceLayout {
             epsilon_bits: f.epsilon_bits,
             attention_maximum: f.attention_maximum,
             kv_slots: u64::from(kv_slots),
-            splits,
-            uneven,
-            residual,
-            hidden,
-            qkv,
-            attention,
-            gate_up,
-            activation,
-            mid,
-            lse,
-            partial,
-            selected,
-            logits,
             embedding: model.binding.tensor_named(b"model.embed_tokens.weight").map_err(|_| Error::Missing)?.address,
             rope: model.binding.tensor_named(b"rotary.cos_sin").map_err(|_| Error::Missing)?.address,
             final_norm: model.binding.tensor_named(b"model.norm.weight").map_err(|_| Error::Missing)?.address,
             head: model.binding.tensor_named(b"lm_head.weight").map_err(|_| Error::Missing)?.address,
-            logits_f32,
-            counters,
             layer_count: f.layers,
             hidden_size: f.hidden,
             intermediate_size: f.intermediate,
@@ -105,20 +86,22 @@ impl WorkspaceLayout {
             vocab_size: f.vocab,
             norm_abi,
             ..ForwardConfig::default()
-        })
+        };
+        for (address, offset) in [
+            &mut config.splits, &mut config.uneven, &mut config.residual, &mut config.hidden,
+            &mut config.qkv, &mut config.attention, &mut config.gate_up, &mut config.activation,
+            &mut config.mid, &mut config.lse, &mut config.partial, &mut config.selected,
+            &mut config.logits, &mut config.logits_f32, &mut config.counters,
+        ].into_iter().zip(self.offsets) { *address = base + offset; }
+        Ok(config)
     }
 }
 /// Select the argument ABI from the admitted original norm resource records,
 /// never a model name or compiled-in model ordinal.
 pub fn norm_abi(registry: Registry<'_>) -> Result<u32> {
     let bytes = |role: &[u8]| -> Result<u32> {
-        let mut found = registry.entries.iter().filter(|e| e.source().role == role);
-        let n = found
-            .next()
-            .ok_or(Error::Missing)?
-            .resources()
-            .parameter_bytes;
-        Ok(n)
+        Ok(registry.entries.iter().find(|entry| entry.source().role == role)
+            .ok_or(Error::Missing)?.resources().parameter_bytes)
     };
     match (bytes(b"rms_norm")?, bytes(b"add_rms_norm")?) {
         (48, 32) => Ok(super::model::NORM_ABI_UPSTREAM),

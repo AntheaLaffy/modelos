@@ -7,10 +7,7 @@ use super::InputsLayout;
 use crate::qwen3::{
     native::{model::Layer, workspace::WorkspaceLayout},
 };
-use core::{
-    alloc::Layout,
-    mem::{align_of, size_of},
-};
+use core::alloc::Layout;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{model as port, Error, Result};
 
@@ -50,18 +47,7 @@ impl Model<'_> {
 pub struct ExecutionLayout {
     pub frame: Layout,
     pub workspace_bytes: u64,
-    layers: usize,
     runtime: usize,
-    layer_count: usize,
-}
-pub(super) fn append(at: &mut usize, count: usize, bytes: usize, alignment: usize) -> Result<usize> {
-    let start = (*at + alignment - 1) & !(alignment - 1);
-    *at = count
-        .checked_mul(bytes)
-        .and_then(|n| start.checked_add(n))
-        .filter(|n| *n <= isize::MAX as usize)
-        .ok_or(Error::Capacity)?;
-    Ok(start)
 }
 impl ExecutionLayout {
     /// Read only the actual Image facts and Code's largest constant bank.
@@ -70,31 +56,10 @@ impl ExecutionLayout {
         let workspace_bytes = WorkspaceLayout::for_model(model)
             .map_err(|_| Error::Invalid)?
             .bytes;
-        let mut at = 0;
-        let layers = append(
-            &mut at,
-            f.layers as usize,
-            size_of::<Layer>(),
-            align_of::<Layer>(),
-        )?;
-        let runtime = append(
-            &mut at,
-            1,
-            size_of::<Option<super::Binding>>(),
-            align_of::<Option<super::Binding>>(),
-        )?;
-        let frame = Layout::from_size_align(
-            at,
-            align_of::<Layer>().max(align_of::<Option<super::Binding>>()),
-        )
-        .map_err(|_| Error::Capacity)?;
-        Ok(Self {
-            frame,
-            workspace_bytes,
-            layers,
-            runtime,
-            layer_count: f.layers as usize,
-        })
+        let (frame, runtime) = Layout::array::<Layer>(f.layers as usize)
+            .and_then(|layers| layers.extend(Layout::new::<Option<super::Binding>>()))
+            .map_err(|_| Error::Capacity)?;
+        Ok(Self { frame, workspace_bytes, runtime })
     }
     /// Initialize live model arguments in the owner's one immovable frame.
     /// Every K/V pair is bounded by its actual retained Mapping.
@@ -111,8 +76,9 @@ impl ExecutionLayout {
         stride: u64,
     ) -> Result<Arguments<'a>> {
         let cpu = frame.as_mut_ptr();
-        let layers = cpu.add(self.layers).cast::<Layer>();
-        for i in 0..self.layer_count {
+        let layers = cpu.cast::<Layer>();
+        let count = model.binding.directory().metadata().layers as usize;
+        for i in 0..count {
             let l = model.layer(i as u32).map_err(|_| Error::Invalid)?;
             let k = kv.address() + i as u64 * 2 * stride;
             layers.add(i).write(Layer {
@@ -134,7 +100,7 @@ impl ExecutionLayout {
         runtime.write(None);
         Ok(Arguments {
             runtime,
-            layers: core::slice::from_raw_parts(layers, self.layer_count),
+            layers: core::slice::from_raw_parts(layers, count),
         })
     }
 }

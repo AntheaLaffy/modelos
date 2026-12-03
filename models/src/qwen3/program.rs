@@ -11,9 +11,6 @@ pub enum Source<'a> {
     Hybrid(Rounds<'a>),
 }
 impl Source<'_> {
-    pub(crate) fn hybrid(&self) -> bool {
-        matches!(self, Self::Hybrid(_))
-    }
     pub(crate) fn architecture(&self) -> modelos_core::model::graph::Graph<'_> {
         match self { Self::Qwen(rounds) => rounds.model.architecture(), Self::Hybrid(rounds) => rounds.model.architecture() }
     }

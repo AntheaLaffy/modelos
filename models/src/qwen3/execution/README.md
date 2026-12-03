@@ -7,7 +7,7 @@ initialized at construction. OS admission borrows that frame directly as
 `&mut dyn Runtime`. Detach returns the drained Channel and restores it on refusal.
 
 `Source` carries either dense `NativeRounds` or hybrid `Rounds`, including
-its model reference; the compiler holds one backend choice. Dense activation
+its model reference; `Binding` owns that choice and the compiler resources directly. Dense activation
 binds the fixed ForwardConfig, weight addresses and metadata Program once. Each
 round fills its row counts, output and causal metadata from the same ownership. Dense launches take shared storage
 from the Image recipe; publication resolves model-shaped compiler resources
@@ -17,6 +17,11 @@ and resource identities permit reuse. It retains no old Work or Version.
 Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
+
+Dense and hybrid demands share one pass-budget loop, retaining each original
+shape, query cost and per-Request limit. Their retirement paths share failure
+handling and resource cleanup; MTP still collects all device results before Commit.
+Checkpoint layout and encoding select the same borrowed state projection.
 
 Linux hybrid execution uses this same preparation, MTP recipe, fenced flight,
 acceptance and Commit. `Sequence` records original entries into the CUDA stream

@@ -98,8 +98,6 @@ pub struct Forward<'a> {
     pub config: ForwardConfig,
     pub layers: &'a [Layer],
 }
-/// Where the argmax frame carries the token address the readback reads.
-pub const ARGMAX_OUTPUT_OFFSET: usize = 1008;
 /// Partition capacity the decode and metadata kernels were compiled with
 /// (MAX_KV_SPLITS); an Image's split policy may ask for at most this many.
 pub const MAX_KV_SPLITS: u32 = 8;

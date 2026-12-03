@@ -804,7 +804,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         kv: MappedRange<'a>,
     ) -> Result<()> {
         match &mut *self.model.get() {
-            Live::Dense { metadata, .. } => *metadata = Some(qwen::NativeInputs::new(destination, kv, source.unwrap().0)),
+            Live::Dense { metadata, .. } => *metadata = Some(qwen::NativeInputs { range: destination, kv, zeros: source.unwrap().0 }),
             Live::Hybrid { views, metadata, .. } => {
                 *metadata = None;
                 *views = Some((destination, kv, source.unwrap().0));

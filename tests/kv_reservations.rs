@@ -480,7 +480,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         assert!(core::ptr::eq(last.mapping(), &maps[2]) && last.more().is_empty());
         // The native metadata port initializes over the same KV range.
         let destination = MappedRange::new(&input, 0, layout.bytes);
-        NativeInputs::new(destination, kv, destination);
+        NativeInputs { range: destination, kv, zeros: destination };
         let prompt = [9, 10, 11, 12, 0, 0];
         let metadata = Metadata {
             work: &w,

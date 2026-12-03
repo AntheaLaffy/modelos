@@ -648,11 +648,11 @@ fn actual_image_projection(
     let zero_map = owner.map_in(memory::Tier::Ram, 0xe100000000, 4096);
     let zero_cpu = [const { UnsafeCell::new(0) }; 4096];
     let kv = MappedRange::new(&kv_map, 0, kv_map.bytes());
-    let metadata = modelos_models::qwen3::execution::NativeInputs::new(
-        MappedRange::new(&metadata_map, 0, input_bytes),
+    let metadata = modelos_models::qwen3::execution::NativeInputs {
+        range: MappedRange::new(&metadata_map, 0, input_bytes),
         kv,
-        MappedRange::new(&zero_map, 0, 4096),
-    );
+        zeros: MappedRange::new(&zero_map, 0, 4096),
+    };
     retained.push(&metadata_map);
     retained.push(&zero_map);
     if bridge {

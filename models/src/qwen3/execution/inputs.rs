@@ -5,7 +5,8 @@ use super::qwen3;
 use crate::qwen3_5::speculation::Speculation;
 use core::{
     cell::{Cell, UnsafeCell},
-    mem::{align_of, size_of, MaybeUninit},
+    alloc::Layout,
+    mem::MaybeUninit,
     ptr, slice,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -31,7 +32,7 @@ impl InputSlot {
         prompt: 0,
         reservation: None,
         speculation: Cell::new(Speculation::EMPTY),
-            outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
+        outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
     };
 }
 /// Exact caller-charged arena, derived from admitted context/Request capacity.
@@ -54,25 +55,23 @@ impl InputsLayout {
         let total = count * sequence as usize;
         let mut bytes = 0;
         fn place<T>(bytes: &mut usize, n: usize) -> Result<usize> {
-            super::activation::append(bytes, n, size_of::<T>(), align_of::<T>())
+            let (layout, offset) = Layout::from_size_align(*bytes, 1)
+                .and_then(|prefix| prefix.extend(Layout::array::<T>(n)?))
+                .map_err(|_| Error::Capacity)?;
+            *bytes = layout.size();
+            Ok(offset)
         }
-        let words = place::<u32>(&mut bytes, total)?;
-        let ids = place::<u32>(&mut bytes, total)?;
-        let wide = place::<u64>(&mut bytes, total)?;
-        let slots = place::<InputSlot>(&mut bytes, count)?;
-        let assignments = place::<MaybeUninit<KvAssignment<'_>>>(&mut bytes, count)?;
-        let commits = place::<Commit>(&mut bytes, count)?;
-        Ok(Self {
-            bytes,
-            words,
-            ids,
-            wide,
-            slots,
-            assignments,
-            commits,
-            count,
-            sequence: sequence as usize,
-        })
+        let mut layout = Self {
+            words: place::<u32>(&mut bytes, total)?,
+            ids: place::<u32>(&mut bytes, total)?,
+            wide: place::<u64>(&mut bytes, total)?,
+            slots: place::<InputSlot>(&mut bytes, count)?,
+            assignments: place::<MaybeUninit<KvAssignment<'_>>>(&mut bytes, count)?,
+            commits: place::<Commit>(&mut bytes, count)?,
+            bytes: 0, count, sequence: sequence as usize,
+        };
+        layout.bytes = bytes;
+        Ok(layout)
     }
 }
 /// Stable private arena and the one actual Memory reservation source.
@@ -110,10 +109,7 @@ impl<'a> Inputs<'a> {
 
         let cpu = backing.as_mut_ptr().cast::<u8>();
         for i in 0..count {
-            cpu.add(layout.slots)
-                .cast::<InputSlot>()
-                .add(i)
-                .write(InputSlot::EMPTY);
+            cpu.add(layout.slots).cast::<InputSlot>().add(i).write(InputSlot::EMPTY);
         }
         Ok(Self {
             range,
@@ -140,10 +136,7 @@ impl<'a> Inputs<'a> {
     }
     pub(super) fn words(&self) -> &[u32] {
         unsafe {
-            slice::from_raw_parts(
-                self.cpu.add(self.layout.words).cast(),
-                self.layout.count * self.layout.sequence,
-            )
+            slice::from_raw_parts(self.word_ptr(0), self.layout.count * self.layout.sequence)
         }
     }
     /// The current target's staged input rows, independently of this movable
@@ -168,10 +161,7 @@ impl<'a> Inputs<'a> {
         unsafe { reservation.initialize_after_fence() };
         let ids = unsafe {
             slice::from_raw_parts_mut(
-                self.cpu
-                    .add(self.layout.ids)
-                    .cast::<u32>()
-                    .add(i * self.layout.sequence),
+                self.cpu.add(self.layout.ids).cast::<u32>().add(self.bank(w)),
                 reservation.capacity() as usize,
             )
         };
@@ -187,8 +177,7 @@ impl<'a> Inputs<'a> {
         *self.slot_mut(i) = InputSlot {
             prompt: w.count,
             reservation: Some(reservation),
-            speculation: Cell::new(Speculation::EMPTY),
-            outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
+            ..InputSlot::EMPTY
         };
         Ok(())
     }
@@ -227,9 +216,7 @@ impl<'a> Inputs<'a> {
         &self.words()[i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize]
     }
     pub(super) fn consumed(&self, w: Work) -> Result<&[u32]> {
-        let r = self.reservation(w);
-        let n = usize::try_from(r.version().position).map_err(|_| Error::Capacity)?;
-
+        let n = self.reservation(w).version().position as usize;
         let start = self.bank(w);
         Ok(&self.words()[start..start + n])
     }
@@ -258,11 +245,7 @@ impl<'a> Inputs<'a> {
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
         self.index_table.set(None);
-        let r = self
-            .slot_mut(w.handle.slot as usize)
-            .reservation
-            .take()
-            .unwrap();
+        let r = self.slot_mut(w.handle.slot as usize).reservation.take().unwrap();
         match unsafe { &mut *self.pool }.release(unsafe { &mut *self.memory }, r) {
             Ok(()) => {
                 *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
@@ -298,26 +281,19 @@ impl<'a> Inputs<'a> {
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
         for (i, (w, a)) in work.iter().zip(self.assigned).enumerate() {
             let prompt = self.prompt(*w);
-            if w.position as usize >= prompt.len() {
-                if w.count == 1 {
-                    self.word_ptr::<u32>(self.bank(*w) + w.position as usize)
-                        .write(w.token);
-                }
+            if w.position as usize >= prompt.len() && w.count == 1 {
+                self.word_ptr::<u32>(self.bank(*w) + w.position as usize).write(w.token);
             }
             let tokens = slice::from_raw_parts(
                 self.word_ptr::<i32>(self.bank(*w) + w.position as usize),
                 w.count as usize,
             );
             let keep = keeps.get(i).copied().unwrap_or(w.count);
-            let record = a
-                .reservation()
-                .commit_item(done, tokens, keep);
-            records.add(i).write(record);
+            records.add(i).write(a.reservation().commit_item(done, tokens, keep));
         }
         commit_batch(records, self.assigned.len() as u32);
         for a in self.assigned {
-            a.reservation()
-                .release_writer_after_fence();
+            a.reservation().release_writer_after_fence();
         }
     }
 }

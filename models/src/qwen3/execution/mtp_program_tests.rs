@@ -160,9 +160,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let ready = [ReadyRequest { key, ..ready[0] }];
         let demands = [0, 1, 2].map(|pass| PassDemand { request: key, pass,
             target_rows: if pass == 2 { 1 } else { target_rows }, target_query_work: u64::from(target_rows) });
-        let mut speculation = native.compiler.inputs.speculation(work);
+        let mut speculation = native.inputs.speculation(work);
         speculation.previous = previous as u32;
-        native.compiler.inputs.set_speculation(work, speculation);
+        native.inputs.set_speculation(work, speculation);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let mut slot = preparation.slots().reserve().unwrap();
         let areas = slot.storage();
@@ -179,12 +179,12 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         std::println!("target_rows={target_rows} metadata_before={} metadata_after={} copies={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>(), uploads.len());
         let index_source = input_map.virtual_address() + (input_layout.ids + request_slot * model.schema().facts().sequence as usize * 4) as u64;
         let pages = copies.iter().find(|c| c.source == index_source).unwrap();
-        assert_eq!(pages.bytes, native.compiler.inputs.reservation(work).capacity() * 4);
+        assert_eq!(pages.bytes, native.inputs.reservation(work).capacity() * 4);
         let at = (index_source - input_map.virtual_address()) as usize;
         let staged = unsafe { core::slice::from_raw_parts(input_base.add(at).cast::<u32>(), pages.bytes as usize / 4) };
         assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
         let next = [Work { position: work.position + 1, ..work }];
-        let delta = native.compiler.inputs.index_copies(&next, pages.destination, 4, core::iter::once(work.position + 2)).next().unwrap();
+        let delta = native.inputs.index_copies(&next, pages.destination, 4, core::iter::once(work.position + 2)).next().unwrap();
         assert_eq!((delta.source, delta.destination, delta.bytes), (index_source + u64::from(next[0].position) * 4, pages.destination + u64::from(next[0].position) * 4, 4));
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
@@ -235,14 +235,14 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             assert!(push.windows(4).any(|w| w == [(source>>32) as u32, source as u32, (destination>>32) as u32, destination as u32]));
         }
         if let Some(mut successor) = preparation.slots().reserve() {
-            let before = (native.compiler.inputs.assigned.as_ptr(), native.compiler.inputs.reservation(work).writer(), bytes.to_vec());
+            let before = (native.inputs.assigned.as_ptr(), native.inputs.reservation(work).writer(), bytes.to_vec());
             assert_eq!(native.drafts(Work { position: work.position + 1, ..work }).mtp_len, 2);
             native.prepare_hybrid_program(rounds, Phase::Decode, &[Work { position: work.position + 1, ..work }], intent, &mut successor).unwrap();
-            assert_eq!((native.compiler.inputs.assigned.as_ptr(), native.compiler.inputs.reservation(work).writer(), bytes), (before.0, before.1, before.2.as_slice()));
+            assert_eq!((native.inputs.assigned.as_ptr(), native.inputs.reservation(work).writer(), bytes), (before.0, before.1, before.2.as_slice()));
         }
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
-        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
+        assert_eq!(native.retire(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
             assert_eq!(*program,(installed.commands.descriptors.as_ptr_range(), installed.commands.push_words.as_ptr_range()),"MTP shape {target_rows} was re-recorded");
@@ -253,13 +253,13 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         drop(bound);
         drop(held);
     }
-    native.compiler.inputs.release(work).unwrap();
-    native.compiler.inputs.release(sibling).unwrap();
+    native.inputs.release(work).unwrap();
+    native.inputs.release(sibling).unwrap();
     let prefill = Work { request: 2, position: 0, count: 8, token: 1, ..work };
     let fresh = [prefill,
         Work { handle: modelos_core::Handle { slot: 1 }, request: 3, ..prefill },
         Work { handle: modelos_core::Handle { slot: 5 }, request: 4, ..prefill }];
-    for w in fresh { native.compiler.inputs.reserve(w, &[1, 2, 3, 4, 5, 6, 7, 8], 12).unwrap(); }
+    for w in fresh { native.inputs.reserve(w, &[1, 2, 3, 4, 5, 6, 7, 8], 12).unwrap(); }
     let batches = [[fresh[0], fresh[1]], [fresh[2], fresh[0]]]
         .map(|batch| core::array::from_fn::<_, 2, _>(|i| Work { count: 4, position: u32::from(batch[i].handle.slot % 2 == 0), ..batch[i] }));
     let ready = |batch: &[Work; 2]| batch.map(|w| ReadyRequest {
@@ -304,7 +304,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(cleared, slots.len() as u64 * u64::from(geometry.layer_counts()[0]) * geometry.cell_bytes()[1]);
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
-        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
+        assert_eq!(native.retire(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
         assert_eq!(*program_id.get_or_insert(unsafe { &*preparation.template.cache.get() }.len()), unsafe { &*preparation.template.cache.get() }.len(),
             "adjacent and separated fresh Request slots share the original shape");
@@ -324,12 +324,12 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     assert_eq!(flight.round.passes, 0);
     step.cancel();
     unsafe { step.poll(&mut []) }.unwrap();
-    assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
+    assert_eq!(native.retire(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
     let bound = step.retire().ok().unwrap();
     drop(bound);
 
-    for w in fresh { native.compiler.inputs.release(w).unwrap(); }
-    native.compiler.inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
+    for w in fresh { native.inputs.release(w).unwrap(); }
+    native.inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
     let mut runtime = native;
     assert_eq!(runtime.program_capacity(), (9, 3));
     let chunk = rounds.metadata.layout.gdn_chunk;
@@ -348,7 +348,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut planner = Planner::new(16, 16 * runtime.program_capacity().1).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
         let state = Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: suggestion, ..Speculation::EMPTY };
-        runtime.compiler.inputs.set_speculation(work, state);
+        runtime.inputs.set_speculation(work, state);
         let draft = runtime.drafts(work);
         assert_eq!(draft.mtp_len, suggestion);
         assert_eq!(&draft.mtp[..suggestion as usize], &state.drafts[..suggestion as usize]);
@@ -356,7 +356,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let mut demands = [PassDemand::default(); 9];
         let mut limits = [PassLimit::default(); 9];
         let (count, budget) = runtime.program_facts(Phase::Decode, &[work], &mut ready, &mut demands, &mut limits).unwrap();
-        let graph = runtime.compiler.model.architecture();
+        let graph = runtime.model.architecture();
         let shape = graph.shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap();
         let target_rows = shape.passes().next().unwrap().rows;
         assert_eq!(budget.batch_slots, target_rows);
@@ -364,7 +364,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             assert_eq!(limit.pass, pass.id);
             assert_eq!(limit.per_request_rows, pass.rows);
             assert_eq!(limit.physical_rows, pass.rows.max(target_rows));
-            assert_eq!(limit.query_work, u64::from(limit.physical_rows) * u64::from(runtime.compiler.model.facts().sequence));
+            assert_eq!(limit.query_work, u64::from(limit.physical_rows) * u64::from(runtime.model.facts().sequence));
         }
         assert_eq!(count, 3 * (1 + suggestion as usize));
         assert_eq!(demands[0].target_rows, 1);
@@ -377,13 +377,13 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(intent.entries.len(), 1);
         assert_eq!(intent.entries[0].useful_tokens, 1);
         assert_eq!(intent.request_passes().next().unwrap()[0].target_rows, expected);
-        assert_eq!(runtime.compiler.inputs.speculation(work), state);
+        assert_eq!(runtime.inputs.speculation(work), state);
         for cap in 0..=suggestion {
             ready[0].proposals = cap;
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands[..count] },
                 TokenBudget { passes: &limits, ..budget }).unwrap();
             assert_eq!(intent.request_passes().next().unwrap()[0].target_rows, expected.min(1 + cap));
-            assert_eq!(runtime.compiler.inputs.speculation(work), state);
+            assert_eq!(runtime.inputs.speculation(work), state);
         }
     }
     for (phase, request_count) in [(Phase::Prefill, 1), (Phase::Decode, 16), (Phase::Prefill, 16)] {
@@ -393,19 +393,19 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let mut demands = vec![PassDemand::default(); request_count * 9];
         let mut limits = [PassLimit::default(); 3];
         let (count, budget) = runtime.program_facts(phase, &batch, &mut ready, &mut demands, &mut limits).unwrap();
-        let graph = runtime.compiler.model.architecture();
+        let graph = runtime.model.architecture();
         let shape = graph.shape_class(modelos_core::model::graph::ShapeClassId(if phase == Phase::Prefill { if request_count == 1 { 3 } else { 4 } } else { 2 })).unwrap();
         assert_eq!(budget.passes.len(), shape.passes().len());
         assert_eq!(ready[0].ready_tokens, 2);
-        assert_eq!(budget.useful_tokens, u64::from(shape.passes().next().unwrap().rows.min(runtime.compiler.model.facts().rows)));
+        assert_eq!(budget.useful_tokens, u64::from(shape.passes().next().unwrap().rows.min(runtime.model.facts().rows)));
         assert_eq!(count, request_count * shape.passes().len());
         assert!(demands[..count].iter().all(|d| d.target_rows == if d.pass == 2 { 1 } else { 2 }));
     }
-    runtime.compiler.inputs.set_speculation(work, Speculation {
+    runtime.inputs.set_speculation(work, Speculation {
         drafts_at: work.position, draft_input: work.token, drafts: [101, 102], draft_count: 2,
         ..Speculation::EMPTY
     });
-    runtime.compiler.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
+    runtime.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
         rows: 1, accepted: 0, ms: 1.0, ..Default::default()
     });
     let mut gpu = modelos_core::engine::Gpu::new();
@@ -561,7 +561,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         }
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
-        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
+        assert_eq!(native.retire(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
         result.push((unsafe { &*preparation.template.cache.get() }.len(), descriptors, push));
         drop(bound);

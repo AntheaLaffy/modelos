@@ -223,6 +223,30 @@ impl<'a> Flight<'a> {
         }
         Ok(())
     }
+    pub(super) fn retire(&mut self, proof: &CompletedStep<'_>, inputs: &mut super::Inputs<'a>, out: &mut [u32]) -> Result<()> {
+        self.collect()?;
+        let count = self.round.count;
+        unsafe {
+            inputs.commit_work(
+                proof,
+                &self.round.work[..count],
+                &self.round.keep[..count],
+            )
+        };
+        for (i, &work) in self.round.work[..count].iter().enumerate() {
+            inputs.set_speculation(work, self.round.states[i]);
+            if work.position >= self.round.prompt[i] {
+                inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
+                    rows: if self.round.verify { work.count } else { 1 },
+                    accepted: self.round.keep[i] - 1,
+                    ms: unsafe { self.timing.and_then(|t| t.elapsed_ns_after_fence()).unwrap_or(0) } as f64 / 1_000_000.0,
+                    ..Default::default()
+                });
+            }
+        }
+        out.copy_from_slice(&self.round.answers[..count]);
+        Ok(())
+    }
 
 }
 /// The Step slot retains the whole flight until the one GPU fence.
@@ -260,7 +284,7 @@ impl<'a> Binding<'a> {
                 }
             }
         }
-        self.compiler.inputs.speculation(w)
+        self.inputs.speculation(w)
     }
     /// Record known rows into this slot without claiming writers or submitting.
     pub(super) fn prepare_hybrid_program(
@@ -269,14 +293,14 @@ impl<'a> Binding<'a> {
     ) -> Result<()> {
         unsafe {
             let mtp = rounds.geometry().has_mtp();
-            let preparation = self.compiler.stable_preparation;
+            let preparation = self.stable_preparation;
             let layout = Flight::layout();
             let (_, extra_cpu) = preparation.step_storage(slot)?;
             let prepared = extra_cpu.add(layout.frame).cast::<Prepared<'a>>();
             let frame = core::ptr::addr_of_mut!((*prepared).flight).cast::<Flight<'a>>();
             let assignment_cpu = core::ptr::addr_of_mut!((*prepared).assignments).cast::<KvAssignment<'a>>();
             for (i, &w) in batch.iter().enumerate() {
-                assignment_cpu.add(i).write(self.compiler.inputs.assignment(w, rounds.metadata.kv));
+                assignment_cpu.add(i).write(self.inputs.assignment(w, rounds.metadata.kv));
             }
             let assignments = core::slice::from_raw_parts(assignment_cpu, batch.len());
             core::ptr::addr_of_mut!((*prepared).candidates).write(core::array::from_fn(|_| UnsafeCell::new(0)));
@@ -301,9 +325,9 @@ impl<'a> Binding<'a> {
             };
             let mut decode = 0;
             for (i, (&w, passes)) in batch.iter().zip(intent.request_passes()).enumerate() {
-                let prompt = self.compiler.inputs.prompt(w);
+                let prompt = self.inputs.prompt(w);
                 round.prompt[i] = prompt.len() as u32;
-                round.capacity[i] = self.compiler.inputs.reservation(w).capacity();
+                round.capacity[i] = self.inputs.reservation(w).capacity();
                 let rows = passes[0].target_rows;
                 for pass in &passes[1..] {
                     round.passes |= 1 << (2 * i + usize::from(pass.pass - 1));
@@ -317,7 +341,7 @@ impl<'a> Binding<'a> {
                 if mtp {
                     round.states[i] = self.speculation(w);
                     round.known[i] = if w.position < round.prompt[i] {
-                        self.compiler.inputs.round_tokens(input)
+                        self.inputs.round_tokens(input)
                     } else {
                         let state = self.speculation(w);
                         let proposals = state.proposals(w.position, w.token);
@@ -374,7 +398,7 @@ impl<'a> Binding<'a> {
             let (target, written) = rounds
                 .prepare(
                     &round.work[..batch.len()],
-                    self.compiler.inputs.words(),
+                    self.inputs.words(),
                     assignments,
                     decode,
                     bank(0),
@@ -389,7 +413,7 @@ impl<'a> Binding<'a> {
             let index_destination = target.inputs.tables.indices.address();
             let real_indices = round.work[..batch.len()].iter().map(|w| w.position + w.count).sum::<u32>();
             let sinks = written.summary.indices - real_indices;
-            let index_uploads = self.compiler.inputs.index_copies(&round.work[..batch.len()], index_destination, 4,
+            let index_uploads = self.inputs.index_copies(&round.work[..batch.len()], index_destination, 4,
                 round.work[..batch.len()].iter().map(|w| w.position + w.count))
                 .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
                     destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));
@@ -450,7 +474,7 @@ impl<'a> Binding<'a> {
             for (i, passes) in intent.request_passes().enumerate() {
                 if round.pass(i, true) {
                     let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
-                    let inputs = &self.compiler.inputs;
+                    let inputs = &self.inputs;
                     let indices = inputs.range.sub((inputs.layout.ids + inputs.bank(round.work[i]) * 4) as u64, u64::from(end) * 4);
                     let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: if batch.len() == 1 { 4 } else { end * 4 } };
                     copy_cpu.add(count).write(operands);
@@ -511,7 +535,7 @@ impl<'a> Binding<'a> {
             };
             let mut recording = if cached.is_none() && vendor_image.is_none() {
                 slot.begin_recording();
-                Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
+                Some(preparation.slot_recording_storage(&slot, self.windows.unwrap(), self.local.unwrap()))
             } else { None };
             let sequence = if recording.is_some() || vendor_image.as_ref().is_some_and(|(_, ready)| !*ready) {
                 let mut sequence = if let Some((storage, relocations)) = recording.as_mut() {
@@ -526,7 +550,7 @@ impl<'a> Binding<'a> {
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
-                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
+                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence)?;
                     for &argument in fixed { sequence.argument(argument, 0, readback.address()); }
                     sequence.argument(432, 0, readback.address());
                     Ok(())
@@ -552,7 +576,7 @@ impl<'a> Binding<'a> {
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), wave.scratch.arena(), gpu::Error::from,
                         |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
-                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
+                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence)?;
                             if let Some(port) = port { copies[start+port].write(copied.unwrap()); }
                             if let gpu::program::Step::Kernel { role: (_, op), .. } = command {
                                 if wave.inputs.verification.is_some() && op == qwen3_5::Op::Convolution {
@@ -561,7 +585,7 @@ impl<'a> Binding<'a> {
                                     sequence.argument(64, (1 + ARGUMENTS*requests.len() + index) as u16, wave.inputs.gdn_indices.address() + request as u64*4);
                                     convolution += 1;
                                 }
-                                if op == qwen3_5::Op::ArgMax { sequence.argument(crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET, 0, readback.address()); }
+                                if op == qwen3_5::Op::ArgMax { sequence.argument(1008, 0, readback.address()); }
                             }
                             Ok(())
                         })) )?;
@@ -600,7 +624,7 @@ impl<'a> Binding<'a> {
                                 append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports).map_err(Into::into)
                             }
                             "accept" => {
-                                GREEDY.record(self.compiler.registry, &mut sequence,
+                                GREEDY.record(self.registry, &mut sequence,
                                     readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64),
                                     bank(0), bank(COLUMN_BANK), batch.len())?;
                                 for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()); }
@@ -672,6 +696,10 @@ impl<'a> Binding<'a> {
                 Some(sequence)
             } else { None };
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
+            (*prepared).arguments = arguments;
+            (*prepared).indices = index_destination;
+            let sampled = round.sampled;
+            frame.write(Flight { round, rounds, output, timing: None });
             #[cfg(target_os = "linux")]
             if let Some((copies, ready)) = vendor_image {
                 if let Some(sequence) = sequence {
@@ -684,9 +712,6 @@ impl<'a> Binding<'a> {
                         self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
                     }
                 }
-                (*prepared).arguments = arguments;
-                (*prepared).indices = index_destination;
-                frame.write(Flight { round, rounds, output, timing: None });
                 return Ok(());
             }
             let program = if let Some(sequence) = sequence {
@@ -694,10 +719,7 @@ impl<'a> Binding<'a> {
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
                 preparation.retain_and_install(&recorded, ports, key)?
             } else { cached.unwrap() };
-            slot.program = Some((program, port_operands, round.sampled));
-            (*prepared).arguments = arguments;
-            (*prepared).indices = index_destination;
-            frame.write(Flight { round, rounds, output, timing: None });
+            slot.program = Some((program, port_operands, sampled));
             Ok(())
         }
     }
@@ -705,19 +727,19 @@ impl<'a> Binding<'a> {
         &mut self, step: modelos_core::step::Step<'a>, slot: SlotLease<'a, 'a>,
     ) -> Result<ProgramStep<'a>> {
         unsafe {
-            let preparation = self.compiler.stable_preparation;
+            let preparation = self.stable_preparation;
             let (_, cpu) = preparation.step_storage(&slot)?;
             let prepared = cpu.add(Flight::layout().frame).cast::<Prepared<'a>>();
             let flight = &mut *(*prepared).flight.as_mut_ptr();
             let round = &mut flight.round;
             let batch = step.batch();
-            self.compiler.inputs.assigned = round.assignments;
+            self.inputs.assigned = round.assignments;
             for (i, &w) in batch.iter().enumerate() {
                 round.work[i].token = w.token;
-                round.states[i] = self.compiler.inputs.speculation(w);
-                if flight.rounds.geometry().has_mtp() { round.known[i] = self.compiler.inputs.round_tokens(round.work[i]); }
+                round.states[i] = self.inputs.speculation(w);
+                if flight.rounds.geometry().has_mtp() { round.known[i] = self.inputs.round_tokens(round.work[i]); }
             }
-            self.compiler.inputs.seal_tokens(&round.work[..batch.len()], slot.aliases().rows.as_ptr().cast::<u64>().cast_mut());
+            self.inputs.seal_tokens(&round.work[..batch.len()], slot.aliases().rows.as_ptr().cast::<u64>().cast_mut());
             if round.verify {
                 let mut tokens = [0; ROWS];
                 let mut rows = 0;
@@ -725,7 +747,7 @@ impl<'a> Binding<'a> {
                 let lengths = round.work.map(|w| w.count);
                 GREEDY.stage(flight.output.as_ptr().add(ACCEPTANCE).cast::<u8>().cast_mut(), &lengths[..batch.len()], &tokens[..rows]);
             }
-            self.compiler.inputs.retain_indices(batch, (*prepared).indices);
+            self.inputs.retain_indices(batch, (*prepared).indices);
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
             let receipt = &flight.output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
             let retained = if flight.rounds.geometry().has_mtp() { RetainedRound::Mtp(flight) }
@@ -733,53 +755,7 @@ impl<'a> Binding<'a> {
             self.bind_program_step(slot, step, receipt, &|port| (*prepared).arguments[port], retained)
         }
     }
-    pub(super) fn retire_mtp(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        let Some(RetainedRound::Mtp(flight)) = self.retained.as_mut() else { return Err(Error::State); };
-        let count = flight.round.count;
-        if !proof.succeeded() {
-            self.compiler.inputs.retain_indices(&[], 0);
-            if proof.was_accepted() {
-                self.in_place_failed = true;
-                return Err(Error::Engine);
-            }
-            for a in self.compiler.inputs.assigned {
-                unsafe { a.reservation().release_writer_after_fence() };
-            }
-            self.clear_prepared()?;
-            self.retained = None;
-            self.compiler.inputs.assigned = &[];
-            return Err(Error::State);
-        }
-        if let Err(error) = flight.collect() {
-            self.in_place_failed = true;
-            return Err(error);
-        }
-        unsafe {
-            self.compiler.inputs.commit_work(
-                &proof,
-                &flight.round.work[..count],
-                &flight.round.keep[..count],
-            )
-        };
-        for (i, &work) in flight.round.work[..count].iter().enumerate() {
-            self.compiler
-                .inputs
-                .set_speculation(work, flight.round.states[i]);
-            if work.position >= flight.round.prompt[i] {
-                self.compiler.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
-                    rows: if flight.round.verify { work.count } else { 1 },
-                    accepted: flight.round.keep[i] - 1,
-                    ms: unsafe { flight.timing.and_then(|t| t.elapsed_ns_after_fence()).unwrap_or(0) } as f64 / 1_000_000.0,
-                    ..Default::default()
-                });
-            }
-        }
-        out.copy_from_slice(&flight.round.answers[..count]);
-        self.clear_prepared()?;
-        self.retained = None;
-        self.compiler.inputs.assigned = &[];
-        Ok(())
-    }
+
 }
 
 #[cfg(test)]
