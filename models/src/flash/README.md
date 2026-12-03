@@ -9,7 +9,9 @@ selection binds the selected record to its original kernel ABI; empty head slots
 remain absent without comparing other head tensors. Mapping references and their
 count are installed and cleared together.
 Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
-and Expert operations into the shared GPU recorder. Builders resolve Image kernel
+and Expert operations into the shared GPU recorder. GDN, shared/combine and native
+GDN/QSA stages lower directly in the vocabulary without temporary operand records.
+HC read and output share one operand binding and the common HC encoder. Builders resolve Image kernel
 ordinals to full Program sources, including the module extent and original symbol,
 then match the activation Registry exactly. `models/flash/programs.py` fixes
 vocabulary ordinals before variable MMQ rows. Recording launches that Entry directly.

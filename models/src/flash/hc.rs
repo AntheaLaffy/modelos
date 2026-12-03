@@ -33,13 +33,7 @@ pub struct Buffers<'a> {
     pub mixed_low: MappedRange<'a>,
     pub injection: MappedRange<'a>,
 }
-pub struct Read<'a> {
-    pub layer: u32,
-    pub half: Half,
-    pub rows: u32,
-    pub normalized: bool,
-    pub buffers: Buffers<'a>,
-}
+
 pub(super) struct ReadWeights {
     pub norm: Weight,
     pub down: Weight,
@@ -54,8 +48,6 @@ pub struct Next<'a> {
     pub normalized: MappedRange<'a>,
 }
 pub struct Write<'a> {
-    pub layer: u32,
-    pub half: Half,
     pub rows: u32,
     pub residual: MappedRange<'a>,
     pub value: MappedRange<'a>,
@@ -63,45 +55,7 @@ pub struct Write<'a> {
     pub next: Option<Next<'a>>,
 }
 impl<'image> Model<'image> {
-    /// Original MOSPRM01 hyper-connection half read. When normalized is true,
-    /// the same model Step's prior write must already produce scales/xn16.
-    /// Data values/visibility remain part of unsafe Submission preparation.
-    pub(super) fn hc_read_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &Read<'_>,
-        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let role = match p.half {
-            Half::Attention => 0,
-            Half::Ffn => 4,
-        };
-        let weights = self.prompt().weights();
-        let wn = weights
-            .tensor(p.layer, role)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let wd = weights
-            .tensor(p.layer, role + 1)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let wu = weights
-            .tensor(p.layer, role + 2)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let wi = weights
-            .tensor(p.layer, role + 3)
-            .map_err(|_| gpu::Error::Invalid)?;
-        self.read_calls(registry,
-            p.rows,
-            p.normalized,
-            &p.buffers,
-            &ReadWeights {
-                norm: wn,
-                down: wd,
-                up: wu,
-                injection: Some(wi),
-            },
-            sink,
-        )
-    }
+
     pub(super) fn read_calls(
         &self,
         registry: crate::flash::program::Registry<'_>,
