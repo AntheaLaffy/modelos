@@ -9,9 +9,17 @@ executable passes the factory to the OS entry. Models implement the OS model
 activation/runtime traits; Image owns resource allocation and fences, and
 the original Instance owns scheduling, admission and Commit.
 
-Dependencies are the OS Image, Memory and GPU/Program contracts. Models add
-no allocator, device transport or execution loop. Full Flash serving and
-shared-prefix/tier behavior retain their separately recorded boundaries.
+Dependencies are the OS Image, Memory and GPU/Program contracts. The native
+serving adapters retain their allocation and execution owners in the OS.
+On Linux, `linux::run` reads the same native hybrid Image, binds the production
+metadata/state/graph recipes, and submits original kernels through vendor-driver
+callbacks. The vendor driver manages allocation residency in GPU and host RAM.
+Its CUDA decode graph is recorded once and replayed with fresh row
+tables. Completion fences authorize the existing Memory Commit. The RQ5 stock
+guest worker is `eval/linux_image.py`, built through the `linux-image` example;
+its one shared library replaces `core/mtp-build/linux-image.so`.
+Flash's Linux source-worker/Join and graph-Image binding remains unavailable.
+The suite records that missing comparison, and unobserved counters stay absent.
 
 Run `qwen_native_program` and affected Flash/Program targets via
 `models/Cargo.toml`, with the canonical Cargo target. CPU fixtures emulate

@@ -179,3 +179,8 @@ path = "../tests/qwen35_nvjet.rs"
 [[test]]
 name = "qwen35_prompt"
 path = "../tests/qwen35_prompt.rs"
+
+[[example]]
+name = "linux-image"
+path = "../tools/linux_image.rs"
+crate-type = ["cdylib"]

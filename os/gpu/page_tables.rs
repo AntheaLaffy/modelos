@@ -556,6 +556,21 @@ pub struct Mapping {
     lease: Lease,
 }
 impl Mapping {
+    /// Retain an Object mapped by the Linux vendor driver.
+    /// # Safety
+    /// The driver has mapped this whole Object at `va` and completed its mapping
+    /// operation. The owner retains that allocation, context and this Mapping
+    /// through every reader, then unmaps with that driver before `release`.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn after_vendor_mapping<const O: usize, const R: usize>(
+        memory: &mut ObjectMemory<O, R>, id: ObjectId, va: u64,
+    ) -> Result<Self, Error> {
+        let object = memory.get(id)?;
+        let lease = memory.pin(id)?;
+        memory.note_mapped(id)?;
+        Ok(Self { id, offset: 0, va, bytes: object.bytes, granule: PAGE,
+            root: object.location, lease })
+    }
     /// The retained Object this MMU-fenced mapping pins.
     /// Borrowing it creates no second assignment or initialization fence.
     pub(crate) fn owner(&self) -> &Lease {

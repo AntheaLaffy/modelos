@@ -1,0 +1,9 @@
+{
+ "source_control": {
+  "module": "eval.linux_image",
+  "inputs": {
+   "model_inputs": "models/qwen3_5/boot.json",
+   "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl"
+  }
+ }
+}

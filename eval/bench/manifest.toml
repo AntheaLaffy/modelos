@@ -2378,3 +2378,12 @@ case = "rq3-faults-27b-on-sample20"
 runtime = "up to 20 min including boot; coordinator enforces whole-run cap"
 tolerance = "report completion, timing, placement and replay receipts"
 backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq5-27b-linux-image-sample20]
+claim = "RQ5: OS cost on27B andFlash"
+kind = "gpu"
+case = "rq5-27b-linux-image-sample20"
+runtime = "RQ5-M1 shared 900 second budget; 180 second job cap"
+tolerance = "report original complete request lengths, token timings and missing observations"
+backs = "docs/osdi/experiments.md"
+note = "Read the exact native Image selected by models/qwen3_5/boot.json on Linux/CUDA; production graph, metadata, target kernels and Commit. Flash source-worker binding remains unavailable."

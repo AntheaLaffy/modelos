@@ -142,10 +142,10 @@ def plan(history):
     for state in ("off", "on"):
         add("RQ3", f"rq3-faults-27b-{state}-sample20", 84, window=None)
     add("RQ3", "rq3-xsched-chat-agent", 44, window=5, vendor=True)
-    for name in ("rq5-27b-vllm-sample20", "rq5-flash-strata-sample20",
+    for name in ("rq5-27b-linux-image-sample20", "rq5-flash-strata-sample20",
                  "m1-27b-vllm-stages-sample20", "m1-27b-sglang-stages-sample20",
                  "m1-flash-strata-stages-sample20"):
-        add("RQ5-M1", name, 180, window=None, vendor=True)
+        add("RQ5-M1", name, 180, window=None, vendor=not name.endswith("linux-image-sample20"))
     return jobs, reused
 
 
@@ -343,6 +343,19 @@ def outputs(cfg, job):
             if len(timings) != len(planned) or {r.get('case_id') for r in timings} != {r['case_id'] for r in planned}:
                 missing.append(label+': per-turn session timings')
 
+    if cfg.get('source_control', {}).get('module') == 'eval.linux_image':
+        result = read('source-control/data/done.json')
+        fields(result, ('cpu_cycles', 'threads', 'interrupts', 'same_image_linux', 'kernel_text_bytes', 'kernel_modules_text_bytes'), 'RQ5.Linux')
+        if not result.get('complete'):
+            missing.append('RQ5.Linux: complete original requests')
+        planned = [json.loads(line) for line in Path(absolute(cfg['source_control']['inputs']['corpus'])).read_text().splitlines() if line.strip()]
+        actual = result.get('requests') or []
+        if [row.get('case_id') for row in actual] != [row['case_id'] for row in planned]:
+            missing.append('RQ5.Linux: every original request')
+        for row, source in zip(actual, planned):
+            if len(row.get('output_ids', [])) != source['output_tokens']:
+                missing.append('RQ5.Linux: complete output '+source['case_id'])
+        return missing
     perf = read('perf-done.json')
     if cfg.get('cold_start'):
         samples = read('cold-start.json').get('samples') or []
@@ -414,16 +427,38 @@ def figure_inputs(report):
                 if stages.get(f'{action}_{stage}_ns') is None)
     rq5 = report['parts'].get('RQ5-M1', dict(native_counter_sources=[]))
     rq5['native_counters'] = []
+    native_images = []
     for source in rq5['native_counter_sources']:
         path = Path(source)/'perf-done.json'
         data = json.loads(path.read_text()) if path.is_file() else {}
         counters = data.get('counters') or {}
         rq5['native_counters'].append(dict(source=str(path), counters=counters))
+        inputs = Path(source)/'inputs.json'
+        if inputs.is_file():
+            native_images.extend(dict(source=str(inputs), **disk) for disk in
+                                 (json.loads(inputs.read_text()).get('build') or {}).get('model_disks', []))
         if (counters.get('engine') or {}).get('reused_input_bytes') is None:
             report['missing_outputs'].append(f'{path}: RQ4 prefix reuse')
         report['missing_outputs'].extend(f'{path}: RQ5 {field}'
-            for field in ('cpu_cycles', 'threads', 'interrupts', 'same_image_linux')
+            for field in ('cpu_cycles', 'threads', 'interrupts')
             if data.get(field) is None)
+    rq5['linux_image'] = []
+    for job in rq5.get('jobs', []):
+        if 'rq5-27b-linux-image-sample20' not in job.get('points', []) or not job.get('job'):
+            continue
+        path = Path(job['job'])/'source-control/data/done.json'
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        image = data.get('same_image_linux') or {}
+        matches = [disk for disk in native_images if image.get('image')
+                   and Path(disk['path']).resolve() == Path(image['image']).resolve()
+                   and disk.get('bytes') == image.get('bytes')]
+        rq5['linux_image'].append(dict(source=str(path), observation=data, native_image_sources=matches))
+        if not matches:
+            report['missing_outputs'].append(f'{path}: matching ModelOS Image path and capacity receipt')
+    if 'RQ5-M1' in report['parts'] and not rq5['linux_image']:
+        report['missing_outputs'].append('RQ5: same-Image Linux inference observation')
+    if 'RQ5-M1' in report['parts']:
+        report['missing_outputs'].append('RQ5: Flash Linux Image source-worker/Join binding')
     if 'RQ5-M1' in report['parts'] and not rq5['native_counters']:
         report['missing_outputs'].append('RQ5: serving counters and same-Image Linux comparison')
 
@@ -637,7 +672,8 @@ def main():
                               ('RQ4', 'session_sources', 'RQ2')):
         if part in report['parts']:
             report['parts'][part][key] = [j['job'] for j in sources(source)
-                if key != 'session_sources' or j['points'] == ['agentx-flash-modelos-sessions20']]
+                if (key != 'session_sources' or j['points'] == ['agentx-flash-modelos-sessions20'])
+                and (key != 'native_counter_sources' or scene(j['points'][0]).get('engine') == 'modelos')]
     for reused in report['reused']:
         if 'scene' in reused:
             reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])

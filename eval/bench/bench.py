@@ -257,6 +257,8 @@ def cmd_run(a, entry=None, scene_override=None):
     # is a lone block (`strata_baseline`), inside that block.
     if list(scene) == ["lifecycle"]:
         scene["lifecycle"]["bench"] = bench_block
+    elif "source_control" in scene:
+        scene["source_control"]["bench"] = bench_block
     elif "strata_baseline" in scene:
         scene["strata_baseline"]["bench"] = bench_block
     else:

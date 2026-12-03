@@ -1,4 +1,4 @@
-"""Original CUDA component controls in the existing GPU job/stock guest."""
+"""Original CUDA component and Image controls in the existing GPU job/stock guest."""
 import importlib
 import json
 from pathlib import Path
@@ -11,7 +11,8 @@ from tools.paths import paths
 
 def freeze(config, storage):
     module = importlib.import_module(config['module'])
-    return dict(module=config['module'], inputs=module.freeze(config['inputs'], storage))
+    return dict(module=config['module'], inputs=module.freeze(config['inputs'], storage),
+                bench=config.get('bench'))
 
 
 def execute(job, config):
@@ -27,7 +28,7 @@ def execute(job, config):
     (root/'guest.sh').write_text('set -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n'
         'modprobe virtio_blk\nexec env LD_LIBRARY_PATH=/usr/lib PYTHONDONTWRITEBYTECODE=1 PYTHONPATH='+
         shlex.quote(str(Path(__file__).resolve().parents[1]))+' '+shlex.join(argv)+'\n')
-    stock.prepare(root)
+    stock.prepare(root, external_roots=[config['inputs']['library']] if config['inputs'].get('library') else [])
     with launch(stock.payload(root), root, profile='small', no_disk=True,
                 data_disks=[row['path'] for row in config['inputs'].get('data_disks', [])]) as vm:
         vm.wait(timeout=600)
