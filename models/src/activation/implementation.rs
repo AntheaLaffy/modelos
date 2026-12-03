@@ -683,7 +683,9 @@ pub struct Models;
 pub static FACTORY: Models = Models;
 impl modelos_core::model::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
-        if !qwen3_5::activation::validate(directory)? && directory.metadata().family != 0 {
+        if !matches!(directory.tensor_inline_named(b"modelos.qwen3_5"), Ok(Some(_)))
+            && directory.metadata().family != 0
+        {
             return Err(Error::Invalid);
         }
         Ok(Layout::new::<Context<'static>>())
@@ -776,7 +778,7 @@ impl modelos_core::model::Factory for Models {
         (*context).cache_chunks_count.set(chunks);
         Ok(&*context)
     }
-    /// `native_layout` admitted this directory and sized `storage` for it.
+    /// `native_layout` selected this Context and sized `storage` for it.
     unsafe fn bind_native<'a>(
         &self,
         binding: NativeBinding<'a>,
@@ -792,12 +794,8 @@ unsafe fn bind_context<'a>(
 ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
     {
         let directory = *binding.directory();
-        let hybrid = matches!(
-            binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
-            Ok(Some(_))
-        );
-        let (model, facts, contract, eager) = if hybrid {
-            let m = common::binding::Model::bind_hybrid_inline(binding).map_err(|_| Error::Invalid)?;
+        let (model, facts, contract, eager) = if let Ok(Some(bytes)) = directory.tensor_inline_named(b"modelos.qwen3_5") {
+            let m = common::binding::Model::bind_hybrid(binding, bytes).map_err(|_| Error::Invalid)?;
             let facts = m.schema().facts();
             (
                 Live::Hybrid { model: m, views: None, metadata: None, arguments: None },

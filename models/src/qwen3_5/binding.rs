@@ -83,14 +83,6 @@ fn part<'a>(
     get(n.as_str())
 }
 impl<'a> Model<'a, Hybrid<'a>> {
-    pub fn bind_hybrid_inline(binding: NativeBinding<'a>) -> Result<Self> {
-        let metadata = binding
-            .directory()
-            .tensor_inline_named(b"modelos.qwen3_5")
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
-        Self::bind_hybrid(binding, metadata)
-    }
     pub fn bind_hybrid(binding: NativeBinding<'a>, metadata: &'a [u8]) -> Result<Self> {
         let schema = Schema::parse(metadata, *binding.directory())?;
         Self::new(binding, Hybrid { schema }).map_err(|e| match e {

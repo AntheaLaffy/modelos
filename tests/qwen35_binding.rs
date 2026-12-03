@@ -174,7 +174,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
             mapping: &rotary,
         },
     ];
-    let model = Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let model = Model::bind_hybrid(NativeBinding::new(directory, &parts), inline).unwrap();
     let kernels = directory
         .programs()
         .filter(|p| !p.as_ref().unwrap().function_only)
@@ -223,7 +223,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
             mapping: &rotary,
         },
     ];
-    let model = Model::bind_hybrid_inline(NativeBinding::new(d, &parts)).unwrap();
+    let model = Model::bind_hybrid(NativeBinding::new(d, &parts), d.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
     let table = model.compiled();
     for op in [
         modelos_models::qwen3_5::Op::PrefillConvolution,
@@ -263,7 +263,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
         for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
             let mut owner=support::Owner::new();let weights=owner.map(weights_va,h.weights().bytes);let rotary=owner.map(rope_va,h.rotary().bytes);
             let parts=[MappedPart{ more: &[], source:h.weights(),mapping:&weights},MappedPart{ more: &[], source:h.rotary(),mapping:&rotary}];
-            let model=Model::bind_hybrid_inline(NativeBinding::new(d,&parts)).unwrap();let mtp=model.mtp().unwrap();
+            let model=Model::bind_hybrid(NativeBinding::new(d,&parts), d.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();let mtp=model.mtp().unwrap();
             assert_eq!(mtp.fc.view().shape[..2],[5120,10240]);assert_eq!(mtp.qkv.view().shape[..2],[14336,5120]);
             assert_eq!((mtp.rotary.view().dtype,mtp.rotary.view().shape[..2].to_vec()),(0,vec![262144,64]));
             for w in Weight::ALL{let t=model.tensor(w.name()).unwrap();assert_eq!(t.range().address(),weights_va+t.view().offset-h.weights().offset);assert_eq!(t.range().mapping().object(),weights.object());

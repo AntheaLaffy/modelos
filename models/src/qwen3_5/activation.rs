@@ -5,7 +5,6 @@
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Layer,
-    image::Schema,
     metadata, state, workspace,
 };
 use crate::qwen3::execution::{InputsLayout, Binding};
@@ -15,21 +14,10 @@ use core::{
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    image::NativeDirectory,
     model::{self as port, graph::ShapeClassId},
     Error, Result,
 };
 use super::invalid;
-
-/// Whether the directory carries a hybrid schema, checked once at admission.
-pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
-    // An Image without the optional schema answers the lookup with an error.
-    let Ok(Some(bytes)) = d.tensor_inline_named(b"modelos.qwen3_5") else {
-        return Ok(false);
-    };
-    Schema::parse(bytes, *d).map_err(invalid)?;
-    Ok(true)
-}
 
 fn frame_layout(m: &Model<'_, Hybrid<'_>>) -> Result<(Layout, usize)> {
     let end = m.schema().facts().layers as usize * size_of::<Layer<'_>>();

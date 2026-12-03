@@ -161,7 +161,7 @@ fn exercise(record: bool, whole: bool) {
             mapping: &rotary,
         },
     ];
-    let model = Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let model = Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
     let state_layout = state::Layout::for_tokens(model.schema(), 4096).unwrap();
     let state = owner.map(0x2000000000, state_layout.bytes());
     let metadata = owner.map(0x3000000000, 262144);

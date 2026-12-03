@@ -90,7 +90,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let rotary = owner.map(0x1000000000, header.rotary().bytes);
     let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
         MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
-    let model = qwen::binding::Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
     let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
@@ -470,7 +470,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let rotary = owner.map(0x1000000000, header.rotary().bytes);
     let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
         MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
-    let model = qwen::binding::Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
     let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
