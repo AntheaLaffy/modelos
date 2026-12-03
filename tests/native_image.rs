@@ -206,7 +206,7 @@ fn opaque_inputs_keep_byte_extents() {
 }
 
 #[test]
-fn the_directory_refuses_a_zero_kv_head_count_and_a_tensor_spanning_two_parts() {
+fn the_directory_refuses_zero_kv_heads_but_accepts_a_tensor_spanning_parts() {
     let (header, mut data) = current("0.6b");
     let at = header.bind(&data).unwrap().metadata().tensors as usize;
     let weights = header.weights();
@@ -215,7 +215,7 @@ fn the_directory_refuses_a_zero_kv_head_count_and_a_tensor_spanning_two_parts() 
     assert!(header.bind(&bad).is_err());
     data[at + 8..at + 16].copy_from_slice(&(weights.offset + weights.bytes - 8).to_le_bytes());
     data[at + 16..at + 24].copy_from_slice(&16u64.to_le_bytes());
-    assert!(header.bind(&data).is_err());
+    assert!(header.bind(&data).is_ok());
 }
 
 #[test]

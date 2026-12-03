@@ -1548,17 +1548,8 @@ impl Body {
     /// `None` means no drained bank covers the offset, or its bytes were
     /// zero fill rather than a disk read.
     pub fn code_at(&self, offset: u64, bytes: u64) -> Option<(usize, u64)> {
-        // `offset` is an offset into the Image's admitted bytes (the model
-        // names modules as `prog_offset + MODULE_BASE`), while a `Read`'s
-        // source is an offset into the initializer part. The programs
-        // container comes first, so the initializer's own origin is the
-        // Image offset less the program bytes: measured on the shipped
-        // Image, module 0 sits at 584,540,784 with `program_bytes`
-        // 54,525,952, and the 530,014,832 that remains lands inside payload
-        // span 2068 (419,660,612..543,482,912, destination 0). Translating
-        // with the part's disk base instead found nothing, and not
-        // translating at all matched a tensor span 41 MB away in the wrong
-        // arena at a 44 residue.
+        // Module offsets are Image file offsets; drained Read sources are
+        // relative to the initializer after the programs container.
         let disk = offset.checked_sub(self.directory().program_bytes())?;
         // Safety: `reads` holds `count` initialized entries by construction
         // and `current` never exceeds `count`.

@@ -174,16 +174,6 @@ pub struct Tensor<'a> {
     pub columns: u32,
     pub dtype: u32,
 }
-/// Where a graph Image's own ELF module bodies begin inside its admitted
-/// bytes: one constant for the whole Image.
-///
-/// The runtime's `programs` container indexes the model's modules from its
-/// own origin, one constant before the bodies. Measured against the shipped
-/// Image: all 24 modules' bodies sit at `prog_offset + 584,451,752`, and
-/// each one's next body starts exactly one module size later. It lives here,
-/// not with the activation, because the model names its own modules and the
-/// model crate builds without the kernel feature.
-pub const MODULE_BASE: u64 = 584_451_752;
 /// One dispatchable kernel in a graph Image: which program bank holds it and
 /// the original mangled symbol to bind.
 ///
@@ -226,8 +216,8 @@ fn record<T: Copy>(bytes: &[u8], at: usize) -> Result<T> {
     // T is a disk record consisting solely of integers and byte arrays.
     Ok(unsafe { ptr::read_unaligned(data.as_ptr().cast::<T>()) })
 }
-fn extent(at: u64, bytes: u64, lo: u64, hi: u64) -> bool {
-    bytes != 0 && lo <= hi && at >= lo && at <= hi && bytes <= hi - at
+fn extent(at: u64, bytes: u64, file_bytes: u64) -> bool {
+    bytes != 0 && at <= file_bytes && bytes <= file_bytes - at
 }
 fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
     let h: ModelHeader = record(page, 0)?;
@@ -240,23 +230,9 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
         || disk_bytes & 4095 != 0
         || h.tensors == 0
         || h.programs == 0
-        || h.weights_offset < 4096
-        || h.weights_offset & 4095 != 0
-        || h.rope_offset & 4095 != 0
-        || h.programs_offset & 4095 != 0
-        || !extent(h.weights_offset, h.weights_bytes, 4096, h.rope_offset)
-        || !extent(
-            h.rope_offset,
-            h.rope_bytes,
-            h.rope_offset,
-            h.programs_offset,
-        )
-        || !extent(
-            h.programs_offset,
-            h.programs_bytes,
-            h.programs_offset,
-            h.bytes,
-        )
+        || !extent(h.weights_offset, h.weights_bytes, disk_bytes)
+        || !extent(h.rope_offset, h.rope_bytes, disk_bytes)
+        || !extent(h.programs_offset, h.programs_bytes, disk_bytes)
         || h.reserved_weights != [0; 32]
         || h.reserved_rope != [0; 32]
         || h.reserved_programs != [0; 32]
@@ -265,23 +241,12 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
         return Err(INVALID);
     }
     let d: Locator = record(page, size_of::<ModelHeader>())?;
-    let end = h
-        .programs_offset
-        .checked_add(h.programs_bytes)
-        .ok_or(INVALID)?;
-    let aligned = end.checked_add(4095).ok_or(INVALID)? & !4095;
-    let tables = size_of::<Header>() as u64
-        + u64::from(h.tensors) * size_of::<TensorRecord>() as u64
-        + u64::from(h.programs) * size_of::<ProgramRecord>() as u64;
     if d.magic != *b"MOSDESC1"
         || d.version != 1
         || d.reserved != 0
-        || d.offset != aligned
         || d.bytes < size_of::<Header>() as u64
-        || tables >= d.bytes
         || d.bytes > u32::MAX as u64
-        || !extent(d.offset, d.bytes, d.offset, h.bytes)
-        || h.bytes - d.offset - d.bytes >= 4096
+        || !extent(d.offset, d.bytes, disk_bytes)
     {
         return Err(INVALID);
     }
@@ -361,26 +326,9 @@ impl<'a> NativeDirectory<'a> {
             },
         })
     }
-    fn parse(data: &'a [u8], image: &ModelHeader) -> Result<Self> {
-        let range = |offset, bytes| FileRange { offset, bytes };
-        Self::with_extents(
-            data,
-            image.bytes,
-            [
-                range(image.weights_offset, image.weights_bytes),
-                range(image.rope_offset, image.rope_bytes),
-                range(image.programs_offset, image.programs_bytes),
-            ],
-        )
-    }
-    /// A native directory carried as a graph Image's `Part::Live`: the same
-    /// records, with each tensor and program offset an Image file offset
-    /// inside the weights, rotary or program bank extent.
-    pub fn embedded(data: &'a [u8], disk_bytes: u64, extents: [FileRange; 2]) -> Result<Self> {
-        let whole = FileRange { offset: 0, bytes: disk_bytes };
-        Self::with_extents(data, disk_bytes, [extents[0], extents[1], whole])
-    }
-    fn with_extents(data: &'a [u8], disk_bytes: u64, [weights, rope, programs]: [FileRange; 3]) -> Result<Self> {
+    /// A native directory, standalone or carried as a graph Image's
+    /// `Part::Live`, with tensor and program offsets bounded by the Image file.
+    pub fn embedded(data: &'a [u8], disk_bytes: u64) -> Result<Self> {
         let h: Header = record(data, 0)?;
         let mut d = Self {
             header: h,
@@ -388,10 +336,6 @@ impl<'a> NativeDirectory<'a> {
             disk_bytes,
             strings_end: data.len(),
         };
-        let program_table =
-            u64::from(h.tensors) + u64::from(h.tensor_count) * size_of::<TensorRecord>() as u64;
-        let strings =
-            u64::from(h.programs) + u64::from(h.program_count) * size_of::<ProgramRecord>() as u64;
         if h.magic != *b"MOSNDS01"
             || h.version != 1
             || h.header_bytes != size_of::<Header>() as u32
@@ -400,9 +344,6 @@ impl<'a> NativeDirectory<'a> {
             || h.kv_heads == 0
             || h.tensor_count == 0
             || h.program_count == 0
-            || h.tensors != size_of::<Header>() as u32
-            || u64::from(h.programs) != program_table
-            || u64::from(h.strings) != strings
             || data.get(h.strings as usize) != Some(&0)
         {
             return Err(INVALID);
@@ -432,31 +373,14 @@ impl<'a> NativeDirectory<'a> {
         for i in 0..h.tensor_count {
             let t = d.tensor_record(i)?;
             d.string(t.name)?;
-            if !(extent(
-                    t.offset,
-                    t.bytes,
-                    weights.offset,
-                    weights.offset + weights.bytes,
-                ) || extent(
-                    t.offset,
-                    t.bytes,
-                    rope.offset,
-                    rope.offset + rope.bytes,
-                ))
-            {
+            if !extent(t.offset, t.bytes, disk_bytes) {
                 return Err(INVALID);
             }
         }
         for i in 0..h.program_count {
             let p = d.program_record(i)?;
             d.program(i)?;
-            if !extent(
-                    p.offset,
-                    p.bytes,
-                    programs.offset,
-                    programs.offset + programs.bytes,
-                )
-            {
+            if !extent(p.offset, p.bytes, disk_bytes) {
                 return Err(INVALID);
             }
         }
@@ -566,7 +490,7 @@ impl NativeHeader {
         if directory.len() as u64 != self.directory.bytes {
             return Err(INVALID);
         }
-        NativeDirectory::parse(directory, &self.raw)
+        NativeDirectory::embedded(directory, self.raw.bytes)
     }
 }
 impl<'a> NativeDirectory<'a> {
@@ -738,21 +662,21 @@ mod tests {
     }
 
     #[test]
-    fn an_extent_outside_its_own_range_is_refused() {
-        // The weights must start after the header page and end before the rotary.
-        assert!(mutate(|h, _| h.weights_offset = 0).is_err());
-        assert!(mutate(|h, _| h.weights_bytes = 8192).is_err());
+    fn extents_are_bounded_by_the_file_independently() {
+        // Extents may overlap the header or each other and need no padding.
+        assert!(mutate(|h, _| h.weights_offset = 0).is_ok());
+        assert!(mutate(|h, _| h.weights_bytes = 8192).is_ok());
         assert!(mutate(|h, _| h.weights_bytes = 0).is_err());
         // The programs must end inside the disk.
         assert!(mutate(|h, _| h.programs_bytes = u64::MAX).is_err());
-        assert!(mutate(|h, _| h.rope_offset = 8193).is_err());
+        assert!(mutate(|h, _| h.rope_offset = 8193).is_ok());
     }
 
     #[test]
-    fn the_directory_must_follow_the_programs_and_hold_its_tables() {
-        assert!(mutate(|_, d| d.offset = 12288).is_err());
+    fn the_directory_is_bounded_by_the_file_independently() {
+        assert!(mutate(|_, d| d.offset = 12287).is_ok());
         assert!(mutate(|_, d| d.bytes = 0).is_err());
-        assert!(mutate(|_, d| d.bytes = size_of::<Header>() as u64).is_err());
+        assert!(mutate(|_, d| d.offset = 24576).is_err());
         assert!(mutate(|_, d| d.bytes = u64::from(u32::MAX) + 1).is_err());
     }
 
@@ -910,13 +834,13 @@ mod tests {
         assert!(bind(|h, _, _| h.tensor_count = 0));
         assert!(bind(|h, _, _| h.program_count = 0));
         assert!(bind(|h, _, _| h.name = 0));
-        // A tensor must lie in the weights or rotary extent, and be non-empty.
-        assert!(bind(|_, t, _| t[0].offset = 12288));
+        // Each tensor is bounded by the whole Image file and is non-empty.
+        assert!(!bind(|_, t, _| t[0].offset = 12288));
         assert!(bind(|_, t, _| t[0].bytes = 0));
         assert!(bind(|_, t, _| t[1].bytes = u64::MAX));
-        // A program must lie in the programs extent.
-        assert!(bind(|_, _, p| p[0].offset = 8192));
-        assert!(bind(|_, _, p| p[1].bytes = 4096));
+        // Each program is also independent of sibling bank extents.
+        assert!(!bind(|_, _, p| p[0].offset = 8192));
+        assert!(bind(|_, _, p| p[1].bytes = u64::MAX));
         // Inline bytes are RAW, non-empty, inside the directory and after the strings.
         assert!(bind(|_, t, _| t[2].dtype = 0));
         assert!(bind(|_, t, _| t[2].bytes = 0));
