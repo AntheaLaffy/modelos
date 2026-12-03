@@ -1368,46 +1368,39 @@ impl Retained {
     pub(crate) fn parked(&self) -> impl Iterator<Item = &Resident> {
         self.slots.iter().filter(|owner| owner.wakeable())
     }
+    /// Wake and reclaim share one VRAM ordering over their eligible waiters.
+    pub(super) unsafe fn wake_next_within(
+        &self,
+        waiting: impl IntoIterator<Item = crate::engine::policy::budget::Waiting>,
+    ) -> Option<crate::engine::policy::budget::Waiting> {
+        let mut waiting = waiting.into_iter().peekable();
+        waiting.peek()?;
+        let share = self.equal_share(crate::memory::Tier::Vram);
+        crate::engine::policy::budget::wake_next_within(waiting, |id| {
+            let need = self.vram_need(id);
+            need != 0 && need > share
+        })
+    }
     /// A yielded pipeline still requests the original reclaim paths. A
     /// neighbour that becomes idle can park even while no activation fits.
     pub(crate) unsafe fn reclaim_suspended(&mut self) -> bool {
-        use crate::engine::policy::budget::{wake_next_within, Waiting};
         // Select the head before testing room. A fitting earlier wake must
         // not quiesce live neighbours on behalf of a later blocked Image.
-        let waiting = |id| {
-            let i = crate::engine::owner::registry::get(id).ok()?;
-            if matches!(
-                i.state(),
-                crate::InstanceState::Retired
-            ) {
-                return None;
-            }
-            Some(Waiting {
-                instance: id,
-                posted: i.placement_order(),
-                deadline: i.waiting_deadline(),
-            })
-        };
         let cold = self.slots.iter().filter(|o| o.suspended.is_none() && o.wakeable()).filter_map(|o| {
             crate::engine::owner::registry::get(o.instance)
                 .ok()?
                 .placement_request()
                 .filter(|r| r.resident)?;
-            waiting(o.instance)
+            super::waiting(o.instance)
         });
         let pending = self
             .slots
             .iter()
             .filter(|w| w.suspended.is_some())
-            .filter_map(|w| waiting(w.instance));
+            .filter_map(|w| super::waiting(w.instance));
         // In-share wakes first (`budget::wake_next_within`): a wake over
         // its equal share must not hold the floor's wakes behind it.
-        let share = self.equal_share(crate::memory::Tier::Vram);
-        let over = |id| {
-            let need = self.vram_need(id);
-            need != 0 && need > share
-        };
-        let Some(head) = wake_next_within(cold.chain(pending), over) else {
+        let Some(head) = self.wake_next_within(cold.chain(pending)) else {
             return false;
         };
         let Some(wake) = self.suspended_wake(head.instance) else {

@@ -58,10 +58,10 @@ unsafe fn request(images: &owner::Owner, id: u64) -> Option<crate::step::Placeme
         .placement_request()
         .or_else(|| images.retained_activations.as_ref()?.suspended_wake(id).map(|r| r.request))
 }
-/// A parked Instance with a resident request, as the wake order sees it.
-unsafe fn waiting(images: &owner::Owner, id: u64) -> Option<crate::engine::policy::budget::Waiting> {
+/// The registered waiting facts shared by wake and reclaim.
+unsafe fn waiting(id: u64) -> Option<crate::engine::policy::budget::Waiting> {
     let instance = super::owner::registry::get(id).ok()?;
-    request(images, id)?.resident.then_some(crate::engine::policy::budget::Waiting {
+    (instance.state() != crate::InstanceState::Retired).then_some(crate::engine::policy::budget::Waiting {
         instance: id,
         posted: instance.placement_order(),
         deadline: instance.waiting_deadline(),
@@ -96,14 +96,15 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     }
     // A wake precedes new copies, using the actual registered Instance
     // request. Image only returns its original retained owners. Of several
-    // waiting, the VRAM budget wakes the one whose waiting request is due
-    // first, then the oldest request across models
-    // (`policy::budget::wake_next`), not the first retained slot.
-    let mut next = crate::engine::policy::budget::wake_next(
-        images.retained_activations.iter().flat_map(|r| r.parked()).filter_map(|r| waiting(images, r.instance)),
-    );
+    // waiting, the VRAM budget wakes in-share Instances first, then by
+    // deadline, posted order and id, in the same order as reclaim.
+    let mut next = images.retained_activations.as_ref().and_then(|retained| {
+        retained.wake_next_within(retained.parked().filter_map(|r| {
+            request(images, r.instance)?.resident.then_some(r.instance)
+        }).filter_map(|id| waiting(id)))
+    });
     // A pre-Body RAM wait must not monopolize the vacant pipeline either.
-    // Keep reclaiming for the deadline head, then let a wake whose retained
+    // Keep reclaiming for the selected head, then let a wake whose retained
     // Body needs no additional RAM (notably a growth park) use this turn.
     if let Some(head) = next {
         let need = images.retained_activations.as_ref().unwrap().parked()
@@ -121,13 +122,11 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
                 }
             }
             let free = crate::platform::objects::free_bytes();
-            next = crate::engine::policy::budget::wake_next(images.retained_activations.iter().flat_map(|r| r.parked()).filter_map(
-                |r| {
-                    (r.instance != head.instance && r.wake_ram <= free)
-                        .then(|| waiting(images, r.instance))
-                        .flatten()
-                },
-            ));
+            let retained = images.retained_activations.as_ref().unwrap();
+            next = retained.wake_next_within(retained.parked().filter_map(|r| {
+                (r.instance != head.instance && r.wake_ram <= free
+                    && request(images, r.instance)?.resident).then_some(r.instance)
+            }).filter_map(|id| waiting(id)));
             if next.is_none() {
                 return true;
             }

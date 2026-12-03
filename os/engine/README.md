@@ -94,6 +94,9 @@ the retained reference; CPU cases or activation receipts cannot replace it.
 Placement keeps its sole ticket in the Instance's `Gpu` until the actual disk/GPU/MMU
 Steps finish. The old model cannot admit work after detachment. Weight charges
 change only when backing retirement or re-activation has completed.
+Wake and suspended reclamation share one ordering: within the equal VRAM
+share first, then deadline, posted order and Instance id. RAM admission and
+yielding to a fitting wake still use their existing paths.
 Fenced activation receives the retained Binding directly; reactivation keeps
 placement and accounting refusal paths and returns the same Binding on failure.
 The same `Gpu` holds the policy's host placement table, read directly by
