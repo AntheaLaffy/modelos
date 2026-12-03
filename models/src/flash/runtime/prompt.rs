@@ -484,7 +484,7 @@ impl<'a> FlashSlot<'a> {
                                 "commit" => return Ok(None),
                                 _ => return Err(modelos_core::gpu::Error::Unsupported),
                             };
-                            (graph, arena, round.inputs.rows(), window.places(c, stage))
+                            (graph, arena, round.inputs.rows(), PlanPlaces::window(c, window, stage))
                         }
                     };
                     places.plans = plans;

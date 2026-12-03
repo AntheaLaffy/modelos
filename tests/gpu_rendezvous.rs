@@ -79,14 +79,14 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         &w, &local, 0x60000a000, 91, true,
         modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers,
     );
-    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     seq.publish(&h).unwrap();
     // Independent GPU work remains before the CPU producer's X wait.
-    seq.kernel(&p, &template, &[0; 8], [2, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&p, &template, &[0; 8], [2, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     seq.wait_external(&x).unwrap();
-    seq.kernel(&p, &template, &[0; 8], [3, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&p, &template, &[0; 8], [3, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     let done = seq.finish().unwrap();
     assert_eq!(
@@ -157,11 +157,11 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
         &w, &local, 0x60000a000, 91, true,
         modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers,
     );
-    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     seq.copy(0x600020000, 0x600030000, 4096, Some(&flag))
         .unwrap();
-    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     assert_eq!(seq.finish().unwrap().words, 62);
     let mut packet = [0u32; 17];
@@ -191,7 +191,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
             &w, &local, 0x60000a000, 91, false,
             modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers,
         );
-        seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+        seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
             .unwrap();
         match case {
             0 => {
@@ -234,7 +234,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
     );
     seq.upload_descriptors(0x400000000);
     for _ in 0..2 {
-        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
             .unwrap();
     }
     let done = seq.finish().unwrap();
@@ -314,7 +314,7 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
     let mut sites = [core::mem::MaybeUninit::uninit(); 16];
     let mut sequence = storage.record(modelos_core::gpu::program::RelocationSlot::initialize(&mut sites), &[]);
     sequence.time_interval(reports);
-    sequence.kernel(&entry(), &[0; 0x388], &[0; 8], [1; 3], [256, 1, 1], 0, None).unwrap();
+    sequence.kernel(&entry(), &[0; 0x388], &[0; 8], [1; 3], [256, 1, 1], 0, None, None).unwrap();
     let done = sequence.finish().unwrap();
     assert_eq!((done.roots, done.copies), (1, 1));
     assert_eq!(done.words, 23 + (17 + 6) + 2 * (8 + 8 + 6));
@@ -353,7 +353,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         RelocationSlot::initialize(&mut sites), &[],
     );
     let slot = seq.copy(0x400000000, 0x700000000, 4096, None).unwrap();
-    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     let recorded = seq.finish_template().unwrap();
     let mut retained = Stage([0; 8192]);
@@ -432,7 +432,7 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
         modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
     );
     seq.time_interval(reports);
-    seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
+    seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     let done = seq.finish().unwrap();
     assert_eq!((done.roots, done.kernels, done.copies), (1, 1, 0));
@@ -504,7 +504,7 @@ fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
             [170, 1, 1],
             [384, 1, 1],
             83968,
-            None,
+            None, None,
         )
         .unwrap();
     let encoded = sequence.finish().unwrap();

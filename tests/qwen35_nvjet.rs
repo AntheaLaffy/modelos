@@ -179,7 +179,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
         .unwrap();
         let operands = views::capture_views(&maps, &c.views);
         let call = original_recipe::launch(3, &c.frame, &operands.iter().map(|v| v.address()).collect::<Vec<_>>()).unwrap();
-        binding.launch(&mut sequence, &call.parameters[..call.bytes], call.grid, call.block, call.shared, None).unwrap();
+        sequence.kernel(binding.resources(), binding.template(), &call.parameters[..call.bytes], call.grid, call.block, call.shared, None, None).unwrap();
     }
     let recording = sequence.finish().unwrap();
     assert_eq!(

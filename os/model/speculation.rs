@@ -46,7 +46,8 @@ impl Greedy {
         let name: &[u8] = if self.wide {
             b"_ZN6sglang11speculative16VerifyTreeGreedyIllEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj"
         } else { b"_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj" };
-        registry.find(|p| p.entry == name)?.launch(sequence, &args, [batch as u32, 1, 1], [1, 1, 1], 0, None)
+        let entry = registry.find(|p| p.entry == name)?;
+        sequence.kernel(entry.resources(), entry.template(), &args, [batch as u32, 1, 1], [1, 1, 1], 0, None, entry.vendor)
     }
 }
 #[cfg(test)]

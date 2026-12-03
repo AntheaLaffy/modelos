@@ -247,14 +247,6 @@ impl<'a> Sequence<'a> {
         sequence.stream = Some(stream);
         sequence
     }
-    pub(crate) fn stream_kernel(&mut self, entry: u32, parameters: &[u8], grid: [u32; 3],
-        block: [u32; 3], shared: u32, cluster: Option<launch::Cluster>) -> Result<()> {
-        self.append(|sequence| {
-            sequence.stream.as_mut().ok_or(Error::Invalid)?.kernel(entry, parameters, grid, block, shared, cluster)?;
-            sequence.kernels += 1;
-            Ok(())
-        })
-    }
     /// Driver recording has no native descriptor/template to install.
     pub fn finish_stream(self) -> Result<()> {
         if self.failed { Err(Error::Invalid) } else { Ok(()) }
@@ -353,8 +345,8 @@ impl<'a> Sequence<'a> {
         Ok(self.kernels + 1)
     }
 
-    /// Append one original entry to the current dependent QMD run.
-    /// Supply a cluster when the launch requires explicit GPC geometry.
+    /// Append one original entry to the dependent QMD run or vendor stream.
+    /// Supply explicit cluster geometry and the retained vendor ordinal for a driver stream.
     pub fn kernel(
         &mut self,
         entry: &Prepared,
@@ -364,7 +356,15 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
         cluster: Option<launch::Cluster>,
+        vendor: Option<u32>,
     ) -> Result<()> {
+        if let Some(ordinal) = vendor {
+            return self.append(|sequence| {
+                sequence.stream.as_mut().ok_or(Error::Invalid)?.kernel(ordinal, parameters, grid, block, shared, cluster)?;
+                sequence.kernels += 1;
+                Ok(())
+            });
+        }
         self.append(|sequence| {
             let count = sequence.next_kernel()?;
             let chained = sequence.list.last.is_some();
@@ -760,7 +760,7 @@ struct Invocation {
                 op.grid,
                 op.block,
                 0,
-                None,
+                None, None,
             )
             .unwrap();
         let recorded = sequence.finish_template().unwrap();
@@ -999,7 +999,7 @@ struct Invocation {
                     params[1008..1016].copy_from_slice(&(readback.address() + 8).to_le_bytes());
                     params[1016..1024].copy_from_slice(&readback.address().to_le_bytes());
                 }
-                sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)?;
+                sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None, None)?;
                 if name == "tail" {
                     sequence.argument(1008, 1, readback.address());
                     sequence.argument(1016, 0, readback.address());
@@ -1409,7 +1409,7 @@ struct Invocation {
                 op.grid,
                 op.block,
                 op.dynamic_shared,
-                None,
+                None, None,
             )
             .unwrap();
         sequence.copy(0x600020000, 0x600030000, 4096, None).unwrap();
@@ -1421,7 +1421,7 @@ struct Invocation {
                 op.grid,
                 op.block,
                 op.dynamic_shared,
-                None,
+                None, None,
             )
             .unwrap();
         let done = sequence.finish().unwrap();
@@ -1455,7 +1455,7 @@ struct Invocation {
             op.grid,
             op.block,
             op.dynamic_shared,
-            None,
+            None, None,
         )
         .unwrap();
         seq.copy(0x600020000, 0x600030000, 4096, None).unwrap();
@@ -1466,7 +1466,7 @@ struct Invocation {
             op.grid,
             op.block,
             op.dynamic_shared,
-            None,
+            None, None,
         )
         .unwrap();
         seq.finish().unwrap();

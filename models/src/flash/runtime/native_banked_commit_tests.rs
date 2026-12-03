@@ -46,7 +46,7 @@ fn record_rows(
     };
     let banks = if part == 1 { banks.for_commit(window.layout().capacity) } else { banks };
     let mut copies = Vec::new();
-    compose(graph, &window.places(&Base, stage), layers, segments, window.inputs().rows(), arena,
+    compose(graph, &v::PlanPlaces::window(&Base, window, stage), layers, segments, window.inputs().rows(), arena,
         modelos_core::gpu::Error::from, |op, layer, rows, operands| {
             if part < 2 || matches!(op, "native_gdn_phase" | "native_qsa_index" | "native_qsa_kv" | "native_qsa_attention") {
                 v::Vocabulary { model, banks, operands: mappings, registry, plans: &[], positions: None, input: None }
@@ -110,7 +110,7 @@ pub(super) fn exercise(
     };
     {
         unsafe { window.prepare_banked_commit(groups, &[1, 1]) }.unwrap();
-        let places = window.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
+        let places = v::PlanPlaces::window(&Base, &window, crate::flash::runtime::Stage::Commit { banked: true });
         let before = read(&places);
         assert_eq!(&before[..3], &[1, 0, 30]);
         assert!(before[3..stride].iter().all(|&n| n == -1));
@@ -119,7 +119,7 @@ pub(super) fn exercise(
         assert_eq!(read(&places), before);
     }
     unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
-    let commit_places = window.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
+    let commit_places = v::PlanPlaces::window(&Base, &window, crate::flash::runtime::Stage::Commit { banked: true });
     let commit_groups = groups.for_commit(window.layout().capacity);
     let records = read(&commit_places);
     assert_eq!(&records[..4], &[2, 1, 30, 31]);
@@ -318,7 +318,7 @@ pub(super) fn exercise(
                     let records =
                         modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
                             .unwrap();
-                    assert!(model
+                    model
                         .native_gdn_banked_commit_calls(&c::GdnInput {
                                 layer,
                                 records,
@@ -326,8 +326,8 @@ pub(super) fn exercise(
                                 convolved,
                                 gate,
                                 beta
-                            }, groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
-                        .is_err());
+                            }, groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut |_| Ok(()))
+                        .unwrap();
                     model
                         .native_gdn_banked_commit_calls(&c::GdnInput {
                                 layer,
@@ -550,11 +550,11 @@ pub(super) fn exercise(
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
                     let parts = [
                         (0..1, 1 << arch::segment::HEAD, modelos_core::model::graph::Fragment {
-                        graph: Some(head), places: next.places(&Base, crate::flash::runtime::Stage::Head), context: selected,
+                        graph: Some(head), places: v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Head), context: selected,
         rows: 3, arena: 0,
     }),
                         (0..g.layers, 1 << arch::segment::COMMIT, modelos_core::model::graph::Fragment {
-                        graph: Some(*next.commit()), places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }), context: selected,
+                        graph: Some(*next.commit()), places: v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Commit { banked }), context: selected,
         rows: 3, arena: next.inputs().arena().address(),
     }),
                     ];
@@ -565,7 +565,7 @@ pub(super) fn exercise(
                     });
                     let compiled = support::record(&mut storage, &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
                     let address = seed.virtual_address();
-                    let source = next.places(&Base,crate::flash::runtime::Stage::Head).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
+                    let source = v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Head).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
                     let mut prefix = Vec::new();
                     for word in [address, source, 1] { prefix.extend_from_slice(&word.to_le_bytes()); }
                     assert!(compiled.1.descriptor_bytes[..compiled.0.bytes].windows(prefix.len()).any(|p| p == prefix));

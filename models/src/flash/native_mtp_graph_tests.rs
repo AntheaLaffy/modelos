@@ -704,7 +704,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&model, &maps, frame.chain_input()).unwrap()).collect();
                     let single_group = [flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }];
                     let mut parts = std::vec![(0..1, 1 << segment::HEAD, modelos_core::model::graph::Fragment {
-                    graph: Some(head), places: window.places(&Addresses, Stage::Head), context: flash::vocabulary::BankGroups::new(&single_group, 1),
+                    graph: Some(head), places: flash::vocabulary::PlanPlaces::window(&Addresses, &window, Stage::Head), context: flash::vocabulary::BankGroups::new(&single_group, 1),
         rows: rows, arena: 0,
     })];
                     parts.extend(fronts.iter().zip(&views).map(|((frame, _), places)| (0..1, (1 << segment::MTP_SETUP) | (1 << segment::MTP), modelos_core::model::graph::Fragment {
@@ -719,7 +719,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let prefix = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts[..1], &[], None, registry, sequence, &maps, None)).unwrap();
                     let prefix_kernels = prefix.0.kernels;
                     storage = prefix.1;
-                    let commit = window.places(&Addresses, Stage::Commit { banked: false }).live(0, V::NATIVE_COMMIT_HOST).unwrap().0;
+                    let commit = flash::vocabulary::PlanPlaces::window(&Addresses, &window, Stage::Commit { banked: false }).live(0, V::NATIVE_COMMIT_HOST).unwrap().0;
                     for keep in 1..=rows {
                         // Codec sentinel for the original GPU producer, no
                         // token arithmetic or model outputs are emulated.

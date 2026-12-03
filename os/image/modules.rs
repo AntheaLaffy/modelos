@@ -7,7 +7,6 @@ use crate::{
         self,
         entry::{DriverWindows, Prepared},
         page_tables::Mapping,
-        program::Sequence,
         Result,
     },
     image::{modules::upload::ModuleInfo, Program},
@@ -22,7 +21,8 @@ pub struct Entry<'a> {
     code: Option<&'a Mapping>,
     resources: Prepared,
     template: &'a [u8],
-    vendor: Option<u32>,
+    /// Original vendor entry ordinal, absent for native uploaded modules.
+    pub vendor: Option<u32>,
 }
 impl<'a> Entry<'a> {
     /// # Safety
@@ -82,21 +82,6 @@ impl<'a> Entry<'a> {
     /// The same retained original constant template used by all model builders.
     pub fn template(&self) -> &'a [u8] {
         self.template
-    }
-    /// Append this entry's launch to `sequence`.
-    pub fn launch(
-        &self,
-        sequence: &mut Sequence<'_>,
-        parameters: &[u8],
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        cluster: Option<gpu::launch::Cluster>,
-    ) -> Result<()> {
-        if let Some(ordinal) = self.vendor {
-            return sequence.stream_kernel(ordinal, parameters, grid, block, shared, cluster);
-        }
-        sequence.kernel(self.resources(), self.template(), parameters, grid, block, shared, cluster)
     }
 }
 /// A callable device function is not a dispatchable kernel: it has no QMD

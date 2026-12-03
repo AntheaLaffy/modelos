@@ -307,7 +307,6 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
         records: MappedRange<'m>,
     ) -> gpu::Result<MappedRange<'m>> {
         let Some(stride) = self.commit_stride else {
-            self.one()?;
             return Ok(records);
         };
         let stride = u64::from(stride) * 4;
@@ -378,7 +377,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         }
         let mut sink = |call: Call<'_>| {
             let Call { entry, parameters, grid, block, shared, cluster, state, row, patches } = call;
-            entry.launch(&mut *sequence, parameters, grid, block, shared, cluster)?;
+            sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, cluster, entry.vendor)?;
             let mut bind_state = |bank: &BankBinding<'_>, first: u32, offsets: &[usize]| {
                 let schema = self.model.slot_schema(bank.selected());
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
@@ -513,7 +512,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     sequence.wait_external(cpu.x)?;
                 }
                 self.model.native_combine_calls(self.registry, &p, &mut |call| {
-                    call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
+                    sequence.kernel(call.entry.resources(), call.entry.template(), call.parameters, call.grid, call.block, call.shared, call.cluster, call.entry.vendor)
                 })
             }
             "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
@@ -1231,7 +1230,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 if !p.device_plan { sequence.wait_external(cpu.tables)?; }
                 p.groups.native_grouped_calls(self.registry, &p.work, &mut |call| {
-                    call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
+                    sequence.kernel(call.entry.resources(), call.entry.template(), call.parameters, call.grid, call.block, call.shared, call.cluster, call.entry.vendor)
                 })
             }
             "shared" => {
@@ -1253,7 +1252,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 self.model
                     .shared_calls(self.registry, &p, self.operands, &mut |call| {
-                        call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
+                        sequence.kernel(call.entry.resources(), call.entry.template(), call.parameters, call.grid, call.block, call.shared, call.cluster, call.entry.vendor)
                     })
             }
             "combine" => {
@@ -1289,7 +1288,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 self.model
                     .combine_calls(self.registry, &p, self.operands, &mut |call| {
-                        call.entry.launch(&mut *sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
+                        sequence.kernel(call.entry.resources(), call.entry.template(), call.parameters, call.grid, call.block, call.shared, call.cluster, call.entry.vendor)
                     })
             }
             "hc_write" => {

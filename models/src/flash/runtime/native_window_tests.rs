@@ -4,7 +4,7 @@ use super::*;
 use crate::flash::runtime::NativeInputLayout;
 use crate::flash::vocabulary as V;
 use modelos_core::{
-    memory::{Kind, Range, Tier},
+    memory::{Kind, Range, Tier}, model::graph::Places,
 };
 use std::{
     alloc::{alloc_zeroed, dealloc},
@@ -121,14 +121,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
                             prior_end = arena.address() + frame.layout.device.size() as u64;
-                            let keep = window
-                                .places(&Base, Stage::Body { ids: (0, 0) })
+                            let keep = V::PlanPlaces::window(&Base, &window, Stage::Body { ids: (0, 0) })
                                 .live(layer, V::GDN_KEEP).unwrap().0;
                             assert!(keep >= prior_host_end);
                             assert!(keep + 4 <= frame.host.address() + frame.layout.host.size() as u64);
                             prior_host_end =
                                 frame.host.address() + frame.layout.host.size() as u64;
-                            let places = window.places(&Base, Stage::Body { ids: (0, 0) });
+                            let places = V::PlanPlaces::window(&Base, &window, Stage::Body { ids: (0, 0) });
                             assert_eq!(
                                 places.live(layer, V::NATIVE_RESIDUAL).unwrap(),
                                 span(residual)
@@ -139,8 +138,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             );
                             assert_eq!(
                                 places.live(layer, V::QSA_INDEX_STEPS),
-                                window
-                                    .places(&Base, Stage::Inputs)
+                                V::PlanPlaces::window(&Base, &window, Stage::Inputs)
                                     .live(layer, V::QSA_INDEX_STEPS)
                             );
                             let inputs = match window.commit_inputs(layer).unwrap() {
@@ -190,7 +188,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let ple_inputs =
                             unsafe { window.inputs().prepare_ple_with(core::iter::repeat([33, 22]).take(rows as usize)) };
                         assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
-                        let places = window.places(&Base, Stage::Head);
+                        let places = V::PlanPlaces::window(&Base, &window, Stage::Head);
                         let source = places.live(1, V::PLE_INPUT).unwrap();
                         assert_eq!(
                             ple_inputs.ple_output.as_ptr() as usize,
@@ -205,8 +203,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             window.head_arena().address() + window.head_arena().bytes()
                                 <= device.virtual_address() + layout.device.size() as u64
                         );
-                        let readback = window
-                            .places(&Base, Stage::Head)
+                        let readback = V::PlanPlaces::window(&Base, &window, Stage::Head)
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
                         assert_eq!(readback.1, u64::from(rows) * 4);

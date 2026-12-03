@@ -84,7 +84,8 @@ impl<'a> Preparation<'a> {
             }
             plan.lower(&model.family, u32::from_le_bytes(facts[9]), last_rows, sampled, op, layer, o, &mut |command| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
-                    registry.find(|s| s.role == role)?.launch(&mut sequence, parameters, grid, block, shared, None)?;
+                    let entry = registry.find(|s| s.role == role)?;
+                    sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
                     if role == b"argmax" {
                         sequence.argument(model::ARGMAX_OUTPUT_OFFSET, 0, readback.address());
                     }

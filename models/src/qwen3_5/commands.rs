@@ -18,9 +18,8 @@ pub fn record(
             sequence.copy(*source, *destination, *bytes, None).map(Some),
         Step::Kernel { role: (program, _), parameters, grid, block, shared } => {
             let source = directory.program(*program).map_err(|_| Error::Invalid)?;
-            registry.find(|s| s == source)?
-                .launch(sequence, parameters, *grid, *block, *shared, None)
-                .map(|_| None)
+            let entry = registry.find(|s| s == source)?;
+            sequence.kernel(entry.resources(), entry.template(), parameters, *grid, *block, *shared, None, entry.vendor).map(|_| None)
         }
     }
 }

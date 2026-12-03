@@ -415,7 +415,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             modelos_core::image::modules::Entry::after_module_upload(&support::module_info(source, payload), &code[i], &mut bank, constants.virtual_address() + i as u64 * 4096, &windows)
         }
         .unwrap();
-        binding.launch(&mut sequence, &call.parameters[..call.bytes], call.grid, call.block, call.shared, None).unwrap();
+        sequence.kernel(binding.resources(), binding.template(), &call.parameters[..call.bytes], call.grid, call.block, call.shared, None, None).unwrap();
     }
     let result = sequence.finish().unwrap();
     assert_eq!((result.kernels, result.roots, result.copies), (2, 1, 0));

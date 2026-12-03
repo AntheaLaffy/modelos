@@ -13,11 +13,6 @@ use modelos_core::{
 };
 type Result<T> = gpu::Result<T>;
 
-fn size(terms: &[u64]) -> Result<u64> {
-    terms
-        .iter()
-        .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(gpu::Error::Bounds))
-}
 pub(in crate::flash) struct Rms<'a> {
     pub input: MappedRange<'a>,
     pub weight: MappedRange<'a>,
@@ -60,10 +55,10 @@ impl Model<'_> {
         let g = self.prompt().weights().geometry();
         let input = p
             .input
-            .head(size(&[u64::from(p.rows), u64::from(p.columns), 4])?);
+            .head(crate::flash::product(&[u64::from(p.rows), u64::from(p.columns), 4])?);
         let weight = p
             .weight
-            .head(size(&[u64::from(p.columns), u64::from(p.groups), 4])?);
+            .head(crate::flash::product(&[u64::from(p.columns), u64::from(p.groups), 4])?);
 
         if let Some(role) = grouped_role {
             if p.columns < 1024 {
@@ -117,10 +112,10 @@ impl Model<'_> {
             return Err(gpu::Error::Invalid);
         }
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let bytes = size(&[u64::from(rows), u64::from(wide), 4])?;
+        let bytes = crate::flash::product(&[u64::from(rows), u64::from(wide), 4])?;
         let hidden = hidden.head(bytes);
         let residual = residual.head(bytes);
-        let embedded = embedded.head(size(&[u64::from(rows), u64::from(g.n), 4])?);
+        let embedded = embedded.head(crate::flash::product(&[u64::from(rows), u64::from(g.n), 4])?);
 
         let a = Recipe::arguments::<256>([
             (8, hidden.address()), (8, embedded.address()), (8, residual.address()), (8, u64::from(g.n)),
@@ -154,7 +149,7 @@ impl Model<'_> {
             .ok_or(gpu::Error::Missing)?;
         let input = p
             .input
-            .head(size(&[u64::from(p.rows), u64::from(g.n), 4])?);
+            .head(crate::flash::product(&[u64::from(p.rows), u64::from(g.n), 4])?);
         let quantized = p.buffers.quantized.head(mmq::q8_bytes(p.rows, g.n)?);
 
         // Original quantize(x, nullptr, ..., Q8_0, N, N, rows), including
@@ -193,15 +188,15 @@ impl Model<'_> {
         let d = n * hc;
         let lr = u64::from(g.lr);
         let rows = u64::from(p.rows);
-        let r = p.residual.head(size(&[rows, d, 4])?);
+        let r = p.residual.head(crate::flash::product(&[rows, d, 4])?);
         let norm = p.norm.head(d * 4);
-        let down = p.down.head(size(&[d, lr, 2])?);
-        let up = p.up.head(size(&[lr, d, 2])?);
+        let down = p.down.head(crate::flash::product(&[d, lr, 2])?);
+        let up = p.up.head(crate::flash::product(&[lr, d, 2])?);
         let scales = p.scales.head(rows * hc * 4);
-        let xn = p.normalized.head(size(&[rows, d, 2])?);
+        let xn = p.normalized.head(crate::flash::product(&[rows, d, 2])?);
         let lo = p.low.head(rows * lr * 4);
         let lo16 = p.low_bf16.head(rows * lr * 2);
-        let gated = p.gated.head(size(&[rows, d, 4])?);
+        let gated = p.gated.head(crate::flash::product(&[rows, d, 4])?);
         let mixed = p.mixed.head(rows * n * 4);
         let mixed_h = p.mixed_f16.head(rows * n * 2);
 

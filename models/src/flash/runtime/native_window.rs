@@ -10,7 +10,7 @@ use crate::flash::state::allocation::{array, Span};
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
-    model::graph::{Graph, Places, MAX_BUFFERS},
+    model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
 };
 pub struct NativeWindowLayout<'a> {
@@ -285,7 +285,7 @@ impl<'a> NativeWindowFrame<'a> {
             let input = data.address() + ((1+greedy.cells())*8) as u64;
             let parameters = native_commit::CopyIndexed { output: self.commit_host.address(), input,
                 elements: u64::from(self.inputs.rows()+2), index: count.address(), stride: u64::from(self.layout.capacity+2) }.parameters();
-            indexed.launch(sequence, parameters.bytes(), [1,1,1], [256,1,1], 0, None)?;
+            sequence.kernel(indexed.resources(), indexed.template(), parameters.bytes(), [1,1,1], [256,1,1], 0, None, indexed.vendor)?;
         }
         for (row, seed) in declaration.seeds.iter().enumerate() {
             if let Some((seed, _)) = seed {
@@ -294,7 +294,7 @@ impl<'a> NativeWindowFrame<'a> {
                     index: self.acceptance_host.address() + core::mem::offset_of!(Acceptance<'_>, selectors) as u64 + row as u64*4,
                     stride: 1,
                 }.parameters();
-                indexed.launch(sequence, parameters.bytes(), [1,1,1], [256,1,1], 0, None)?;
+                sequence.kernel(indexed.resources(), indexed.template(), parameters.bytes(), [1,1,1], [256,1,1], 0, None, indexed.vendor)?;
             }
         }
         if let Some((table, records, chain)) = &declaration.tail {
@@ -303,7 +303,7 @@ impl<'a> NativeWindowFrame<'a> {
                 let elements = record.bytes() / 4;
                 let parameters = native_commit::CopyIndexed { output: record.address(),
                     input: table.address() + draft as u64 * record.bytes(), elements, index, stride: elements }.parameters();
-                indexed.launch(sequence, parameters.bytes(), [1,1,1], [256,1,1], 0, None)?;
+                sequence.kernel(indexed.resources(), indexed.template(), parameters.bytes(), [1,1,1], [256,1,1], 0, None, indexed.vendor)?;
             }
             let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
             let elements = residual.bytes() / u64::from(self.inputs.rows()) / 4;
@@ -311,7 +311,7 @@ impl<'a> NativeWindowFrame<'a> {
                 native_commit::CopyIndexed { output: chain.residual.address(), input: residual.address(), elements, index, stride: elements },
                 native_commit::CopyIndexed { output: chain.token.address(), input: self.target_host.address(), elements: 1, index, stride: 1 },
             ] {
-                indexed.launch(sequence, parameters.parameters().bytes(), [1,1,1], [256,1,1], 0, None)?;
+                sequence.kernel(indexed.resources(), indexed.template(), parameters.parameters().bytes(), [1,1,1], [256,1,1], 0, None, indexed.vendor)?;
             }
         }
         Ok(())
@@ -413,10 +413,6 @@ impl<'a> NativeWindowFrame<'a> {
             }),
             _ => Err(Error::Invalid),
         }
-    }
-    /// The places one Program of the window resolves its Live operands through.
-    pub fn places<'p>(&'p self, base: &'p dyn Places, stage: Stage) -> crate::flash::vocabulary::PlanPlaces<'p, 'p, 'p> {
-        crate::flash::vocabulary::PlanPlaces::window(base, self, stage)
     }
     /// # Safety
     /// The exact head/readback Program and its system fences completed, with
