@@ -19,7 +19,7 @@ struct Read {
     error: Option<Error>,
 }
 pub struct ExtentQueue<'a, Q> {
-    queue: Q,
+    pub(crate) queue: Q,
     extents: &'a [SourceExtent],
     active: Option<Read>,
 }

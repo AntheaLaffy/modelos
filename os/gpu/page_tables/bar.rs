@@ -32,6 +32,11 @@ impl Window {
         }
         Ok(base + segment.bar.address + offset)
     }
+    /// Contiguous peer slice before the next retained BAR gap.
+    pub fn max_bytes(&self, physical: u64, bytes: u64) -> u64 {
+        self.segments.iter().find(|s| physical >= s.physical && physical - s.physical < s.bar.bytes)
+            .map_or(0, |s| bytes.min(s.bar.bytes - (physical - s.physical)))
+    }
     /// CPU stores into fresh code Objects before their first GPU use. The
     /// owner retains the UC mapping and serializes this access through Space.
     pub(crate) unsafe fn write(&self, cpu: *mut u8, mut physical: u64, mut bytes: &[u8]) {

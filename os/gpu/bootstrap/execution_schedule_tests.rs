@@ -111,6 +111,7 @@ fn booted() -> Booted<'static, Recorder> {
         scheduling,
         preemption,
         posting: None,
+        cache: None,
         tx,
         rx,
         copy,
@@ -219,6 +220,30 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     }
     assert_eq!(b.hardware.posted.len(), 5);
     assert!(b.hardware.replies.is_empty());
+    let key = (0x200000, 4096, true, true);
+    b.hardware.busy_at = Some(b.hardware.posted.len());
+    assert!(!b.peer_fence(key).unwrap());
+    assert!(!b.peer_fence(key).unwrap());
+    let frame = Frame::parse(b.hardware.posted.last().unwrap()).unwrap();
+    let payload = frame.payload();
+    assert_eq!((word(payload, 40), word(payload, 48), word(payload, 4088)), (0x2080130e, 4024, 0x78));
+    assert!(!b.replace_schedule(&lists).unwrap());
+    let mut reply = success(&b);
+    put(&mut reply, 24, 99);
+    b.hardware.replies.push_back((0x25, reply));
+    assert!(!b.peer_fence(key).unwrap());
+    acknowledge(&mut b);
+    assert!(!b.peer_fence((key.0, key.1, true, false)).unwrap());
+    assert!(b.peer_fence(key).unwrap());
+    assert!(b.replace_schedule(&lists).unwrap());
+    let after = (key.0, key.1, true, false);
+    assert!(!b.peer_fence(after).unwrap());
+    let mut reply = success(&b);
+    put(&mut reply, 44, 1);
+    b.hardware.replies.push_back((0x25, reply));
+    assert!(b.peer_fence(after).is_err());
+    assert!(b.peer_fence(after).is_err());
+    assert!(b.cache.is_some());
 }
 #[test]
 fn disabling_preemption_posts_wfi_and_reports_only_collected_modes() {

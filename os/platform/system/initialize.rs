@@ -21,7 +21,7 @@ use core::{
 /// Unknown accepted I/O retains all resources; dropping never frees or resets.
 #[must_use = "Keep activation owners through actual DMA drainage or reset"]
 pub struct Initialize<'a, S: BlockQueue> {
-    parts: Parts<'a, S>,
+    pub(crate) parts: Parts<'a, S>,
     metadata: Option<MemoryRegion<CoherentRam>>,
     loads: *mut Load<'a>,
     ram: *mut Ram<'a>,
@@ -196,7 +196,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
 /// The same queue, metadata frame and Scope pins remain retained here.
 #[must_use = "Retain the original completed disk activation through bootstrap users"]
 pub struct Initialized<'a, S: BlockQueue> {
-    owner: Initialize<'a, S>,
+    pub(crate) owner: Initialize<'a, S>,
 }
 impl<'a, S: BlockQueue> Initialize<'a, S> {
     /// Seal only after all actual Steps, logical CRCs and arena views succeeded.

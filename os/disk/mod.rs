@@ -18,7 +18,7 @@ pub mod nvme;
 mod nvme_block;
 pub mod weights;
 pub use nvme_block::{DmaAddress, DmaTransfer, NvmeBlockQueue};
-mod peer;
+pub(crate) mod peer;
 pub use peer::{PeerDma, Visibility};
 
 /// Why a device could not be brought up or read.

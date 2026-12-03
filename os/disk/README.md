@@ -73,30 +73,39 @@ controller and its other owners so recovery remains reachable.
 
 Platform PCI takeover/drain wiring and actual NVMe/BAR first use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
 
-Memory-side addresses carry `Location` through DiskDevice, ExtentQueue
-and NvmeBlockQueue. A RAM-only transport rejects VRAM at complete
-Move admission. An enabled peer transport must resolve an actual peer bus
-mapping, not reinterpret a device-local VRAM offset. NVMe command metadata is
-caller-charged and remains live after CQ completion while GPU data/cache
-visibility is pending. Only that second fence permits completion to the same
-Step and ObjectMove. Failed visibility retains every owner until the Instance resets.
-Flush waits for all data and visibility records, and remains on this queue.
-The GPU peer mapper and its actual cache-maintenance ports still need wiring;
-these mechanisms do not establish physical BAR/NVMe first use.
+Memory-side addresses carry `Location` through DiskDevice, ExtentQueue and
+NvmeBlockQueue. The boot queue starts with the x86 identity RAM DMA mapping.
+For QEMU's emulated NVMe (1b36:0010) without a guest IOMMU, `pci_dma_*`
+uses the guest PCI address space. Space::new connects that same queue's mapper
+to the retained Restore's actual claimed PCI BAR1 bus address in that domain. Space binds `PeerDma`
+only after the existing BAR Window has completed MMU mapping and readback. Contiguous slices end at BAR
+segment boundaries, so PRP construction never spans an inherited BAR gap.
+The Ram-only wrapper is removed; the queue, PRPs and Move completion path stay
+shared. The physical queue's admitted depth reaches DiskDevice too.
 
-`PeerDma` now borrows `gpu::page_tables::bar::Window` directly. The Window uses
-the one PageTables implementation to map owner VRAM across free BAR intervals
-and read back the new leaves. `PeerDma::bind` separately receives the qualified
-NVMe-domain BAR base; CPU resource addresses cannot supply that qualification.
-A transfer stays inside one segment. Platform route handoff and an actual GPU
-Visibility implementation remain required. The
-recorded VFIO guest rejects the GPU BAR DMA map (`-22`):
-`/workspaces/modelos/jobs/gpu-bootstrap-r1/guest/eval-boot.log:1–2` and
-`/workspaces/modelos/jobs/native-channels-r1/guest/eval-boot.log:1–2`. Its
-System NVMe and model virtio disks are file-backed QEMU devices.
-`docs/design-status.md`, “NVMe peer DMA”, records the launcher evidence and
-the observed BAR1 PDB and missing NVMe-domain route/cache-visibility handoff.
-The RAM queue is not a direct disk-to-VRAM runtime connection.
+`PeerVisibility` uses the original retained GSP owner and acknowledged client
+and subdevice handles. Before NVMe publication and after CQ, it issues
+`NV2080_CTRL_CMD_FB_FLUSH_GPU_CACHE`: VIDEO_MEMORY, full-cache writeback and
+invalidation, then FB flush. The successful matching firmware reply is the
+visibility fence; CPU fences, MMU invalidation and CQ alone cannot release the
+Move. Busy and failure retain its exact data/phase key and original owners.
+Schedule replacement cannot consume a peer request's reply. Completed NVMe
+records are visited without blocking a different record's pending fence.
+The control ABI is NVIDIA's `ctrl2080fb.h` and
+[`kmemsysFlushGpuCache_IMPL`](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/nvidia/src/kernel/gpu/mem_sys/kern_mem_sys_ctrl.c).
+
+Physical NVMe keeps peer DMA unavailable: its requester-domain route is not
+part of the current platform handoff. It requires an available controller and
+a retained route to the claimed GPU BAR1, including host IOMMU mapping when
+passed through. CPU UC mapping and `ROLE_NVME_PEER_BOUND` report software binding, not a physical routing result.
+The existing g485 launcher passes GPU functions with file-backed emulated
+NVMe/virtio disks; it passes no physical NVMe. The original VFIO logs also record
+BAR DMA map errors (`-22`): `gpu-bootstrap-r1/guest/eval-boot.log` and
+`native-channels-r1/guest/eval-boot.log` under `/workspaces/modelos/jobs/`.
+The emulated controller's guest-domain mechanism follows
+[QEMU's `nvme_addr_write`](https://github.com/qemu/qemu/blob/v10.0.0/hw/nvme/ctrl.c).
+Host queue and firmware substitutes test address translation, bounded slices,
+phase ownership and retained errors; device first use remains requested.
 
 The current host's IOMMU address width explains a concrete address mismatch in
 those logs. On 2026-12-02, the GPU is attached to `dmar1`; both
@@ -142,12 +151,6 @@ uses GSP's `bar1PdeBase`. The retained domain metadata only carries the private
 VAS root. Space now observes the separate BAR1 instance/PDB and preserves
 retained mappings when adding owner-only intervals; the private compute root
 cannot stand in for that observed BAR1 root.
-`Visibility` also still needs the GPU owner's ordered cache operation and
-completion; an NVMe CQ or CPU memory fence supplies neither. The host NVMe
-`01:00.0` is still the host-storage device bound to `nvme`; the launcher passes
-only GPU functions and uses file-backed disks. There is no passed-through
-NVMe domain to qualify or use for a hardware peer-DMA measurement in this setup.
-
 `PrpLists::storage_bytes(page, slots)` is the allocation/admission geometry:
 one controller page per live slot, not one page per queue. The platform reads
 CAP.MPSMIN for both queue alignment and this exact allocation. The last-slot

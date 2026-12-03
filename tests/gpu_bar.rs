@@ -120,6 +120,7 @@ fn owner_vram_over_four_gib_skips_retained_large_and_small_mappings() {
         Ok(0x380000600000)
     );
     assert_eq!(window.bus(0, 0xbff000, 8192), Err(Error::Invalid));
+    assert_eq!(window.max_bytes(0xbff000, 8192), 4096);
     assert_eq!(window.bus(0, 0x900000, 4096), Err(Error::Missing));
     assert_eq!(memory.stats(Tier::Vram).allocated_bytes, 0);
 }
@@ -162,12 +163,6 @@ fn insufficient_bar_capacity_writes_nothing_and_changed_pte_never_finishes() {
         Err((Error::Uncertain, _))
     ));
 }
-struct Ram;
-impl DmaAddress for Ram {
-    fn bus(&self, location: Location, _: u64, _: bool) -> modelos_core::Result<u64> {
-        Ok(0x100000000 + location.address)
-    }
-}
 #[derive(Default)]
 struct Coherence {
     ready: bool,
@@ -207,7 +202,7 @@ fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
     .unwrap();
     let window = finish(pending, &mut memory, &mut tables, &mut hw);
     let coherence = Rc::new(RefCell::new(Coherence::default()));
-    let mut peer = unsafe { PeerDma::bind(&window, 0x380000000000, Ram, Port(coherence.clone())) };
+    let mut peer = unsafe { PeerDma::bind(&window, 0x380000000000, Port(coherence.clone())) };
     let vram = Location {
         tier: Tier::Vram,
         address: 0x3000,
@@ -216,7 +211,7 @@ fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
         tier: Tier::Ram,
         address: 0x3000,
     };
-    assert_eq!(peer.bus(ram, 4096, true), Ok(0x100003000));
+    assert_eq!(peer.bus(ram, 4096, true), Ok(0x3000));
     assert_eq!(peer.bus(vram, 4096, true), Ok(0x380000003000));
     assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
     assert_eq!(peer.finish(vram, 4096, true), Ok(false));

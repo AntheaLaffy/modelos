@@ -63,6 +63,8 @@ pub const INTERLEAVE_LEVEL_BYTES: usize = 4;
 /// `NvU64` — 16 bytes, so the struct is 32 in total with its 8-byte
 /// alignment.
 pub const PREEMPTION_MODE_BYTES: usize = 32;
+/// NV2080_CTRL_FB_FLUSH_GPU_CACHE_PARAMS, including its final alignment pad.
+pub(crate) const CACHE_FLUSH_BYTES: usize = 4024;
 
 /// The four controls one provisioned channel set needs, in the order the
 /// producer sent them: the runlist interleaves once, then each channel group
@@ -71,6 +73,8 @@ pub const PREEMPTION_MODE_BYTES: usize = 32;
 pub enum Control {
     /// Global: the runlist interleaves rather than drains.
     RunlistPolicy,
+    /// Full VRAM L2 eviction followed by the hardware FB flush.
+    CacheFlush,
     /// Per group: this group's share of the runlist. `at` is the runlist
     /// index the control belongs to, so a caller can name that group and not
     /// the one that happens to sit at the same offset in this list.
@@ -84,6 +88,7 @@ pub enum Control {
 pub fn command(control: Control) -> u32 {
     match control {
         Control::RunlistPolicy => CMD_FIFO_RUNLIST_SET_SCHED_POLICY,
+        Control::CacheFlush => 0x2080_130e,
         Control::Interleave { .. } => CMD_SET_INTERLEAVE_LEVEL,
         Control::Preemption { .. } => CMD_GR_SET_CTXSW_PREEMPTION_MODE,
     }
@@ -94,6 +99,7 @@ pub fn command(control: Control) -> u32 {
 pub fn payload_bytes(control: Control) -> usize {
     match control {
         Control::RunlistPolicy => SCHED_POLICY_BYTES,
+        Control::CacheFlush => CACHE_FLUSH_BYTES,
         Control::Interleave { .. } => INTERLEAVE_LEVEL_BYTES,
         Control::Preemption { .. } => PREEMPTION_MODE_BYTES,
     }
@@ -105,6 +111,10 @@ pub fn payload_bytes(control: Control) -> usize {
 /// `out` is the caller's own buffer; these are plain words.
 pub unsafe fn encode(control: Control, route: u64, out: &mut [u8]) {
     match control {
+        Control::CacheFlush => {
+            // ctrl2080fb.h: VIDEO_MEMORY, WRITE_BACK, INVALIDATE, FULL_CACHE, FB_FLUSH.
+            out[4016..4020].copy_from_slice(&0x78u32.to_le_bytes());
+        }
         Control::RunlistPolicy => {
             out[..4].copy_from_slice(&0u32.to_le_bytes());
             out[4..8].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());

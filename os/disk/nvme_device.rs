@@ -14,13 +14,15 @@
 
 use super::Refusal;
 use crate::disk::nvme::{self, Controller, ControllerRegisters, PrpLists, Queue};
-use crate::disk::{BlockQueue, DmaAddress, DmaTransfer, NvmeBlockQueue};
+use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::PAGE_BYTES;
 use crate::platform::mmio::{Mmio, Registers};
 use crate::resources;
-use crate::{memory::Location, memory::Tier, step::Posted, Error, Result};
+use crate::{memory::Location, step::Posted, Result};
+use alloc::rc::Rc;
+use core::cell::RefCell;
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
@@ -33,7 +35,7 @@ const NAMESPACE: u32 = 1;
 const BOOT_IO_TIMEOUT_NS: u64 = 5_000_000_000;
 
 /// BAR0 as the controller's registers.
-struct Bar {
+pub(crate) struct Bar {
     mmio: Mmio<'static>,
     bdf: u32,
 }
@@ -68,19 +70,6 @@ impl ControllerRegisters for Bar {
     }
 }
 
-/// RAM objects as the device's own addresses. Disk DMA is CPU-only, so a RAM
-/// object's physical address is the whole mapping; no peer fence is involved.
-struct Ram;
-
-impl DmaAddress for Ram {
-    fn bus(&self, location: Location, _bytes: u64, _device_writes: bool) -> Result<u64> {
-        match location.tier {
-            Tier::Ram => Ok(location.address),
-            Tier::Vram | Tier::Disk => Err(Error::Invalid),
-        }
-    }
-}
-
 // These CPU-only metadata slices are embedded in the controller or block
 // queue. Disk retains the matching allocator region for that entire life.
 unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
@@ -92,11 +81,12 @@ unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
 
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
-    queue: NvmeBlockQueue<'static, Bar, Ram>,
+    pub(crate) queue: NvmeBlockQueue<'static, Bar, super::peer::Binding>,
     /// Original CPU-only queue/transfer metadata borrowed by the queue.
     _held: [MemoryRegion<CoherentRam>; 3],
     namespace_bytes: u64,
     block_bytes: u32,
+    pub(crate) emulated_dma: bool,
 }
 
 /// The SAME controller and all its original buffers while Identify/queue
@@ -107,6 +97,7 @@ pub struct Startup {
     prps: Option<MemoryRegion<CoherentRam>>,
     started: u64,
     failed: bool,
+    emulated_dma: bool,
 }
 
 impl Startup {
@@ -149,13 +140,14 @@ impl Startup {
         let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH);
         let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
-        let queue = NvmeBlockQueue::new(controller, namespace, prps, Ram, transfers);
+        let queue = NvmeBlockQueue::new(controller, namespace, prps, Rc::new(RefCell::new(None)), transfers);
         crate::log::note(b"ROLE_NVME_READY namespace_bytes=", &[(b"", namespace_bytes), (b" block_bytes=", block_bytes as u64)]);
         Ok(Some(Disk {
             queue,
             _held: self.held.take().unwrap(),
             namespace_bytes,
             block_bytes,
+            emulated_dma: self.emulated_dma,
         }))
     }
 }
@@ -187,6 +179,12 @@ impl Disk {
             }
         }
         let bdf = bdf.ok_or(Refusal::Missing)?;
+        // QEMU's NVMe uses pci_dma_* in the guest PCI address space. With no
+        // guest IOMMU, its BAR domain is the PC bus domain. A physical NVMe
+        // needs a separate host/requester route; its CPU BAR is insufficient.
+        let emulated_dma = pci::config_read(bdf, 0) == 0x0010_1b36
+            && crate::platform::acpi::find(*b"DMAR").is_none()
+            && crate::platform::acpi::find(*b"IVRS").is_none();
         // The existing firmware owner has drained before bring-up. Keep
         // memory/I/O decode and bus mastering OFF while sizing actual BARs.
         pci::command(bdf, 0, 7);
@@ -307,6 +305,7 @@ impl Disk {
             prps: Some(prps),
             started: now,
             failed: false,
+            emulated_dma,
         })
     }
 
@@ -327,6 +326,7 @@ pub const HEADER: usize = PAGE_BYTES;
 
 // All reads use this controller queue through the disk Step adapter.
 impl BlockQueue for Disk {
+    fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
     fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.queue.max_bytes(source, destination, bytes)
     }
@@ -335,35 +335,5 @@ impl BlockQueue for Disk {
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         self.queue.poll()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ram_dma_never_turns_a_vram_offset_into_a_bus_address() {
-        for device_writes in [false, true] {
-            for address in [0, 0x1000, 0x1_0000_1000] {
-                assert_eq!(
-                    Ram.bus(
-                        Location {
-                            tier: Tier::Ram,
-                            address
-                        },
-                        4096,
-                        device_writes
-                    ),
-                    Ok(address)
-                );
-                for tier in [Tier::Vram, Tier::Disk] {
-                    assert_eq!(
-                        Ram.bus(Location { tier, address }, 4096, device_writes),
-                        Err(Error::Invalid)
-                    );
-                }
-            }
-        }
     }
 }

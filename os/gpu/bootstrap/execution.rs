@@ -517,6 +517,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             identities: self.identities,
             scheduling: self.scheduling,
             posting: None,
+            cache: None,
         }
     }
 }
@@ -557,6 +558,7 @@ pub struct Booted<'a, H: Hardware> {
     identities: super::identity::Trace,
     scheduling: super::schedule::Trace,
     posting: Option<super::posting::Posting>,
+    cache: Option<((u64, u32, bool, bool), bool, Option<Error>)>,
     compute: Option<super::topology::Compute>,
     hardware: H,
     program: Program<'a>,
@@ -626,6 +628,7 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// retain that plan through Busy, accepted posts and actual replies. Each
     /// call performs at most one post or receive. Completion is idempotent.
     pub fn post_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) -> Result<bool> {
+        if self.cache.is_some() { return Ok(false); }
         if self.ring == 0 {
             return Err(Error::Missing);
         }
@@ -660,6 +663,7 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// stays refused. `schedule_ready` stays true throughout, since the GSP
     /// handoff happened with the first schedule.
     pub fn replace_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) -> Result<bool> {
+        if self.cache.is_some() { return Ok(false); }
         let posting = self.posting.as_ref().ok_or(Error::Missing)?;
         if posting.complete() && posting.plan != *lists {
             let held = self.levels().unwrap_or(posting.plan);
@@ -707,6 +711,57 @@ impl<'a, H: Hardware> Booted<'a, H> {
         self.next_sequence += 1; // prepare checked the entire range before publication.
         posting.waiting = true;
         Ok(false)
+    }
+    /// One cache operation on the original GSP queue. Its exact data/phase key
+    /// prevents a different pending NVMe command from consuming this reply.
+    /// The Move's previous GPU users have already fenced before this call.
+    pub(crate) fn peer_fence(&mut self, key: (u64, u32, bool, bool)) -> Result<bool> {
+        if self.cache.is_none() {
+            if !self.posting.as_ref().is_some_and(|p| p.complete()) { return Ok(false); }
+            let handles = self.scheduling.handles();
+            unsafe { crate::gpu::rm::control_params(
+                handles.client().ok_or(Error::Missing)?,
+                handles.subdevice().ok_or(Error::Missing)?,
+                crate::gpu::rm::Control::CacheFlush, self.next_sequence, 0, self.copy,
+            )?; }
+            self.cache = Some((key, false, None));
+        }
+        let (held, waiting, failed) = self.cache.unwrap();
+        if let Some(error) = failed { return Err(error); }
+        if held != key { return Ok(false); }
+        let result = (|| {
+            let bytes = crate::gpu::rm::CONTROL_HEAD + crate::gpu::rm::CACHE_FLUSH_BYTES;
+            if !waiting {
+                let frame = Frame::encode(0x25, &self.copy[..bytes], self.tx)?;
+                match self.hardware.gsp_post(self.ring, frame) {
+                    Err(Error::Busy) => return Ok(false),
+                    other => other?,
+                }
+                self.next_sequence += 1;
+                self.cache.as_mut().unwrap().1 = true;
+                return Ok(false);
+            }
+            let Some(received) = self.hardware.gsp_receive(self.ring, self.rx)? else { return Ok(false); };
+            let p = self.rx.get(..received.bytes).ok_or(Error::Bounds)?;
+            if received.kind != 0x25 { return Ok(false); }
+            if p.len() < 28 { return Err(Error::Invalid); }
+            if word(p, 12) != crate::gpu::rm::FUNCTION_RM_CONTROL || word(p, 24) != word(self.copy, 24) {
+                return Ok(false);
+            }
+            if p.len() != bytes || word(p, 0) != word(self.copy, 0)
+                || word(p, 4) != word(self.copy, 4) || word(p, 8) as usize != bytes
+                || word(p, 16) != 0 || word(p, 20) != 0 || word(p, 44) != 0
+                || p[32..44] != self.copy[32..44] || p[48..bytes] != self.copy[48..bytes] {
+                return Err(Error::Invalid);
+            }
+            Ok(true)
+        })();
+        match result {
+            Ok(true) => self.cache = None,
+            Err(error) => self.cache.as_mut().unwrap().2 = Some(error),
+            _ => {}
+        }
+        result
     }
     /// All initial controls have their actual successful replies collected.
     /// This is GSP handoff readiness, not a model initialization grant.

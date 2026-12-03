@@ -17,10 +17,14 @@ completion and bounded PTE readback on existing activation passes.
 
 Code activation writes fresh module Objects through those segments and drains
 posted CPU stores before first GPU use. Its previous retained RAM DMA source,
-command buffer and upload Op are gone. CPU BAR addresses grant no NVMe peer
-route or GPU cache-visibility fence. PeerDma still requires a separately
-qualified DMA-domain BAR base and visibility implementation. The current
-platform lacks a passthrough NVMe; see `docs/design-status.md`.
+command buffer and upload Op are gone. For QEMU's emulated NVMe without a guest IOMMU, Space::new connects the retained
+Restore's original disk mapper, PCI bus BAR1 address and GSP visibility port.
+Physical NVMe remains unavailable until its requester-domain route is supplied. Once BAR readback
+finishes, Space binds PeerDma on that same queue. The GSP cache-eviction/FB-flush
+reply fences both sides of peer reads; it remains separate from the MMU fence.
+CPU BAR mapping does not establish host peer routing. The current platform
+still lacks a passed-through NVMe with BAR1 in its DMA domain; physical DMA is
+requested separately from this software binding.
 
 `reserve`, `allocate`, `map` and Pending::finish use the same broker, Memory,
 PageTables and invalidation sequence. Failed/pending mappings retain original

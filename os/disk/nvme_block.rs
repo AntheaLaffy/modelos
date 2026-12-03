@@ -16,6 +16,7 @@ use crate::{
 /// hardware leases across false/error; the caller retains the original Move.
 pub trait DmaAddress {
     fn bus(&self, location: Location, bytes: u64, device_writes: bool) -> Result<u64>;
+    fn max_bytes(&self, _: Location, bytes: u32) -> u32 { bytes }
     fn prepare(&mut self, _: Location, _: u32, _: bool) -> Result<bool> {
         Ok(true)
     }
@@ -48,7 +49,7 @@ pub struct NvmeBlockQueue<'a, R: ControllerRegisters, A: DmaAddress> {
     controller: Controller<'a, R>,
     namespace: Namespace,
     prps: PrpLists,
-    address: A,
+    pub(crate) address: A,
     commands: &'a mut [DmaTransfer],
     next: u64,
 }
@@ -80,25 +81,15 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
     }
     /// A completed command is released only once its GPU visibility fence holds.
     fn visibility(&mut self) -> Result<Option<Result<()>>> {
-        let Some(index) = self
-            .commands
-            .iter()
-            .position(|c| c.cookie != 0 && c.result.is_some())
-        else {
-            return Ok(None);
-        };
-        if let Some(data) = self.commands[index].data {
-            if !self
-                .address
-                .finish(data.location, data.bytes, true)
-                ?
-            {
-                return Ok(None);
+        for record in self.commands.iter_mut().filter(|c| c.cookie != 0 && c.result.is_some()) {
+            if let Some(data) = record.data {
+                if !self.address.finish(data.location, data.bytes, true)? { continue; }
             }
+            let result = record.result.take().unwrap();
+            *record = DmaTransfer::empty();
+            return Ok(Some(result));
         }
-        let result = self.commands[index].result.take().unwrap();
-        self.commands[index] = DmaTransfer::empty();
-        Ok(Some(result))
+        Ok(None)
     }
 }
 impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R, A> {
@@ -108,7 +99,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.controller.io_depth().saturating_sub(1)
     }
     fn max_bytes(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
-        let n = self.namespace.limit(disk, bytes);
+        let n = self.namespace.limit(disk, self.address.max_bytes(memory, bytes));
         if n == 0 {
             return 0;
         }
@@ -186,5 +177,12 @@ mod conversion_tests {
         assert_eq!(Error::from(nvme::Error::Capacity), Error::Capacity);
         assert_eq!(Error::from(nvme::Error::Uncertain), Error::Engine);
         assert_eq!(Error::from(nvme::Error::Io(0x81)), Error::Engine);
+        use super::DmaAddress;
+        use crate::memory::{Location, Tier};
+        let dma: crate::disk::peer::Binding = alloc::rc::Rc::new(core::cell::RefCell::new(None));
+        assert_eq!(dma.bus(Location { tier: Tier::Ram, address: 4096 }, 4096, true), Ok(4096));
+        for tier in [Tier::Vram, Tier::Disk] {
+            assert_eq!(dma.bus(Location { tier, address: 4096 }, 4096, true), Err(Error::Invalid));
+        }
     }
 }

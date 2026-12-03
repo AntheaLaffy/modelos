@@ -26,7 +26,7 @@ pub struct Restore<'a, S: BlockQueue> {
     claim_failure: Option<Failure>,
     executor: Option<Executor<'a, Mapped<'a>>>,
     step: Option<Step<'a>>,
-    booted: Option<Booted<'a, Mapped<'a>>>,
+    pub(super) booted: Option<Box<Booted<'a, Mapped<'a>>>>,
 }
 impl<'a, S: BlockQueue> Restore<'a, S> {
     /// Construct only from completed original payload Steps/CRC/CPU aliases.
@@ -89,8 +89,8 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             pci,
         )
         .map_err(|_| Error::Invalid)?;
-        let tx = Box::leak(vec![0; tx].into_boxed_slice());
-        let rx = Box::leak(vec![0; rx].into_boxed_slice());
+        let tx = Box::leak(vec![0; tx.max(2 * crate::gpu::gsp::PAGE)].into_boxed_slice());
+        let rx = Box::leak(vec![0; rx.max(crate::gpu::rm::CONTROL_HEAD + crate::gpu::rm::CACHE_FLUSH_BYTES)].into_boxed_slice());
         let copy = Box::leak(vec![0; 4096].into_boxed_slice());
         let id = self.initialized.next_step_id();
         self.executor = Some(Executor::new(program, hardware, tx, rx, copy));
@@ -120,7 +120,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             result?;
         }
         if step.status() == Status::Complete {
-            self.booted = Some(self.executor.take().unwrap().finish());
+            self.booted = Some(Box::new(self.executor.take().unwrap().finish()));
             return Ok(false);
         }
         step.post_ready(&mut [executor])?;
@@ -160,7 +160,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
     /// Neither its presence nor domain metadata means model weights/KV ready.
     pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {
-        self.booted.as_ref()
+        self.booted.as_deref()
     }
     /// Firmware queue ownership stays here until the initial schedule replies
     /// are collected. A failed schedule cannot hand pending RPCs to the MMU.
@@ -175,5 +175,17 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             .ok_or(Error::State)?
             .replace_schedule(lists)
             .map_err(|_| Error::Engine)
+    }
+}
+
+/// The original GSP owner is boxed and retained through reset. Only the same
+/// serialized boot/serving owner may advance either schedule or peer fences.
+pub(crate) struct PeerVisibility<'a>(pub(super) *mut Booted<'a, Mapped<'a>>);
+impl crate::disk::Visibility for PeerVisibility<'_> {
+    fn before(&mut self, physical: u64, bytes: u32, writes: bool) -> Result<bool> {
+        unsafe { (*self.0).peer_fence((physical, bytes, writes, true)) }.map_err(|_| Error::Engine)
+    }
+    fn after(&mut self, physical: u64, bytes: u32, writes: bool) -> Result<bool> {
+        unsafe { (*self.0).peer_fence((physical, bytes, writes, false)) }.map_err(|_| Error::Engine)
     }
 }

@@ -147,7 +147,8 @@ struct State<'a> {
     owner: Owner,
     bar_tables: Option<PageTables<{ objects::OBJECTS }>>,
     bar_pending: Option<crate::gpu::page_tables::bar::PendingWindow<u64>>,
-    bar_window: Option<crate::gpu::page_tables::bar::Window>,
+    bar_window: Option<&'static crate::gpu::page_tables::bar::Window>,
+    peer: Option<(crate::disk::peer::Binding, u64, super::PeerVisibility<'static>)>,
     bar_cpu: Option<crate::platform::mmio::Mapping>,
     channels:
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
@@ -678,7 +679,7 @@ mod tests {
         memory.free(id).unwrap();
     }
 }
-impl<'a> Space<'a> {
+impl Space<'static> {
     /// Prepare the exact live private domain and original physical grant.
     /// Read inherited mappings before issuing any VA lease, exclude protected
     /// and live intervals in the original address broker, then admit VRAM in
@@ -688,8 +689,8 @@ impl<'a> Space<'a> {
     /// original Restore/System resources retained and the actual original
     /// private-VAS/root/VRAM grant still owned. No other VA/PTE allocator or
     /// GPU writer operates on this domain. Failure keeps partial MMU ownership.
-    pub unsafe fn new<S: BlockQueue>(
-        restore: &mut Restore<'a, S>,
+    pub unsafe fn new(
+        restore: &mut Restore<'static, crate::disk::nvme_device::Disk>,
     ) -> core::result::Result<Self, (memory::Error, Option<Self>)> {
         let Some(booted) = restore.booted() else {
             return Err((memory::Error::Busy, None));
@@ -710,6 +711,7 @@ impl<'a> Space<'a> {
             bar_tables: None,
             bar_pending: None,
             bar_window: None,
+            peer: None,
             bar_cpu: None,
             channels: core::array::from_fn(|at| booted.channel_allocation(at)),
             bindings: [None; crate::gpu::runlist::Runlists::MAX],
@@ -718,10 +720,22 @@ impl<'a> Space<'a> {
         let mut space = Self { metadata, state };
         let result = space.prepare(restore);
         match result {
-            Ok(()) => Ok(space),
+            Ok(()) => {
+                let disk = &restore.initialized.owner.parts.disk.queue.queue;
+                if disk.emulated_dma {
+                    let bus = restore.claim.unwrap().resource(1).unwrap().address;
+                    (*state).peer = Some((disk.queue.address.clone(), bus,
+                        super::PeerVisibility(&mut **restore.booted.as_mut().unwrap())));
+                } else {
+                    crate::log::note(b"ROLE_NVME_PEER_UNAVAILABLE requester_domain", &[]);
+                }
+                Ok(space)
+            },
             Err(e) => Err((e, Some(space))),
         }
     }
+}
+impl<'a> Space<'a> {
     unsafe fn prepare<S: BlockQueue>(
         &mut self,
         restore: &mut Restore<'a, S>,
@@ -790,6 +804,12 @@ impl<'a> Space<'a> {
         )) {
             Ok(window) => {
                 crate::log::note(b"ROLE_BAR1_READY owner_bytes=", &[(b"", window.vram_bytes())]);
+                // Window and BAR tables remain with the permanent GPU owner.
+                let window = alloc::boxed::Box::leak(alloc::boxed::Box::new(window));
+                if let Some((binding, bus, visible)) = s.peer.take() {
+                    *binding.borrow_mut() = Some(crate::disk::PeerDma::bind(window, bus, visible));
+                    crate::log::note(b"ROLE_NVME_PEER_BOUND bar_bus=", &[(b"", bus)]);
+                }
                 s.bar_window = Some(window);
                 Ok(true)
             }
