@@ -100,7 +100,7 @@ fn optional_head_suffix_preserves_base_and_e9_roles() {
 }
 
 #[test]
-fn head_views_validate_original_shapes_only_when_selected() {
+fn head_views_read_selected_records_without_cross_tensor_validation() {
     let (_, data) = encoded(true);
     let original = crate::flash::weights::parse(&data).unwrap();
     let at = |role| {
@@ -121,14 +121,12 @@ fn head_views_validate_original_shapes_only_when_selected() {
     ] {
         let mut changed = data.clone();
         changed[offset..offset + bytes.len()].copy_from_slice(&bytes);
-        // Existing readers can still consume their original roles. Validation
-        // belongs to selecting the optional head, not a new Image-wide gate.
         let w = crate::flash::weights::parse(&changed).unwrap();
         for role in 0..10 {
             w.draft_tensor(role).unwrap();
         }
         assert!([Tensor::Full, Tensor::Draft, Tensor::Vocabulary]
             .iter()
-            .any(|&r| w.head_tensor(r).is_err()));
+            .all(|&r| w.head_tensor(r).is_ok()));
     }
 }

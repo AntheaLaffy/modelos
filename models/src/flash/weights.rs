@@ -162,32 +162,7 @@ impl Weights<'_> {
     /// The native full/subset matrices and original int32 subset-to-token
     /// map. Kernel support and actual mapping admission remain with callers.
     pub fn head_tensor(&self, tensor: super::native_head::Tensor) -> Result<Weight> {
-        use super::native_head::Tensor;
-        let w = self.global(self.head_global(tensor)?)?;
-        match tensor {
-            Tensor::Full | Tensor::Draft => {
-                if w.ne0 != self.geometry().n || w.ne1 == 0 || !w.has_native() {
-                    return Err(Error::Invalid);
-                }
-                if tensor == Tensor::Full && w.ne1 != self.global(0)?.ne1 {
-                    return Err(Error::Invalid);
-                }
-                if tensor == Tensor::Draft && w.kind != self.head_tensor(Tensor::Full)?.kind {
-                    return Err(Error::Invalid);
-                }
-            }
-            Tensor::Vocabulary => {
-                // Original ggml.h: GGML_TYPE_I32 = 26.
-                if w.kind != 26
-                    || !w.has_data()
-                    || w.ne1.max(1) != 1
-                    || w.ne0 != self.head_tensor(Tensor::Draft)?.ne1
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        Ok(w)
+        self.global(self.head_global(tensor)?)
     }
 
     /// Deployment facts recorded in the Image.
@@ -213,48 +188,7 @@ impl Weights<'_> {
     }
     /// MtpDrafter tensors, independent of main-layer role numbers.
     pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
-        use super::mtp::tensor::*;
-        let g = self.geometry();
-        let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
-        let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
-        let query = g.heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
-        let (ne0, ne1, kind) = match role {
-            EMBEDDING_NORM => (g.n, 1, 0),
-            EMBEDDING | HIDDEN => (g.n, g.n, 8),
-            HIDDEN_NORM | HC_NORM | MIXER_NORM | FFN_NORM => (wide, 1, 0),
-            HC_DOWN | MIXER_DOWN | FFN_DOWN => (wide, g.lr, 30),
-            HC_UP | MIXER_UP | FFN_UP => (g.lr, wide, 30),
-            KEY | VALUE => (g.n, kv, 8),
-            KEY_NORM | QUERY_NORM => (g.head_dim, 1, 0),
-            ATTENTION_INJECT | FFN_INJECT => (wide, g.hc, 30),
-            ROUTER => (g.n, g.experts, 30),
-            SHARED_DOWN => (g.ff, g.n, 8),
-            SHARED_GATE | SHARED_UP => (g.n, g.ff, 8),
-            SHARED_SCALAR => (g.n, 1, 30),
-            INDEX_QK => (
-                g.n,
-                g.idx_heads
-                    .checked_add(1)
-                    .and_then(|v| v.checked_mul(g.idx_dim))
-                    .ok_or(Error::Invalid)?,
-                8,
-            ),
-            INDEX_KEY_NORM | INDEX_QUERY_NORM => (g.idx_dim, 1, 0),
-            OUTPUT => (query, g.n, 8),
-            QUERY => (g.n, query.checked_mul(2).ok_or(Error::Invalid)?, 8),
-            _ => return Err(Error::Invalid),
-        };
-        let w = self.global(self.draft_global(role)?)?;
-        if (w.ne0, w.ne1, w.kind) != (ne0, ne1, kind)
-            || !(if kind == 8 {
-                w.has_native()
-            } else {
-                w.has_data()
-            })
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(w)
+        self.global(self.draft_global(role)?)
     }
     /// Opaque I8 byte view of MTP's resident CPU-planar expert blobs.
     /// Only the original moe_group_resident/moe_grouped_s2 ABI interprets
