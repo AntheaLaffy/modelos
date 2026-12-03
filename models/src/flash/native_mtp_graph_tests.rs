@@ -686,8 +686,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                             MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                             MappedRange::new(&mtp_device, 0, mtp_device.bytes())) };
-                        let residual = NativeMtpInput::from_target(&window, row).unwrap().1.residual;
-                        let input = frame.seed_input(residual);
+                        let residual = window.inputs().residual().unwrap();
+                        let input = frame.seed_input(residual.sub(u64::from(row) * residual.bytes() / u64::from(rows), residual.bytes() / u64::from(rows)));
                         seeds[row as usize] = Some((input.token, None));
                         fronts.push((frame, input));
                     }

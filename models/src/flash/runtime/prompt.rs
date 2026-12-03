@@ -3,7 +3,7 @@
 //! live here: every GPU Program uses the OS composer, and a prompt chunk's
 //! routing-dependent work is its worker's (`prompt_body`).
 use super::*;
-use crate::activation::preparation::retention_error;
+use crate::activation::preparation::{retention_error, ProgramImage};
 use crate::flash::{
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
@@ -13,7 +13,7 @@ use crate::flash::{
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
     image::retained_range,
-    gpu::program::{CoherentFlag, CopyOperands},
+    gpu::program::{CoherentFlag, CopyOperands, CopySlot},
     memory::state::transfer::MappedRange,
     resources::{Move, Producer, Release},
 };
@@ -36,7 +36,6 @@ pub(super) struct PreparedRound<'a> {
     draft: Option<DraftRound<'a>>,
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     key: modelos_core::model::graph::TemplateKey,
-    cached: Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>,
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// and their actual count, the flag raised by the declared Move, and the Move.
@@ -126,8 +125,7 @@ impl<'a> FlashSlot<'a> {
         unsafe {
             let (_, cpu) = frame.preparation().step_storage(slot)?;
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame)
-                .cast::<PreparedRound<'a>>().write(PreparedRound { plan, draft, captured,
-                    cached: frame.preparation().cached(&key), key });
+                .cast::<PreparedRound<'a>>().write(PreparedRound { plan, draft, captured, key });
         }
         Ok(())
     }
@@ -137,7 +135,7 @@ impl<'a> FlashSlot<'a> {
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
         let (_, cpu) = unsafe { self.native_execution.preparation().step_storage(&slot) }?;
-        let PreparedRound { mut plan, draft, captured, key, cached } = unsafe {
+        let PreparedRound { mut plan, draft, captured, key } = unsafe {
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>().read()
         };
         let prompt = key.shape == crate::flash::arch::PREFILL_CLASS;
@@ -212,11 +210,15 @@ impl<'a> FlashSlot<'a> {
         self.serial = serial;
         let mut fronts = [const { None }; MAX_WINDOW];
         if let Some(window) = window {
+            let residual = window.inputs().residual()?;
+            let stride = residual.bytes() / u64::from(rows);
             for group in plan.groups.iter().flatten() {
                 for j in 0..group.rows {
                     if solo && !group.known && plan.drafts != 0 && j + 1 == group.rows { break; }
                     let row = group.first + j;
-                    let (position, input) = NativeMtpInput::from_target(&window, row)?;
+                    let position = plan.positions[row as usize];
+                    let input = NativeMtpInput { residual: residual.sub(u64::from(row) * stride, stride),
+                        token: window.target_host.sub(u64::from(row) * 4, 4) };
                     let known = if group.known && j + 1 < group.rows {
                         Some(plan.tokens[(row + 1) as usize])
                     } else { group.answer };
@@ -256,7 +258,7 @@ impl<'a> FlashSlot<'a> {
         } else { ple.ple_output };
         unsafe { filler.start_prompt_inputs(ple.ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let prepared = self.prepare_prompt_program(&mut r, slot, key, cached)
+        let prepared = self.prepare_prompt_program(&mut r, slot, key)
             .and_then(|bound| {
                 let appended = self.prompt_program(step, r.window.is_some(), checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() { self.native_body(&mut r, step, layers, seq, flag) }
@@ -288,7 +290,7 @@ impl<'a> FlashSlot<'a> {
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey, cached: Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
+    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
         let c = self.composition;
         let (copied, _) = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
@@ -334,18 +336,17 @@ impl<'a> FlashSlot<'a> {
             frame.program_workers(3 * layers, [Ok(copied)], start..start + count)
         }?;
         let copied = Some(workers[3 * layers]);
-        let mut vendor_image: Option<(usize, bool)> = None;
-        #[cfg(target_os = "linux")]
-        if let Some(vendor) = self.vendor.as_mut() {
-            use crate::activation::preparation::ProgramImage;
-            let cache = unsafe { &mut *preparation.cache.get() };
-            let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
-                let at = cache.len();
-                cache.push((key, ProgramImage::Vendor(Vec::new())));
-                at
-            });
-            vendor_image = Some((at, unsafe { vendor.select(at as u64 + 1, copied) }?));
-        }
+        let cached = unsafe { preparation.cached(&key, {
+            #[cfg(target_os = "linux")] { self.vendor.is_some() }
+            #[cfg(not(target_os = "linux"))] { false }
+        }) };
+        let (cached, mut vendor_image): (_, Option<(&mut Vec<CopySlot>, bool)>) = match cached {
+            Some((_, ProgramImage::Native(program))) => (Some(&**program), None),
+            #[cfg(target_os = "linux")]
+            Some((at, ProgramImage::Vendor(bindings))) =>
+                (None, Some((bindings, unsafe { self.vendor.as_mut().unwrap().select(at as u64 + 1, copied) }?))),
+            _ => (None, None),
+        };
         let copies = unsafe { core::slice::from_raw_parts_mut(
             self.composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
             self.composition.layout().capacity.div_ceil(64) as usize * 2,
@@ -360,7 +361,7 @@ impl<'a> FlashSlot<'a> {
         let copies = &copies[..copy_count];
         let installed = if let Some(installed) = cached {
             Some(installed)
-        } else if vendor_image.is_some_and(|(_, ready)| ready) { None } else {
+        } else if vendor_image.as_ref().is_some_and(|(_, ready)| *ready) { None } else {
             slot.begin_recording();
             let batches: Vec<_> = round.draft.iter().flat_map(|draft| draft.batches.clone()
                 .map(move |batch| draft.record(batch, model, operands))).collect();
@@ -529,10 +530,8 @@ impl<'a> FlashSlot<'a> {
                     }
                 },
             )).map_err(retention_error)?;
-            if let Some((at, _)) = vendor_image {
+            if let Some((bindings, _)) = vendor_image.as_mut() {
                 sequence.finish_stream().map_err(retention_error)?;
-                let crate::activation::preparation::ProgramImage::Vendor(bindings) =
-                    &mut unsafe { &mut *preparation.cache.get() }[at].1 else { unreachable!() };
                 bindings.extend_from_slice(&compiled[..copies.len()]);
                 None
             } else {
@@ -542,10 +541,8 @@ impl<'a> FlashSlot<'a> {
             }
         };
         #[cfg(target_os = "linux")]
-        if let Some((at, ready)) = vendor_image {
+        if let Some((bindings, ready)) = vendor_image {
             if ready {
-                let crate::activation::preparation::ProgramImage::Vendor(bindings) =
-                    &unsafe { &*preparation.cache.get() }[at].1 else { unreachable!() };
                 for (binding, copy) in bindings.iter().zip(copies) {
                     unsafe { self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy) }?;
                 }

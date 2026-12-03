@@ -3,7 +3,6 @@
 use super::{
     composition::{CompositionLayout, DeviceBuffer},
     native_frame::append,
-    NativeWindowFrame,
 };
 use crate::flash::{
     native_qsa,
@@ -137,21 +136,6 @@ impl NativeMtpLayout {
 pub(crate) struct NativeMtpInput<'a> {
     pub residual: MappedRange<'a>,
     pub token: MappedRange<'a>,
-}
-impl<'a> NativeMtpInput<'a> {
-    /// The selected target row's raw HC residual and head ID, with its cell
-    /// position. These are views only: the caller orders the target producer
-    /// before its MTP consumer on the same Step and retains both frames.
-    /// Earlier accepted rows can use the same adapter for front-only catch-up.
-    pub fn from_target(window: &NativeWindowFrame<'a>, row: u32) -> Result<(u32, Self)> {
-        let rows = window.inputs().rows();
-        let position = window.inputs().position_at(row);
-        let residual = window.inputs().residual()?;
-        let stride = residual.bytes() / u64::from(rows);
-        let residual = residual.sub(u64::from(row) * stride, stride);
-        let token = window.target_host.sub(u64::from(row) * 4, 4);
-        Ok((position, Self { residual, token }))
-    }
 }
 pub(crate) struct NativeMtpFrame<'a> {
     pub(super) layout: NativeMtpLayout,

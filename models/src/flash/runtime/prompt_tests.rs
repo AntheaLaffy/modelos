@@ -149,9 +149,12 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
                 native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
             let mut fronts = [const { None }; MAX_WINDOW];
+            let residual = window.inputs().residual().unwrap();
+            let stride = residual.bytes() / u64::from(rows);
             for row in 0..rows - u32::from(generated != 0) {
-                let (position, input) = NativeMtpInput::from_target(&window, row).unwrap();
-                let frame = unsafe { native.mtp(Work { position, token: 17, count: 1,
+                let input = NativeMtpInput { residual: residual.sub(u64::from(row) * stride, stride),
+                    token: window.target_host.sub(u64::from(row) * 4, 4) };
+                let frame = unsafe { native.mtp(Work { position: position + row, token: 17, count: 1,
                     handle: modelos_core::Handle { slot: 0 }, request: 1 }, row, 0) }.unwrap();
                 let input = frame.seed_input(input.residual);
                 fronts[row as usize] = Some((frame, input, &bank, None));
@@ -176,7 +179,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             };
             let lease = native.preparation().slots().reserve().unwrap();
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected, None).err(), Some(Error::State),
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
                 let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
@@ -194,7 +197,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
             round.groups[0].as_mut().unwrap().bank = 0;
-            let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
+            let installed = unsafe { native.preparation().cached(&key, false) }.unwrap().1 as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
@@ -225,7 +228,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             };
             let lease = native.preparation().slots().reserve().unwrap();
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected, None).err(), Some(Error::State));
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
@@ -233,7 +236,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
             round.groups[0].as_mut().unwrap().bank = 0;
-            let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
+            let installed = unsafe { native.preparation().cached(&key, false) }.unwrap().1 as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }

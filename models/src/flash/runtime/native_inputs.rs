@@ -232,18 +232,6 @@ impl<'a> NativeInputFrame<'a> {
                 .read()
         }
     }
-    /// One row's immutable CPU metadata; this grants no device readiness.
-    pub fn position_at(&self, row: u32) -> u32 {
-        unsafe {
-            self.cpu
-                .as_ptr()
-                .cast::<u8>()
-                .add(self.shape.layout.steps.offset as usize)
-                .cast::<[u32; 4]>()
-                .add(row as usize)
-                .read()[0]
-        }
-    }
     pub fn rows(&self) -> u32 {
         self.rows
     }

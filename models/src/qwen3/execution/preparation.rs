@@ -2,7 +2,7 @@
 //! Qwen's declared shapes and original dense lowering over charged Program storage.
 use crate::qwen::binding::Model;
 use crate::{
-    activation::preparation::{retention_error, Preparation},
+    activation::preparation::{retention_error, Preparation, ProgramImage},
     qwen3::native::model,
 };
 use modelos_core::{
@@ -66,7 +66,7 @@ impl<'a> Preparation<'a> {
         }
         let upload_count = copy_count - plan.select_copies(last_rows, sampled).count();
         let copies = core::slice::from_raw_parts(copies, copy_count);
-        if let Some(program) = self.cached(&key) { return Ok((program, copies)); }
+        if let Some((_, ProgramImage::Native(program))) = self.cached(&key, false) { return Ok((program, copies)); }
         slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local);
         let readback = slot.storage().readback;

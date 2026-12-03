@@ -124,13 +124,19 @@ impl<'a> Preparation<'a> {
     }
 
     /// # Safety
-    /// The owner keeps the installed recording until its last ticket retires.
-    pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&ProgramTemplate<'a>> {
-        let cache = &*self.cache.get();
-        cache.iter().find_map(|(shape, program)| match program {
-            ProgramImage::Native(program) if shape == key => Some(&**program),
-            _ => None,
-        })
+    /// The owner excludes other cache access while the selected entry is borrowed.
+    /// Native recordings stay boxed through their last ticket's retirement.
+    pub(crate) unsafe fn cached(&self, key: &TemplateKey, vendor: bool) -> Option<(usize, &mut ProgramImage<'a>)> {
+        let cache = &mut *self.cache.get();
+        let at = match cache.iter().position(|(shape, _)| shape == key) {
+            Some(at) => at,
+            None if vendor => {
+                cache.push((*key, ProgramImage::Vendor(Vec::new())));
+                cache.len() - 1
+            }
+            None => return None,
+        };
+        Some((at, &mut cache[at].1))
     }
 
     /// Materialize the original recorder's private storage from one charged

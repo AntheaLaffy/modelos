@@ -380,7 +380,9 @@ remain in the model argument/workspace frame. Retirement drops the runtime
 and preparation views before C7 releases their backing Objects.
 
 Flash and Qwen use the same `TemplateKey` cache in the shared preparation frame.
-Original kernel widths, MTP parts and captured graphs distinguish recordings.
+Preparation selects the Native or Vendor image and creates missing Vendor entries;
+the Vendor still selects and patches its executable graph. Original kernel widths,
+MTP parts and captured graphs distinguish recordings.
 Native Request partitions and banks are binding data. PLE projects the whole row
 matrix once; its history chain, GDN convolution, QSA appends/attention and banked
 Commit use fixed row launches. Convolution patches the group base and local index.

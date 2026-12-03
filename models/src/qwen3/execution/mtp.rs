@@ -498,25 +498,21 @@ impl<'a> Binding<'a> {
             }
             let mut key = round.template_key(preparation.image, &core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.rows())));
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
-            let cache = &mut *preparation.cache.get();
-            let at = cache.iter().position(|(shape, _)| *shape == key);
-            #[cfg(target_os = "linux")]
-            let at = if at.is_none() && self.vendor.is_some() {
-                let at = cache.len();
-                cache.push((key, ProgramImage::Vendor(alloc::vec::Vec::new())));
-                Some(at)
-            } else { at };
-            let (cached, vendor_image): (_, Option<(usize, bool)>) = match at.map(|at| (at, &cache[at].1)) {
+            let cached = preparation.cached(&key, {
+                #[cfg(target_os = "linux")] { self.vendor.is_some() }
+                #[cfg(not(target_os = "linux"))] { false }
+            });
+            let (cached, vendor_image): (_, Option<(&mut alloc::vec::Vec<CopySlot>, bool)>) = match cached {
                 Some((_, ProgramImage::Native(program))) => (Some(&**program), None),
                 #[cfg(target_os = "linux")]
-                Some((at, ProgramImage::Vendor(_))) => (None, Some((at, self.vendor.as_mut().unwrap().select(at as u64 + 1, None)?))),
+                Some((at, ProgramImage::Vendor(copies))) => (None, Some((copies, self.vendor.as_mut().unwrap().select(at as u64 + 1, None)?))),
                 _ => (None, None),
             };
             let mut recording = if cached.is_none() && vendor_image.is_none() {
                 slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
             } else { None };
-            let sequence = if recording.is_some() || vendor_image.is_some_and(|(_, ready)| !ready) {
+            let sequence = if recording.is_some() || vendor_image.as_ref().is_some_and(|(_, ready)| !*ready) {
                 let mut sequence = if let Some((storage, relocations)) = recording.as_mut() {
                     storage.record(&mut **relocations, &[])
                 } else {
@@ -676,8 +672,7 @@ impl<'a> Binding<'a> {
             } else { None };
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
             #[cfg(target_os = "linux")]
-            if let Some((at, ready)) = vendor_image {
-                let ProgramImage::Vendor(copies) = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
+            if let Some((copies, ready)) = vendor_image {
                 if let Some(sequence) = sequence {
                     sequence.finish_stream()?;
                     copies.clear();

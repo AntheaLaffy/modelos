@@ -207,10 +207,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
                         assert_eq!(readback.1, u64::from(rows) * 4);
-                        for row in 0..rows {
-                            let (position, input) = super::super::NativeMtpInput::from_target(&window, row).unwrap();
-                            assert_eq!((position, span(input.token)), (4096 + row, (readback.0 + u64::from(row) * 4, 4)));
-                        }
                         assert!(
                             host.virtual_address() <= readback.0
                                 && readback.0 + readback.1 <= host.virtual_address() + host.bytes()
