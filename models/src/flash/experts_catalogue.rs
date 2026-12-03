@@ -64,7 +64,7 @@ impl<'a> Experts<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = record(data, 0)?;
         if h.magic != *b"MOSEXPR1"
-            || !matches!(h.version, 1 | 2)
+            || h.version != 2
             || h.header as usize != size_of::<Header>()
             || h.bytes != data.len() as u64
         {
@@ -87,29 +87,37 @@ impl<'a> Experts<'a> {
     }
     /// Cold native Images declare no cache placement or completed fill.
     pub fn disk_initialization(&self) -> bool {
-        self.header.version == 2
+        (0..self.layers()).all(|layer| {
+            (0..self.experts()).all(|expert| self.initial(layer, expert).unwrap().flags == 0)
+        })
+    }
+    /// Actual captured slots or unfilled disk candidates, never fill proof.
+    pub fn cache_slots(&self, out: &mut [u32]) -> Result<u32> {
+        out.fill(u32::MAX);
+        let mut named = 0;
+        for layer in 0..self.layers() {
+            for expert in 0..self.experts() {
+                let initial = self.initial(layer, expert)?;
+                let slot = if initial.flags == 0 {
+                    initial.preferred.checked_sub(1)
+                } else {
+                    u32::try_from(initial.slot).ok()
+                };
+                if let Some(slot) = slot {
+                    if let Some(cell) = out.get_mut(slot as usize) {
+                        *cell = layer * self.experts() + expert;
+                        named = named.max(slot + 1);
+                    }
+                }
+            }
+        }
+        Ok(named)
     }
     pub fn layers(&self) -> u32 {
         self.header.layers
     }
     pub fn experts(&self) -> u32 {
         self.header.experts
-    }
-    /// The original profile's one-based ranks define the initial GPU slots.
-    /// No rank is a completed fill. Unprofiled Experts remain ordinary misses.
-    pub fn profile_slots(&self, out: &mut [u32]) -> Result<u32> {
-        out.fill(u32::MAX);
-        for layer in 0..self.layers() {
-            for expert in 0..self.experts() {
-                let rank = self.initial(layer, expert)?.preferred;
-                if let Some(index) = rank.checked_sub(1).and_then(|r| usize::try_from(r).ok()) {
-                    if let Some(slot) = out.get_mut(index) {
-                        *slot = layer * self.experts() + expert;
-                    }
-                }
-            }
-        }
-        Ok(out.iter().take_while(|&&entry| entry != u32::MAX).count() as u32)
     }
     /// Strata's ranked RAM complement excludes the cache's actually filled
     /// keys, independently of the candidate placement in `Initial`.
@@ -119,7 +127,19 @@ impl<'a> Experts<'a> {
     pub fn profile_complement(&self, resident: &[u32], out: &mut [u32]) -> Result<u32> {
         let keys = usize::try_from(u64::from(self.layers()) * u64::from(self.experts()))
             .map_err(|_| Error::Capacity)?;
-        let ranked = self.profile_slots(out.get_mut(..keys).ok_or(Error::Capacity)?)? as usize;
+        let ranked = out.get_mut(..keys).ok_or(Error::Capacity)?;
+        ranked.fill(u32::MAX);
+        for layer in 0..self.layers() {
+            for expert in 0..self.experts() {
+                let rank = self.initial(layer, expert)?.preferred;
+                if let Some(index) = rank.checked_sub(1).and_then(|r| usize::try_from(r).ok()) {
+                    if let Some(slot) = ranked.get_mut(index) {
+                        *slot = layer * self.experts() + expert;
+                    }
+                }
+            }
+        }
+        let ranked = ranked.iter().take_while(|&&entry| entry != u32::MAX).count();
         let mut kept = 0;
         for index in 0..ranked {
             let key = out[index];
@@ -163,47 +183,6 @@ impl<'a> Experts<'a> {
 }
 
 impl super::Model<'_> {
-    /// Candidate native slots follow the original profile. Captured slots
-    /// follow the Image's residency table: `out[slot]` is
-    /// `layer * experts + expert`. Returns the candidate prefix length.
-    /// Only the captured path reads the residency Tensor initializer.
-    pub fn cache_slots(&self, out: &mut [u32]) -> Result<u32> {
-        if self.experts().disk_initialization() {
-            return self.experts().profile_slots(out);
-        }
-        let residency = self.live().residency;
-        let entries = u64::from(residency.layers) * u64::from(residency.experts);
-        let tensors = &self.image().tensors;
-        let (bank, offset) = (0..tensors.banks())
-            .find_map(|b| {
-                let bank = tensors.bank(b).ok()?;
-                let alias = tensors.alias(bank.alias).ok()?;
-                (residency.va >= alias.va && residency.va - alias.va + entries * 4 <= bank.bytes)
-                    .then(|| (bank, residency.va - alias.va))
-            })
-            .ok_or(Error::Invalid)?;
-        let span = (bank.first..bank.first + bank.count)
-            .filter_map(|s| tensors.initialization(s).ok())
-            .find(|s| offset >= s.offset && offset + entries * 4 <= s.offset + s.bytes)
-            .ok_or(Error::Invalid)?;
-        let modelos_core::image::Initialization::Payload(at) = span.source else {
-            return Err(Error::Invalid);
-        };
-        let table = self.image().data(at + offset - span.offset, entries * 4)
-            .map_err(|_| Error::Invalid)?;
-        let mut named = 0u32;
-        for (entry, word) in table.chunks_exact(4).enumerate() {
-            let slot = i32::from_le_bytes(word.try_into().unwrap());
-            if slot < 0 {
-                continue;
-            }
-            named = named.max(slot as u32 + 1);
-            if let Some(cell) = out.get_mut(slot as usize) {
-                *cell = entry as u32;
-            }
-        }
-        Ok(named)
-    }
     /// Pack the Image's named slots by their own immutable format bytes.
     /// Each slot leaves sector padding outside its payload. Chunk size
     /// follows large-page geometry; slot IDs, source keys

@@ -20,7 +20,7 @@ fn full(mapping: &Mapping) -> MappedRange<'_> { MappedRange::new(mapping, 0, map
 fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let mut data = super::tests::physical_parts_from(
-            "/workspaces/modelos/cache/flash-wire6-captured/flash-parts.raw").unwrap();
+            "/workspaces/modelos/cache/flash-initial-v2-captured/flash-parts.raw").unwrap();
         let origin = catalogue::attach(&mut data);
         let graphs = u64::from_le_bytes(data[data.len()-16..data.len()-8].try_into().unwrap()) as usize;
         let live = u32::from_le_bytes(data[origin+100..origin+104].try_into().unwrap()) as usize;
@@ -38,7 +38,7 @@ from kernels.capture.image.flash_descriptor import _graphs
 recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']
 with tempfile.TemporaryDirectory() as d:
  source=prepare(recipe['offload_graphs'],Path(d)/'graphs.h',programs=recipe['offload_programs'],state=recipe['offload_data']['prefill_state'])['source']
- build=json.loads(Path('/workspaces/modelos/cache/flash-wire6-captured/rebuild.json').read_text())
+ build=json.loads(Path('/workspaces/modelos/cache/flash-initial-v2-captured/rebuild.json').read_text())
  initializer=Path(build['initializer'])
  sys.stdout.buffer.write(_graphs(source,int(sys.argv[1]),build['data']['controls']['source'],initializer,initializer.stat().st_size))
 "#).arg(std::format!("{graphs}")).output().unwrap();

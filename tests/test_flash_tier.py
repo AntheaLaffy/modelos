@@ -16,8 +16,11 @@ from tools.paths import paths
 class TierProfile(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder'],check=True)
-        cls.decoder=paths['build']/'cargo/debug/examples/flash-image-decoder'
+        build=subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder',
+                              '--message-format=json'],check=True,capture_output=True,text=True)
+        cls.decoder=next(Path(row['executable']) for line in build.stdout.splitlines()
+                         if (row:=json.loads(line)).get('target',{}).get('name')=='flash-image-decoder'
+                         and row.get('executable'))
 
     def test_native_formats_and_disk_absence_use_original_library_and_typed_reader(self):
         from kernels.capture.expert_format import formats
@@ -42,6 +45,7 @@ class TierProfile(unittest.TestCase):
             self.assertEqual(out['formats'],[list(row) for row in expected])
             self.assertEqual(out['preferred'],[0,2,0,3,0,1])
             h=tier.HEADER.unpack_from(payload)
+            self.assertEqual(h[1],2)
             for layer in range(2):
                 for expert in range(3):
                     row=tier.INITIAL.unpack_from(payload,h[8]+(layer*3+expert)*tier.INITIAL.size)
@@ -79,6 +83,7 @@ class TierProfile(unittest.TestCase):
                 ranked = tier.encode(manifest, geometry, objects, arguments=[
                     '--irrelevant', 'unchanged', '--expert-profile', str(profile)])
             header = tier.HEADER.unpack_from(ranked)
+            self.assertEqual(header[1],2)
             self.assertEqual(header, tier.HEADER.unpack_from(legacy))
             start = header[8]
             preferred = []

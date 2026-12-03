@@ -129,38 +129,13 @@ fn factory_cache(full: bool) {
 
 #[test]
 fn native_cache_candidates_follow_original_ranks_without_claiming_residency() {
-    let mut data = std::vec![0u8; 6 * size_of::<Initial>()];
-    for (index, rank) in [0, 2, 0, 3, 0, 1].into_iter().enumerate() {
-        let mut initial: Initial = unsafe { core::mem::zeroed() };
-        initial.slot = -1;
-        initial.preferred = rank;
-        unsafe {
-            data.as_mut_ptr()
-                .add(index * size_of::<Initial>())
-                .cast::<Initial>()
-                .write_unaligned(initial);
-        }
-    }
-    let experts = Experts {
-        data: &data,
-        header: Header {
-            magic: *b"MOSEXPR1",
-            version: 2,
-            header: 0,
-            bytes: data.len() as u64,
-            layers: 2,
-            experts: 3,
-            formats: 0,
-            pcie: 0,
-            initial: 0,
-            keys: 0,
-            ple: [0; 16],
-        },
-    };
+    let data = ranked_bytes(&[0, 2, 0, 3, 0, 1]);
+    let experts = ranked_catalogue(&data, 2, 3);
+    assert!(experts.disk_initialization());
     let mut slots = [9; 6];
-    assert_eq!(experts.profile_slots(&mut slots).unwrap(), 3);
+    assert_eq!(experts.cache_slots(&mut slots).unwrap(), 3);
     assert_eq!(slots, [5, 1, 3, u32::MAX, u32::MAX, u32::MAX]);
-    assert_eq!(experts.profile_slots(&mut slots[..2]).unwrap(), 2);
+    assert_eq!(experts.cache_slots(&mut slots[..2]).unwrap(), 2);
     assert_eq!(slots[..2], [5, 1]);
     for layer in 0..2 {
         for expert in 0..3 {
@@ -173,8 +148,18 @@ fn native_cache_candidates_follow_original_ranks_without_claiming_residency() {
         data: &empty,
         header: experts.header,
     };
-    assert_eq!(unprofiled.profile_slots(&mut slots).unwrap(), 0);
+    assert_eq!(unprofiled.cache_slots(&mut slots).unwrap(), 0);
     assert_eq!(slots, [u32::MAX; 6]);
+    let mut captured = ranked_bytes(&[0, 2, 0, 3, 0, 1]);
+    for (index, slot) in [-1, 0, -1, 2, -1, 1].into_iter().enumerate() {
+        let at = index * size_of::<Initial>();
+        captured[at..at + 4].copy_from_slice(&(if slot < 0 { 1u32 } else { 2u32 }).to_le_bytes());
+        captured[at + 12..at + 16].copy_from_slice(&i32::to_le_bytes(slot));
+    }
+    let captured = ranked_catalogue(&captured, 2, 3);
+    assert!(!captured.disk_initialization());
+    assert_eq!(captured.cache_slots(&mut slots).unwrap(), 3);
+    assert_eq!(slots, [1, 5, 3, u32::MAX, u32::MAX, u32::MAX]);
 }
 
 fn ranked_bytes(ranks: &[u32]) -> std::vec::Vec<u8> {

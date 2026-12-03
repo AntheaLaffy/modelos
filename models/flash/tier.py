@@ -85,7 +85,7 @@ def encode(manifest,geometry,objects, *, arguments=(), native=False):
     formats_at=HEADER.size;pcie_at=formats_at+len(formats)
     initial_at=(pcie_at+len(pcie)+7)&~7;keys_at=initial_at+len(entries)
     total=keys_at+len(keys)
-    result=HEADER.pack(b'MOSEXPR1',1,HEADER.size,total,layers,experts,formats_at,pcie_at,initial_at,keys_at,
+    result=HEADER.pack(b'MOSEXPR1',2,HEADER.size,total,layers,experts,formats_at,pcie_at,initial_at,keys_at,
                        key('tensor/per_layer_token_embd.weight',objects))
     result+=formats+pcie+bytes(initial_at-pcie_at-len(pcie))+entries+keys
     return result

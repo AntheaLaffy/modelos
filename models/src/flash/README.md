@@ -23,6 +23,11 @@ uses the supplied bound geometry and operand addresses in the original ABI.
 Expert catalogue parsing bounds each Image record array. Source slicing uses
 the retained Format and source records directly, returning the shared CachePart
 for activation fills and RAM seeds.
+Both producers write Expert v2 Initial records: captured backing flags and slots
+name actual placement; disk-only records keep slot -1 and preferred candidate
+ranks. Cache placement reads these records directly. Candidates remain unfilled
+until the activation owner completes their transfers. Captured backing still
+requires packed cache chunks to avoid the Image's original aliases and windows.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
 and CPU Expert gathering (`cpu_layer`). Bank binding requires retained Object leases and actual fenced

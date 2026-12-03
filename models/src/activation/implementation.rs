@@ -767,6 +767,7 @@ impl modelos_core::model::Factory for Models {
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context)
             .model
+            .experts()
             .cache_slots(&mut *(*context).cache_index.get())?;
         let named = named.min(MAX_CACHE_SLOTS as u32);
         (*context).cache_named.set(named);
