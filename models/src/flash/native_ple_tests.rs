@@ -128,9 +128,9 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
     info[0].source.offset += 8; // Same original symbol, another module extent.
     let other = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 0) };
     let entries = [other, exact];
-    let registry = crate::flash::program::Registry { entries: &entries, functions: &[] };
+    let registry = crate::flash::program::Registry { entries: &entries };
     assert_eq!(model.entry(registry, GATE_KEY).unwrap().source(), expected);
-    let absent = crate::flash::program::Registry { entries: &entries[..1], functions: &[] };
+    let absent = crate::flash::program::Registry { entries: &entries[..1] };
     assert!(matches!(model.entry(absent, GATE_KEY), Err(modelos_core::gpu::Error::Missing)));
     for (key, bytes) in [
         (NORM_KEY, 32),

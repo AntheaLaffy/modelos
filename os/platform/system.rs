@@ -190,7 +190,7 @@ impl<S: BlockQueue> System<S> {
         let catalogue =
             BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes)
                 .map_err(crate::Error::from)?;
-        let count = catalogue.ram_count().map_err(crate::Error::from)?;
+        let count = catalogue.ram_count();
         // Parsed record counts are u32; their metadata fits the x86-64 address space.
         let extent_at = (count * size_of::<Slot>() + align_of::<SourceExtent>() - 1)
             & !(align_of::<SourceExtent>() - 1);

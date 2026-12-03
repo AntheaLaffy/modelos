@@ -81,55 +81,12 @@ impl<'a> Entry<'a> {
         self.template
     }
 }
-/// A callable device function is not a dispatchable kernel: it has no QMD
-/// entry resources/constant0 requirement. Its full module and exact target are
-/// retained alongside the kernels that the sole Cubin loader links to it.
-pub struct Function<'a> {
-    source: Program<'a>,
-    code: &'a Mapping,
-    address: u64,
-}
-impl<'a> Function<'a> {
-    /// # Safety
-    /// `info` is a function-only record. As for Entry::after_module_upload, the full module was loaded,
-    /// relocated and uploaded with a completed fence to this retained mapping.
-    pub unsafe fn after_module_upload(
-        info: &ModuleInfo<'a>,
-        code: &'a Mapping,
-    ) -> Result<Self> {
-        let source = info.source;
-        let address = code
-            .virtual_address()
-            .checked_add(info.function_offset)
-            .ok_or(gpu::Error::Bounds)?;
-        Ok(Self {
-            source,
-            code,
-            address,
-        })
-    }
-    /// Exact source record from the selected Image.
-    pub fn source(&self) -> Program<'a> {
-        self.source
-    }
-    /// The exact retained uploaded Mapping, not a reconstructed virtual range.
-    pub fn code(&self) -> &'a Mapping {
-        self.code
-    }
-    /// Checked callable target within that same uploaded original module.
-    pub fn address(&self) -> u64 {
-        self.address
-    }
-}
-/// Owner-provided charged storage, borrowed without a second registry or
-/// allocator. Both kernel modules and their external device functions remain
-/// alive through every use of the compiled Program.
+/// Dispatchable entries borrow their original code and charged templates.
+/// Uploaded retains all module mappings, including callable dependencies.
 #[derive(Clone, Copy)]
 pub struct Registry<'a> {
     /// Dispatchable source entries; the owner retains their code and templates.
     pub entries: &'a [Entry<'a>],
-    /// Original callable dependencies retained through the same Program.
-    pub functions: &'a [Function<'a>],
 }
 
 impl<'a> Registry<'a> {
@@ -153,7 +110,6 @@ mod tests {
     fn an_empty_registry_finds_nothing_and_has_no_constant_bank() {
         let registry = Registry {
             entries: &[],
-            functions: &[],
         };
         assert!(matches!(registry.find(|_| true), Err(gpu::Error::Missing)));
         assert_eq!(registry.largest_constant_bank(), None);

@@ -22,16 +22,15 @@ case was not run. CPU checks do not prove physical DMA/bootstrap fences.
 
 `Scope::payload` binds the original whole read-only system namespace and target
 pins into `copy_range`; `Load::node` feeds the existing DiskDevice/Step. Both
-pins remain borrowed until the exact whole Step drains. `Load::fenced` rejects
-empty/early/wrong/cancelled Steps and returns only a disk fence observation;
-actual CPU alias visibility, logical payload CRC and GPU boot still follow.
+pins remain borrowed until the exact whole Step drains. After observing that
+completion, the owner calls `Load::checking` with the coherent CPU alias;
+logical payload CRC and GPU boot still follow.
 
 This module belongs to Image activation: it consumes Memory mechanisms and
 Engine fences. The Memory allocator does not depend on the Engine Step.
 
-After that exact whole-Step fence, `FencedLoad::checking` admits the same
-Object/extent and an actual coherent CPU alias. Each advance checks
-at most4KiB of original logical bytes; finish refuses early/bad CRC and retains
-the original pin. Transport sector padding is retained but never checksummed.
-VerifiedPayload exposes the original view, not a second payload copy or GPU
-Ready. The CPU fixture explicitly simulates its DMA/CPU alias boundary.
+After that exact whole-Step fence, `Load::checking` borrows the original target
+and its coherent CPU alias directly. Each advance checks at most 4KiB of logical
+bytes; finish refuses early/bad CRC and returns the original pin, descriptor and
+bounded byte view together. Transport sector padding is retained but never
+checksummed. The CPU fixture explicitly simulates its DMA/CPU alias boundary.

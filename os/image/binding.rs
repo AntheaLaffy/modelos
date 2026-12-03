@@ -17,9 +17,6 @@ pub struct BoundTensor<'a> {
     pub source: Tensor<'a>,
     pub address: u64,
 }
-unsafe fn erase<'a>(parts: &'a [MappedPart<'a>]) -> &'static [MappedPart<'static>] {
-    core::mem::transmute(parts)
-}
 pub struct NativeBinding<'a> {
     directory: NativeDirectory<'a>,
     /// Lifetime-erased so the model stays covariant in `'a`; `new` and
@@ -30,7 +27,7 @@ impl<'a> NativeBinding<'a> {
     /// The owner built `parts` from its own mappings, one per header extent,
     /// each contiguous in VA; nothing here re-checks them.
     pub fn new(directory: NativeDirectory<'a>, parts: &'a [MappedPart<'a>]) -> Self {
-        Self { directory, parts: core::cell::Cell::new(unsafe { erase(parts) }) }
+        Self { directory, parts: core::cell::Cell::new(unsafe { core::mem::transmute(parts) }) }
     }
     /// A graph Image binds the model while parsing its directory, before any
     /// bank is mapped; the owner attaches the mapped parts once, after
@@ -40,7 +37,7 @@ impl<'a> NativeBinding<'a> {
     /// The owner keeps these mappings through every tensor lookup, and
     /// attaches an empty slice before they retire.
     pub unsafe fn attach(&self, parts: &'a [MappedPart<'a>]) {
-        self.parts.set(erase(parts));
+        self.parts.set(core::mem::transmute(parts));
     }
     fn parts(&self) -> &'a [MappedPart<'a>] {
         unsafe { core::mem::transmute(self.parts.get()) }

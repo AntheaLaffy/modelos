@@ -77,7 +77,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             model: None,
             factory: &FACTORY,
             modules: &[],
-            key: 0,
             native: Some((directory, core::alloc::Layout::new::<u8>())),
             bound: 0, tensor_refs: 0, slots: &mut allocation,
             refs: ptr::null_mut(),
@@ -278,13 +277,13 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
         assert_eq!(other.resources().constants[0].address, template_va);
 
         let entries = [same_a, same_b, other];
-        let registry = Registry { entries: &entries[..2], functions: &[] };
+        let registry = Registry { entries: &entries[..2] };
         let found = registry.find(|_| true).ok().unwrap();
         assert!(core::ptr::eq(found.code().unwrap(), &code_a));
         assert_eq!(registry.find(|_| false).err(), Some(gpu::Error::Missing));
         assert_eq!(registry.largest_constant_bank(), Some(found.resources().constant0_bytes));
 
-        let registry = Registry { entries: &entries[1..], functions: &[] };
+        let registry = Registry { entries: &entries[1..] };
         let visited = core::cell::Cell::new(0);
         let found = registry.find(|_| {
             visited.set(visited.get() + 1);
@@ -292,7 +291,7 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
         }).unwrap();
         assert!(core::ptr::eq(found, &entries[1]));
         assert_eq!(visited.get(), 1);
-        assert_eq!(Registry { entries: &[], functions: &[] }.largest_constant_bank(), None);
+        assert_eq!(Registry { entries: &[] }.largest_constant_bank(), None);
     });
 }
 

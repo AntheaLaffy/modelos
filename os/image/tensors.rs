@@ -69,7 +69,7 @@ impl<'a> Tensors<'a> {
         if end > data.len() as u64 {
             return Err(Error::Invalid);
         }
-        let t = Self {
+        Ok(Self {
             wire: Wire {
                 banks: banks as u32,
                 spans: spans as u32,
@@ -77,14 +77,10 @@ impl<'a> Tensors<'a> {
                 ..w
             },
             data,
-        };
-        Ok(t)
+        })
     }
     pub fn maps(&self) -> u32 {
         self.wire.maps
-    }
-    pub fn pack_bytes(&self) -> u64 {
-        self.wire.pack_bytes
     }
     pub fn bank(&self, index: u32) -> Result<Bank> {
         unsafe { record(
@@ -181,7 +177,7 @@ mod tests {
             let d = directory((16, 32, 64, kind), 0x1000, 4096, 128);
             let t = Tensors::parse(&d, 0).unwrap();
             assert_eq!((t.banks(), t.spans(), t.maps()), (1, 1, 1));
-            assert_eq!(t.pack_bytes(), 128);
+            assert_eq!(t.wire.pack_bytes, 128);
             assert_eq!(t.bank(0).unwrap().bytes, 4096);
             let i = t.initialization(0).unwrap();
             assert_eq!((i.offset, i.bytes), (16, 32));

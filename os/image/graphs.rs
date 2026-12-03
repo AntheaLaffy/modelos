@@ -113,10 +113,6 @@ pub struct Graphs<'a> {
     data: &'a [u8],
     header: Header,
     templates: &'a [[u8; size_of::<Wire>()]],
-    pushes: u64,
-    publications: u32,
-    counters: u32,
-    waits: u32,
 }
 fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
     let end = count
@@ -138,14 +134,10 @@ impl<'a> Graphs<'a> {
         unsafe { record::<Context>(data, h.context as u64) }?;
         if h.producer > 1 { return Err(Error::Invalid); }
         extent(data, u64::from(h.templates), u64::from(h.count), size_of::<Wire>() as u64)?;
-        let mut g = Self {
+        let g = Self {
             data,
             header: h,
             templates: table(data, h.templates, h.count),
-            pushes: 0,
-            publications: 0,
-            counters: 0,
-            waits: 0,
         };
         // Per template: every table it names lies inside the directory.
         for i in 0..h.count {
@@ -174,13 +166,6 @@ impl<'a> Graphs<'a> {
                 let p: WirePush = unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) };
                 extent(data, u64::from(p.bytes), u64::from(p.length), 1)?;
             }
-            g.pushes = g
-                .pushes
-                .checked_add(u64::from(w.push_count))
-                .ok_or(Error::Invalid)?;
-            g.publications = g.publications.max(w.push_count);
-            g.counters = g.counters.max(w.counters);
-            g.waits = g.waits.max(w.wait_count);
         }
         Ok(g)
     }
@@ -228,9 +213,6 @@ impl<'a> Template<'a> {
     pub fn patch_before(&self) -> u32 { self.wire.patch_before }
     pub fn qmds(&self) -> u32 {
         self.wire.qmd_count
-    }
-    pub fn pushes(&self) -> u32 {
-        self.wire.push_count
     }
     pub fn waits(&self) -> u32 {
         self.wire.wait_count
@@ -414,9 +396,9 @@ mod tests {
         let t = g.get(0).unwrap();
         assert_eq!(t.kind(), PREFILL);
         assert_eq!(t.patch_before(), t.qmds());
-        assert_eq!((t.qmds(), t.pushes(), t.waits()), (1, 1, 1));
+        assert_eq!((t.qmds(), t.pushes.len() as u32, t.waits()), (1, 1, 1));
         assert!(std::panic::catch_unwind(|| t.qmd(t.qmds())).is_err());
-        assert!(std::panic::catch_unwind(|| t.push(t.pushes())).is_err());
+        assert!(std::panic::catch_unwind(|| t.push(t.pushes.len() as u32)).is_err());
         assert_eq!(t.qmd(0).source, 1 << 20);
         let p = t.push(0);
         assert_eq!((p.bytes.len(), p.value, p.tail), (20, 7, 1 << 20));

@@ -157,16 +157,6 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
     pub fn sources(&self) -> &Sources<'image> {
         &self.sources
     }
-    pub fn source(&self) -> ModelSource {
-        ModelSource::Graph {
-            programs: self.programs,
-            initializer: self.initializer,
-            source_device: self.source_device,
-        }
-    }
-    pub fn directory(&self) -> &'a Directory<'image> {
-        self.directory
-    }
     pub fn load_count(&self) -> u32 {
         self.loads
     }
@@ -355,7 +345,7 @@ mod tests {
                 loads.load_count(),
                 programs + tensors + directory.controls().spans()
             );
-            assert_eq!(loads.source(), source);
+            assert!(matches!(source, ModelSource::Graph { programs, initializer, source_device } if (loads.programs, loads.initializer, loads.source_device) == (programs, initializer, source_device)));
             for (index, load) in loads.iter().enumerate() {
                 let index = index as u32;
                 let load = load.unwrap();

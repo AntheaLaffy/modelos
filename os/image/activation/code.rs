@@ -46,7 +46,6 @@ pub struct Code<'c> {
     /// The programs this Code uploads, and the native directory when the
     /// Image is native (its model is bound here from it).
     modules: &'static [ModuleInfo<'static>],
-    key: u64,
     pub(super) native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
     bound: usize,
     tensor_refs: usize,
@@ -160,7 +159,6 @@ impl<'c> Code<'c> {
         factory: &'static dyn Factory,
         admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
-        let key = body.programs().map_err(|e| (e, None))?.key;
         let native = body.is_native().then(|| body.native_directory.ok_or(Error::State))
             .transpose().map_err(|e| (e, None))?;
         let (layout, requests, modules) = body.code_requests().map_err(|e| (e, None))?;
@@ -186,7 +184,6 @@ impl<'c> Code<'c> {
             model: None,
             factory,
             modules,
-            key,
             native,
             bound: 0,
             tensor_refs: 0,
@@ -515,7 +512,7 @@ impl<'c> Code<'c> {
         let code = core::slice::from_raw_parts(self.refs, count);
         let scratch = self.source.as_ref().unwrap();
         let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
-        let uploaded = Uploaded::load(self.modules, self.key, code, self.layout, scratch, |mapping, bytes| {
+        let uploaded = Uploaded::load(self.modules, code, self.layout, scratch, |mapping, bytes| {
             space.write_code(mapping, bytes);
             Ok(())
         }).map_err(|_| Error::Invalid)?;

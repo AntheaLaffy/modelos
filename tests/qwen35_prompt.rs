@@ -185,7 +185,7 @@ fn exercise(record: bool, whole: bool) {
     } else {
         Vec::new()
     };
-    let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let mut va = 0x8000000000;
     let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap()).1 } else { Vec::new() };
     for (i, source) in sources.iter().enumerate() {
@@ -247,15 +247,8 @@ fn exercise(record: bool, whole: bool) {
                 .unwrap()
         })
         .collect();
-    let functions: Vec<_> = sources
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.function_only)
-        .map(|(i, _)| uploaded.as_ref().unwrap().function(i).unwrap())
-        .collect();
     let registry = modelos_core::image::modules::Registry {
         entries: &entries,
-        functions: &functions,
     };
     let local_map = if record {
         Some(
@@ -720,7 +713,6 @@ fn exercise(record: bool, whole: bool) {
     drop(head);
     drop(scratch);
     drop(entries);
-    drop(functions);
     drop(uploaded);
     drop(refs);
     if let Some(m) = local_map {

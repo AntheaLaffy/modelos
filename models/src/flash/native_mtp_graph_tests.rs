@@ -273,7 +273,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 shared: 0x5000000000,
                 local: 0x5800000000,
             };
-            let (entries, functions) = flash_registry::register(
+            let entries = flash_registry::register(
                 &model,
                 &indices,
                 &modules,
@@ -371,7 +371,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     rows: 1, arena: arena.virtual_address(),
                                 })], &[], None, Registry {
                                     entries: &entries,
-                                    functions: &functions,
                                 }, sequence, &maps, None))
                             .unwrap_or_else(|e| {
                                 panic!("mode={mode} capacity={capacity} mask={mask}: {e:?}")
@@ -392,7 +391,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 graph: Some(graph), places: crate::flash::vocabulary::PlanPlaces::new(&ports), context: crate::flash::vocabulary::BankGroups::new(&single_group, 1),
                                 rows: 1, arena: arena.virtual_address(),
                             })).collect();
-                            let combined = support::record(&mut Some(p.1), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
+                            let combined = support::record(&mut Some(p.1), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, Registry { entries: &entries }, sequence, &maps, None)).unwrap();
                             assert_eq!(combined.0.kernels, 2 * prefix_kernels);
                             assert_eq!(combined.0.copies, 6);
                             assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
@@ -469,7 +468,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     &bank,
                     Registry {
                         entries: &entries,
-                        functions: &functions,
                     },
                     &mut Some(Storage {
                         descriptors: MappedRange::new(&frame, 0, 1 << 20),
@@ -509,7 +507,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     &bank,
                     Registry {
                         entries: &entries,
-                        functions: &functions,
                     },
                     &mut Some(p.1),
                     &maps,
@@ -527,7 +524,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             for complete in [true, false] {
                 let registry = Registry {
                     entries: &entries,
-                    functions: &functions,
                 };
                 let program = record_mtp(
                         &model, &mtp, input, &bank, registry, &mut Some(storage), &maps, complete, None,
@@ -564,7 +560,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     rows: 1, arena: mtp.arena().address(),
                 })], &[], None, Registry {
                             entries: &entries,
-                            functions: &functions,
                         }, sequence, &maps, None))
                     .unwrap()
             };
@@ -594,7 +589,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 graph: Some(*frame.graph()), places: flash::vocabulary::PlanPlaces::new(places), context: flash::vocabulary::BankGroups::new(&single_group, 1),
                 rows: 1, arena: frame.arena().address(),
             })).collect();
-            let combined = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
+            let combined = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, Registry { entries: &entries }, sequence, &maps, None)).unwrap();
             assert_eq!(combined.0.copies, 9);
             assert_eq!(combined.0.kernels, (full_kernels + 1) * 3 - suffix);
             assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
@@ -696,7 +691,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         graph: Some(*frame.graph()), places: flash::vocabulary::PlanPlaces::new(places), context: flash::vocabulary::BankGroups::new(&single_group, 1),
                         rows: 1, arena: frame.arena().address(),
                     })));
-                    let registry = Registry { entries: &entries, functions: &functions };
+                    let registry = Registry { entries: &entries };
                     let prefix = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts[..1], &[], None, registry, sequence, &maps, None)).unwrap();
                     let prefix_kernels = prefix.0.kernels;
                     storage = prefix.1;

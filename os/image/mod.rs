@@ -40,8 +40,7 @@ impl From<Error> for crate::Error {
     fn from(error: Error) -> Self {
         match error {
             Error::Invalid => crate::Error::Invalid,
-            Error::Missing => crate::Error::State,
-            Error::NoDevice => crate::Error::State,
+            Error::Missing | Error::NoDevice => crate::Error::State,
         }
     }
 }
@@ -64,12 +63,9 @@ pub struct ModelHeader {
     version: u32,
     header_bytes: u32,
     bytes: u64,
-    weights_offset: u64,
-    weights_bytes: u64,
-    rope_offset: u64,
-    rope_bytes: u64,
-    programs_offset: u64,
-    programs_bytes: u64,
+    weights: FileRange,
+    rotary: FileRange,
+    program_range: FileRange,
     reserved_weights: [u8; 32],
     reserved_rope: [u8; 32],
     reserved_programs: [u8; 32],
@@ -83,8 +79,7 @@ pub struct ModelHeader {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Locator {
     magic: [u8; 8],
-    offset: u64,
-    bytes: u64,
+    range: FileRange,
     version: u32,
     reserved: u32,
 }
@@ -190,26 +185,6 @@ pub struct Program<'a> {
     pub origin: Option<&'a [u8]>,
 }
 
-/// The programs one activation uploads: a list and the Program identity a GPU
-/// Op carries. A native Image's list is read from its directory when the Body
-/// is built; a graph Image's model names it (`Model::kernel_bindings`). Both go
-/// through the same module loader, registry and Step.
-#[derive(Clone, Copy)]
-pub struct Programs<'a> {
-    pub list: &'a [Program<'a>],
-    pub key: u64,
-}
-impl<'a> Programs<'a> {
-    pub fn count(&self) -> u32 {
-        self.list.len() as u32
-    }
-    pub fn program(&self, index: u32) -> Result<Program<'a>> {
-        self.list.get(index as usize).copied().ok_or(INVALID)
-    }
-    pub fn iter(&self) -> impl Iterator<Item = Result<Program<'a>>> + Clone + '_ {
-        (0..self.count()).map(move |i| self.program(i))
-    }
-}
 /// Read one bounded Image record.
 ///
 /// # Safety
@@ -222,39 +197,6 @@ pub unsafe fn record<T: Copy>(bytes: &[u8], at: u64) -> Result<T> {
 }
 fn extent(at: u64, bytes: u64, file_bytes: u64) -> bool {
     bytes != 0 && at <= file_bytes && bytes <= file_bytes - at
-}
-fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
-    let h: ModelHeader = unsafe { record(page, 0) }?;
-    if h.magic != *b"MOSNAT01" {
-        return Err(INVALID);
-    }
-    if h.version != 3
-        || h.header_bytes != 4096
-        || h.bytes != disk_bytes
-        || disk_bytes & 4095 != 0
-        || h.tensors == 0
-        || h.programs == 0
-        || !extent(h.weights_offset, h.weights_bytes, disk_bytes)
-        || !extent(h.rope_offset, h.rope_bytes, disk_bytes)
-        || !extent(h.programs_offset, h.programs_bytes, disk_bytes)
-        || h.reserved_weights != [0; 32]
-        || h.reserved_rope != [0; 32]
-        || h.reserved_programs != [0; 32]
-        || h.reserved_numerical != [0; 32]
-    {
-        return Err(INVALID);
-    }
-    let d: Locator = unsafe { record(page, size_of::<ModelHeader>() as u64) }?;
-    if d.magic != *b"MOSDESC1"
-        || d.version != 1
-        || d.reserved != 0
-        || d.bytes < size_of::<Header>() as u64
-        || d.bytes > u32::MAX as u64
-        || !extent(d.offset, d.bytes, disk_bytes)
-    {
-        return Err(INVALID);
-    }
-    Ok(d)
 }
 /// A checked, allocation-free borrowed view. Integer/string lookups remain
 /// bounds checked; this view grants no initialization or Mapping ownership.
@@ -289,15 +231,6 @@ impl<'a> NativeDirectory<'a> {
             self.header.tensors as u64 + index as u64 * size_of::<TensorRecord>() as u64,
         ) }
     }
-    fn program_record(&self, index: u32) -> Result<ProgramRecord> {
-        if index >= self.header.program_count {
-            return Err(INVALID);
-        }
-        unsafe { record(
-            self.data,
-            self.header.programs as u64 + index as u64 * size_of::<ProgramRecord>() as u64,
-        ) }
-    }
     pub fn tensor(&self, index: u32) -> Result<Tensor<'a>> {
         let t = self.tensor_record(index)?;
         Ok(Tensor {
@@ -314,7 +247,11 @@ impl<'a> NativeDirectory<'a> {
         (0..self.header.program_count).map(|i| self.program(i))
     }
     pub fn program(&self, index: u32) -> Result<Program<'a>> {
-        let p = self.program_record(index)?;
+        if index >= self.header.program_count {
+            return Err(INVALID);
+        }
+        let p: ProgramRecord = unsafe { record(self.data,
+            self.header.programs as u64 + index as u64 * size_of::<ProgramRecord>() as u64) }?;
         Ok(Program {
             role: self.string(p.role)?,
             entry: self.string(p.entry)?,
@@ -460,37 +397,50 @@ impl NativeHeader {
         if page.len() != 4096 {
             return Err(INVALID);
         }
-        Ok(Self {
-            raw: unsafe { record(page, 0) }?,
-            directory: locate(page, disk_bytes)?,
-        })
+        let h: ModelHeader = unsafe { record(page, 0) }?;
+        if h.magic != *b"MOSNAT01"
+            || h.version != 3
+            || h.header_bytes != 4096
+            || h.bytes != disk_bytes
+            || disk_bytes & 4095 != 0
+            || h.tensors == 0
+            || h.programs == 0
+            || !extent(h.weights.offset, h.weights.bytes, disk_bytes)
+            || !extent(h.rotary.offset, h.rotary.bytes, disk_bytes)
+            || !extent(h.program_range.offset, h.program_range.bytes, disk_bytes)
+            || h.reserved_weights != [0; 32]
+            || h.reserved_rope != [0; 32]
+            || h.reserved_programs != [0; 32]
+            || h.reserved_numerical != [0; 32]
+        {
+            return Err(INVALID);
+        }
+        let d: Locator = unsafe { record(page, size_of::<ModelHeader>() as u64) }?;
+        if d.magic != *b"MOSDESC1"
+            || d.version != 1
+            || d.reserved != 0
+            || d.range.bytes < size_of::<Header>() as u64
+            || d.range.bytes > u32::MAX as u64
+            || !extent(d.range.offset, d.range.bytes, disk_bytes)
+        {
+            return Err(INVALID);
+        }
+        Ok(Self { raw: h, directory: d })
     }
     pub fn directory(&self) -> FileRange {
-        FileRange {
-            offset: self.directory.offset,
-            bytes: self.directory.bytes,
-        }
+        self.directory.range
     }
     pub fn weights(&self) -> FileRange {
-        FileRange {
-            offset: self.raw.weights_offset,
-            bytes: self.raw.weights_bytes,
-        }
+        self.raw.weights
     }
     pub fn rotary(&self) -> FileRange {
-        FileRange {
-            offset: self.raw.rope_offset,
-            bytes: self.raw.rope_bytes,
-        }
+        self.raw.rotary
     }
     pub fn programs(&self) -> FileRange {
-        FileRange {
-            offset: self.raw.programs_offset,
-            bytes: self.raw.programs_bytes,
-        }
+        self.raw.program_range
     }
     pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
-        if directory.len() as u64 != self.directory.bytes {
+        if directory.len() as u64 != self.directory.range.bytes {
             return Err(INVALID);
         }
         NativeDirectory::embedded(directory, self.raw.bytes)
@@ -588,12 +538,9 @@ mod tests {
             version: 3,
             header_bytes: 4096,
             bytes: 4 * 4096 + DIRECTORY_BYTES,
-            weights_offset: 4096,
-            weights_bytes: 4096,
-            rope_offset: 8192,
-            rope_bytes: 4096,
-            programs_offset: 12288,
-            programs_bytes: 4096,
+            weights: FileRange { offset: 4096, bytes: 4096 },
+            rotary: FileRange { offset: 8192, bytes: 4096 },
+            program_range: FileRange { offset: 12288, bytes: 4096 },
             reserved_weights: [0; 32],
             reserved_rope: [0; 32],
             reserved_programs: [0; 32],
@@ -605,8 +552,7 @@ mod tests {
         };
         let d = Locator {
             magic: *b"MOSDESC1",
-            offset: 16384,
-            bytes: DIRECTORY_BYTES,
+            range: FileRange { offset: 16384, bytes: DIRECTORY_BYTES },
             version: 1,
             reserved: 0,
         };
@@ -667,20 +613,20 @@ mod tests {
     #[test]
     fn extents_are_bounded_by_the_file_independently() {
         // Extents may overlap the header or each other and need no padding.
-        assert!(mutate(|h, _| h.weights_offset = 0).is_ok());
-        assert!(mutate(|h, _| h.weights_bytes = 8192).is_ok());
-        assert!(mutate(|h, _| h.weights_bytes = 0).is_err());
+        assert!(mutate(|h, _| h.weights.offset = 0).is_ok());
+        assert!(mutate(|h, _| h.weights.bytes = 8192).is_ok());
+        assert!(mutate(|h, _| h.weights.bytes = 0).is_err());
         // The programs must end inside the disk.
-        assert!(mutate(|h, _| h.programs_bytes = u64::MAX).is_err());
-        assert!(mutate(|h, _| h.rope_offset = 8193).is_ok());
+        assert!(mutate(|h, _| h.program_range.bytes = u64::MAX).is_err());
+        assert!(mutate(|h, _| h.rotary.offset = 8193).is_ok());
     }
 
     #[test]
     fn the_directory_is_bounded_by_the_file_independently() {
-        assert!(mutate(|_, d| d.offset = 12287).is_ok());
-        assert!(mutate(|_, d| d.bytes = 0).is_err());
-        assert!(mutate(|_, d| d.offset = 24576).is_err());
-        assert!(mutate(|_, d| d.bytes = u64::from(u32::MAX) + 1).is_err());
+        assert!(mutate(|_, d| d.range.offset = 12287).is_ok());
+        assert!(mutate(|_, d| d.range.bytes = 0).is_err());
+        assert!(mutate(|_, d| d.range.offset = 24576).is_err());
+        assert!(mutate(|_, d| d.range.bytes = u64::from(u32::MAX) + 1).is_err());
     }
 
     /// A directory of `DIRECTORY_BYTES` for `page()`: tensors "weights" (in the
@@ -815,15 +761,15 @@ mod tests {
         assert!(d.program(2).is_err());
 
         let list: alloc::vec::Vec<_> = d.programs().map(Result::unwrap).collect();
-        let programs = Programs { list: &list, key: d.metadata().key };
-        assert_eq!((programs.count(), programs.key), (2, 77));
-        assert_eq!(programs.program(1).unwrap().role, b"helper");
-        assert!(programs.program(2).is_err());
+        let programs = &list;
+        assert_eq!((programs.len(), d.metadata().key), (2, 77));
+        assert_eq!(programs[1].role, b"helper");
+        assert!(programs.get(2).is_none());
         let list = [helper];
-        let bound = Programs { list: &list, key: 5 };
-        assert_eq!((bound.count(), bound.key), (1, 5));
+        let bound = &list;
+        assert_eq!(bound.len(), 1);
         assert_eq!(bound.iter().count(), 1);
-        assert!(bound.program(1).is_err());
+        assert!(bound.get(1).is_none());
     }
 
     #[test]

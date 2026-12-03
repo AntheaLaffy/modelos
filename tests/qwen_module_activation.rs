@@ -41,7 +41,7 @@ fn actual() {
             .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         let sources: Vec<_> = directory.programs().map(Result::unwrap).collect();
-        let programs = modelos_core::image::Programs { list: &sources, key: directory.metadata().key };
+        let programs: &[modelos_core::image::Program<'_>] = &sources;
         let (layout, modules) = model_modules::metadata(programs, payload);
         assert!(layout.entries > 0);
         assert_eq!(layout.modules, layout.entries + layout.functions);
@@ -66,7 +66,7 @@ fn actual() {
         assert!(ready.code(layout.modules).is_err());
         assert_ne!(ready.code(distinct[0]).unwrap().object(), ready.code(distinct[1]).unwrap().object());
         assert_eq!(ready.layout(), layout);
-        assert_eq!(ready.image_key(), directory.metadata().key);
+        assert_eq!(programs.len(), directory.metadata().program_count as usize);
         for i in 0..layout.modules {
             let m = ready.module(i).unwrap();
             assert_eq!(m.source, directory.programs().nth(i).unwrap().unwrap());
@@ -81,9 +81,10 @@ fn actual() {
         for i in 0..layout.modules {
             let m = ready.module(i).unwrap();
             if m.source.function_only {
-                let f = ready.function(i).unwrap();
-                assert_eq!(f.address(), refs[i].virtual_address() + m.function_offset);
-                assert_eq!(f.code().object(), refs[i].object());
+                let name = std::str::from_utf8(m.source.entry).unwrap();
+                let cubin = modelos_core::gpu::Cubin::parse(payload.module(m.source).unwrap()).unwrap();
+                assert_eq!(ready.resolve(name), Some(refs[i].virtual_address() + cubin.function_offset(name).unwrap() as u64));
+                assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
             } else {
                 let mut template = vec![0; m.template_bytes];
                 let e = ready

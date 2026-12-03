@@ -375,14 +375,8 @@ impl Body {
             self.directory().program_payload()
         }.map_err(|_| Error::Invalid)
     }
-    /// Both Image formats retain their Program list in the same charged frame.
-    /// Code and the residency demand preview borrow this exact immutable table.
-    pub(crate) fn programs(&self) -> Result<crate::image::Programs<'static>> {
-        let table = self.programs.as_ref().ok_or(Error::State)?;
-        Ok(crate::image::Programs {
-            list: table.list,
-            key: self.native_directory.map_or_else(|| self.model().facts().key, |d| d.metadata().key),
-        })
+    pub(crate) fn programs(&self) -> Result<&'static [crate::image::Program<'static>]> {
+        Ok(self.programs.as_ref().ok_or(Error::State)?.list)
     }
     fn metadata_layout(&self) -> Result<MetadataLayout> {
         let count = match self.native_directory {

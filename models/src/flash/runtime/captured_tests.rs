@@ -133,9 +133,9 @@ with tempfile.TemporaryDirectory() as d:
         let modules = registry::modules_with(&model, &mut owner, &[greedy,
             crate::flash::native_commit::COPY_KEY]);
         let mut templates = modules.templates;
-        let (entries, functions) = registry::register(&model, &modules.indices, &modules.modules,
+        let entries = registry::register(&model, &modules.indices, &modules.modules,
             &modules.code, &mut templates, 0x550000000, &windows);
-        let registry = Registry { entries: &entries, functions: &functions };
+        let registry = Registry { entries: &entries };
         for i in 0..model.image().program_aliases() {
             let alias = model.image().alias(i).unwrap();
             aliases.push(owner.map(alias.va, model.image().bank(alias.bank).unwrap().bytes));

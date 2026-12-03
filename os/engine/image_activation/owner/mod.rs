@@ -1251,7 +1251,7 @@ impl Owner {
                             let registry = resources.registry().unwrap();
                             let windows = resources.windows().unwrap();
                             crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
-                                (b"", resources.instance as u64), (b" entries=", registry.entries.len() as u64), (b" functions=", registry.functions.len() as u64), (b" local_bytes=", resources.local_bytes as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes as u64), (b" kv_slots=", u64::from(resources.kv_layout.state.kv_tokens + 1)),
+                                (b"", resources.instance as u64), (b" entries=", registry.entries.len() as u64), (b" local_bytes=", resources.local_bytes as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes as u64), (b" kv_slots=", u64::from(resources.kv_layout.state.kv_tokens + 1)),
                             ]);
                             crate::log::note(b"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=", &[
                                 (b"", resources.instance as u64),
@@ -1868,7 +1868,7 @@ mod cold_tests {
                     Ok(body) => body,
                     Err((error, _)) => panic!("original read table must fit: {error:?}"),
                 };
-                let programs = body.programs().unwrap().list.as_ptr();
+                let programs = body.programs().unwrap().as_ptr();
                 let cursor = body.next_step_id().unwrap();
                 big.body = Some(body);
                 let channel = big.channel.as_ref().unwrap().id;
@@ -1882,7 +1882,7 @@ mod cold_tests {
                 assert!(matches!(owner.pending_room, Some((super::Stage::Body, _))));
                 assert!(owner.yield_room().unwrap());
                 let saved = owner.retained_activations.as_ref().unwrap().suspended_wake(id).unwrap();
-                assert_eq!(saved.body.as_ref().unwrap().programs().unwrap().list.as_ptr(), programs);
+                assert_eq!(saved.body.as_ref().unwrap().programs().unwrap().as_ptr(), programs);
                 assert_eq!(saved.body.as_ref().unwrap().next_step_id().unwrap(), cursor);
                 assert_eq!(registry::get(id).unwrap().placement_request(), request);
                 assert!(!saved.wakeable());
@@ -1901,7 +1901,7 @@ mod cold_tests {
                 assert_eq!(owner.restore_tokens, 32768);
                 assert_eq!(registry::get(id).unwrap().placement_request(), request);
                 let body = owner.body.as_mut().unwrap().as_mut().ok().unwrap();
-                assert_eq!(body.programs().unwrap().list.as_ptr(), programs);
+                assert_eq!(body.programs().unwrap().as_ptr(), programs);
                 assert_eq!(body.next_step_id().unwrap(), cursor);
                 assert!(!body.disk_in_flight());
                 assert!(body.reserve_ram().unwrap());

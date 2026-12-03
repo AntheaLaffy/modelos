@@ -256,7 +256,7 @@ fn actual_image_projection(
     let mut va = 0x2000000000;
     // A module named by several programs is mapped once, by its first
     // program (the cached owner); the others name that same mapping.
-    let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let mut slot = Vec::new();
     let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(h.programs(), &data).unwrap());
     for (i, s) in sources.iter().enumerate() {
@@ -290,12 +290,6 @@ fn actual_image_projection(
     }
     let code_refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
     let uploaded = model_modules::upload(&mut owner, programs, payload, &code_refs);
-    let functions: Vec<_> = sources
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.function_only)
-        .map(|(i, _)| uploaded.function(i).unwrap())
-        .collect();
     let frame = owner.map_in(memory::Tier::Ram, 0x4000000000, (4 << 20) + 65536);
     let resident = owner.map(0x4100000000, 4 << 20);
     let windows = DriverWindows {
@@ -568,7 +562,6 @@ fn actual_image_projection(
     build(&f, &last, sample, &mut sink).unwrap();
     let registry = Registry {
         entries: &entries,
-        functions: &functions,
     };
     let mut retained = vec![
         &weights, &rotary, &frame, &resident, &local_map, &work_map, &token_map, &kv_map,
@@ -908,7 +901,6 @@ fn actual_image_projection(
     owner.retire(prompt_map);
     owner.retire(zero_map);
     drop(entries);
-    drop(functions);
     drop(uploaded);
     drop(code_refs);
     drop(selected);

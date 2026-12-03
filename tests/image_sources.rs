@@ -109,15 +109,7 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     let first = sources.object(0).unwrap();
     assert_eq!(sources.find(&first.key).unwrap(), Some(first));
     assert_eq!(sources.find(&[3; 16]).unwrap(), None);
-    let mut extents = vec![
-        SourceExtent {
-            logical: 0,
-            physical: 0,
-            bytes: 0
-        };
-        2
-    ];
-    sources.copy_extents(&mut extents).unwrap();
+    let extents: Vec<_> = (0..2).map(|i| sources.extent(i).unwrap()).collect();
     let reads = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let queue = Queue {
         reads: reads.clone(),
@@ -167,14 +159,6 @@ fn extent_storage_size_comes_from_the_actual_image_count() {
         .collect();
     let raw = catalogue(&extents, 8193 * 8, 8193 * 16);
     let sources = Sources::parse(&raw).unwrap();
-    let mut copied = vec![
-        SourceExtent {
-            logical: 0,
-            physical: 0,
-            bytes: 0
-        };
-        sources.extent_count() as usize
-    ];
-    sources.copy_extents(&mut copied).unwrap();
+    let copied: Vec<_> = (0..sources.extent_count()).map(|i| sources.extent(i).unwrap()).collect();
     assert_eq!(copied, extents);
 }

@@ -4,7 +4,7 @@ use modelos_core::{
     gpu::Cubin,
     image::{
         modules::upload::{ModuleInfo, Layout},
-        NativeHeader, ProgramPayload, Programs,
+        NativeHeader, ProgramPayload,
     },
 };
 use modelos_models::qwen3_5::image::{Layer, Schema};
@@ -91,12 +91,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let source = h.programs();
     let payload = ProgramPayload::new(source, &code)?;
-    let programs = Programs { list: Box::leak(d.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: d.metadata().key };
-    let mut modules: Vec<_> = programs.list.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(d.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
+    let mut modules: Vec<_> = programs.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
     let layout = model(Layout::for_image(&mut modules, payload))?;
     let mut functions = Vec::new();
-    for i in 0..programs.count() {
-        let p = programs.program(i)?;
+    for i in 0..programs.len() {
+        let p = programs[i];
         if !p.function_only {
             continue;
         }
@@ -106,11 +106,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         functions.push((name, base + model(c.function_offset(name))? as u64));
     }
     let mut linked = 0;
-    for i in 0..programs.count() {
+    for i in 0..programs.len() {
         if modules[i as usize].owner != i as usize {
             continue;
         }
-        let p = programs.program(i)?;
+        let p = programs[i];
         let c = model(Cubin::parse(payload.module(p)?))?;
         let mut relocated = vec![0; model(c.image_bytes())?];
         let base = 0x400000000 + i as u64 * (1 << 28);

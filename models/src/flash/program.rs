@@ -10,7 +10,7 @@ type Result<T> = gpu::Result<T>;
 /// The one registry the activation built: `image::modules`'s entries and
 /// functions over this Image's uploaded modules. A Flash kernel's entry is the
 /// one whose source is `Model::kernel_binding`'s record for it.
-pub use modelos_core::image::modules::{Entry, Function, Registry};
+pub use modelos_core::image::modules::{Entry, Registry};
 
 /// One already-qualified original invocation, consumed immediately by the
 /// sole device recorder. Architecture modules construct it; it is not an

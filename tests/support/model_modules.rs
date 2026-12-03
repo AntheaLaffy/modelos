@@ -3,15 +3,15 @@
 use super::support::Owner;
 use modelos_core::image::modules::upload::{Layout, ModuleInfo, Uploaded};
 
-pub fn metadata<'image>(programs: modelos_core::image::Programs<'image>, payload: modelos_core::image::ProgramPayload<'image>) -> (Layout, Vec<ModuleInfo<'image>>) {
-    let mut modules: Vec<_> = programs.list.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
+pub fn metadata<'image>(programs: &'image [modelos_core::image::Program<'image>], payload: modelos_core::image::ProgramPayload<'image>) -> (Layout, Vec<ModuleInfo<'image>>) {
+    let mut modules: Vec<_> = programs.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
     let layout = Layout::for_image(&mut modules, payload).unwrap();
     (layout, modules)
 }
 
 pub fn upload<'a, 'image>(
     _: &mut Owner,
-    programs: modelos_core::image::Programs<'image>,
+    programs: &'image [modelos_core::image::Program<'image>],
     payload: modelos_core::image::ProgramPayload<'image>,
     code: &'a [&'a modelos_core::gpu::page_tables::Mapping],
 ) -> Uploaded<'a, 'image> {
@@ -22,7 +22,6 @@ pub fn upload<'a, 'image>(
     let uploaded = unsafe {
         Uploaded::load(
             modules,
-            programs.key,
             code,
             layout,
             &mut scratch,

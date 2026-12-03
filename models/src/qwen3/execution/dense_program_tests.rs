@@ -49,7 +49,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let entries:Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source,map),template)| unsafe {
         Entry::after_module_upload(&support::module_info(source, payload), map, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
-    let registry = Registry { entries:&entries,functions:&[] };
+    let registry = Registry { entries:&entries };
     let local_map = owner.map(0x6000000000,LocalStorage::requirements(max_local,512).unwrap().1);
     let local = LocalStorage { address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:max_local,tpc_slots:512 };
     let workspace_layout = crate::qwen3::native::workspace::WorkspaceLayout::for_model(&model).unwrap();

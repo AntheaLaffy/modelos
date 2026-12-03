@@ -86,15 +86,7 @@ impl<'a> Sources<'a> {
         }
         Ok(None)
     }
-    /// The owner charges this exact dynamic table in its existing workspace;
-    /// Disk::ExtentQueue borrows it through its actual read/Move drainage.
-    /// The caller sizes it from extent_count; no transport/polling occurs here.
-    pub fn copy_extents(&self, out: &mut [SourceExtent]) -> Result<()> {
-        for (i, e) in out.iter_mut().enumerate() {
-            *e = self.extent(i as u32)?;
-        }
-        Ok(())
-    }
+
 }
 #[cfg(test)]
 mod tests {
@@ -150,12 +142,7 @@ mod tests {
         assert_eq!((found.logical, found.bytes, found.kind), (1024, 512, 2));
         key[0] = 3;
         assert!(sources.find(&key).unwrap().is_none());
-        let mut out = [SourceExtent {
-            logical: 9,
-            physical: 9,
-            bytes: 9,
-        }];
-        sources.copy_extents(&mut out).unwrap();
+        let out = [sources.extent(0).unwrap()];
         assert_eq!(
             (out[0].logical, out[0].physical, out[0].bytes),
             (0, 512, 4096)
@@ -185,11 +172,6 @@ mod tests {
         let sources = Sources::parse(&raw).unwrap();
         assert!(sources.object(2).is_err());
         assert!(sources.extent(100).is_err());
-        let mut out = [SourceExtent {
-            logical: 0,
-            physical: 0,
-            bytes: 0,
-        }; 40];
-        assert!(sources.copy_extents(&mut out).is_err());
+        assert!((0..40).map(|i| sources.extent(i)).collect::<Result<alloc::vec::Vec<_>>>().is_err());
     }
 }

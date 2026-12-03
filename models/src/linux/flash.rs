@@ -146,7 +146,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let mut modules = programs.iter().enumerate().map(|(i, &p)| modelos_core::image::modules::upload::ModuleInfo::new(p, i)).collect::<Vec<_>>();
     modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)?;
     let entries = load_modules(driver, &modules, payload)?;
-    let registry = modelos_core::image::modules::Registry { entries: &entries, functions: &[] };
+    let registry = modelos_core::image::modules::Registry { entries: &entries };
     bytes(&arguments).fill(0);
     model.initialize_arguments(registry, bytes(&arguments), range(&workspace), 0)?;
     model.bind_argument_mapping(range(&arguments))?;

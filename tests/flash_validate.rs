@@ -133,7 +133,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| {
-            use modelos_core::image::{Directory, FileRange, Program, ProgramPayload, Programs};
+            use modelos_core::image::{Directory, FileRange, Program, ProgramPayload};
             use modelos_core::model::Factory as _;
             let path = std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
                 || paths::root("model_disks").join("flash-live8/flash-parts.raw"),
@@ -168,10 +168,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
                     assert_eq!(list.iter().filter(|&&p| p == binding).count(), 1);
                 }
             }
-            let programs = Programs {
-                list: &list,
-                key: model.facts().key,
-            };
+            let programs = &list;
             let payload = ProgramPayload::new(
                 FileRange {
                     offset: 0,
@@ -180,7 +177,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
                 &input,
             )
             .unwrap();
-            let mut modules: Vec<_> = programs.list.iter().enumerate().map(|(i, &p)| modelos_core::image::modules::upload::ModuleInfo::new(p, i)).collect();
+            let mut modules: Vec<_> = programs.iter().enumerate().map(|(i, &p)| modelos_core::image::modules::upload::ModuleInfo::new(p, i)).collect();
             let code = modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)
                 .expect("Body placement previews original ELF modules before bank reads");
             let execution = model.execution_layout(code.largest_constant, 170).expect(

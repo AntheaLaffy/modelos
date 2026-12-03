@@ -57,7 +57,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     } else {
         Vec::new()
     };
-    let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let payload_bytes = if record {
         if verify {
             hybrid_input::preview_programs(h)
@@ -112,12 +112,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         shared: 0x5000000000,
         local: 0x5800000000,
     };
-    let functions: Vec<_> = sources
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.function_only)
-        .map(|(i, _)| uploaded.as_ref().unwrap().function(i).unwrap())
-        .collect();
     let entries: Vec<_> = sources
         .iter()
         .zip(templates.iter_mut())
@@ -133,7 +127,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         .collect();
     let registry = modelos_core::image::modules::Registry {
         entries: &entries,
-        functions: &functions,
     };
     let local_map = if record {
         Some(
@@ -500,7 +493,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     owner.retire(weights);
     owner.retire(rotary);
     drop(entries);
-    drop(functions);
     drop(uploaded);
     drop(code_refs);
     if let Some(m) = frame {

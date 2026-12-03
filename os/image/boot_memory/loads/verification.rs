@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Bounded logical payload verification AFTER the exact original disk Step.
 //! CRC does not invent a DMA/CPU-alias proof, initialize model state or Commit.
-use super::FencedLoad;
+use super::Load;
 use crate::{
     image::{checksum::Crc32, BootSegment},
     memory::{Error, Lease, Result},
@@ -17,21 +17,21 @@ pub struct Verification<'a> {
     crc: Crc32,
     failed: bool,
 }
-impl<'a> FencedLoad<'a> {
+impl<'a> Load<'a> {
     /// Validate the SAME target Object/extent and start its logical
     /// checksum. Transport padding remains retained but is not checksum input.
     /// # Safety
     /// cpu is the EXACT coherent CPU alias of the original target after this
-    /// actual data fence, not another buffer with matching bytes. Original pin,
+    /// completed whole-Step data fence, not another buffer with matching bytes. Original pin,
     /// mapping and exclusivity survive every consumer; no CPU/GPU/DMA writer
     /// changes any bytes through verification and the returned payload lifetime.
-    pub unsafe fn checking<'b>(self, cpu: &'b [u8]) -> Verification<'b>
+    pub unsafe fn checking<'b>(&'b self, cpu: &'b [u8]) -> Verification<'b>
     where
         'a: 'b,
     {
         let segment = self.segment();
         Verification {
-            target: self.load.target,
+            target: self.target,
             segment,
             cpu,
             at: 0,
@@ -62,36 +62,11 @@ impl Verification<'_> {
 }
 impl<'a> Verification<'a> {
     /// Failure returns this same partial/failed owner, never an early byte view.
-    pub fn finish(self) -> core::result::Result<VerifiedPayload<'a>, Self> {
+    pub fn finish(self) -> core::result::Result<(&'a Lease, BootSegment, &'a [u8]), Self> {
         if self.failed || self.at != self.segment.bytes as usize {
             return Err(self);
         }
-        Ok(VerifiedPayload {
-            target: self.target,
-            segment: self.segment,
-            bytes: &self.cpu[..self.segment.bytes as usize],
-        })
-    }
-}
-/// Original logical bytes after actual disk fence, CPU alias and checksum.
-/// This is not GPU bootstrap completion, initialized weights/KV or model Ready.
-pub struct VerifiedPayload<'a> {
-    target: &'a Lease,
-    segment: BootSegment,
-    bytes: &'a [u8],
-}
-impl VerifiedPayload<'_> {
-    /// Original immutable logical byte view; no copied padded image is made.
-    pub fn bytes(&self) -> &[u8] {
-        self.bytes
-    }
-    /// Original target identity retained by the SAME source Scope.
-    pub fn object(&self) -> crate::resources::ObjectId {
-        self.target.object()
-    }
-    /// The exact source descriptor, including expected logical CRC.
-    pub fn segment(&self) -> BootSegment {
-        self.segment
+        Ok((self.target, self.segment, &self.cpu[..self.segment.bytes as usize]))
     }
 }
 #[cfg(test)]
@@ -146,9 +121,9 @@ mod tests {
         let Ok(payload) = check.finish() else {
             panic!("every logical byte matched its CRC");
         };
-        assert_eq!(payload.bytes(), &cpu[..logical]);
-        assert_eq!(payload.segment().crc, expected);
-        assert_eq!(payload.object(), lease.object());
+        assert_eq!(payload.2, &cpu[..logical]);
+        assert_eq!(payload.1.crc, expected);
+        assert_eq!(payload.0.object(), lease.object());
     }
 
     #[test]
@@ -186,6 +161,6 @@ mod tests {
         let Ok(payload) = check.finish() else {
             panic!("empty bytes match the empty CRC");
         };
-        assert!(payload.bytes().is_empty());
+        assert!(payload.2.is_empty());
     }
 }

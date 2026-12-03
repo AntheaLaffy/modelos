@@ -160,7 +160,9 @@ impl SourceDisk {
             table.pointer().cast::<crate::resources::SourceExtent>(),
             count as usize,
         );
-        sources.copy_extents(slice)?;
+        for (index, extent) in slice.iter_mut().enumerate() {
+            *extent = sources.extent(index as u32)?;
+        }
         let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal)?;
         let port = crate::disk::virtio_blk::ModelDisk::source(index)?;

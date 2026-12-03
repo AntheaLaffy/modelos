@@ -73,7 +73,7 @@ impl<'a> FlashSlot<'a> {
                     .then(|| unsafe { native_execution.request_sequence(index) })
             }),
             serial: 0,
-            registry: modelos_core::image::modules::Registry { entries: &[], functions: &[] },
+            registry: modelos_core::image::modules::Registry { entries: &[] },
             windows: DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
             local: LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
             mappings: &[],

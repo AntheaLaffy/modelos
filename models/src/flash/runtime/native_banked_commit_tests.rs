@@ -202,7 +202,7 @@ pub(super) fn exercise(
         shared: 0x5000000000,
         local: 0x5800000000,
     };
-    let (entries, functions) = registry::register(
+    let entries = registry::register(
         model,
         &indices,
         &modules,
@@ -211,7 +211,7 @@ pub(super) fn exercise(
         command.virtual_address(),
         &windows,
     );
-    let registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
+    let registry = crate::flash::program::Registry { entries: &entries };
     let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
     let local = owner.map(0x6000000000, local_bytes);
     {
@@ -557,7 +557,7 @@ pub(super) fn exercise(
                         push_words: &mut *template.push_words,
                         ..template
                     });
-                    let compiled = support::record(&mut storage, &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
+                    let compiled = support::record(&mut storage, &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, crate::flash::program::Registry { entries: &entries }, sequence, &maps, None)).unwrap();
                     let address = seed.virtual_address();
                     let source = v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Head).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
                     let mut prefix = Vec::new();

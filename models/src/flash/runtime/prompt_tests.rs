@@ -69,7 +69,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             registry::modules_with(&model, &mut owner, &extra);
         let local = owner.map(0xb500000000, LocalStorage::requirements(max_local, 512).unwrap().1);
         let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
-        let (entries, functions) = registry::register(&model, &indices, &modules, &code,
+        let entries = registry::register(&model, &indices, &modules, &code,
             &mut templates, host.virtual_address(), &windows);
         let mut fifo = [[0u64; 4]; 2];
         let mut userd = [[0u32; 36]; 2];
@@ -128,7 +128,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             core::mem::swap(memory, &mut owner.memory)) };
         let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
         slot.state_banks[0] = Some(&bank);
-        slot.registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
+        slot.registry = crate::flash::program::Registry { entries: &entries };
         slot.windows = windows;
         slot.local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
             bytes_per_thread: max_local, tpc_slots: 512 };

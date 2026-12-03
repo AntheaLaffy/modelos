@@ -320,9 +320,9 @@ fn bound_e9_matches_fresh(
         operands.push(&embedding);
         let mappings = operands.as_slice();
         let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
-        let (entries, functions) = registry::register(model, &indices, &modules, &code,
+        let entries = registry::register(model, &indices, &modules, &code,
             &mut templates, frame.virtual_address(), &windows);
-        let registry = flash::program::Registry { entries: &entries, functions: &functions };
+        let registry = flash::program::Registry { entries: &entries };
         let areas = SlotStorage {
             rows: MappedRange::new(&frame, 5 << 20, 4),
             descriptors: MappedRange::new(&frame, 0, 4 << 20), descriptor_source: None,

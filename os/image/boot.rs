@@ -192,11 +192,9 @@ impl<'a> BootCatalogue<'a> {
     }
     /// Actual RAM owners: explicit arenas and internal disk payloads only.
     /// External model disks never become inferred physical RAM reservations.
-    pub fn ram_count(&self) -> Result<usize> {
-        let segments = (0..self.segments)
-            .filter(|&i| self.segment(i).unwrap().device == 0)
-            .count();
-        usize::try_from(u64::from(self.arenas) + segments as u64).map_err(|_| Error::Invalid)
+    pub fn ram_count(&self) -> usize {
+        self.arenas as usize + (0..self.segments)
+            .filter(|&i| self.segment(i).unwrap().device == 0).count()
     }
     /// One original extent. Sector padding is retained for DMA, while Segment
     /// bytes still name only logical payload/CRC input bytes.
@@ -302,7 +300,7 @@ mod tests {
         assert!(boot.arena(2).is_err());
         assert!(boot.segment(1).is_err());
         // The only RAM owners are the arenas; the model lives on its own disk.
-        assert_eq!(boot.ram_count().unwrap(), 2);
+        assert_eq!(boot.ram_count(), 2);
     }
     #[test]
     fn a_catalogue_that_misstates_itself_is_rejected() {
@@ -354,7 +352,7 @@ mod tests {
             (6, 1, 0, 4096, 0, 0),
         ]);
         let boot = BootCatalogue::parse(&raw, DISK).unwrap();
-        assert_eq!(boot.ram_count().unwrap(), 2);
+        assert_eq!(boot.ram_count(), 2);
         let first = boot.ram(0).unwrap();
         assert_eq!(first.range, Range { address: 0x10000, bytes: 1024 });
         assert_eq!((first.kind, first.source), (4, RamSource::Segment(0)));
@@ -374,7 +372,7 @@ mod tests {
         put(&mut raw, 88, &2u32.to_le_bytes());
         seal(&mut raw);
         let boot = BootCatalogue::parse(&raw, DISK).unwrap();
-        assert_eq!(boot.ram_count().unwrap(), 2);
+        assert_eq!(boot.ram_count(), 2);
         let arena = boot.ram(0).unwrap();
         assert_eq!((arena.kind, arena.source), (2, RamSource::Arena(0)));
         assert_eq!(boot.ram(1).unwrap().source, RamSource::Segment(0));

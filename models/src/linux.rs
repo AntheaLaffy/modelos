@@ -282,7 +282,7 @@ pub unsafe fn run(
         .collect::<core::result::Result<Vec<_>, _>>()?;
     let module_layout = modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)?;
     let entries = load_modules(driver, &modules, payload)?;
-    let registry = modelos_core::image::modules::Registry { entries: &entries, functions: &[] };
+    let registry = modelos_core::image::modules::Registry { entries: &entries };
     let geometry = hybrid::state::Layout::for_tokens(model.schema(), capacity)?;
     let kv_bytes = geometry.bytes().next_multiple_of(4096);
     let kv_address = (driver.allocate)(kv_bytes);

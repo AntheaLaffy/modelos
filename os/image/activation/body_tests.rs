@@ -632,13 +632,13 @@ mod metadata_admission_tests {
             let metadata = body.metadata.as_ref().unwrap();
             assert!(!body.reads.is_null());
             let programs = body.programs().unwrap();
-            assert_eq!(programs.key, directory.metadata().key);
-            assert_eq!(programs.count(), directory.metadata().program_count);
-            assert_eq!(programs.list, directory.programs().map(|p| p.unwrap()).collect::<alloc::vec::Vec<_>>());
+            assert_eq!(body.native_directory.unwrap().metadata().key, directory.metadata().key);
+            assert_eq!(programs.len(), directory.metadata().program_count as usize);
+            assert_eq!(programs, directory.programs().map(|p| p.unwrap()).collect::<alloc::vec::Vec<_>>());
             let start = metadata.pointer() as usize;
             let end = start + metadata.bytes() as usize;
-            assert!((programs.list.as_ptr() as usize) >= start + body.count * size_of::<Read>());
-            assert!((programs.list.as_ptr() as usize) + core::mem::size_of_val(programs.list) <= end);
+            assert!((programs.as_ptr() as usize) >= start + body.count * size_of::<Read>());
+            assert!((programs.as_ptr() as usize) + core::mem::size_of_val(programs) <= end);
             assert_eq!(body.retained_ram(), metadata.bytes());
             let cached = core::mem::zeroed::<crate::image::modules::upload::Layout>();
             let table = body.programs.as_mut().unwrap();

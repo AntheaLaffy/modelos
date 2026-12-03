@@ -4,7 +4,7 @@
 extern crate std;
 use self::std::{vec, vec::Vec};
 use super::{flash, Owner};
-use flash::program::{Entry, Function};
+use flash::program::Entry;
 use modelos_core::gpu::{self, entry::DriverWindows, page_tables::Mapping};
 pub struct Modules {
     pub modules: Vec<u32>,
@@ -122,7 +122,7 @@ pub fn register<'a, 'image: 'a>(
     templates: &'a mut [Vec<u8>],
     frame: u64,
     windows: &DriverWindows,
-) -> (Vec<Entry<'a>>, Vec<Function<'a>>) {
+) -> Vec<Entry<'a>> {
     register_payload(
         model,
         indices,
@@ -145,23 +145,9 @@ pub fn register_payload<'a, 'image: 'a>(
     frame: u64,
     windows: &DriverWindows,
     payload: modelos_core::image::ProgramPayload<'a>,
-) -> (Vec<Entry<'a>>, Vec<Function<'a>>) {
+) -> Vec<Entry<'a>> {
     let prompt = model.prompt();
-    let (a, b) = prompt.symbol_modules();
     let map = |module| &code[modules.iter().position(|&n| n == module).unwrap()];
-    let functions: Vec<_> = [
-        (a, "vprintf"),
-        (a, "__assertfail"),
-        (b, "__cuda_syscall_asmFuncs"),
-    ]
-    .iter()
-    .map(|&(module, name)| {
-        unsafe {
-            Function::after_module_upload(&super::support::module_info(model.import_binding(module, name).unwrap(), payload), map(module))
-        }
-        .unwrap()
-    })
-    .collect();
     let entries: Vec<_> = indices
         .iter()
         .zip(templates.iter_mut())
@@ -173,7 +159,7 @@ pub fn register_payload<'a, 'image: 'a>(
             .unwrap()
         })
         .collect();
-    (entries, functions)
+    entries
 }
 
 pub fn with_all(model: &flash::Model<'_>, check: impl FnOnce(flash::program::Registry<'_>)) {
@@ -189,9 +175,9 @@ pub fn with_all(model: &flash::Model<'_>, check: impl FnOnce(flash::program::Reg
     let payload = modelos_core::image::ProgramPayload::new(modelos_core::image::FileRange {
         offset: model.image().prompt_offset(), bytes: data.len() as u64,
     }, &data).unwrap();
-    let (entries, functions) = register_payload(model, &indices, &modules, &code, &mut templates, 0x4000000000,
+    let entries = register_payload(model, &indices, &modules, &code, &mut templates, 0x4000000000,
         &DriverWindows { shared: 0x5000000000, local: 0x5800000000 }, payload);
-    check(flash::program::Registry { entries: &entries, functions: &functions });
-    drop((entries, functions));
+    check(flash::program::Registry { entries: &entries });
+    drop(entries);
     for mapping in code { owner.retire(mapping); }
 }

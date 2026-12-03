@@ -29,7 +29,9 @@ with no program banks carry their ELF modules in the retained suffix; Code uploa
 those modules directly, without a program-bank arena.
 
 `modules::upload` owns the common original module relocation/upload capability;
-its `Entry`, `Function` and `Registry` retain exact Image source/code identity.
+its `Entry` and `Registry` retain exact Image source/code identity.
+`Uploaded` keeps every code Mapping, including callable dependencies; relocation
+resolves their exports directly without a second callable binding table.
 Native `Entry` retains the uploaded code Mapping, entry resources and constant
 template. A vendor entry retains its loaded ordinal and original CUBIN
 requirements, with no native code Mapping. Both record through the same
@@ -57,6 +59,8 @@ The activation owner walks the admitted catalogue's models in order without
 interpreting model names or geometry. `loading::staging_ranges` iterates opaque
 part extents for the original reader/upload owners; actual runtime ownership,
 DMA and publication remain in activation.
+Program consumers borrow the admitted slice directly; Image identity stays in
+the model facts rather than a second Program-list or upload key.
 
 Metadata parsing, template selection and retained bank bindings return
 `image::Result` with named `image::Error` classes. Graph templates borrow bounded

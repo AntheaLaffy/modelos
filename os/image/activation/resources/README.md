@@ -3,7 +3,8 @@
 `Resources::new` consumes Code's original drained channel and genuine Uploaded
 capability. `poll` uses the same Space/MMU, CE/GpuDevice and whole Step to
 initialize shader-local and private KV backing. It retains original validated
-Entry/Function templates and every Mapping in disjoint charged storage.
+Entry templates and every Mapping in disjoint charged storage. Callable modules
+remain retained by Uploaded without another metadata table.
 Partial or unknown resources remain owned on failure; no Drop frees or resets.
 
 The native causal input port admits family 0. Its Image supplies dimensions,

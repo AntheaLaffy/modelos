@@ -70,7 +70,7 @@ fn catalogue(arenas: usize) -> (Vec<u8>, u64) {
     (b, bytes as u64 + 1536)
 }
 fn add<const O: usize, const R: usize>(m: &mut ObjectMemory<O, R>, c: &BootCatalogue<'_>) {
-    for i in 0..c.ram_count().unwrap() {
+    for i in 0..c.ram_count() {
         m.add_range(Tier::Ram, c.ram(i).unwrap().range).unwrap();
     }
 }
@@ -90,7 +90,7 @@ fn registered_graph_keeps_an_empty_program_descriptor_without_a_ram_owner() {
     sign(&mut raw);
     let c = BootCatalogue::parse(&raw, capacity).unwrap();
     assert_eq!(c.model_count(), 2);
-    assert_eq!(c.ram_count().unwrap(), 2);
+    assert_eq!(c.ram_count(), 2);
     let ModelSource::Graph {
         programs,
         initializer,
@@ -122,12 +122,12 @@ fn dynamic_original_extents_exceed_old_header_and_request_counts() {
     let c = BootCatalogue::parse(&b, capacity).unwrap();
     assert!(b.len() > 8192);
     assert_eq!(BootCatalogue::header_bytes(&b[..32], capacity), Ok(b.len()));
-    assert_eq!(c.ram_count(), Ok(515));
+    assert_eq!(c.ram_count(), 515);
     assert_eq!(c.model_count(), 1);
     assert_eq!(c.bootstrap().unwrap().physical, 0x10000000);
     let mut m = ObjectMemory::<1024, 1024>::new(11);
     add(&mut m, &c);
-    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let mut slots: Vec<_> = (0..c.ram_count()).map(|_| Slot::FREE).collect();
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
     assert_eq!(scope.len(), 515);
     let text = scope.catalogue().tokenizer().unwrap();
@@ -164,7 +164,7 @@ fn partial_collision_returns_only_its_own_pins_and_preserves_foreign_object() {
         .import(Kind::Program, Tier::Ram, c.ram(1).unwrap().range)
         .unwrap();
     let before = m.stats(Tier::Ram).allocated_bytes;
-    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let mut slots: Vec<_> = (0..c.ram_count()).map(|_| Slot::FREE).collect();
     let (e, scope) = Scope::import(&mut m, c, &mut slots).err().unwrap();
     assert_eq!(e, memory::Error::NoSpace);
     assert_eq!(scope.len(), 1);
@@ -180,7 +180,7 @@ fn wrong_table_or_last_external_reader_keeps_exact_remaining_owner() {
     let c = BootCatalogue::parse(&b, capacity).unwrap();
     let mut m = ObjectMemory::<16, 32>::new(13);
     add(&mut m, &c);
-    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let mut slots: Vec<_> = (0..c.ram_count()).map(|_| Slot::FREE).collect();
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
     let id = scope.object(&m, 2).unwrap().id;
     let extra = m.pin(id).unwrap();
@@ -212,10 +212,10 @@ fn an_unknown_kind_refuses_before_import() {
     )
     .unwrap();
     let before = m.stats(Tier::Ram);
-    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let mut slots: Vec<_> = (0..c.ram_count()).map(|_| Slot::FREE).collect();
     let (e, scope) = Scope::import(&mut m, c, &mut slots).err().unwrap();
     assert_eq!(e, memory::Error::Invalid);
-    assert!(scope.is_empty());
+    assert_eq!(scope.len(), 0);
     scope.retire(&mut m).ok().unwrap();
     assert_eq!(m.stats(Tier::Ram), before);
     let (b, capacity) = catalogue(1);
@@ -252,7 +252,7 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
     f.seek(SeekFrom::Start(base)).unwrap();
     f.read_exact(&mut bytes).unwrap();
     let c = BootCatalogue::parse(&bytes, capacity).unwrap();
-    let count = c.ram_count().unwrap();
+    let count = c.ram_count();
     let models = c.model_count();
     let mut selected = Vec::new();
     for index in 0..models {
@@ -372,9 +372,9 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
         )
         .unwrap();
     let pin = m.pin(source).unwrap();
-    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let mut slots: Vec<_> = (0..c.ram_count()).map(|_| Slot::FREE).collect();
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
-    assert_eq!(scope.payload_count(), Ok(2));
+    assert_eq!(scope.payload_count(), 2);
     let first = unsafe { scope.payload(&m, &pin, 0) }.unwrap();
     let second = unsafe { scope.payload(&m, &pin, 1) }.unwrap();
     assert_eq!(first.objects().0, source);
@@ -421,9 +421,8 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     }
     assert!(first_fenced);
     assert_eq!(step.status(), Status::Complete);
-    let fenced = first.fenced();
-    assert_eq!(fenced.segment().bytes, data_bytes as u64);
-    assert_eq!(fenced.object(), first.objects().1);
+    assert_eq!(first.segment().bytes, data_bytes as u64);
+    assert_eq!(first.objects().1, scope.lease(1).unwrap().object());
     assert_eq!(io.borrow().posted, 18);
     let dest = scope.object(&m, 1).unwrap().location.address;
     assert_eq!(
@@ -437,22 +436,21 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     // Vec, not physical DMA, a mapped kernel address or a GPU boot proof.
     let cpu_owner = io.borrow();
     let cpu = &cpu_owner.targets[&dest];
-    let mut checking = unsafe { fenced.checking(cpu) };
+    let mut checking = unsafe { first.checking(cpu) };
     checking = checking.finish().err().unwrap();
     assert_eq!(checking.advance(), Ok(false));
     checking = checking.finish().err().unwrap();
     assert_eq!(checking.advance(), Ok(false));
     assert_eq!(checking.advance(), Ok(true));
     let verified = checking.finish().ok().unwrap();
-    assert_eq!(verified.object(), first.objects().1);
-    assert_eq!(verified.bytes(), &pattern);
-    assert_eq!(verified.segment().bytes, data_bytes as u64);
-    assert_eq!(m.free(verified.object()), Err(memory::Error::Busy));
-    drop(verified);
+    assert_eq!(verified.0.object(), first.objects().1);
+    assert_eq!(verified.2, &pattern);
+    assert_eq!(verified.1.bytes, data_bytes as u64);
+    assert_eq!(m.free(verified.0.object()), Err(memory::Error::Busy));
     drop(cpu_owner);
     let mut corrupted = io.borrow().targets[&dest].clone();
     corrupted[0] ^= 1;
-    let mut bad = unsafe { first.fenced().checking(&corrupted) };
+    let mut bad = unsafe { first.checking(&corrupted) };
     assert_eq!(bad.advance(), Ok(false));
     assert_eq!(bad.advance(), Ok(false));
     assert_eq!(bad.advance(), Err(memory::Error::Invalid));
@@ -462,11 +460,11 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     corrupted[0] ^= 1;
     corrupted[data_bytes..].fill(0x81);
     let mut padded =
-        unsafe { first.fenced().checking(&corrupted) };
+        unsafe { first.checking(&corrupted) };
     assert_eq!(padded.advance(), Ok(false));
     assert_eq!(padded.advance(), Ok(false));
     assert_eq!(padded.advance(), Ok(true));
-    assert_eq!(padded.finish().ok().unwrap().bytes(), &pattern);
+    assert_eq!(padded.finish().ok().unwrap().2, &pattern);
     drop(step);
     drop(first);
     drop(second);

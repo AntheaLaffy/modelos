@@ -12,7 +12,7 @@ Kernel and function lookup borrow one parsed ELF symbol/string table per walk.
 Each relocation section reuses its table for all records. The same table bounds
 and symbol-name checks remain in the loader.
 
-`Entry`, `Function` and `Registry` in the parent module borrow that same source
+`Entry` and `Registry` in the parent module borrow that same source
 identity, uploaded code and charged templates. Qwen consumes this shared
 registry; lookup returns the first matching source entry. Architecture-specific
 tensor/parameter checks stay in the model. A checked directory or nominal VA
@@ -28,5 +28,6 @@ entry resources and first module owner. Initial parsing groups records by
 module extent and restores directory order; all later allocation, mapping,
 relocation and template binding read those records. Binding supplies the real
 code/constant addresses and driver windows without parsing requirements again.
-The owner selects `Entry` or `Function` from the parsed `function_only` role;
-the unsafe constructors consume that selection without checking it again.
+The owner constructs templates only for dispatchable entries. Callable modules
+stay in `Uploaded` with their original code Mappings; `resolve` reads their ELF
+exports directly for relocation, without a second function record or registry.

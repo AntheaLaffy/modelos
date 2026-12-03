@@ -72,7 +72,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
     }
     unsafe fn prepare(&mut self) -> Result<()> {
         let scope = self.parts.scope;
-        self.count = scope.payload_count().map_err(|_| Error::Invalid)?;
+        self.count = scope.payload_count();
         self.arenas = scope.catalogue().arena_count() as usize;
         scope.catalogue().bootstrap().map_err(|_| Error::Invalid)?;
         let ram_at = (self.count * size_of::<Load>() + align_of::<Ram>() - 1) & !(align_of::<Ram>() - 1);
@@ -163,7 +163,6 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         }
         if step.status() == Status::Complete {
             let load = self.load(self.current);
-            let fenced = load.fenced();
             let index = self.arenas + self.current;
             let scope = self.parts.scope;
             let checking = unsafe {
@@ -171,7 +170,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
                     let object = scope.object(m, index)?;
                     let cells = Self::cells(object);
                     let cpu = core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), cells.len());
-                    Ok(fenced.checking(cpu))
+                    Ok(load.checking(cpu))
                 })
             }
             .map_err(|_: crate::memory::Error| Error::Invalid)?;

@@ -25,7 +25,7 @@ use crate::{
         launch::LocalStorage,
         page_tables::Mapping,
     },
-    image::modules::{upload::Uploaded, Entry, Function, Registry},
+    image::modules::{upload::Uploaded, Entry, Registry},
     memory::{
         self,
         state::kv::{KvBacking, KvPool, KV_EXTENTS},
@@ -76,22 +76,21 @@ const fn local_slot(k: usize) -> usize {
 const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
 /// The same packed metadata layout for the room query and the allocation.
 struct Metadata {
-    offsets: [usize; 6],
+    offsets: [usize; 5],
     ask: Ask,
     copies: usize,
 }
 impl Metadata {
-    fn new(retained: usize, entries: usize, functions: usize,
+    fn new(retained: usize, entries: usize,
            copies: usize) -> Result<Self> {
         let regions = [
             (SLOTS + PREPARE_BACKINGS, size_of::<Allocation>(), align_of::<Allocation>()),
             (retained, size_of::<&Mapping>(), align_of::<&Mapping>()),
             (entries, size_of::<Entry>(), align_of::<Entry>()),
-            (functions, size_of::<Function>(), align_of::<Function>()),
             (copies, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
             (1, size_of::<Option<Pool>>(), align_of::<Option<Pool>>()),
         ];
-        let mut offsets = [0; 6];
+        let mut offsets = [0; 5];
         let mut end = 0;
         let mut alignment = 1;
         for (offset, (count, size, align)) in offsets.iter_mut().zip(regions) {
@@ -829,14 +828,12 @@ pub(crate) struct Resources<'c> {
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
     entries: *mut Entry<'static>,
-    functions: *mut Function<'static>,
     copies: *mut CopyOperands,
     pub(crate) model: &'static dyn Model<'static>,
     uploaded: &'static Uploaded<'static, 'static>,
     upstream: &'static [&'static Mapping],
     tensors: &'static [&'static Mapping],
     entry_count: usize,
-    function_count: usize,
     local_thread: u32,
     pub(crate) local_bytes: u64,
     local_extents: [u64; LOCAL_EXTENTS],
@@ -1011,7 +1008,7 @@ impl<'c> Resources<'c> {
                 .ok_or(Error::Capacity)?;
             let retained = code.mappings()?.len() + code.operands.len() + SLOTS
                 + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
-            let metadata = Metadata::new(retained, layout.entries, layout.functions,
+            let metadata = Metadata::new(retained, layout.entries,
                 copy_capacity)?;
             let words = crate::gpu::dma::batch_words(copy_capacity).map_err(|_| Error::Capacity)?;
             let commands = page(
@@ -1080,14 +1077,12 @@ impl<'c> Resources<'c> {
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             entries: ptr::null_mut(),
-            functions: ptr::null_mut(),
             copies: ptr::null_mut(),
             model,
             uploaded,
             upstream,
             tensors: code.operands,
             entry_count: 0,
-            function_count: 0,
             local_thread,
             local_bytes,
             local_extents: [0; LOCAL_EXTENTS],
@@ -1127,7 +1122,7 @@ impl<'c> Resources<'c> {
         }
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
-        let [slots, refs, entries, functions, copies, pool] = metadata.offsets;
+        let [slots, refs, entries, copies, pool] = metadata.offsets;
         let asks = self.requirements.ram;
         self.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, asks[0].bytes, asks[0].alignment)
             .map_err(|_| Error::Capacity)?);
@@ -1135,7 +1130,6 @@ impl<'c> Resources<'c> {
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
         self.entries = base.add(entries).cast();
-        self.functions = base.add(functions).cast();
         self.copies = base.add(copies).cast();
         self.pool = base.add(pool).cast();
         self.pool.write(None);
@@ -1759,14 +1753,10 @@ impl<'c> Resources<'c> {
         let windows = self.windows()?;
         let templates = self.templates.as_ref().unwrap();
         let mut offset = 0;
-        // Only the genuine Uploaded owner constructs kernel templates/functions.
+        // Uploaded retains callable modules; only dispatchable entries need templates.
         for i in 0..self.uploaded.layout().modules {
             let info = self.uploaded.module(i).map_err(|_| Error::Invalid)?;
-            if info.source.function_only {
-                let f = self.uploaded.function(i).map_err(|_| Error::Invalid)?;
-                self.functions.add(self.function_count).write(f);
-                self.function_count += 1;
-            } else {
+            if !info.source.function_only {
                 let (start, end) = region(offset, 1, info.template_bytes, 256)?;
                 offset = end;
                 let cpu = core::slice::from_raw_parts_mut(
@@ -1822,7 +1812,6 @@ impl<'c> Resources<'c> {
         unsafe {
             Ok(Registry {
                 entries: core::slice::from_raw_parts(self.entries, self.entry_count),
-                functions: core::slice::from_raw_parts(self.functions, self.function_count),
             })
         }
     }

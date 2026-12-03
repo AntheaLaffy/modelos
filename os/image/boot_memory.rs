@@ -49,7 +49,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
             imported: 0,
         };
         let result = (|| {
-            let count = scope.catalogue.ram_count().map_err(|_| Error::Invalid)?;
+            let count = scope.catalogue.ram_count();
             if count == 0 {
                 return Err(Error::Invalid);
             }
@@ -78,10 +78,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
     /// owner returned after failure. External model disks are excluded.
     pub fn len(&self) -> usize {
         self.imported
-    }
-    /// No import was accepted; this is never a bootstrap completion fallback.
-    pub fn is_empty(&self) -> bool {
-        self.imported == 0
     }
     /// Original descriptor, without inferring a model or canonical bank.
     pub fn descriptor(&self, index: usize) -> Result<RamDescriptor> {
@@ -137,7 +133,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
 
 mod loads;
 /// Retained initialization Move and its exact whole-Step fence observation.
-pub use loads::{FencedLoad, Load, Verification, VerifiedPayload};
+pub use loads::{Load, Verification};
 
 #[cfg(test)]
 mod tests {
@@ -194,7 +190,7 @@ mod tests {
         let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
             panic!("both arenas are inside the pool");
         };
-        assert!(!scope.is_empty());
+        assert_ne!(scope.len(), 0);
         assert_eq!(scope.len(), 2);
         let object = scope.object(&memory, 1).unwrap();
         assert_eq!((object.kind, object.bytes), (Kind::Program, 0x800));
@@ -254,7 +250,7 @@ mod tests {
             panic!("both arenas are inside the pool");
         };
         // Two arenas and no system payload segments.
-        assert_eq!(scope.payload_count(), Ok(0));
+        assert_eq!(scope.payload_count(), 0);
     }
 
     /// A sealed one-sector catalogue holding one internal payload segment.
@@ -291,7 +287,7 @@ mod tests {
         let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
             panic!("the payload extent is inside the pool");
         };
-        assert_eq!(scope.payload_count(), Ok(1));
+        assert_eq!(scope.payload_count(), 1);
         // SAFETY: the test posts nothing; the Move is only inspected.
         let load = unsafe { scope.payload(&memory, &source, 0) }.unwrap();
         assert_eq!(load.segment().sector, 8);
@@ -305,8 +301,8 @@ mod tests {
         assert_eq!((from.location.tier, from.location.address, from.bytes), (Tier::Disk, 0x10_0000 + 8 * 512, 1024));
         assert_eq!((plan.destination().tier, plan.destination().address), (Tier::Ram, 0x2000));
         assert_eq!(load.node(3).device, 3);
-        assert_eq!(load.fenced().segment().crc, 0xdead_beef);
-        assert_eq!(load.fenced().object(), scope.lease(0).unwrap().object());
+        assert_eq!(load.segment().crc, 0xdead_beef);
+        assert_eq!(load.objects().1, scope.lease(0).unwrap().object());
         // An index past the last payload names no descriptor.
         assert!(unsafe { scope.payload(&memory, &source, 1) }.is_err());
     }

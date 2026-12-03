@@ -20,11 +20,8 @@ pub struct Load<'a> {
 impl<'image, 'storage> Scope<'image, 'storage> {
     /// Count only the actual internal system-disk payloads, excluding arenas
     /// and external Native/Graph model disks.
-    pub fn payload_count(&self) -> Result<usize> {
-        self.catalogue
-            .ram_count()
-            .map(|n| n - self.catalogue.arena_count() as usize)
-            .map_err(|_| Error::Invalid)
+    pub fn payload_count(&self) -> usize {
+        self.catalogue.ram_count() - self.catalogue.arena_count() as usize
     }
     /// Build one existing initialization Move, not a relocation or allocation.
     /// `source` is the exact pinned whole selected system namespace at Disk0.
@@ -75,29 +72,8 @@ impl Load<'_> {
             after: 0,
         }
     }
-    /// The caller has observed the Step's whole completion; this grants no
-    /// CRC or GPU/bootstrap readiness by itself.
-    pub fn fenced(&self) -> FencedLoad<'_> {
-        FencedLoad { load: self }
-    }
-}
-/// Exact disk/Step fence observation, retaining both original pins. CPU alias
-/// identity/coherence and logical payload CRC are still required before parsing
-/// bootstrap bytes. This observation is not a mapped slice or a Ready grant.
-pub struct FencedLoad<'a> {
-    load: &'a Load<'a>,
-}
-impl FencedLoad<'_> {
-    /// Original logical payload descriptor; excludes final sector padding.
-    pub fn segment(&self) -> BootSegment {
-        self.load.segment
-    }
-    /// Same destination Object identity, for actual mapped CPU alias admission.
-    pub fn object(&self) -> crate::resources::ObjectId {
-        self.load.target.object()
-    }
 }
 
 mod verification;
 /// Same-fence bounded logical CRC and the original checked target view.
-pub use verification::{Verification, VerifiedPayload};
+pub use verification::Verification;
