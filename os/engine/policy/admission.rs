@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! SLO-aware admission across models (docs/osdi/experiments.md RQ1), the
-//! table the owner's admission (`server::stage::admit_ready`) reads each
+//! table the owner's admission (`server::stage`) reads each
 //! pass. Requests for several models compete for the GPU and the one VRAM
 //! budget. The table orders every pending request across Instances by its
 //! deadline (`X-Deadline-Ms`) and, for a request whose Instance is parked,

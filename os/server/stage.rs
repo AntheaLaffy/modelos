@@ -173,6 +173,8 @@ pub struct Live {
     /// it cannot be read as words in place.
     words: Vec<u32>,
     output: Vec<u8>,
+    /// Reused admission table for complete bodies and retained waiters.
+    rows: Vec<crate::engine::policy::admission::Row>,
     /// The next session number, so two connections never share one.
     session: u64,
 }
@@ -186,6 +188,7 @@ impl Live {
             connections: (0..MIN_CONNECTIONS).map(|_| Connection::EMPTY).collect(),
             words: vec![0; crate::server::http::BODY_BYTES / 4],
             output: vec![0; OUTPUT_BYTES],
+            rows: Vec::new(),
             session: 1,
         }
     }
@@ -312,7 +315,7 @@ pub const OUTPUT_BYTES: usize = 8 << 10;
 /// The serving stage: accept, read, admit.
 #[cfg(all(feature = "kernel", not(test)))]
 fn serve(live: &mut Live, now: u64) -> bool {
-    let Live { connections, words, output, session, .. } = live;
+    let Live { connections, words, output, session, rows, .. } = live;
     // The device and the stack come up on the first pass, because only then
     // is the object pool ready and the clock known.
     static mut UP: Option<bool> = None;
@@ -350,7 +353,91 @@ fn serve(live: &mut Live, now: u64) -> bool {
         crate::engine::owner::registry::get(instance)?.cancel_session(session)
     });
     moved += crate::server::serve::reply(connections, output).unwrap_or(0);
-    moved += admit_ready(connections, words, now);
+    // A growth nothing could make room for ends its largest waiting request.
+    moved += end_refused(connections);
+    // The SLO table's rows: every complete body whose Instance is resident or parked.
+    rows.clear();
+    for index in 0..connections.len() {
+        if crate::server::serve::body_range(&connections[index]).is_none()
+            || connections[index].refusal.is_some()
+        {
+            continue;
+        }
+        // The header and the complete declared body are buffered. Pipelined
+        // bytes, if any, are outside the exact slice the decoder consumes.
+        let id = match connections[index].route {
+            // `/generate` with no ordinal serves the first registered
+            // Instance, which is the Image the boot built.
+            crate::server::http::Route::Generate(ordinal) => {
+                if ordinal == 0 {
+                    match unsafe { crate::engine::first_instance() } {
+                        Some(id) => id,
+                        None => break,
+                    }
+                } else {
+                    ordinal
+                }
+            }
+            // Not a serving route: no body to admit.
+            _ => continue,
+        };
+        // Safety: the registry is the same `'static` set `pass` borrows, and
+        // this borrow ends before `pass` runs.
+        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
+            continue;
+        };
+        let parked = match instance.state() {
+            crate::InstanceState::Ready => false,
+            crate::InstanceState::Retained => true,
+            _ => {
+                instance.note_waiting_deadline(connections[index].request_deadline);
+                continue;
+            }
+        };
+        let deadline = connections[index].request_deadline;
+        rows.push(crate::engine::policy::admission::Row::new(
+            crate::engine::policy::admission::Pending {
+                key: index,
+                instance: id,
+                deadline: (deadline != 0).then_some(deadline),
+                parked,
+                wake_ns: instance.budget_measured(now).wake_ns,
+            },
+        ));
+    }
+    crate::engine::policy::admission::table(now, rows);
+    for row in rows.drain(..) {
+        let (index, id) = (row.pending.key, row.pending.instance);
+        // Safety: as above; this borrow too ends before `pass` runs.
+        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
+            continue;
+        };
+        // A parked model is activated by this existing request's demand when the table says
+        // wake.
+        if row.pending.parked
+            && row.decision == crate::engine::policy::admission::Decision::Wake
+            && instance.state() == crate::InstanceState::Retained
+            && instance.activate().is_ok()
+        {
+            moved += 1;
+        }
+        if instance.state() != crate::InstanceState::Ready {
+            instance.note_waiting_deadline(connections[index].request_deadline);
+        }
+        let outcome = crate::server::serve::admit_body(
+            (id, instance),
+            now,
+            &mut connections[index],
+            words,
+        );
+        // A refused admission leaves the body buffered, so a later pass retries it.
+        if let Ok((admitted, _)) = outcome {
+            moved += admitted;
+        }
+    }
+    // All connections have had their admission turn. Publish one current
+    // observation, rather than adding the same failed attempt every pass.
+    let _ = unsafe { crate::engine::update_state_demand(|id| state_demand(connections, id)) };
     moved += crate::server::serve::retire_connections(
         connections,
         |index, reset| {
@@ -417,100 +504,6 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
         ended += 1;
     }
     ended
-}
-
-/// Admit every complete `/generate`, including retained encoded waiters.
-pub fn admit_ready(
-    connections: &mut [Connection],
-    words: &mut [u32],
-    now: u64,
-) -> usize {
-    // A growth nothing could make room for ends its largest waiting request.
-    let mut moved = end_refused(connections);
-    // The SLO table's rows: every complete body whose Instance is resident or parked.
-    let mut rows = Vec::new();
-    for index in 0..connections.len() {
-        if crate::server::serve::body_range(&connections[index]).is_none()
-            || connections[index].refusal.is_some()
-        {
-            continue;
-        }
-        // The header and the complete declared body are buffered. Pipelined
-        // bytes, if any, are outside the exact slice the decoder consumes.
-        let id = match connections[index].route {
-            // `/generate` with no ordinal serves the first registered
-            // Instance, which is the Image the boot built.
-            crate::server::http::Route::Generate(ordinal) => {
-                if ordinal == 0 {
-                    match unsafe { crate::engine::first_instance() } {
-                        Some(id) => id,
-                        None => break,
-                    }
-                } else {
-                    ordinal
-                }
-            }
-            // Not a serving route: no body to admit.
-            _ => continue,
-        };
-        // Safety: the registry is the same `'static` set `pass` borrows, and
-        // this borrow ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
-            continue;
-        };
-        let parked = match instance.state() {
-            crate::InstanceState::Ready => false,
-            crate::InstanceState::Retained => true,
-            _ => {
-                instance.note_waiting_deadline(connections[index].request_deadline);
-                continue;
-            }
-        };
-        let deadline = connections[index].request_deadline;
-        rows.push(crate::engine::policy::admission::Row::new(
-            crate::engine::policy::admission::Pending {
-                key: index,
-                instance: id,
-                deadline: (deadline != 0).then_some(deadline),
-                parked,
-                wake_ns: instance.budget_measured(now).wake_ns,
-            },
-        ));
-    }
-    crate::engine::policy::admission::table(now, &mut rows);
-    for row in rows {
-        let (index, id) = (row.pending.key, row.pending.instance);
-        // Safety: as above; this borrow too ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
-            continue;
-        };
-        // A parked model is activated by this existing request's demand when the table says
-        // wake.
-        if row.pending.parked
-            && row.decision == crate::engine::policy::admission::Decision::Wake
-            && instance.state() == crate::InstanceState::Retained
-            && instance.activate().is_ok()
-        {
-            moved += 1;
-        }
-        if instance.state() != crate::InstanceState::Ready {
-            instance.note_waiting_deadline(connections[index].request_deadline);
-        }
-        let outcome = crate::server::serve::admit_body(
-            (id, instance),
-            now,
-            &mut connections[index],
-            words,
-        );
-        // A refused admission leaves the body buffered, so a later pass retries it.
-        if let Ok((admitted, _)) = outcome {
-            moved += admitted;
-        }
-    }
-    // All connections have had their admission turn. Publish one current
-    // observation, rather than adding the same failed attempt every pass.
-    let _ = unsafe { crate::engine::update_state_demand(|id| state_demand(connections, id)) };
-    moved
 }
 
 #[cfg(test)]

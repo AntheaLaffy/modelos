@@ -239,17 +239,16 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize, bindin
     let wire = std::slice::from_raw_parts_mut(wire, bytes).as_chunks_mut::<4>().0;
     let count = u32::from_le_bytes(wire[3]) as usize;
     let requests = REQUESTS.get();
-    let slots: Vec<_> = requests.iter().enumerate()
-        .filter_map(|(slot, request)| request.is_none().then_some(slot)).take(count).collect();
-    if slots.len() != count {
+    if requests.iter().filter(|request| request.is_none()).take(count).count() != count {
         return -11; // EAGAIN: no owner table or prepared wire changed.
     }
     let mut at = 4;
-    for (index, slot) in slots.into_iter().enumerate() {
+    for (index, (slot, request)) in requests.iter_mut().enumerate()
+        .filter(|(_, request)| request.is_none()).take(count).enumerate() {
         let tokens = u32::from_le_bytes(wire[at + 1]) as usize;
         let budget = u32::from_le_bytes(wire[at + 2]) as usize;
         wire[at] = (slot as u32 + 1).to_le_bytes();
-        requests[slot] = Some(Request {
+        *request = Some(Request {
             stream: tokenizer.decode_stream(true), ids: Vec::new(), text: String::new(),
             index, budget, tokenizer,
         });
