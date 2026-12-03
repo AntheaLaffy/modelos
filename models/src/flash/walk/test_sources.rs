@@ -48,7 +48,7 @@ impl Filler {
             blobs: [stride as u32; modelos_core::memory::tier::MAX_LAYERS], layers, experts, minimum_slots: 16,
         }, 0, None).unwrap();
         let mut pins: std::vec::Vec<_> = grant.backings().iter().map(|b|
-            Some(MemoryRegion::allocate(2, b.bytes, b.alignment).unwrap())).collect();
+            Some(MemoryRegion::allocate(modelos_core::memory::Kind::Expert, b.bytes, b.alignment).unwrap())).collect();
         self.fills.source.tier.adopt(&grant, &mut pins).unwrap();
         assert_eq!(self.fills.source.tier.slots(), POOL_CHUNK as u32);
         let range = Range {
@@ -185,7 +185,7 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
     let rows = [7, 13, 8];
     let mut out = [99.; 3 * super::super::ple::HEAD_DIM];
     unsafe {
-        *filler.ple_raw.get() = Some(MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512).unwrap());
+        *filler.ple_raw.get() = Some(MemoryRegion::allocate(modelos_core::memory::Kind::Tensor, (PLE_LANES * PLE_STRIDE) as u64, 512).unwrap());
         while objects::with_memory(|m| m.allocate(modelos_core::memory::Kind::Program, modelos_core::memory::Tier::Ram, 1, 1)).is_ok() {}
         assert!(objects::free_bytes() > (PLE_LANES * PLE_STRIDE) as u64);
         filler.start_prompt_inputs(&rows, &mut out).unwrap();

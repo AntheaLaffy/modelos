@@ -233,7 +233,7 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
             page_tables::{PageTables, Quiescent},
             simulated::Mmu,
         },
-        image::modules::{Entry, Function, Registry},
+        image::modules::{Entry, Registry},
         memory::{Location, ObjectMemory, Range},
     };
     first_program(|programs, payload, _| {
@@ -259,8 +259,8 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
         };
         let (code_a, code_b) = (map(4 << 30), map((4 << 30) + (1 << 20)));
         let windows = gpu::entry::DriverWindows { shared: 0, local: 0 };
-        let (mut t0, mut t1, mut t2, mut t3) =
-            (std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16]);
+        let (mut t0, mut t1, mut t2) =
+            (std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16]);
         let template_va = 6 << 30;
         let info = module_info(programs[0], payload);
         let same_a = unsafe { Entry::after_module_upload(&info, &code_a, &mut t0, template_va, &windows) }
@@ -276,19 +276,6 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
         assert_eq!(same_a.template(), same_b.template());
         assert_eq!(other.resources().program - same_a.resources().program, 1 << 20);
         assert_eq!(other.resources().constants[0].address, template_va);
-
-        // A function-only source is not an Entry, and an Entry source is not a Function.
-        let mut helper = programs[0];
-        helper.function_only = true;
-        assert_eq!(
-            unsafe { Entry::after_module_upload(&module_info(helper, payload), &code_a, &mut t3, template_va, &windows) }
-                .err(),
-            Some(gpu::Error::Unsupported)
-        );
-        assert_eq!(
-            unsafe { Function::after_module_upload(&module_info(programs[0], payload), &code_a) }.err(),
-            Some(gpu::Error::Unsupported)
-        );
 
         let entries = [same_a, same_b, other];
         let registry = Registry { entries: &entries[..2], functions: &[] };

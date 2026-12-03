@@ -390,7 +390,7 @@ impl<'c> Upload<'c> {
         )?;
         self.metadata = Some(
             MemoryRegion::allocate(
-                4,
+                crate::memory::Kind::Program,
                 end as u64,
                 align_of::<Allocation>() as u64,
             )
@@ -405,7 +405,7 @@ impl<'c> Upload<'c> {
             self.slots.add(i).write(Allocation::new());
         }
         self.command =
-            Some(MemoryRegion::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+            Some(MemoryRegion::allocate(crate::memory::Kind::Program, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         // Distinct original RAM Objects and newly charged device Objects.
         // Never fabricate a Mapping or infer a GPU alias from a physical/CPU
         // pointer. A part beyond the Instance's VRAM share is charged in RAM

@@ -83,7 +83,7 @@ impl BlockMove {
                 if self.frame.is_none() {
                     let count = self.source.bytes().div_ceil(crate::gpu::dma::COPY_CHUNK_BYTES) as usize;
                     let bytes = (crate::gpu::dma::batch_words(count).map_err(|_| Error::Capacity)? as u64 * 4 + 4).next_multiple_of(4096);
-                    self.frame = Some(MemoryRegion::allocate(4, bytes, 4096).map_err(|_| Error::Capacity)?);
+                    self.frame = Some(MemoryRegion::allocate(crate::memory::Kind::Program, bytes, 4096).map_err(|_| Error::Capacity)?);
                     let id = self.frame.as_ref().unwrap().object();
                     self.command.id = Some(id);
                     self.command.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);

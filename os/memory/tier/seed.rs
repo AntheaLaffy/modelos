@@ -320,7 +320,7 @@ mod tests {
                 blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 1, experts: 512, minimum_slots: minimum,
             }, slots as u64 * 8192, None).unwrap();
             let mut pins: Vec<_> = grant.backings().iter().map(|b|
-                Some(crate::memory::MemoryRegion::allocate(2, b.bytes, b.alignment).unwrap())).collect();
+                Some(crate::memory::MemoryRegion::allocate(crate::memory::Kind::Expert, b.bytes, b.alignment).unwrap())).collect();
             tier.adopt(&grant, &mut pins).unwrap();
         }
         run(&tier);

@@ -190,7 +190,7 @@ impl Clear {
             let bytes = 4096 + size_of::<&Mapping>();
             let bytes = (bytes + 4095) & !4095;
             self.frame =
-                Some(MemoryRegion::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+                Some(MemoryRegion::allocate(crate::memory::Kind::Program, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
             let frame = self.frame.as_ref().unwrap();
             self.mapping.id = Some(frame.object());
             self.mapping.reservation = Some(

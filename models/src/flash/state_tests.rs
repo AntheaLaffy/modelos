@@ -161,19 +161,20 @@ fn qsa_layer_and_draft_pool_read_their_own_records() {
 }
 
 #[test]
-fn a_page_map_outside_the_declared_area_is_rejected() {
+fn each_page_map_is_checked_against_the_file() {
     let mut image = image();
     let record = size_of::<Schema>() + QSA_LAYERS as usize * size_of::<Qsa>();
     let map = image.header().page_map_offset;
-    // Starts before the area, then runs past its end.
+    // An aligned record may start before the header's page-map area.
     put(&mut image, record, wire(0, map - 4));
-    assert!(matches!(Shape::parse(image.bytes()), Err(Error::Invalid)));
+    assert!(Shape::parse(image.bytes()).is_ok());
     let end = map + image.header().page_map_bytes;
     put(&mut image, record, wire(0, end - 4));
     assert!(matches!(Shape::parse(image.bytes()), Err(Error::Invalid)));
-    put(&mut image, record, wire(0, map));
-    assert!(Shape::parse(image.bytes()).is_ok());
-    assert_eq!(Shape::parse(image.bytes()).unwrap().qsa_layer(1).pool.layer, 1);
+    for offset in [map + 2, image.header().header_bytes - 4, end] {
+        put(&mut image, record, wire(0, offset));
+        assert!(matches!(Shape::parse(image.bytes()), Err(Error::Invalid)));
+    }
 }
 
 #[test]

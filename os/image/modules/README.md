@@ -25,3 +25,5 @@ entry resources and first module owner. Initial parsing groups records by
 module extent and restores directory order; all later allocation, mapping,
 relocation and template binding read those records. Binding supplies the real
 code/constant addresses and driver windows without parsing requirements again.
+The owner selects `Entry` or `Function` from the parsed `function_only` role;
+the unsafe constructors consume that selection without checking it again.

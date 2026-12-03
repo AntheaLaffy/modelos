@@ -175,7 +175,7 @@ impl Acceptance {
         )?;
         self.metadata = Some(
             MemoryRegion::allocate(
-                4,
+                crate::memory::Kind::Program,
                 backing.allocation.size() as u64,
                 backing.allocation.align() as u64,
             )

@@ -40,8 +40,8 @@ fn event(cid: u16, status: u16) -> Completion {
 fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
     unsafe {
         let _pool = crate::platform::objects::HostPool::new(1 << 16);
-        let sq_region = MemoryRegion::allocate(0, 4 * size_of::<Command>() as u64, 64).unwrap();
-        let cq_region = MemoryRegion::allocate(0, 4 * size_of::<Completion>() as u64, 64).unwrap();
+        let sq_region = MemoryRegion::allocate(crate::memory::Kind::Tensor, 4 * size_of::<Command>() as u64, 64).unwrap();
+        let cq_region = MemoryRegion::allocate(crate::memory::Kind::Tensor, 4 * size_of::<Completion>() as u64, 64).unwrap();
         let (sq, cq) = (sq_region.pointer().cast::<Command>(), cq_region.pointer().cast::<Completion>());
         let mut slots = [Slot::default(); 4];
         let mut q = Queue::bind(
@@ -103,7 +103,7 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         let bytes = 4096 * 4;
         assert_eq!(bytes, 16384);
         let _pool = crate::platform::objects::HostPool::new(1 << 16);
-        let region = MemoryRegion::allocate(0, bytes, 4096).unwrap();
+        let region = MemoryRegion::allocate(crate::memory::Kind::Tensor, bytes, 4096).unwrap();
         let base = region.physical().address;
         let words = core::slice::from_raw_parts(region.pointer().cast::<u64>(), (bytes / 8) as usize);
         let mut prps = PrpLists::bind(

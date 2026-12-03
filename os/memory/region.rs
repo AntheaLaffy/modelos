@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Contiguous device bytes tied to the owner of their address space.
-use super::{Error, Lease, Object, ObjectId, Range, Result};
+use super::{Error, Kind, Lease, Object, ObjectId, Range, Result};
 use crate::{gpu::page_tables::Mapping, platform::objects};
 
 /// An allocation or a borrowed view of it. Address and length cannot be
@@ -105,7 +105,7 @@ impl MemoryRegion<CoherentRam> {
     /// # Safety
     /// Original allocator owner core after direct-map setup. Do not expose
     /// bytes to readers until initialized, or retire while a device owns them.
-    pub unsafe fn allocate(kind: u32, bytes: u64, alignment: u64) -> Result<Self> {
+    pub unsafe fn allocate(kind: Kind, bytes: u64, alignment: u64) -> Result<Self> {
         let id = objects::ram_alloc(kind, bytes, alignment)?;
         match Self::from_object(id) {
             Ok(region) => Ok(region),
@@ -119,7 +119,7 @@ impl MemoryRegion<CoherentRam> {
     /// Allocate and zero the exact device-visible range on the owner core.
     /// # Safety
     /// As for allocate.
-    pub unsafe fn allocate_ram(kind: u32, bytes: u64, alignment: u64) -> Result<Self> {
+    pub unsafe fn allocate_ram(kind: Kind, bytes: u64, alignment: u64) -> Result<Self> {
         let mut region = Self::allocate(kind, bytes, alignment)?;
         core::ptr::write_bytes(region.pointer(), 0, bytes as usize);
         region.bytes = bytes;
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn splitting_one_allocation_produces_disjoint_cpu_and_device_views() {
         let _pool = crate::platform::objects::HostPool::new(1 << 16);
-        let mut region = unsafe { MemoryRegion::allocate(0, 32, 8) }.unwrap();
+        let mut region = unsafe { MemoryRegion::allocate(crate::memory::Kind::Tensor, 32, 8) }.unwrap();
         let base = region.physical().address;
         assert_eq!(region.slice(31, 1).address(), base + 31);
         let mut part = region.slice_mut(13, 19);

@@ -248,7 +248,7 @@ impl<'c> Code<'c> {
         let admitted = reserve_ram(
             &mut held,
             ram.asks,
-            |bytes, alignment| MemoryRegion::allocate(4, bytes, alignment),
+            |bytes, alignment| MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment),
             |owner| super::retirement::buffer(owner),
         );
         [self.metadata, self.source] = held;

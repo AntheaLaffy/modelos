@@ -156,10 +156,10 @@ mod heap {
             .ok_or(crate::Error::Capacity)?;
         let preferred = NEXT_BYTES.max(minimum).max(4096);
         let alignment = layout.align().max(4096).max(align_of::<Chunk>());
-        let held = match MemoryRegion::allocate(0, preferred as u64, alignment as u64) {
+        let held = match MemoryRegion::allocate(crate::memory::Kind::Tensor, preferred as u64, alignment as u64) {
             Ok(held) => held,
             Err(_) if preferred > minimum => {
-                MemoryRegion::allocate(0, minimum as u64, alignment as u64)
+                MemoryRegion::allocate(crate::memory::Kind::Tensor, minimum as u64, alignment as u64)
                     ?
             }
             Err(_) => return Err(crate::Error::Capacity),

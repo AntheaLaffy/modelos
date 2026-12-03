@@ -747,7 +747,7 @@ mod tests {
         let grant = crate::model::experts::ExpertRequirements::new(0, &sizing, room, None).unwrap();
         let mut pins = [const { None }; POOL_CHUNKS + 1];
         for (pin, backing) in pins.iter_mut().zip(grant.backings()) {
-            *pin = MemoryRegion::allocate(2, backing.bytes, backing.alignment).ok();
+            *pin = MemoryRegion::allocate(crate::memory::Kind::Expert, backing.bytes, backing.alignment).ok();
         }
         (grant, pins)
     }
@@ -872,7 +872,7 @@ mod tests {
         unsafe {
             objects::with_memory(|m| m.act_for(7));
             let free = objects::free_bytes();
-            let borrowed = MemoryRegion::allocate(2, 4096, 4096).unwrap();
+            let borrowed = MemoryRegion::allocate(crate::memory::Kind::Expert, 4096, 4096).unwrap();
             let borrowed_id = borrowed.object();
             let tier = RamTier::new();
             let sizing = Sizing {

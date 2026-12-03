@@ -540,7 +540,7 @@ impl ModelDisk {
         let ring_stride = (virtio::Queue::ring_bytes(QUEUE_MAX as u16) as u64 + 4095) & !4095;
         let staging_stride = (slots * SLOT_BYTES) as u64;
         let records = crate::memory::MemoryRegion::allocate(
-            4,
+            crate::memory::Kind::Program,
             (count as u64)
                 .checked_mul(core::mem::size_of::<VirtioBlockQueue>() as u64)
                 .ok_or(Refusal::Capacity)?,
@@ -548,7 +548,7 @@ impl ModelDisk {
         )
         .map_err(|_| Refusal::Capacity)?;
         let ring = crate::memory::MemoryRegion::allocate(
-            4,
+            crate::memory::Kind::Program,
             ring_stride
                 .checked_mul(count as u64)
                 .ok_or(Refusal::Capacity)?,
@@ -556,7 +556,7 @@ impl ModelDisk {
         )
         .map_err(|_| Refusal::Capacity)?;
         let staging = crate::memory::MemoryRegion::allocate(
-            4,
+            crate::memory::Kind::Program,
             staging_stride
                 .checked_mul(count as u64)
                 .ok_or(Refusal::Capacity)?,

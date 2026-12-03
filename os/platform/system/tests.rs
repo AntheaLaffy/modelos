@@ -85,7 +85,7 @@ fn metadata_steps_dma_directly_to_retained_buffers_then_handoff_the_same_queue()
     for block in [512, 4096] {
         let _pool = objects::HostPool::new(2 << 20);
         unsafe {
-            let probe = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+            let probe = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
             let arena = probe.address() + (1 << 20);
             assert!(probe.retire().is_ok());
             let wire = Rc::new(RefCell::new(Wire::default()));
@@ -116,7 +116,7 @@ fn metadata_steps_dma_directly_to_retained_buffers_then_handoff_the_same_queue()
                 vec![block as u64, 2 * block as u64, 10 * block as u64, 10 * block as u64]);
             let mut parts = system.take_parts(u32::MAX).unwrap();
             assert_eq!(parts.source.object(), source);
-            let mut target = MemoryRegion::allocate(4, block as u64, 4096).unwrap();
+            let mut target = MemoryRegion::allocate(crate::memory::Kind::Program, block as u64, 4096).unwrap();
             let plan = objects::with_memory(|m| m.copy_range(
                 &m.region(parts.source, 0, block as u64), &mut target,
             ));

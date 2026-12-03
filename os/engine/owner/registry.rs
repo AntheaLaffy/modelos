@@ -159,7 +159,7 @@ pub unsafe fn write_policy_vram_share(id: u64, bytes: u64) -> Result<bool> {
 }
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
-    let id = crate::platform::objects::ram_alloc(4, layout.bytes as u64, 8)
+    let id = crate::platform::objects::ram_alloc(crate::memory::Kind::Program, layout.bytes as u64, 8)
         .map_err(|_| Error::Engine)?;
     // Publish ownership before inspecting the address. Failed admission still
     // has the original registry Entry, never an unreachable accepted Object.
@@ -187,7 +187,7 @@ pub unsafe fn prepare(
     prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
     let id = *addr_of!(NEXT) + 1;
-    let owner = crate::platform::objects::ram_alloc(4, size_of::<Entry>() as u64, align_of::<Entry>() as u64)
+    let owner = crate::platform::objects::ram_alloc(crate::memory::Kind::Program, size_of::<Entry>() as u64, align_of::<Entry>() as u64)
         .map_err(|_| Error::Engine)?;
     let p = crate::platform::objects::ram_cpu_address(owner, size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {

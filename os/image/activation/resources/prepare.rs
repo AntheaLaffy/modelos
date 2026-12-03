@@ -44,7 +44,7 @@ impl<'a> TemplateSources<'a> {
             { let (free, records) = objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.occupancy().1));
               crate::log::note(b"ROLE_TEMPLATE_RAM bytes=", &[(b"", bytes as u64), (b" room=", room), (b" free=", free), (b" records=", records as u64)]); }
             if bytes as u64 > room { return Err(Error::Capacity); }
-            let buffer = MemoryRegion::allocate(Kind::Program as u32, bytes as u64, 256)?;
+            let buffer = MemoryRegion::allocate(Kind::Program, bytes as u64, 256)?;
             let cpu = buffer.pointer();
             (&mut *self.ram.get()).push(Some(buffer));
             *memory = TemplateStorage {
@@ -106,7 +106,7 @@ impl PrepareBackings {
                     Tier::Ram => {
                         let bytes = usize::try_from(backing.ask.bytes).map_err(|_| Error::Capacity)?;
                         let buffer = MemoryRegion::allocate(
-                            Kind::Program as u32,
+                            Kind::Program,
                             backing.ask.bytes,
                             alignment,
                         )
@@ -411,7 +411,7 @@ mod tests {
     fn with_ram(bytes: u64) -> (objects::HostPool, PrepareBackings) {
         let pool = objects::HostPool::new(1 << 20);
         let mut owner = owner(requirements([backing(Tier::Ram), None]));
-        let buffer = unsafe { MemoryRegion::allocate(Kind::Program as u32, bytes, 4096) }.unwrap();
+        let buffer = unsafe { MemoryRegion::allocate(Kind::Program, bytes, 4096) }.unwrap();
         owner.ram[0] = Some(buffer);
         (pool, owner)
     }

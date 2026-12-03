@@ -147,9 +147,9 @@ impl Frame {
                     // MMU use large leaves for its body and4KiB for its tail.
                     // Fragmented RAM may still admit the original small pages.
                     let alignment = if bytes >= 2 << 20 { 2 << 20 } else { 4096 };
-                    match MemoryRegion::allocate(4, bytes, alignment) {
+                    match MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment) {
                         Err(crate::resources::Error::NoSpace) if alignment > 4096 => {
-                            MemoryRegion::allocate(4, bytes, 4096)
+                            MemoryRegion::allocate(crate::memory::Kind::Program, bytes, 4096)
                         }
                         result => result,
                     }
@@ -1077,7 +1077,7 @@ mod tests {
             let frame =
                 crate::memory::state::transfer::frame_layout(space)?;
             let previous = objects::with_memory(|m| m.act_for(instance));
-            let buffer = MemoryRegion::allocate(4, frame.bytes, 4096);
+            let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, frame.bytes, 4096);
             objects::with_memory(|m| m.act_for(previous));
             let buffer = buffer?;
             let (object, bytes) = (buffer.object(), buffer.physical().bytes);

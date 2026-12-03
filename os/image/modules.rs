@@ -26,7 +26,7 @@ pub struct Entry<'a> {
 }
 impl<'a> Entry<'a> {
     /// # Safety
-    /// `info` is parsed by Layout::for_image. The owner has loaded this exact
+    /// `info` is a kernel entry parsed by Layout::for_image. The owner has loaded this exact
     /// full module with the one Cubin loader
     /// and fenced its upload to `code`. The original module, template Object,
     /// mapping and constant-window resources stay owned through all users.
@@ -39,9 +39,6 @@ impl<'a> Entry<'a> {
         windows: &DriverWindows,
     ) -> Result<Self> {
         let source = info.source;
-        if source.function_only {
-            return Err(gpu::Error::Unsupported);
-        }
         let resources = gpu::entry::template(
             info.kernel.unwrap(),
             info.requirements.as_ref().unwrap(),
@@ -94,16 +91,13 @@ pub struct Function<'a> {
 }
 impl<'a> Function<'a> {
     /// # Safety
-    /// As for Entry::after_module_upload, the exact full module was loaded,
+    /// `info` is a function-only record. As for Entry::after_module_upload, the full module was loaded,
     /// relocated and uploaded with a completed fence to this retained mapping.
     pub unsafe fn after_module_upload(
         info: &ModuleInfo<'a>,
         code: &'a Mapping,
     ) -> Result<Self> {
         let source = info.source;
-        if !source.function_only {
-            return Err(gpu::Error::Unsupported);
-        }
         let address = code
             .virtual_address()
             .checked_add(info.function_offset)

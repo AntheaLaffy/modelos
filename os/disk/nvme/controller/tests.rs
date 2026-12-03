@@ -92,7 +92,7 @@ struct Buffers {
     data: MemoryRegion<CoherentRam>,
 }
 fn ring<T>(entries: u64) -> MemoryRegion<CoherentRam> {
-    unsafe { MemoryRegion::allocate(0, entries * size_of::<T>() as u64, 4096) }.unwrap()
+    unsafe { MemoryRegion::allocate(crate::memory::Kind::Tensor, entries * size_of::<T>() as u64, 4096) }.unwrap()
 }
 impl Buffers {
     fn new() -> Self {

@@ -134,7 +134,7 @@ impl SourceDisk {
         let count = sources.extent_count();
         let bytes = u64::from(count) * size_of::<crate::resources::SourceExtent>() as u64;
         let table = MemoryRegion::allocate(
-            4,
+            crate::memory::Kind::Program,
             bytes,
             align_of::<crate::resources::SourceExtent>() as u64,
         )?;
@@ -526,7 +526,7 @@ mod tests {
             let object = objects::with_memory(|m| m.allocate(Kind::Tensor, Tier::Ram, 1 << 20, 4096)).unwrap();
             let mut disk = SourceDisk::without_io_fixture(1 << 20);
             disk._pin = Some(objects::with_memory(|m| m.pin(object)).unwrap());
-            let target = MemoryRegion::allocate_ram(2, 8192, 4096).unwrap();
+            let target = MemoryRegion::allocate_ram(crate::memory::Kind::Expert, 8192, 4096).unwrap();
             let before = objects::with_memory(|m| m.objects().count());
             let mut reader = WeightReader::new(disk, 1, 3).unwrap();
             assert_eq!(objects::with_memory(|m| m.objects().count()), before);

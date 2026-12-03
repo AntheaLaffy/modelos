@@ -17,14 +17,14 @@ use crate::image::FileRange;
 fn streamed_reads_bound_ram_and_keep_backing_until_its_mapping_pin_leaves() {
     let _pool = objects::HostPool::new(32 << 20);
     unsafe {
-        let source = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+        let source = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
         let lease = objects::with_memory(|m| m.pin(source.object())).unwrap();
         let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(lease));
         let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
         body.arenas.resize_with(2, Arena::default);
         let mut reads = alloc::vec::Vec::new();
         for index in 0..3 {
-            let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+            let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
             let mut read = one_read(buffer, 21, 700, 1024);
             MemoryRegion::retire_slot(&mut read.buffer).unwrap();
             read.arena = 1;
@@ -67,11 +67,11 @@ fn streamed_reads_bound_ram_and_keep_backing_until_its_mapping_pin_leaves() {
 fn retiring_a_graph_body_releases_unuploaded_read_buffers() {
     let _pool = objects::HostPool::new(32 << 20);
     unsafe {
-        let source = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+        let source = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
         let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(
             objects::with_memory(|m| m.pin(source.object())).unwrap()));
         let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
-        let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+        let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
         let id = buffer.object();
         let mut read = one_read(buffer, 0, 700, 1024);
         body.reads = &mut read;
@@ -127,8 +127,8 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
     for (leading, logical) in [(0, 512), (0, 1), (21, 700), (511, 1), (511, 700)] {
       for (owned, weight) in [(true, false), (false, false), (true, true), (false, true)] {
         unsafe {
-            let source = MemoryRegion::allocate(4, 4096, 512).unwrap();
-            let target = MemoryRegion::allocate(4, 4096, 512).unwrap();
+            let source = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 512).unwrap();
+            let target = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 512).unwrap();
             for i in 0..4096 {
                 *source.pointer().add(i) = (i % 251 + 1) as u8;
             }
@@ -468,10 +468,10 @@ mod staging_reservation_tests {
         unsafe {
             const M: u64 = 1 << 20;
             let _pool = objects::HostPool::new(64 * M as usize);
-            let mut a = Some(MemoryRegion::allocate(4, 16 * M, 2 * M).unwrap());
-            let mut b = Some(MemoryRegion::allocate(4, 16 * M, 2 * M).unwrap());
-            let mut c = Some(MemoryRegion::allocate(4, 16 * M, 2 * M).unwrap());
-            let mut d = Some(MemoryRegion::allocate(4, 8 * M, 2 * M).unwrap());
+            let mut a = Some(MemoryRegion::allocate(crate::memory::Kind::Program, 16 * M, 2 * M).unwrap());
+            let mut b = Some(MemoryRegion::allocate(crate::memory::Kind::Program, 16 * M, 2 * M).unwrap());
+            let mut c = Some(MemoryRegion::allocate(crate::memory::Kind::Program, 16 * M, 2 * M).unwrap());
+            let mut d = Some(MemoryRegion::allocate(crate::memory::Kind::Program, 8 * M, 2 * M).unwrap());
             MemoryRegion::retire_slot(&mut a).unwrap();
             MemoryRegion::retire_slot(&mut c).unwrap();
             let before = objects::with_memory(|m| m.stats(Tier::Ram));

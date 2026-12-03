@@ -1138,7 +1138,7 @@ impl<'c> Resources<'c> {
     unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
         let [slots, refs, entries, functions, copies, pool] = metadata.offsets;
         let asks = self.requirements.ram;
-        self.metadata = Some(MemoryRegion::allocate(4, asks[0].bytes, asks[0].alignment)
+        self.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, asks[0].bytes, asks[0].alignment)
             .map_err(|_| Error::Capacity)?);
         let base = self.metadata.as_ref().unwrap().pointer();
         self.slots = base.add(slots).cast();
@@ -1198,7 +1198,7 @@ impl<'c> Resources<'c> {
             &mut self.input_arena, &mut self.native_arena,
         ].into_iter().zip(&asks[1..]) {
             if ask.bytes != 0 {
-                *slot = Some(MemoryRegion::allocate(4, ask.bytes, ask.alignment)
+                *slot = Some(MemoryRegion::allocate(crate::memory::Kind::Program, ask.bytes, ask.alignment)
                     .map_err(|_| Error::Capacity)?);
             }
         }
@@ -1293,7 +1293,7 @@ impl<'c> Resources<'c> {
         if let Some(grant) = self.requirements.expert.as_mut() {
             for (slot, backing) in self.expert_grant.iter_mut().zip(&mut grant.backings[..grant.len]) {
                 if backing.object.is_none() {
-                    let held = MemoryRegion::allocate(2, backing.bytes, backing.alignment)
+                    let held = MemoryRegion::allocate(crate::memory::Kind::Expert, backing.bytes, backing.alignment)
                         .map_err(|_| Error::Capacity)?;
                     backing.object = Some(held.object());
                     *slot = Some(held);
@@ -1466,7 +1466,7 @@ impl<'c> Resources<'c> {
             .max(align_of::<Option<Mapping>>())
             .max(align_of::<Option<&Mapping>>());
         let buffer =
-            MemoryRegion::allocate(4, end as u64, alignment as u64).map_err(|_| Error::Capacity)?;
+            MemoryRegion::allocate(crate::memory::Kind::Program, end as u64, alignment as u64).map_err(|_| Error::Capacity)?;
         let slots = buffer.pointer().add(mapped).cast::<Option<Mapping>>();
         for i in 0..extents + heads {
             slots.add(i).write(None);

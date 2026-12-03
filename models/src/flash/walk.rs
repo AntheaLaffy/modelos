@@ -222,7 +222,7 @@ impl Filler {
             self.ple_base.set(ple.logical);
         }
         if self.ple_base.get() != 0 && (*self.ple_raw.get()).is_none() {
-            let Ok(raw) = MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512) else { return Err(reader); };
+            let Ok(raw) = MemoryRegion::allocate(modelos_core::memory::Kind::Tensor, (PLE_LANES * PLE_STRIDE) as u64, 512) else { return Err(reader); };
             *self.ple_raw.get() = Some(raw);
         }
         self.fills.source.adopt(reader, grant, granted, ram_keep,

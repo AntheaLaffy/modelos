@@ -22,7 +22,7 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     let source = Source::new();
     unsafe { let grant = crate::model::experts::ExpertRequirements::new(0, &crate::memory::tier::Sizing {
         blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 1, experts: 8, minimum_slots: 16,
-    }, 0, None).unwrap(); let mut pins = grant.backings().iter().map(|b| Some(MemoryRegion::allocate(2, b.bytes, b.alignment).unwrap())).collect::<std::vec::Vec<_>>();
+    }, 0, None).unwrap(); let mut pins = grant.backings().iter().map(|b| Some(MemoryRegion::allocate(crate::memory::Kind::Expert, b.bytes, b.alignment).unwrap())).collect::<std::vec::Vec<_>>();
     source.tier.adopt(&grant, &mut pins).unwrap(); }
     let resolutions = core::cell::Cell::new(0);
     let parts = |_: u32, expert: u32| { resolutions.set(resolutions.get() + 1); Ok(core::array::from_fn(|i| CachePart {

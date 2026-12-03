@@ -235,7 +235,7 @@ impl Body {
             let allocation = if held.try_reserve(1).is_err() {
                 Err(crate::memory::Error::Capacity)
             } else {
-                MemoryRegion::allocate(4, bytes, alignment)
+                MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment)
             };
             match allocation {
                 Ok(buffer) => held.push(Some(buffer)),
@@ -274,7 +274,7 @@ impl Body {
         let reserved = self.reserved_ram.get_mut(index).and_then(Option::take);
         let buffer = match reserved
             .map(Ok)
-            .unwrap_or_else(|| MemoryRegion::allocate(4, backing, alignment))
+            .unwrap_or_else(|| MemoryRegion::allocate(crate::memory::Kind::Program, backing, alignment))
         {
             Ok(buffer) => buffer,
             Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
@@ -487,7 +487,7 @@ impl Body {
     }
     /// The Read records, Programs and cached demand share one charged frame.
     unsafe fn prepare_metadata(&mut self, layout: &MetadataLayout) -> Result<()> {
-        self.metadata = Some(MemoryRegion::allocate(4, layout.layout.size() as u64, layout.layout.align() as u64)
+        self.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, layout.layout.size() as u64, layout.layout.align() as u64)
             .map_err(|error| match error {
                 crate::memory::Error::NoSpace | crate::memory::Error::Capacity => Error::Capacity,
                 _ => Error::Engine,
@@ -1060,7 +1060,7 @@ impl Body {
                 continue;
             }
             arena.bytes = bytes;
-            arena.buffer = Some(MemoryRegion::allocate(4, bytes, alignment).map_err(|_| Error::Capacity)?);
+            arena.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment).map_err(|_| Error::Capacity)?);
         }
         // Device queue records are small RAM allocations too. Open the
         // weight port only after the mandatory arenas, or its own metadata
@@ -1453,7 +1453,7 @@ impl Body {
         let read = &mut *self.reads.add(index);
         if self.arenas[read.arena].buffer.is_none() && read.buffer.is_none() {
             if (0..self.prepared).filter(|&i| (*self.reads.add(i)).buffer.is_some()).count() == 2 { return Ok(false); }
-            read.buffer = Some(MemoryRegion::allocate(4, read.transfer.next_multiple_of(BANK_ALIGN), BANK_ALIGN).map_err(|_| Error::Capacity)?);
+            read.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, read.transfer.next_multiple_of(BANK_ALIGN), BANK_ALIGN).map_err(|_| Error::Capacity)?);
         }
         Ok(true)
     }
@@ -1470,7 +1470,7 @@ impl Body {
         let arena = &mut self.arenas[slot];
         if arena.buffer.is_none() && arena.bytes != 0 {
             arena.bytes = arena.bytes.next_multiple_of(BANK_ALIGN);
-            arena.buffer = Some(MemoryRegion::allocate(4, arena.bytes, BANK_ALIGN).map_err(|_| Error::Capacity)?);
+            arena.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, arena.bytes, BANK_ALIGN).map_err(|_| Error::Capacity)?);
         }
         Ok(())
     }

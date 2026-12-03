@@ -177,7 +177,7 @@ impl Residency {
         let align = align_of::<Part>()
             .max(align_of::<Allocation>())
             .max(align_of::<&Mapping>());
-        let frame = MemoryRegion::allocate(4, end as u64, align as u64).map_err(|error| {
+        let frame = MemoryRegion::allocate(crate::memory::Kind::Program, end as u64, align as u64).map_err(|error| {
             let (objects, ram_free) = unsafe {
                 crate::platform::objects::with_memory(|m| {
                     (m.objects().count() as u64, m.stats(memory::Tier::Ram).free_bytes)

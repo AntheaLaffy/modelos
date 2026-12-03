@@ -15,6 +15,7 @@ remains in this module.
 and runs the existing engine boot and serving owners. `boot::Boot` records
 stage state; `system::System::poll` advances metadata reads through the same
 DiskDevice and Step completion path as payload initialization.
+`objects::ram_alloc` takes the shared `Kind` directly and returns allocation failures.
 The other platform ports supply serial/clock, core rendezvous, RAM Objects,
 firmware tables and MMIO mappings to those owners. `acpi::nvme_bar` parses the
 platform's installed `NVDM` requester-domain handoff for the original NVMe

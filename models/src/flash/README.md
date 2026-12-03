@@ -352,6 +352,7 @@ Activation binds seq/flag CPU aliases, captured PLE output, device error and
 residency to their retained RAM ports or Image staging. The native frame, runtime
 and workers borrow these same aliases without reconstructing CPU views from GPU
 addresses. Step posting and completion retain their acquire/release operations.
+Each Image page-map record checks its own offset, length and alignment against the file at parsing.
 GPU operand resolution uses the OS retained Mapping view. Image parsing and fresh state binding
 retain one bank view each; choosing a bank only selects from that admitted view.
 

@@ -128,7 +128,7 @@ mod tests {
         for stage in [Stage::ResourcesStarted, Stage::CodeStarted, Stage::UploadStarted] {
             unsafe {
                 let _pool = crate::platform::objects::HostPool::new(16 << 20);
-                let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+                let filler = crate::memory::MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, 4096).unwrap();
                 let asks = [(Tier::Ram, Ask::from((12 << 20, 4096)))];
                 let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
                 let mut pending = None;
@@ -165,7 +165,7 @@ mod tests {
             let mut pending = None;
             assert!(!super::super::wait_room(None, &mut pending,
                 Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1));
-            let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            let filler = crate::memory::MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, 4096).unwrap();
             assert!(super::super::wait_room(None, &mut pending,
                 Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1));
             let (stage, room) = pending.take().unwrap();
@@ -195,7 +195,7 @@ mod tests {
             let _pool = crate::platform::objects::HostPool::new(16 << 20);
             let room = Room::changed(Tier::Ram);
             assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
-            let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            let filler = crate::memory::MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, 4096).unwrap();
             assert_eq!(room.admission(Some(1)).unwrap(), ResourcePlan::Ready);
             filler.retire().ok().unwrap();
         }
@@ -211,7 +211,7 @@ mod tests {
                 }).unwrap();
                 memory.allocate(crate::memory::Kind::Tensor, Tier::Vram, 8 << 20, 4096).unwrap()
             });
-            let ram = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            let ram = crate::memory::MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, 4096).unwrap();
             let room = Room::allocations(0, [
                 (Tier::Ram, Ask::from((12 << 20, 4096))),
                 (Tier::Vram, Ask::from((12 << 20, 4096))),

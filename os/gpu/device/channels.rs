@@ -52,7 +52,7 @@ impl<'a> Channels<'a> {
             .checked_mul(size_of::<Slot>())
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or((gpu::Error::Bounds, None))?;
-        let metadata = MemoryRegion::allocate(4, bytes as u64, align_of::<Slot>() as u64)
+        let metadata = MemoryRegion::allocate(crate::memory::Kind::Program, bytes as u64, align_of::<Slot>() as u64)
             .map_err(|_| (gpu::Error::Bounds, None))?;
         let slots = metadata.pointer().cast::<Slot>();
         for at in 0..count {
@@ -92,7 +92,7 @@ impl<'a> Channels<'a> {
                 .checked_mul(size_of::<Pending>())
                 .filter(|n| *n > 0 && *n <= isize::MAX as usize)
                 .ok_or(gpu::Error::Bounds)?;
-            let held = MemoryRegion::allocate(4, bytes as u64, align_of::<Pending>() as u64)
+            let held = MemoryRegion::allocate(crate::memory::Kind::Program, bytes as u64, align_of::<Pending>() as u64)
                 .map_err(|_| gpu::Error::Bounds)?;
             let cpu = held.pointer().cast::<Pending>();
             for slot in 0..entries {
@@ -203,7 +203,7 @@ impl<'a> Channels<'a> {
             .checked_mul(size_of::<Pending>())
             .filter(|n| *n > 0)
             .ok_or(gpu::Error::Bounds)?;
-        let held = MemoryRegion::allocate(4, bytes as u64, align_of::<Pending>() as u64)
+        let held = MemoryRegion::allocate(crate::memory::Kind::Program, bytes as u64, align_of::<Pending>() as u64)
             .map_err(|_| gpu::Error::Bounds)?;
         let cpu = held.pointer().cast::<Pending>();
         for slot in 0..entries {
@@ -235,7 +235,7 @@ mod tests {
         unsafe {
             let _pool = objects::HostPool::new(16384 * 8);
             let metadata = MemoryRegion::allocate(
-                4,
+                crate::memory::Kind::Program,
                 (4 * size_of::<Slot>()) as u64,
                 align_of::<Slot>() as u64,
             )
@@ -258,7 +258,7 @@ mod tests {
                     token: at as u32 + 1,
                 };
                 let backing = MemoryRegion::allocate(
-                    4,
+                    crate::memory::Kind::Program,
                     (3 * size_of::<Pending>()) as u64,
                     align_of::<Pending>() as u64,
                 )

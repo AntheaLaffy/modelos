@@ -43,8 +43,8 @@ fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object(
             _backing: backing,
             _serial: serial,
         };
-        let source = MemoryRegion::allocate(4, 8 << 20, ZERO_BYTES).unwrap();
-        let mut victim = Some(MemoryRegion::allocate(4, 8 << 20, ZERO_BYTES).unwrap());
+        let source = MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, ZERO_BYTES).unwrap();
+        let mut victim = Some(MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, ZERO_BYTES).unwrap());
         source.pointer().write(0x5a);
         source.pointer().add((8 << 20) - 1).write(0xa5);
         let plan = Layout::new_extents(&[12 << 20], &[6 << 20], 4096).unwrap();

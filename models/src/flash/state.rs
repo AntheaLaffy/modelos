@@ -243,13 +243,10 @@ impl<'a> Shape<'a> {
                 },
                 raw: core::slice::from_raw_parts(raw, h.bytes as usize),
             };
-            let map_end = add(h.page_map_offset as u64, h.page_map_bytes as u64)?;
             for w in shape.positional {
                 let map_bytes = mul(w.logical_pages as u64, 4)?;
-                if w.page_size == 0 || w.page_map_offset < h.page_map_offset
-                    || w.page_map_offset as u64 > map_end
-                    || map_bytes > map_end - w.page_map_offset as u64
-                {
+                section(w.page_map_offset, map_bytes, 4)?;
+                if w.page_size == 0 {
                     return Err(Error::Invalid);
                 }
             }

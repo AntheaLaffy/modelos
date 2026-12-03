@@ -173,7 +173,7 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
 unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     let nic = &mut device.queues[index as usize];
     let held =
-        MemoryRegion::allocate(4, RING_BYTES as u64, PAGE).map_err(|_| Error::Capacity)?;
+        MemoryRegion::allocate(crate::memory::Kind::Program, RING_BYTES as u64, PAGE).map_err(|_| Error::Capacity)?;
     let ring = held.pointer();
     for at in 0..RING_BYTES {
         ring.add(at).write_volatile(0);
@@ -192,7 +192,7 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     // The receive ring is only as large as the device accepted.
     let buffer_bytes = num as usize * BUFFER_BYTES;
     let held =
-        MemoryRegion::allocate(4, buffer_bytes as u64, PAGE).map_err(|_| Error::Capacity)?;
+        MemoryRegion::allocate(crate::memory::Kind::Program, buffer_bytes as u64, PAGE).map_err(|_| Error::Capacity)?;
     let buffers = held.pointer();
     for at in 0..buffer_bytes {
         buffers.add(at).write_volatile(0);

@@ -92,7 +92,7 @@ impl<S: BlockQueue> System<S> {
         }).map_err(|_| Error::Invalid)?;
         self.source_pin = Some(objects::with_memory(|m| m.pin(object))?);
         // One stable Move cell followed by a block reused for the two small headers.
-        self.block = Some(MemoryRegion::allocate(4, 8192, 4096)?);
+        self.block = Some(MemoryRegion::allocate(crate::memory::Kind::Program, 8192, 4096)?);
         self.read(self.block_bytes as u64, self.block_bytes as u64)
     }
     unsafe fn read(&mut self, offset: u64, bytes: u64) -> Result<()> {
@@ -148,7 +148,7 @@ impl<S: BlockQueue> System<S> {
             0 => {
                 let header = Header::parse(block, self.capacity, self.block_bytes)?;
                 let array = header.entry_read();
-                self.arrays = Some(MemoryRegion::allocate(4, array.bytes, 4096)?);
+                self.arrays = Some(MemoryRegion::allocate(crate::memory::Kind::Program, array.bytes, 4096)?);
                 self.gpt = Some(header);
                 self.phase = 1;
                 self.read(array.address, array.bytes)?;
@@ -171,7 +171,7 @@ impl<S: BlockQueue> System<S> {
                 if retained > partition.range().bytes || retained > isize::MAX as u64 {
                     return Err(Error::Capacity);
                 }
-                self.header = Some(MemoryRegion::allocate(4, retained, 4096)?);
+                self.header = Some(MemoryRegion::allocate(crate::memory::Kind::Program, retained, 4096)?);
                 self.phase = 3;
                 self.read(partition.translate(0, retained).map_err(partition_error)?, retained)?;
             }
@@ -211,7 +211,7 @@ impl<S: BlockQueue> System<S> {
         }
         self.metadata = Some(
             MemoryRegion::allocate(
-                4,
+                crate::memory::Kind::Program,
                 bytes as u64,
                 align_of::<Slot>().max(align_of::<SourceExtent>()) as u64,
             )

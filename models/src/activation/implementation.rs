@@ -159,7 +159,7 @@ impl<'a> FlashContext<'a> {
         let scratch_bytes = core::mem::size_of::<flash::walk::Scratch>() as u64;
         if helpers != 0 && (*self.helper_scratch.get()).is_none() {
             if let Ok(buffer) = modelos_core::memory::MemoryRegion::allocate(
-                2,
+                modelos_core::memory::Kind::Expert,
                 scratch_bytes * helpers as u64,
                 4096,
             ) {

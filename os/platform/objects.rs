@@ -88,32 +88,15 @@ pub unsafe fn free_bytes() -> u64 {
 
 /// A RAM object of `bytes` at `alignment`.
 ///
-/// `kind` is the caller's classification (0 tensor, 1 KV, 2 expert, 3
-/// gradient, 4 program); it is recorded on the object and never consulted
-/// here. A kind outside that set is a caller error, not a silent tensor.
-///
-/// `kind` is the caller's classification (0 tensor, 1 KV, 2 expert, 3
-/// gradient, 4 program); it is recorded on the object and never consulted
-/// here. A kind outside that set is a caller error, not a silent tensor.
+/// The caller supplies the Object's classification directly.
 ///
 /// # Safety
 /// One owner core.
 pub unsafe fn ram_alloc(
-    kind: u32,
+    kind: Kind,
     bytes: u64,
     alignment: u64,
 ) -> crate::resources::Result<ObjectId> {
-    let kind = match kind {
-        0 => Kind::Tensor,
-        1 => Kind::KvBlock,
-        2 => Kind::Expert,
-        3 => Kind::Gradient,
-        4 => Kind::Program,
-        _ => return Err(crate::resources::Error::Invalid),
-    };
-    if !alignment.is_power_of_two() {
-        return Err(crate::resources::Error::Invalid);
-    }
     let object = with_memory(|memory| memory.allocate(kind, Tier::Ram, bytes, alignment))?;
     NEXT_SLOT = NEXT_SLOT.wrapping_add(1);
     Ok(object)

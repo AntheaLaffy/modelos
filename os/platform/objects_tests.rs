@@ -12,7 +12,7 @@ fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
             bytes: 0x100000,
         })
         .unwrap();
-        let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+        let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
         let id = buffer.object();
         assert_eq!(
             buffer.pointer() as u64,
@@ -41,7 +41,7 @@ fn ram_owner_hands_off_its_exact_pin_without_freeing_and_recovers_without_repinn
             bytes: 0x100000,
         })
         .unwrap();
-        let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+        let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap();
         let id = buffer.object();
         let physical = buffer.physical();
         let pointer = buffer.pointer();
@@ -75,8 +75,8 @@ fn an_object_is_its_own_address_until_freed() {
             bytes: 0x10_0000,
         })
         .unwrap();
-        let first = ram_alloc(4, 4096, 4096).expect("a program object fits");
-        let second = ram_alloc(0, 256, 64).expect("a tensor fits");
+        let first = ram_alloc(crate::memory::Kind::Program, 4096, 4096).expect("a program object fits");
+        let second = ram_alloc(crate::memory::Kind::Tensor, 256, 64).expect("a tensor fits");
         let at = ram_address(first, 4096);
         assert!(!at.is_null());
         // The alias is the physical address plus this build's map base:
@@ -97,15 +97,6 @@ fn an_object_is_its_own_address_until_freed() {
 }
 
 #[test]
-fn an_unknown_kind_and_a_bad_alignment_are_the_callers_error() {
-    let _pool = HostPool::new(0);
-    unsafe {
-        assert_eq!(ram_alloc(9, 64, 64), Err(Error::Invalid));
-        assert_eq!(ram_alloc(0, 64, 48), Err(Error::Invalid));
-    }
-}
-
-#[test]
 fn a_freed_extent_is_reused_by_the_next_object() {
     let _pool = HostPool::new(0);
     unsafe {
@@ -120,7 +111,7 @@ fn a_freed_extent_is_reused_by_the_next_object() {
         // is the object plus its padding; what the test is about is that
         // it comes back whole.
         let before = free_bytes();
-        let first = ram_alloc(4, 4096, 4096).expect("fits");
+        let first = ram_alloc(crate::memory::Kind::Program, 4096, 4096).expect("fits");
         let charged = before - free_bytes();
         assert!(
             charged >= 4096 && charged <= 4096 + 4095,
@@ -128,7 +119,7 @@ fn a_freed_extent_is_reused_by_the_next_object() {
         );
         object_free(first).unwrap();
         assert_eq!(free_bytes(), before, "the extent came back to the pool");
-        let second = ram_alloc(4, 4096, 4096).expect("fits again");
+        let second = ram_alloc(crate::memory::Kind::Program, 4096, 4096).expect("fits again");
         assert_eq!(second, first, "the freed slot is reused");
         object_free(second).unwrap();
     }

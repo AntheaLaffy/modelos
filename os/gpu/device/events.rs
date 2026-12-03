@@ -160,7 +160,7 @@ impl Events {
 /// Zeroed coherent RAM for `entries` 32-byte entries, page aligned.
 unsafe fn ring(entries: usize) -> Result<MemoryRegion<CoherentRam>> {
     let bytes = (entries as u64).checked_mul(32).ok_or(Error::Capacity)?;
-    let buffer = MemoryRegion::allocate(4, bytes, 4096)?;
+    let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, bytes, 4096)?;
     core::ptr::write_bytes(buffer.pointer(), 0, bytes as usize);
     fence(Ordering::SeqCst);
     Ok(buffer)

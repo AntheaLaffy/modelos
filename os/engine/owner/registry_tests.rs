@@ -340,7 +340,7 @@ fn workspace_charge_survives_a_refused_free() {
         // The original pool refuses an object larger than what is left
         // and charges nothing.
         let left = crate::platform::objects::free_bytes();
-        assert!(crate::platform::objects::ram_alloc(4, left + 4096, 8).is_err());
+        assert!(crate::platform::objects::ram_alloc(crate::memory::Kind::Program, left + 4096, 8).is_err());
         assert_eq!((*p).workspace_bytes, 0);
         // Actual prepare/destroy: a live Instance's Entry is released whole.
         let img = self::image();

@@ -71,7 +71,7 @@ mod kernel {
             alignment: core::ptr::addr_of!(__tls_alignment) as usize,
         };
         let bytes = template.bytes();
-        let held = MemoryRegion::allocate(0, bytes as u64, template.alignment as u64)
+        let held = MemoryRegion::allocate(crate::memory::Kind::Tensor, bytes as u64, template.alignment as u64)
             .map_err(|_| Error::Capacity)?;
         let base = held.pointer();
         let thread = template.initialize(core::slice::from_raw_parts_mut(base, bytes)) as u64;

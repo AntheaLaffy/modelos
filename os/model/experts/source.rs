@@ -152,7 +152,7 @@ impl Source {
                     .ok_or(Error::Capacity)?;
                 let layout =
                     core::alloc::Layout::array::<u32>(keys).map_err(|_| Error::Capacity)?;
-                let metadata = match MemoryRegion::allocate(2, layout.size() as u64, 4096) {
+                let metadata = match MemoryRegion::allocate(crate::memory::Kind::Expert, layout.size() as u64, 4096) {
                     Ok(metadata) => metadata,
                     // As Strata's what-fits fallback, unavailable optional rank
                     // storage leaves ordinary source reads in the existing pool.

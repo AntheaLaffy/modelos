@@ -219,7 +219,7 @@ mod tier {
                     .ok_or(Error::Invalid)?;
                 let bytes = bytes.checked_next_multiple_of(LARGE).ok_or(Error::Capacity)?;
                 self.staging =
-                    Some(MemoryRegion::allocate(2, bytes, LARGE)?);
+                    Some(MemoryRegion::allocate(crate::memory::Kind::Expert, bytes, LARGE)?);
             }
             self.vram = vram;
             self.active = vram;
@@ -232,7 +232,7 @@ mod tier {
                 if free < bytes.saturating_add(reserve) {
                     break;
                 }
-                let Ok(buffer) = MemoryRegion::allocate(2, bytes, LARGE) else {
+                let Ok(buffer) = MemoryRegion::allocate(crate::memory::Kind::Expert, bytes, LARGE) else {
                     break;
                 };
                 self.chunks[c] = Some(buffer);

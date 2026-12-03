@@ -117,7 +117,7 @@ impl Layout {
             return Ok(true);
         }
         let (bytes, alignment) = self.backup_request()?;
-        match MemoryRegion::allocate(4, bytes, alignment) {
+        match MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment) {
             Ok(buffer) => {
                 *backup = Some(buffer);
                 Ok(true)

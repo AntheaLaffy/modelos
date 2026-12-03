@@ -145,7 +145,7 @@ impl Activation {
             .checked_add(size_of::<Move>())
             .ok_or((Error::Capacity, None))?;
         let metadata = MemoryRegion::allocate(
-            4,
+            crate::memory::Kind::Program,
             bytes as u64,
             align_of::<State>().max(align_of::<Move>()) as u64,
         )
@@ -322,7 +322,7 @@ impl Activation {
             .filter(|n| *n <= isize::MAX as u64)
             .ok_or(Error::Capacity)?;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let buffer = MemoryRegion::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
+        let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, total, 4096).map_err(|_| Error::Capacity)?;
         let id = state.next;
         state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
         state.pending = Some(buffer);
@@ -519,7 +519,7 @@ impl Activation {
         let directory = state.graph.as_ref().ok_or(Error::State)?;
         let layout = self.factory.graph_layout(directory)?;
         let storage =
-            unsafe { MemoryRegion::allocate(4, layout.size() as u64, layout.align() as u64) }
+            unsafe { MemoryRegion::allocate(crate::memory::Kind::Program, layout.size() as u64, layout.align() as u64) }
                 .map_err(|_| Error::Capacity)?;
         let base = storage.pointer();
         state.graph_storage = Some(storage);

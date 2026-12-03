@@ -79,7 +79,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         let bytes = self.arenas * size_of::<Ram>() + ram_at;
         self.metadata = Some(
             MemoryRegion::allocate(
-                4,
+                crate::memory::Kind::Program,
                 bytes as u64,
                 align_of::<Load>().max(align_of::<Ram>()) as u64,
             )

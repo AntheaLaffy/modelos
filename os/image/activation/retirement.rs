@@ -484,7 +484,7 @@ mod backing_tests {
     fn raw_ram_target_refusals_keep_the_grant_but_a_borrowed_buffer_keeps_its_owner() {
         use crate::{memory::MemoryRegion, platform::objects::{self, HostPool}};
         let _host = HostPool::new((32 * MIB) as usize);
-        let mut buffer = Some(unsafe { MemoryRegion::allocate(1, 8 * MIB, ALIGN) }.unwrap());
+        let mut buffer = Some(unsafe { MemoryRegion::allocate(crate::memory::Kind::KvBlock, 8 * MIB, ALIGN) }.unwrap());
         let borrowed = buffer.as_ref().unwrap().object();
         let mut alias = Allocation::new();
         alias.id = Some(borrowed);

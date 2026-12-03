@@ -1787,7 +1787,7 @@ mod cold_tests {
                 owner.retained_activations =
                     Some(super::super::Retained::evicted_fixture(vec![small]));
                 let filler =
-                    crate::memory::MemoryRegion::allocate(4, 32 << 20, 4096).unwrap();
+                    crate::memory::MemoryRegion::allocate(crate::memory::Kind::Program, 32 << 20, 4096).unwrap();
                 assert!(owner
                     .suspend(
                         Room::allocations(0, [(Tier::Ram, Ask::from((48 << 20, 4096)))]).unwrap(),

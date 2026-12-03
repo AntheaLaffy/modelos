@@ -698,7 +698,7 @@ impl Space<'static> {
         let domain = booted.domain();
         let owner = booted.owner();
         let metadata =
-            MemoryRegion::allocate(4, size_of::<State>() as u64, align_of::<State>() as u64)
+            MemoryRegion::allocate(crate::memory::Kind::Program, size_of::<State>() as u64, align_of::<State>() as u64)
                 .map_err(|e| (e, None))?;
         let state = metadata.pointer().cast::<State>();
         state.write(State {

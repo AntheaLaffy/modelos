@@ -43,10 +43,10 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
     crate::platform::envelope::set_ticks_per_second(1_000_000_000);
     for reset in [false, true] { unsafe {
         let _host = objects::HostPool::new(8 << 20);
-        let disk_bytes = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
-        let mut source = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
-        let mut target = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
-        let command = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
+        let disk_bytes = MemoryRegion::<CoherentRam>::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap();
+        let mut source = MemoryRegion::<CoherentRam>::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap();
+        let mut target = MemoryRegion::<CoherentRam>::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap();
+        let command = MemoryRegion::<CoherentRam>::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap();
         ptr::write_bytes(disk_bytes.pointer(), 0x5a, 4096);
         let root = Location {
             tier: Tier::Ram,

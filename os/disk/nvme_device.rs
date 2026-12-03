@@ -222,24 +222,24 @@ impl Disk {
 
         // Admin and I/O queue pairs, one Identify region and one PRP list
         // region: every one an object, and every one retained to the end.
-        let admin_sq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 64, page_bytes)
+        let admin_sq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 64, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
-        let admin_cq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 16, page_bytes)
+        let admin_cq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 16, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
         let mut admin_slots =
-            MemoryRegion::allocate_ram(4, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
+            MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
                 .map_err(|_| Refusal::Capacity)?;
-        let io_sq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 64, page_bytes)
+        let io_sq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 64, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
-        let io_cq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 16, page_bytes)
+        let io_cq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 16, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
         let mut io_slots =
-            MemoryRegion::allocate_ram(4, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
+            MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
                 .map_err(|_| Refusal::Capacity)?;
-        let identify = MemoryRegion::allocate_ram(4, 4096, page_bytes)
+        let identify = MemoryRegion::allocate_ram(crate::memory::Kind::Program, 4096, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
         let prp_bytes = page_bytes * DEPTH as u64;
-        let prps = MemoryRegion::allocate_ram(4, prp_bytes, page_bytes)
+        let prps = MemoryRegion::allocate_ram(crate::memory::Kind::Program, prp_bytes, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
 
         let stride = 4u32 << ((cap >> 32) & 15);
@@ -267,7 +267,7 @@ impl Disk {
         })?;
         let controller = Controller::bind(bar, admin, io, identify, NAMESPACE);
         let commands = MemoryRegion::allocate_ram(
-            4,
+            crate::memory::Kind::Program,
             DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
             64,
         )
