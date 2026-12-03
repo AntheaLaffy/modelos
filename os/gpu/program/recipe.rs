@@ -63,72 +63,40 @@ pub fn zero_copies<'a, R>(source: u64, destination: u64, bytes: u64, source_byte
     })
 }
 
-#[derive(Clone, Copy)]
 pub struct Recipe<'a> {
-    words: &'a [[u8; 4]],
+    frames: alloc::vec::Vec<Record<'a>>,
+    entries: alloc::vec::Vec<Record<'a>>,
+    selectors: alloc::vec::Vec<Record<'a>>,
+    stages: alloc::vec::Vec<Stage<'a>>,
 }
-
+struct Record<'a>(&'a [[u8; 4]]);
+struct Stage<'a> {
+    record: Record<'a>,
+    launches: alloc::vec::Vec<Record<'a>>,
+    inputs: alloc::vec::Vec<&'a [u8]>,
+}
 fn register(regs: &[i128; REGISTERS], index: u32) -> Result<i128> {
     regs.get(index as usize).copied().ok_or(Error::Invalid)
 }
-
-impl<'a> Recipe<'a> {
-    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let (words, rest) = bytes.as_chunks::<4>();
-        if !rest.is_empty() || words.len() < FRAMES_AT || bytes[..8] != MAGIC {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { words })
+impl<'a> Record<'a> {
+    fn word(&self, at: usize) -> u32 { u32::from_le_bytes(self.0[at]) }
+    fn value(&self, at: usize) -> i64 {
+        (u64::from(self.word(at)) | u64::from(self.word(at + 1)) << 32) as i64
     }
-    fn word(&self, at: usize) -> Result<u32> {
-        self.words.get(at).map(|word| u32::from_le_bytes(*word)).ok_or(Error::Invalid)
+    fn name(&self) -> &'a [u8] {
+        let bytes = self.word(1) as usize;
+        &self.0[self.0.len() - bytes.div_ceil(4)..].as_flattened()[..bytes]
     }
-    fn value(&self, at: usize) -> Result<i64> {
-        Ok((u64::from(self.word(at)?) | u64::from(self.word(at + 1)?) << 32) as i64)
+    fn text(&self, at: usize) -> &'a [u8] {
+        &self.0[at + 1..].as_flattened()[..self.word(at) as usize]
     }
-    /// The word offset of item `index` of a section of `count` items at `start`.
-    fn item(&self, start: usize, count: u32, index: u32) -> Result<usize> {
-        if index >= count {
-            return Err(Error::Invalid);
-        }
-        let mut at = start;
-        for _ in 0..index {
-            at += self.word(at)? as usize;
-        }
-        Ok(at)
-    }
-    fn name_at(&self, at: usize) -> Result<&'a [u8]> {
-        let bytes = self.word(at + 1)? as usize;
-        let end = at + self.word(at)? as usize;
-        let words = self.words.get(end.checked_sub(bytes.div_ceil(4)).ok_or(Error::Invalid)?..end).ok_or(Error::Invalid)?;
-        words.as_flattened().get(..bytes).ok_or(Error::Invalid)
-    }
-    /// The index and word offset of the item named `name` in the section of `count` items at `start`.
-    fn named(&self, start: usize, count: u32, name: &[u8]) -> Result<(u32, usize)> {
-        let mut at = start;
-        for index in 0..count {
-            if self.name_at(at)? == name {
-                return Ok((index, at));
-            }
-            at += self.word(at)? as usize;
-        }
-        Err(Error::Missing)
-    }
-    /// The entry named `name`: the program role its launches run.
-    pub fn entry(&self, name: &[u8]) -> Result<u32> {
-        Ok(self.named(self.word(5)? as usize, self.word(3)?, name)?.0)
-    }
-    pub fn entry_name(&self, index: u32) -> Result<&'a [u8]> {
-        self.name_at(self.item(self.word(5)? as usize, self.word(3)?, index)?)
-    }
-
     fn run(&self, at: usize, instructions: u32, regs: &mut [i128; REGISTERS]) -> Result<()> {
         for i in 0..instructions as usize {
             let w = at + 5 * i;
-            let (op, dst) = (self.word(w)?, self.word(w + 1)? as usize);
-            let a = register(regs, self.word(w + 2)?)?;
-            let b = register(regs, self.word(w + 3)?)?;
-            let c = register(regs, self.word(w + 4)?)?;
+            let (op, dst) = (self.word(w), self.word(w + 1) as usize);
+            let a = register(regs, self.word(w + 2))?;
+            let b = register(regs, self.word(w + 3))?;
+            let c = register(regs, self.word(w + 4))?;
             let v = match op {
                 0 => a + b,
                 1 => a - b,
@@ -158,14 +126,86 @@ impl<'a> Recipe<'a> {
         Ok(())
     }
 
+}
+impl<'a> Recipe<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+        let (words, rest) = bytes.as_chunks::<4>();
+        if !rest.is_empty() || words.len() < FRAMES_AT || bytes[..8] != MAGIC {
+            return Err(Error::Invalid);
+        }
+        let header = Record(words);
+        // Each disk record is bounded once here; evaluation borrows its parsed slice.
+        let section = |mut at: usize, count: u32, kind: usize| -> Result<(alloc::vec::Vec<Record<'a>>, usize)> {
+            words.get(at..).ok_or(Error::Invalid)?;
+            let mut records = alloc::vec::Vec::new();
+            for _ in 0..count {
+                let length = u32::from_le_bytes(*words.get(at).ok_or(Error::Invalid)?) as usize;
+                let record = Record(words.get(at..at + length).ok_or(Error::Invalid)?);
+                let minimum = [18, 4, 14, 7][kind];
+                record.0.get(..minimum).ok_or(Error::Invalid)?;
+                let w = |i| record.word(i) as usize;
+                let body = match kind {
+                    0 => 18 + 2*w(4) + 5*w(5) + 3*w(6) + 2*w(7) + w(8),
+                    1 => 4 + 2*w(3),
+                    2 => (14 + 2*w(4) + 5*w(5) + w(6)).checked_add(w(3).checked_mul(1 + 2*w(13)).ok_or(Error::Invalid)?).ok_or(Error::Invalid)?,
+                    _ => 7 + 2*w(4) + 5*w(5),
+                };
+                record.0.get(..body.checked_add(if kind == 0 { 0 } else { w(1).div_ceil(4) }).ok_or(Error::Invalid)?).ok_or(Error::Invalid)?;
+                records.push(record);
+                at += length;
+            }
+            Ok((records, at))
+        };
+        let (frames, _) = section(FRAMES_AT, header.word(2), 0)?;
+        let (entries, _) = section(header.word(5) as usize, header.word(3), 1)?;
+        let (selectors, after) = section(header.word(6) as usize, header.word(4), 2)?;
+        let mut stages = alloc::vec::Vec::new();
+        if let Some(count) = words.get(after) {
+            for record in section(after + 1, u32::from_le_bytes(*count), 3)?.0 {
+                let mut at = 7 + 2*record.word(4) as usize + 5*record.word(5) as usize;
+                let mut launches = alloc::vec::Vec::new();
+                for _ in 0..record.word(6) {
+                    let length = u32::from_le_bytes(*record.0.get(at).ok_or(Error::Invalid)?) as usize;
+                    let launch = Record(record.0.get(at..at + length).ok_or(Error::Invalid)?);
+                    launch.0.get(..8).ok_or(Error::Invalid)?;
+                    let role = 8 + 5*launch.word(7) as usize + launch.word(5) as usize + launch.word(6) as usize;
+                    let bytes = u32::from_le_bytes(*launch.0.get(role).ok_or(Error::Invalid)?) as usize;
+                    launch.0.get(..role + 1 + bytes.div_ceil(4)).ok_or(Error::Invalid)?;
+                    launches.push(launch);
+                    at += length;
+                }
+                let mut inputs = alloc::vec::Vec::new();
+                for _ in 0..record.word(2) {
+                    let bytes = u32::from_le_bytes(*record.0.get(at).ok_or(Error::Invalid)?) as usize;
+                    record.0.get(..at + 1 + bytes.div_ceil(4)).ok_or(Error::Invalid)?;
+                    inputs.push(record.text(at));
+                    at += 1 + bytes.div_ceil(4);
+                }
+                record.0.get(..at + (record.word(1) as usize).div_ceil(4)).ok_or(Error::Invalid)?;
+                stages.push(Stage { record, launches, inputs });
+            }
+        }
+        Ok(Self { frames, entries, selectors, stages })
+    }
+    fn named(records: &[Record<'_>], name: &[u8]) -> Result<usize> {
+        records.iter().position(|record| record.name() == name).ok_or(Error::Missing)
+    }
+    /// The entry named `name`: the program role its launches run.
+    pub fn entry(&self, name: &[u8]) -> Result<u32> {
+        Ok(Self::named(&self.entries, name)? as u32)
+    }
+    pub fn entry_name(&self, index: u32) -> Result<&'a [u8]> {
+        Ok(self.entries.get(index as usize).ok_or(Error::Invalid)?.name())
+    }
+
     /// Evaluate directly into a frame sized for the caller's original ABI.
     pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
-        let e = self.item(self.word(5)? as usize, self.word(3)?, entry)?;
-        let f = self.item(FRAMES_AT, self.word(2)?, self.word(e + 2)?)?;
+        let e = self.entries.get(entry as usize).ok_or(Error::Invalid)?;
+        let f = self.frames.get(e.word(2) as usize).ok_or(Error::Invalid)?;
         let (bytes, arguments, constants, instructions) =
-            (self.word(f + 1)? as usize, self.word(f + 2)? as usize, self.word(f + 4)?, self.word(f + 5)?);
-        let (fields, slots, requires) = (self.word(f + 6)?, self.word(f + 7)?, self.word(f + 8)?);
-        let own = self.word(e + 3)?;
+            (f.word(1) as usize, f.word(2) as usize, f.word(4), f.word(5));
+        let (fields, slots, requires) = (f.word(6), f.word(7), f.word(8));
+        let own = e.word(3);
         if args.len() != arguments || bytes > N {
             return Err(Error::Invalid);
         }
@@ -175,15 +215,15 @@ impl<'a> Recipe<'a> {
         }
         let mut next = arguments;
         for i in 0..own as usize {
-            regs[next + i] = i128::from(self.value(e + 4 + 2 * i)?);
+            regs[next + i] = i128::from(e.value(4 + 2 * i));
         }
         next += own as usize;
-        let mut at = f + 18;
+        let mut at = 18;
         for i in 0..constants as usize {
-            *regs.get_mut(next + i).ok_or(Error::Invalid)? = i128::from(self.value(at + 2 * i)?);
+            *regs.get_mut(next + i).ok_or(Error::Invalid)? = i128::from(f.value(at + 2 * i));
         }
         at += 2 * constants as usize;
-        self.run(at, instructions, &mut regs)?;
+        f.run(at, instructions, &mut regs)?;
         at += 5 * instructions as usize;
         let mut launch = Launch {
             parameters: [0; N],
@@ -195,11 +235,10 @@ impl<'a> Recipe<'a> {
             semaphore_bytes: 0,
         };
         let seed_at = at + 3 * fields as usize + 2 * slots as usize + requires as usize;
-        let end = f + self.word(f)? as usize;
-        let seed = self.words.get(seed_at..end).ok_or(Error::Invalid)?.as_flattened();
+        let seed = f.0[seed_at..].as_flattened();
         launch.parameters[..bytes].get_mut(..seed.len()).ok_or(Error::Invalid)?.copy_from_slice(seed);
         for _ in 0..fields {
-            let (offset, kind, source) = (self.word(at)? as usize, self.word(at + 1)?, register(&regs, self.word(at + 2)?)?);
+            let (offset, kind, source) = (f.word(at) as usize, f.word(at + 1), register(&regs, f.word(at + 2))?);
             let (width, signed) = ((kind & 0xff) as usize, kind >> 8 != 0);
             let bits = 8 * width as u32;
             let (low, high) = if signed {
@@ -214,19 +253,19 @@ impl<'a> Recipe<'a> {
             at += 3;
         }
         for _ in 0..slots {
-            let (operand, offset) = (self.word(at)? as usize, self.word(at + 1)? as usize);
+            let (operand, offset) = (f.word(at) as usize, f.word(at + 1) as usize);
             let address = addresses.get(operand).ok_or(Error::Invalid)?;
             launch.parameters.get_mut(offset..offset + 8).ok_or(Error::Invalid)?.copy_from_slice(&address.to_le_bytes());
             at += 2;
         }
         let value = |index: u32| -> Result<u32> { u32::try_from(register(&regs, index)?).map_err(|_| Error::Bounds) };
         for i in 0..3 {
-            launch.grid[i] = value(self.word(f + 9 + i)?)?;
-            launch.block[i] = value(self.word(f + 12 + i)?)?;
+            launch.grid[i] = value(f.word(9 + i))?;
+            launch.block[i] = value(f.word(12 + i))?;
         }
-        launch.shared = value(self.word(f + 15)?)?;
+        launch.shared = value(f.word(15))?;
         for (slot, field) in [(16, &mut launch.workspace_bytes), (17, &mut launch.semaphore_bytes)] {
-            let index = self.word(f + slot)?;
+            let index = f.word(slot);
             if index != NONE {
                 *field = u64::try_from(register(&regs, index)?).map_err(|_| Error::Bounds)?;
             }
@@ -234,11 +273,6 @@ impl<'a> Recipe<'a> {
         Ok(launch)
     }
 
-    /// The text of the `bytes`-long name whose length word is at `at`.
-    fn text(&self, at: usize) -> Result<&'a [u8]> {
-        let bytes = self.word(at)? as usize;
-        self.words.get(at + 1..at + 1 + bytes.div_ceil(4)).ok_or(Error::Invalid)?.as_flattened().get(..bytes).ok_or(Error::Invalid)
-    }
     /// Evaluate stage `name`: `input` names each value it declares, `operands`
     /// are the resolved addresses of the graph stage, `cores` the device's
     /// compute units. Each launch whose condition holds goes to `emit`.
@@ -250,42 +284,33 @@ impl<'a> Recipe<'a> {
         operands: &[u64],
         emit: &mut impl FnMut(Step<'_>) -> Result<()>,
     ) -> Result<()> {
-        let mut after = self.word(6)? as usize;
-        for _ in 0..self.word(4)? {
-            after += self.word(after)? as usize;
-        }
-        let s = self.named(after + 1, self.words.get(after).map_or(0, |count| u32::from_le_bytes(*count)), name)?.1;
-        let (inputs, count, constants, instructions, launches) =
-            (self.word(s + 2)? as usize, self.word(s + 3)? as usize, self.word(s + 4)? as usize, self.word(s + 5)?, self.word(s + 6)?);
+        let stage = self.stages.iter().find(|stage| stage.record.name() == name).ok_or(Error::Missing)?;
+        let s = &stage.record;
+        let (inputs, count, constants, instructions) =
+            (s.word(2) as usize, s.word(3) as usize, s.word(4) as usize, s.word(5));
         if operands.len() != count || inputs + count + constants > REGISTERS {
             return Err(Error::Invalid);
         }
-        let constants_at = s + 7;
+        let constants_at = 7;
         let program = constants_at + 2 * constants;
-        let mut at = program + 5 * instructions as usize;
         let mut regs = [0i128; REGISTERS];
-        let mut names = at;
-        for _ in 0..launches {
-            names += self.word(names)? as usize;
-        }
-        for reg in regs.iter_mut().take(inputs) {
-            *reg = i128::from(input(self.text(names)?)?);
-            names += 1 + self.word(names)?.div_ceil(4) as usize;
+        for (reg, name) in regs.iter_mut().zip(&stage.inputs) {
+            *reg = i128::from(input(name)?);
         }
         for (i, address) in operands.iter().enumerate() {
             regs[inputs + i] = i128::from(*address);
         }
         for i in 0..constants {
-            regs[inputs + count + i] = i128::from(self.value(constants_at + 2 * i)?);
+            regs[inputs + count + i] = i128::from(s.value(constants_at + 2 * i));
         }
-        self.run(program, instructions, &mut regs)?;
-        for _ in 0..launches {
-            let (end, kind, when, a, b) = (at + self.word(at)? as usize, self.word(at + 1)?, self.word(at + 2)?, self.word(at + 3)?, self.word(at + 4)?);
-            let (n_args, n_addresses, n_instructions) = (self.word(at + 5)? as usize, self.word(at + 6)? as usize, self.word(at + 7)?);
-            // The launch's own instructions run first: they may read what an earlier probe left.
-            self.run(at + 8, n_instructions, &mut regs)?;
-            let (first, role) = (at + 8 + 5 * n_instructions as usize, at + 8 + 5 * n_instructions as usize + n_args + n_addresses);
-            at = end;
+        s.run(program, instructions, &mut regs)?;
+        for launch in &stage.launches {
+            let (kind, when, a, b) = (launch.word(1), launch.word(2), launch.word(3), launch.word(4));
+            let (n_args, n_addresses, n_instructions) = (launch.word(5) as usize, launch.word(6) as usize, launch.word(7));
+            // The launch's own instructions may read what an earlier probe left.
+            launch.run(8, n_instructions, &mut regs)?;
+            let first = 8 + 5 * n_instructions as usize;
+            let role = first + n_args + n_addresses;
             if register(&regs, when)? == 0 {
                 continue;
             }
@@ -294,28 +319,28 @@ impl<'a> Recipe<'a> {
                 return Err(Error::Invalid);
             }
             for (i, arg) in args.iter_mut().take(n_args).enumerate() {
-                *arg = i64::try_from(register(&regs, self.word(first + i)?)?).map_err(|_| Error::Bounds)?;
+                *arg = i64::try_from(register(&regs, launch.word(first + i))?).map_err(|_| Error::Bounds)?;
             }
             for (i, address) in addresses.iter_mut().take(n_addresses).enumerate() {
-                *address = u64::try_from(register(&regs, self.word(first + n_args + i)?)?).map_err(|_| Error::Bounds)?;
+                *address = u64::try_from(register(&regs, launch.word(first + n_args + i))?).map_err(|_| Error::Bounds)?;
             }
             let (args, addresses) = (&args[..n_args], &addresses[..n_addresses]);
             match kind {
                 // A kernel of the entry in register `a`, run as the launch's role or the entry's name.
                 0 | 3 => {
                     let entry = u32::try_from(register(&regs, a)?).map_err(|_| Error::Bounds)?;
+                    let given = launch.text(role);
                     let launch = self.launch_frame::<MAX_PARAMETERS>(entry, args, addresses)?;
                     if kind == 3 {
                         // A probe records nothing: it leaves the sizes the launch asks for in registers b and b + 1.
                         regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);
                         continue;
                     }
-                    let given = self.text(role)?;
                     emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, parameters: &launch.parameters[..launch.bytes], grid: launch.grid, block: launch.block, shared: launch.shared })?;
                 }
                 // The selector `a` over the arguments and the device's cores: its entry in register b, its splits in b + 1.
                 1 => {
-                    let (entry, splits) = self.rank(self.item(self.word(6)? as usize, self.word(4)?, a)?, args, cores)?;
+                    let (entry, splits) = self.rank(self.selectors.get(a as usize).ok_or(Error::Invalid)?, args, cores)?;
                     regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(entry), i128::from(splits)]);
                 }
                 2 if args.len() == 1 && addresses.len() == 2 => {
@@ -341,15 +366,15 @@ impl<'a> Recipe<'a> {
     /// on a device with `cores` compute units. A split count the library
     /// would not use is skipped.
     pub fn select(&self, name: &[u8], args: &[i64], cores: u32) -> Result<(u32, u32)> {
-        self.rank(self.named(self.word(6)? as usize, self.word(4)?, name)?.1, args, cores)
+        self.rank(&self.selectors[Self::named(&self.selectors, name)?], args, cores)
     }
-    fn rank(&self, s: usize, args: &[i64], cores: u32) -> Result<(u32, u32)> {
+    fn rank(&self, s: &Record<'_>, args: &[i64], cores: u32) -> Result<(u32, u32)> {
         let (arguments, candidates, constants, instructions, requires) =
-            (self.word(s + 2)? as usize, self.word(s + 3)?, self.word(s + 4)? as usize, self.word(s + 5)?, self.word(s + 6)? as usize);
-        let (limit, skip) = (self.word(s + 7)?, self.word(s + 8)?);
-        let keys = [self.word(s + 9)?, self.word(s + 10)?, self.word(s + 11)?, self.word(s + 12)?];
-        let own = self.word(s + 13)? as usize;
-        let constants_at = s + 14;
+            (s.word(2) as usize, s.word(3), s.word(4) as usize, s.word(5), s.word(6) as usize);
+        let (limit, skip) = (s.word(7), s.word(8));
+        let keys = [s.word(9), s.word(10), s.word(11), s.word(12)];
+        let own = s.word(13) as usize;
+        let constants_at = 14;
         let program = constants_at + 2 * constants;
         let requires_at = program + 5 * instructions as usize;
         let first = requires_at + requires;
@@ -364,16 +389,16 @@ impl<'a> Recipe<'a> {
             regs[arguments] = i128::from(cores);
             regs[arguments + 1] = i128::from(splits);
             for i in 0..own {
-                regs[arguments + 2 + i] = i128::from(self.value(candidate + 1 + 2 * i)?);
+                regs[arguments + 2 + i] = i128::from(s.value(candidate + 1 + 2 * i));
             }
             for i in 0..constants {
-                regs[arguments + 2 + own + i] = i128::from(self.value(constants_at + 2 * i)?);
+                regs[arguments + 2 + own + i] = i128::from(s.value(constants_at + 2 * i));
             }
-            self.run(program, instructions, regs)
+            s.run(program, instructions, regs)
         };
         load(&mut regs, first, 1)?;
         for i in 0..requires {
-            if register(&regs, self.word(requires_at + i)?)? == 0 {
+            if register(&regs, s.word(requires_at + i))? == 0 {
                 return Err(Error::Bounds);
             }
         }
@@ -391,7 +416,7 @@ impl<'a> Recipe<'a> {
                     key[slot] = register(&regs, *index)?;
                 }
                 if best.as_ref().is_none_or(|(old, _, _)| key < *old) {
-                    best = Some((key, self.word(at)?, splits));
+                    best = Some((key, s.word(at), splits));
                 }
             }
             at += 1 + 2 * own;

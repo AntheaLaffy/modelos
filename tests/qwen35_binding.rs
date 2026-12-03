@@ -334,7 +334,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
             Weight::GateUp => (b"mtp.gate_up", b"Hidden", b"GateUp"),
             Weight::Down => (b"mtp.down", b"Activation", b"Hidden"),
         };
-        let recipe = schema.recipe;
+        let recipe = &schema.recipe;
         let frames = |rows: u32| {
             let entry: &[u8] = match (projection.mode, projection.variant) {
                 (0, _) => b"gemv128", (1 | 2, 0) => b"gemm", (1 | 2, _) => b"gemm_w32_k128",

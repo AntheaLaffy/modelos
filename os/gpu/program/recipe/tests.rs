@@ -101,6 +101,20 @@ fn a_record_needs_the_magic_whole_words_and_a_header() {
     assert!(matches!(Recipe::parse(&wrong), Err(Error::Invalid)));
     assert!(matches!(Recipe::parse(&good[..good.len() - 1]), Err(Error::Invalid)));
     assert!(matches!(Recipe::parse(&good[..24]), Err(Error::Invalid)));
+    let words: Vec<_> = good.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
+    let (e, s) = (words[5] as usize, words[6] as usize);
+    let stage = s + words[s] as usize + 1;
+    let launch = stage + 7 + 2*words[stage + 4] as usize + 5*words[stage + 5] as usize;
+    for (at, value) in [(5, u32::MAX), (7, 0), (7 + 5, u32::MAX), (e, 0), (e + 1, u32::MAX),
+        (s + 3, u32::MAX), (s + 13, u32::MAX), (stage, 6), (launch, 7), (launch + 7, u32::MAX),
+        (launch + 11, u32::MAX), (stage + 7 + 4 + 36, u32::MAX)] {
+        let mut malformed = good.clone();
+        malformed[at*4..at*4 + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(matches!(Recipe::parse(&malformed), Err(Error::Invalid)), "word {at}");
+    }
+    for end in (28..good.len()).step_by(4) {
+        if end != (stage - 1)*4 { assert!(Recipe::parse(&good[..end]).is_err(), "length {end}"); }
+    }
 }
 
 #[test]

@@ -457,16 +457,12 @@ fn exercise(record: bool, whole: bool) {
         };
         let mut stage = vec![0; if record { staging.descriptors } else { 0 }];
         let mut push = vec![0; if record { staging.push_words } else { 0 }];
+        let mut relocation_slots = vec![core::mem::MaybeUninit::uninit(); staging.relocation_slots()];
         let mut sequence = descriptors.as_ref().map(|m| {
             modelos_core::gpu::program::Sequence::new(
-                &mut stage,
-                m.virtual_address(),
-                &mut push,
-                &windows,
-                &local,
-                at(2048, 4).address(),
-                91,
-                true,
+                &mut stage, m.virtual_address(), &mut push,
+                &windows, &local, at(2048, 4).address(), 91, true,
+                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
             )
         });
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);

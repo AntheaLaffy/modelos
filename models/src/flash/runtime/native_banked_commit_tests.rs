@@ -488,7 +488,7 @@ pub(super) fn exercise(
             let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) };
             commands.value = template.value;
             commands.initialize_context = template.initialize_context;
-            let mut sequence = commands.record(Some(relocations), &[]);
+            let mut sequence = commands.record(relocations, &[]);
             crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
                 graph: Some(*graph), places: crate::flash::vocabulary::PlanPlaces::new(places), context: groups,
                 rows: 3, arena: arena,
@@ -603,7 +603,7 @@ pub(super) fn exercise(
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
-                let mut sequence = fresh.record(Some(sites), &[]);
+                let mut sequence = fresh.record(sites, &[]);
                 crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
                     graph: Some(*graph), places: places, context: swapped,
                     rows: 3, arena: arena,
@@ -640,7 +640,7 @@ pub(super) fn exercise(
                 let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
-                let mut sequence = commands.record(Some(relocations), &[]);
+                let mut sequence = commands.record(relocations, &[]);
             crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
                 graph: Some(*graph), places: places, context: short_groups,
                 rows: 2, arena: arena,
@@ -661,7 +661,7 @@ pub(super) fn exercise(
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
-                let mut sequence = fresh.record(Some(sites), &[]);
+                let mut sequence = fresh.record(sites, &[]);
                 crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
                     graph: Some(*graph), places: places, context: short_groups,
                     rows: 2, arena: arena,

@@ -489,9 +489,9 @@ impl<'a> Binding<'a> {
             let sequence = if let Some((storage, relocations)) = recording.as_mut() {
                 let recipe = modelos_core::model::graph::Graph::parse(rounds.model.binding.directory()
                     .tensor_inline_named(b"modelos.program").map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
-                let mut sequence = storage.record(Some(&mut **relocations), &[]);
+                let mut sequence = storage.record(&mut **relocations, &[]);
                 let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding).map_err(invalid)?;
-                let frames = rounds.model.schema().recipe;
+                let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
                     qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;

@@ -40,7 +40,7 @@ impl<'a> Storage<'a> {
     /// Declare worker flags before encoding the descriptor-upload prefix.
     pub fn record<'s>(
         &'s mut self,
-        relocations: Option<&'s mut [RelocationSlot]>,
+        relocations: &'s mut [RelocationSlot],
         workers: &'s [&'s CoherentFlag<'s>],
     ) -> Sequence<'s> {
         let mut sequence = Sequence::new(
@@ -52,10 +52,9 @@ impl<'a> Storage<'a> {
             self.signal.address(),
             self.value,
             self.initialize_context,
+            relocations,
+            workers,
         );
-        if let Some(relocations) = relocations {
-            sequence = sequence.with_relocations(relocations, workers);
-        }
         if let Some(source) = self.descriptor_source {
             sequence.upload_descriptors(source.address());
         }

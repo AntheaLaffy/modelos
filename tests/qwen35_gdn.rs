@@ -102,7 +102,7 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     let (page, directory, data) = hybrid_input::input();
     let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
-    let r = schema.recipe;
+    let r = &schema.recipe;
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 256 << 20);
     let mut at = 0;

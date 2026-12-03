@@ -311,16 +311,12 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let descriptor_map = staging.map(|l| owner.map(0x7000000000, l.descriptors as u64));
         let mut descriptors = vec![0; staging.map_or(0, |l| l.descriptors)];
         let mut push = vec![0; staging.map_or(0, |l| l.push_words)];
+        let mut relocation_slots = vec![core::mem::MaybeUninit::uninit(); staging.map_or(0, |l| l.relocation_slots())];
         let mut sequence = descriptor_map.as_ref().map(|m| {
             modelos_core::gpu::program::Sequence::new(
-                &mut descriptors,
-                m.virtual_address(),
-                &mut push,
-                &windows,
-                &local,
-                at(5120, 4).address(),
-                91,
-                true,
+                &mut descriptors, m.virtual_address(), &mut push,
+                &windows, &local, at(5120, 4).address(), 91, true,
+                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
             )
         });
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();

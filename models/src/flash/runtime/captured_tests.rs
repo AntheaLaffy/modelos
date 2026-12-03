@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory() as d:
                     (unsafe { preparation.cached(&key) }.unwrap(), storage)
                 } else {
                     let base = storage.descriptors.address();
-                    let mut sequence = storage.record(Some(relocations), workers);
+                    let mut sequence = storage.record(relocations, workers);
                     sequence.import_captured(template, |role| window.inputs().live(role)
                         .map_err(|_| modelos_core::gpu::Error::Invalid)?
                         .map(|range| range.address()).ok_or(modelos_core::gpu::Error::Missing),

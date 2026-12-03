@@ -363,7 +363,7 @@ fn bound_e9_matches_fresh(
         });
         let mut commands = storage(areas, &mut descriptors, &mut push, &signal, windows, local);
         let mut source_sites = vec![core::mem::MaybeUninit::uninit(); 4096];
-        let mut sequence = commands.record(Some(RelocationSlot::initialize(&mut source_sites)), &[]);
+        let mut sequence = commands.record(RelocationSlot::initialize(&mut source_sites), &[]);
         let ports = crate::flash::vocabulary::tests::record_graph(&model, &[part(before)], &[], None, registry,
             &mut sequence, mappings, None).unwrap();
         let recorded = sequence.finish_template().unwrap();

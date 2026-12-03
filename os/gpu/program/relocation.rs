@@ -146,10 +146,6 @@ impl<'a> Trace<'a> {
         kernel.start + offset
     }
 
-    pub(super) fn unsupported(&mut self) {
-        self.error.get_or_insert(Error::Unsupported);
-    }
-
     pub(super) fn note(&mut self, site: RelocationSite) {
         if self.error.is_none() {
             match self.slots.get_mut(self.used) {

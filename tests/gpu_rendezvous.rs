@@ -72,15 +72,12 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     let local = local();
     let p = entry();
     let template = [0; 0x388];
+    let workers = &[&h, &x];
+    let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut seq = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &w,
-        &local,
-        0x60000a000,
-        91,
-        true,
+        &mut stage.0, 0x500000000, &mut push,
+        &w, &local, 0x60000a000, 91, true,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers,
     );
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
@@ -153,15 +150,12 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     let local = local();
     let p = entry();
     let template = [0; 0x388];
+    let workers = &[&flag];
+    let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut seq = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &w,
-        &local,
-        0x60000a000,
-        91,
-        true,
+        &mut stage.0, 0x500000000, &mut push,
+        &w, &local, 0x60000a000, 91, true,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers,
     );
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
@@ -191,15 +185,11 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     assert_eq!(qmd(&stage, 1024)[17], 1);
     assert_eq!(qmd(&stage, 2560)[17], 91);
     for case in 0..4 {
+        let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
         let mut seq = Sequence::new(
-            &mut stage.0,
-            0x500000000,
-            &mut push,
-            &w,
-            &local,
-            0x60000a000,
-            91,
-            false,
+            &mut stage.0, 0x500000000, &mut push,
+            &w, &local, 0x60000a000, 91, false,
+            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers,
         );
         seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
             .unwrap();
@@ -236,15 +226,11 @@ fn resident_descriptors_publish_before_one_dependent_root() {
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];
     let (w, local, p) = (windows(), local(), entry());
+    let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut seq = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &w,
-        &local,
-        0x60000a000,
-        91,
-        true,
+        &mut stage.0, 0x500000000, &mut push,
+        &w, &local, 0x60000a000, 91, true,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
     );
     seq.upload_descriptors(0x400000000);
     for _ in 0..2 {
@@ -325,7 +311,8 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
     );
     assert_eq!(storage.ranges().count(), 5);
     let reports = storage.timing.unwrap().range().address();
-    let mut sequence = storage.record(None, &[]);
+    let mut sites = [core::mem::MaybeUninit::uninit(); 16];
+    let mut sequence = storage.record(modelos_core::gpu::program::RelocationSlot::initialize(&mut sites), &[]);
     sequence.time_interval(reports);
     sequence.kernel(&entry(), &[0; 0x388], &[0; 8], [1; 3], [256, 1, 1], 0, None).unwrap();
     let done = sequence.finish().unwrap();
@@ -361,16 +348,10 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     let mut sites = [MaybeUninit::uninit(); 8];
     let (w, local, p) = (windows(), local(), entry());
     let mut seq = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &w,
-        &local,
-        areas.signal.address(),
-        91,
-        true,
-    )
-    .with_relocations(RelocationSlot::initialize(&mut sites), &[]);
+        &mut stage.0, 0x500000000, &mut push,
+        &w, &local, areas.signal.address(), 91, true,
+        RelocationSlot::initialize(&mut sites), &[],
+    );
     let slot = seq.copy(0x400000000, 0x700000000, 4096, None).unwrap();
     seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
@@ -444,15 +425,11 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     let (w, l, e) = (windows(), local(), entry());
     let signal = 0x60000a000;
     let reports = 0x60000b000;
+    let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut seq = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &w,
-        &l,
-        signal,
-        91,
-        false,
+        &mut stage.0, 0x500000000, &mut push,
+        &w, &l, signal, 91, false,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
     );
     seq.time_interval(reports);
     seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
@@ -511,15 +488,11 @@ fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
     let mut stage = Stage([0; 8192]);
     let mut push = [0; 64];
     let local = local();
+    let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut sequence = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &windows,
-        &local,
-        0x60000a000,
-        91,
-        true,
+        &mut stage.0, 0x500000000, &mut push,
+        &windows, &local, 0x60000a000, 91, true,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
     );
     // The original entry's production geometry; zero argument bytes are only
     // unpublished host input here. No device launch or numerical claim.

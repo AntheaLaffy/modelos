@@ -14,10 +14,12 @@ Mapping owners. Model adapters own argument semantics and source admission.
 Worker ports resolve once by Mapping address and flag value, including rebuilt
 flags. Recipe launch frames retain parameter storage bounds without rechecking
 entry/frame constant counts or rejecting the selected shape through requires.
+Recipe parsing retains bounded record, launch and input-name slices; evaluation
+reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
-Recorder construction and storage, relocation, timing and descriptor-upload
-setup return values directly. `Sequence::argument` records relocation directly;
+Recorder construction requires relocation storage and worker ports together;
+`Storage::record` also installs timing and descriptor-upload setup. `Sequence::argument` records relocation directly;
 trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.

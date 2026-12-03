@@ -98,9 +98,11 @@ fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
     let mut source_bytes = [0; 256];
     let mut source_push = [0; 128];
     let mut sites = [MaybeUninit::uninit(); 16];
-    let mut sequence = Sequence::new(&mut source_bytes, mapping.virtual_address(),
-        &mut source_push, &windows, &local, mapping.virtual_address() + 8192, 1, false)
-        .with_relocations(RelocationSlot::initialize(&mut sites), &[]);
+    let mut sequence = Sequence::new(
+        &mut source_bytes, mapping.virtual_address(), &mut source_push,
+        &windows, &local, mapping.virtual_address() + 8192, 1, false,
+        RelocationSlot::initialize(&mut sites), &[],
+    );
     sequence.copy(0x100000, 0x200000, 64, None).unwrap();
     let recorded = sequence.finish_template().unwrap();
     let mut bytes = [0; 256];

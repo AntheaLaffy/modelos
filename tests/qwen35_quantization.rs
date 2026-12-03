@@ -379,15 +379,11 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     };
     let mut stage = vec![0; layout.descriptors];
     let mut push = vec![0; layout.push_words];
+    let mut relocation_slots = vec![core::mem::MaybeUninit::uninit(); layout.relocation_slots()];
     let mut sequence = Sequence::new(
-        &mut stage,
-        descriptors.virtual_address(),
-        &mut push,
-        &windows,
-        &local,
-        signal.virtual_address(),
-        91,
-        true,
+        &mut stage, descriptors.virtual_address(), &mut push,
+        &windows, &local, signal.virtual_address(), 91, true,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
     );
     let mut tensors = Vec::new();
     for (i, c) in cases.iter().enumerate() {

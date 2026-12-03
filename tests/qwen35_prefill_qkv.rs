@@ -67,7 +67,7 @@ fn cases() -> Vec<Case> {
     result
 }
 impl Case {
-    fn launch(&self, recipe: Recipe<'_>, tokens: u32, operands: &[MappedRange<'_>]) -> modelos_core::gpu::program::Launch<96> {
+    fn launch(&self, recipe: &Recipe<'_>, tokens: u32, operands: &[MappedRange<'_>]) -> modelos_core::gpu::program::Launch<96> {
         let args: Vec<_> = [tokens.div_ceil(self.token_tile),self.heads,1].into_iter()
             .chain(self.block).chain([self.shared,tokens]).chain(self.strides).map(i64::from).collect();
         let addresses: Vec<_> = operands.iter().map(|v| v.address()).collect();
@@ -85,7 +85,7 @@ fn materialization_reconstructs_both_original_prompt_geometries() {
     let mut bytes = 0;
     for c in cases {
         let operands = views::capture_views(&maps, &c.views);
-        let call = c.launch(recipe, c.tokens, &operands);
+        let call = c.launch(&recipe, c.tokens, &operands);
         assert_eq!(
             (call.grid, call.block, call.shared),
             (c.grid, c.block, c.shared)
@@ -106,7 +106,7 @@ fn relocated_views_replace_every_source_pointer() {
     let map = owner.map(0x400000000, 512 << 20);
     let operands: [MappedRange<'_>; 6] =
         core::array::from_fn(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20));
-    let call = c.launch(Recipe::parse(&matrix).unwrap(), 2048, &operands);
+    let call = c.launch(&Recipe::parse(&matrix).unwrap(), 2048, &operands);
     assert_eq!(call.grid, [128, 64, 1]);
     for (i, v) in operands.iter().enumerate() {
         assert_eq!(

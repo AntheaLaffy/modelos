@@ -470,7 +470,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 [Ok(CoherentFlag::after_prepare(flag_range, 7))], 0..0) }.unwrap();
             assert_eq!(extended[0] as *const _, fixed);
             assert_eq!(extended.len(), 2);
-            let mut recording = storage.record(Some(relocations), workers);
+            let mut recording = storage.record(relocations, workers);
             recording.wait_external(workers[0]).unwrap();
             let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
             let patch = CopyOperands { source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4 };
@@ -533,8 +533,13 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
                 let local = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
                 {
-                    let mut sequence = Sequence::new(&mut descriptors, 0, &mut push,
-                        &windows, &local, 0, 1, false);
+                    let workers = [&flag];
+                    let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
+                    let mut sequence = Sequence::new(
+                        &mut descriptors, 0, &mut push,
+                        &windows, &local, 0, 1, false,
+                        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &workers,
+                    );
                     sequence.wait_external(&flag).unwrap();
                 }
                 assert_eq!(push, modelos_core::gpu::launch::acquire_words(

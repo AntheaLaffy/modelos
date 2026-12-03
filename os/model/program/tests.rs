@@ -130,9 +130,10 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut push = [0; 256];
     let mut sites = [MaybeUninit::uninit(); 17];
     let mut recorder = Sequence::new(
-        &mut descriptors, areas.descriptors.address(), &mut push, &windows, &local,
-        areas.signal.address(), 91, false,
-    ).with_relocations(RelocationSlot::initialize(&mut sites), &[]);
+        &mut descriptors, areas.descriptors.address(), &mut push,
+        &windows, &local, areas.signal.address(), 91, false,
+        RelocationSlot::initialize(&mut sites), &[],
+    );
     recorder.upload_descriptors(areas.descriptor_source.unwrap().address());
     let input = recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None).unwrap();
     let mut constants = [ConstantBank::default(); 8];
@@ -259,8 +260,8 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let mut recorder = Sequence::new(
         &mut source.0, original.descriptors.address(), &mut source_push,
         &windows, &local, original.signal.address(), 91, false,
-    )
-    .with_relocations(RelocationSlot::initialize(&mut sites), &[]);
+        RelocationSlot::initialize(&mut sites), &[],
+    );
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
     let kernel = Prepared {

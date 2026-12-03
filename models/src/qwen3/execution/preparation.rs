@@ -65,7 +65,7 @@ impl<'a> Preparation<'a> {
         if cached.is_none() { slot.begin_recording(); }
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local);
         let readback = slot.storage().readback;
-        let mut sequence = cached.is_none().then(|| storage.record(Some(relocations), &[]));
+        let mut sequence = cached.is_none().then(|| storage.record(relocations, &[]));
         if let Some(sequence) = sequence.as_mut() {
             (*ports).write(sequence.copy(upload.source, upload.destination, upload.bytes, None).map_err(retention_error)?);
         }

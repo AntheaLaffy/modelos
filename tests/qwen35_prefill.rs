@@ -20,7 +20,7 @@ struct Case {
     args: Vec<i64>,
 }
 impl Case {
-    fn launch(&self, recipe: Recipe<'_>, stage: usize, operands: &[MappedRange<'_>]) -> modelos_core::gpu::program::Launch<128> {
+    fn launch(&self, recipe: &Recipe<'_>, stage: usize, operands: &[MappedRange<'_>]) -> modelos_core::gpu::program::Launch<128> {
         let names = ["prefill_convolution", "prefill_gating", "prefill_l2", "prefill_cumsum",
             "prefill_kkt", "prefill_recompute", "prefill_state", "prefill_output", "prefill_norm"];
         let addresses: Vec<_> = operands.iter().map(|v| v.address()).collect();
@@ -84,7 +84,7 @@ fn nine_original_parallel_prefill_entries_reconstruct_the_witnessed_abi() {
     let mut bytes = 0;
     for (stage, c) in cases.into_iter().enumerate() {
         let operands = views::capture_views(&maps, &c.views);
-        let call = c.launch(recipe, stage, &operands);
+        let call = c.launch(&recipe, stage, &operands);
         assert_eq!(
             (call.grid, call.block, call.shared),
             (c.grid, c.block, c.shared)
@@ -142,7 +142,7 @@ fn original_prefill_cubins_admit_the_same_parameter_extents() {
         let raw = std::fs::read(path).unwrap();
         let e = modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(), entry).unwrap();
         let operands = views::capture_views(&maps, &c.views);
-        let call = c.launch(recipe, stage, &operands);
+        let call = c.launch(&recipe, stage, &operands);
         assert_eq!(e.parameter_bytes as usize, call.bytes);
     }
     for m in maps {

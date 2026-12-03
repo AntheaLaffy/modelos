@@ -455,7 +455,7 @@ impl<'a> FlashSlot<'a> {
                 crate::flash::arch::draft_graph(model, draft.options, true, &draft.facts)).transpose()?;
             let recipe = modelos_core::model::graph::Graph::parse(model.architecture(
                 14 + 2 * layers as u32 + u32::from(round.window.is_some()))?)?;
-            let mut sequence = commands.record(Some(relocations), workers);
+            let mut sequence = commands.record(relocations, workers);
             if let Some(flag) = copied { sequence.wait_external(flag).map_err(retention_error)?; }
             if let (Some((_, template, _)), Some(window)) = (round.captured, round.window) {
                 sequence.import_captured(template, |role| {
