@@ -444,13 +444,21 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
-            let fronts = round.fronts.iter().enumerate().filter_map(|(row, front)| front.as_ref()
-                .map(|(frame, input, bank, _)| frame.places(model, operands, *input)
-                    .map(|places| (frame, places, [BankGroup { bank: *bank, first: row as u32, rows: 1 }]))))
-                .collect::<Result<Vec<_>>>()?;
+            let tensors = if round.fronts.iter().any(Option::is_some)
+                || round.native_tail.iter().any(|tail| tail.parts.iter().any(Option::is_some)) {
+                let mut tensors = [model.draft_tensor(0, operands)?; 10];
+                for (i, tensor) in tensors.iter_mut().enumerate().skip(1) {
+                    *tensor = model.draft_tensor(i as u32, operands)?;
+                }
+                Some(tensors)
+            } else { None };
+            let fronts: Vec<_> = round.fronts.iter().enumerate().filter_map(|(row, front)| front.as_ref()
+                .map(|(frame, input, bank, _)| (frame, frame.places(tensors.as_ref().unwrap(), *input),
+                    [BankGroup { bank: *bank, first: row as u32, rows: 1 }])))
+                .collect();
             let tails = round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
-                .map(|frame| Ok((frame, frame.places(model, operands, frame.chain_input())?)))
-                .collect::<Result<Vec<_>>>()?;
+                .map(|frame| (frame, frame.places(tensors.as_ref().unwrap(), frame.chain_input())))
+                .collect::<Vec<_>>();
             let draft_facts = round.draft.as_ref().map(|draft|
                 crate::flash::arch::draft_facts(model, draft.capacity, c.layout().units)).transpose()?;
             let draft_graph = draft_facts.as_ref().map(|facts|

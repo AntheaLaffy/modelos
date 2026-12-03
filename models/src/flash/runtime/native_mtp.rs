@@ -11,7 +11,6 @@ use crate::flash::{
 use crate::flash::state::allocation::{array, Span};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
-    gpu::page_tables::Mapping,
     memory::state::transfer::MappedRange,
     model::graph::{Graph, Places, MAX_BUFFERS},
     Error, Result, Work,
@@ -229,25 +228,16 @@ impl<'a> NativeMtpFrame<'a> {
             token: self.host.sub(self.layout.records.offset, 4),
         }
     }
-    pub fn places<'p, 'image>(
+    pub fn places<'p>(
         &'p self,
-        model: &Model<'image>,
-        operands: &'a [&'a Mapping],
+        tensors: &'p [MappedRange<'a>; 10],
         input: NativeMtpInput<'a>,
-    ) -> Result<NativeMtpPlaces<'p, 'a>> {
+    ) -> NativeMtpPlaces<'p, 'a> {
         let input = NativeMtpInput {
             residual: input.residual.head(u64::from(self.layout.wide) * 4),
             token: input.token.head(4),
         };
-        let mut tensors = [model.draft_tensor(0, operands)?; 10];
-        for (i, tensor) in tensors.iter_mut().enumerate().skip(1) {
-            *tensor = model.draft_tensor(i as u32, operands)?;
-        }
-        Ok(NativeMtpPlaces {
-            frame: self,
-            input,
-            tensors,
-        })
+        NativeMtpPlaces { frame: self, input, tensors }
     }
     /// # Safety
     /// The exact producer Step wrote its logical proposal cells and completed;
@@ -271,7 +261,7 @@ impl<'a> NativeMtpFrame<'a> {
 pub(crate) struct NativeMtpPlaces<'p, 'a> {
     frame: &'p NativeMtpFrame<'a>,
     input: NativeMtpInput<'a>,
-    tensors: [MappedRange<'a>; 10],
+    tensors: &'p [MappedRange<'a>; 10],
 }
 impl Places for NativeMtpPlaces<'_, '_> {
     fn weight(&self, _: u32, role: u32) -> Result<(u64, u64)> {

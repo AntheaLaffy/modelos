@@ -43,6 +43,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
             unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
+            assert_eq!(layout.host(HostBuffer::MtpRecords).bytes, u64::from(layout.capacity) * 4);
             let allocation =
                 Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
                     .unwrap();

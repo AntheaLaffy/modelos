@@ -159,7 +159,7 @@ impl CompositionLayout {
             4,
             bytes(&[row, u64::from(g.n), 4]),
             bytes(&[pairs, u64::from(g.n), 4]),
-            bytes(&[row, u64::from(model.live().draft.heads) + 5, 4]),
+            row * 4,
             pairs * 4,
             u64::from(g.experts) * 4,
             (u64::from(g.experts) + 1) * 4,
@@ -383,7 +383,7 @@ impl<'a> Composition<'a> {
     pub fn operand_mappings(&self) -> &'a [&'a Mapping] {
         self.operands.get()
     }
-    /// Stage the common input rows and prefill's MTP next-token records.
+    /// Stage the common input rows and prefill's MTP next-token IDs.
     /// The sequence includes one known token after the selected cells.
     ///
     /// # Safety
@@ -399,13 +399,12 @@ impl<'a> Composition<'a> {
         rows: u32,
     ) -> Result<NativeInputFrame<'a>> {
         let end = (position + rows) as usize;
-        let heads = model.live().draft.heads;
         if model.composed_draft_declared()? {
             let mtp = core::slice::from_raw_parts_mut(
-                self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
-                rows as usize * (heads as usize + 5),
+                self.host_pointer(HostBuffer::MtpRecords).cast::<u32>(),
+                rows as usize,
             );
-            super::super::vocabulary::write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads);
+            mtp.copy_from_slice(&sequence[position as usize + 1..=end]);
         }
         self.inputs.stage(&sequence[position as usize..end], self.layout().capacity, position..position + rows)
     }

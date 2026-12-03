@@ -149,6 +149,9 @@ shared mixed-buffer layout once for all layers. E-9 batch capacity follows the
 reusable scratch and remaining needed rows. Its residual is buffer zero and needs only its declared byte count. Cache hits write
 only E-9 row records, bounds and COPY inputs; batch operand views are built
 only when recording a new Program. Graph facts are shared across its batches.
+Prompt staging stores only next-token IDs; each E-9 batch prepares its own step
+and position words. Native MTP fronts and tails borrow one ten-tensor mapping
+array local to recording.
 Runtime, state and live layouts share `state::allocation::Span` (`offset`/`bytes`)
 and `array`. Runtime appends align parts to 256 bytes; state and live appends
 retain each part's alignment.

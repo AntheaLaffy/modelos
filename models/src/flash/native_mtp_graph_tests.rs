@@ -189,9 +189,9 @@ fn record_mtp<'a, 'image>(
     maps: &'a [&'a Mapping], complete: bool,
     copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
 ) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>, Vec<modelos_core::gpu::program::CopySlot>)> {
-    let places = mtp.places(model, maps, input).map_err(|_| modelos_core::gpu::Error::Invalid)?;
+    let tensors = core::array::from_fn(|role| model.draft_tensor(role as u32, maps).unwrap());
     support::record(storage, &copied.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) }, modelos_core::model::graph::Fragment {
-            graph: Some(*mtp.graph()), places: flash::vocabulary::PlanPlaces::new(&places), context: flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank, first: 0, rows: 1 }], 1),
+            graph: Some(*mtp.graph()), places: flash::vocabulary::PlanPlaces::new(&mtp.places(&tensors, input)), context: flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank, first: 0, rows: 1 }], 1),
             rows: 1, arena: mtp.arena().address(),
         })], &[], None, registry, sequence, maps, copied))
 }
@@ -478,6 +478,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             maps.extend(weights.iter());
             maps.extend(code.iter());
             maps.extend([&frame, &local_map, &inputs, &mtp_device, &mtp_host]);
+            let tensors = core::array::from_fn(|role| model.draft_tensor(role as u32, &maps).unwrap());
             let mut descriptor_bytes = std::vec![0;1<<20];
             let mut push_words = std::vec![0;4096];
             let signal = UnsafeCell::new(0);
@@ -577,9 +578,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             }
             // Only retained operand mappings outlive this local recording view.
             let program = {
-                let places = mtp.places(&model, &maps, input).unwrap();
                 support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, u32::MAX, modelos_core::model::graph::Fragment {
-                    graph: Some(*mtp.graph()), places: crate::flash::vocabulary::PlanPlaces::new(&places), context: crate::flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }], 1),
+                    graph: Some(*mtp.graph()), places: crate::flash::vocabulary::PlanPlaces::new(&mtp.places(&tensors, input)), context: crate::flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }], 1),
                     rows: 1, arena: mtp.arena().address(),
                 })], &[], None, Registry {
                             entries: &entries,
@@ -603,7 +603,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let source = if output == 0 { input } else { bound.chain_input() };
                 chain.push((bound, source, complete));
             }
-            let views: Vec<_> = chain.iter().map(|(frame, input, _)| frame.places(&model, &maps, *input).unwrap()).collect();
+            let views: Vec<_> = chain.iter().map(|(frame, input, _)| frame.places(&tensors, *input)).collect();
             assert_eq!(views[2].live(0, V::NATIVE_MTP_OUTPUT).unwrap().0,
                 views[1].live(0, V::NATIVE_MTP_OUTPUT).unwrap().0 + 4);
             assert_eq!(views[2].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0,
@@ -700,8 +700,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             MappedRange::new(&mtp_device, 0, mtp_device.bytes())) });
                     }
                     unsafe { window.prepare_acceptance(None, seeds, Some(&drafts)) };
-                    let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&model, &maps, *input).unwrap()).collect();
-                    let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&model, &maps, frame.chain_input()).unwrap()).collect();
+                    let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&tensors, *input)).collect();
+                    let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&tensors, frame.chain_input())).collect();
                     let single_group = [flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }];
                     let mut parts = std::vec![(0..1, 1 << segment::HEAD, modelos_core::model::graph::Fragment {
                     graph: Some(head), places: flash::vocabulary::PlanPlaces::window(&Addresses, &window, Stage::Head), context: flash::vocabulary::BankGroups::new(&single_group, 1),

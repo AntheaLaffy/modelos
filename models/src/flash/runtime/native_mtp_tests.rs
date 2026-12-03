@@ -24,7 +24,7 @@ impl Trace {
         Ok(())
     }
 }
-fn full(m: &Mapping) -> MappedRange<'_> {
+fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
     MappedRange::new(m, 0, m.bytes())
 }
 
@@ -73,6 +73,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                     + u64::from(l.wide) * 4;
                 let weights = owner.map(start, end - start);
                 let maps = [&weights, &host, &device, &raw];
+                let tensors = core::array::from_fn(|role| model.draft_tensor(role as u32, &maps).unwrap());
                 let work = Work {
                     handle: modelos_core::Handle {
                         slot: 0,
@@ -125,7 +126,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                     let seed = front.seed_input(full(&raw));
                     let offset = (seed.token.address() - host.virtual_address()) as usize;
                     assert_eq!(unsafe { cpu.add(offset).cast::<u32>().read() }, selected.token);
-                    let views = front.places(&model, &maps, seed).unwrap();
+                    let views = front.places(&tensors, seed);
                     let (steps, _) = views.live(0, V::NATIVE_WINDOW_STEPS).unwrap();
                     assert_eq!(unsafe { cpu.add((steps - host.virtual_address()) as usize).cast::<u32>().read() }, selected.position);
                     assert_ne!(front.records().address(), frame.records().address());
@@ -133,7 +134,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                 // Later fronts leave row zero's token and position records intact.
                 assert_eq!(input_row(&frame), [work.token, work.position]);
                 let input = frame.seed_input(full(&raw));
-                let places = frame.places(&model, &maps, input).unwrap();
+                let places = frame.places(&tensors, input);
                 let read = |r: MappedRange<'_>, n: usize| unsafe {
                     core::slice::from_raw_parts(
                         cpu.add((r.address() - host.virtual_address()) as usize)
@@ -199,7 +200,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                 let chain = frame.chain_input();
                 assert_eq!(chain.residual.bytes(), u64::from(l.wide) * 4);
                 assert_eq!(chain.token.bytes(), 4);
-                let chained = frame.places(&model, &maps, chain).unwrap();
+                let chained = frame.places(&tensors, chain);
                 assert_eq!(
                     chained.live(0, V::MTP_RESIDUAL).unwrap().0,
                     chain.residual.address()
@@ -216,8 +217,8 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                     places.live(0, V::NATIVE_MTP_NEXT_TOKEN).unwrap().0,
                     chain.token.address()
                 );
-                assert!(frame.places(&model, &maps[..1], input).is_ok()); // tensor view construction, not a retention receipt
-                assert!(frame.places(&model, &maps[1..], input).is_err());
+                assert!((0..10).all(|role| model.draft_tensor(role, &maps[..1]).is_ok())); // tensor views, not a retention receipt
+                assert!((0..10).any(|role| model.draft_tensor(role, &maps[1..]).is_err()));
                 drop(calls);
                 let frame = if position + 1 < capacity {
                     // Codec sentinels only: no device arithmetic or generated
@@ -242,9 +243,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                     assert_eq!(unsafe { next.output(0) }.0, 0xdeadbeef);
                     assert_eq!(unsafe { next.output(0) }.1.to_bits(), 0x3f400000);
                     let trace = Trace::default();
-                    let places = next
-                        .places(&model, &maps, next.chain_input())
-                        .unwrap();
+                    let places = next.places(&tensors, next.chain_input());
                     graph::compose(
                         next.graph(),
                         &places,
