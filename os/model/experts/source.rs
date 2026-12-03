@@ -11,6 +11,22 @@ use core::{
 };
 pub const MAX_MISSES: usize = 512;
 const EXPERT_PART: u32 = 2;
+
+impl SlotReads for crate::disk::weights::WeightReader {
+    unsafe fn landed(&mut self) -> Result<Option<u32>> {
+        self.poll()
+    }
+    fn free(&self) -> bool {
+        self.free()
+    }
+    fn busy(&self) -> bool {
+        self.busy()
+    }
+    unsafe fn read(&mut self, source: crate::image::FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
+        self.read(source, to, offset, tag)
+    }
+}
+
 struct Seeding {
     metadata: Option<MemoryRegion<CoherentRam>>,
     // The slice points into the retained Object, never into this movable
@@ -19,8 +35,8 @@ struct Seeding {
 }
 
 pub struct Source {
-    /// The walk's request number, its layer, and `entries[..count]`, the
-    /// layer's ordered Experts. A number, not the step: two rounds' requests
+    /// The walk's request number and layer, and `entries[..count]` of global
+    /// Expert keys (ranked seed may span layers). Two rounds' requests
     /// for the same layer must not look answered.
     pub requested: AtomicU32,
     pub layer: AtomicU32,
@@ -88,11 +104,14 @@ impl Source {
             return Err(Error::Engine);
         }
         for ((cell, ready), &expert) in self.entries.iter().zip(&self.ready).zip(experts) {
-            cell.store(expert, Ordering::Relaxed);
+            cell.store(layer * self.tier.experts() + expert, Ordering::Relaxed);
             ready.store(0, Ordering::Relaxed);
         }
+        Ok(self.request(layer, experts.len() as u32))
+    }
+    fn request(&self, layer: u32, count: u32) -> u32 {
         self.layer.store(layer, Ordering::Relaxed);
-        self.count.store(experts.len() as u32, Ordering::Relaxed);
+        self.count.store(count, Ordering::Relaxed);
 
         let fence = self
             .requested
@@ -100,11 +119,11 @@ impl Source {
             .wrapping_add(1)
             .max(1);
         self.requested.store(fence, Ordering::Release);
-        if experts.is_empty() {
+        if count == 0 {
             self.filled.store(fence, Ordering::Release);
             self.quiet.store(fence, Ordering::Release);
         }
-        Ok(fence)
+        fence
     }
     /// Retire only after seeding and every accepted source writer drained.
     /// # Safety
@@ -144,6 +163,7 @@ impl Source {
         let sizing = grant.sizing;
         self.read_base.set(reader.reads());
         *self.reader.get() = Some(reader);
+        self.failed.store(0, Ordering::Relaxed);
         self.ram_keep.set(keep);
         self.seed_error.set(
             (|| {
@@ -200,7 +220,7 @@ impl Source {
         };
         let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
         if let Some(seed) = state.cursor.as_mut() {
-            if !seed.poll(&self.tier, reader, parts)? {
+            if !self.poll_seed(seed, reader, parts)? {
                 return Ok(false);
             }
             crate::log::note(
@@ -226,8 +246,8 @@ impl Source {
             return Ok(true);
         };
         let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
-        if let Some(seed) = state.cursor.as_mut() {
-            if !seed.cancel(&self.tier, reader)? {
+        if state.cursor.is_some() {
+            if !self.drain_reads(reader)? {
                 return Ok(false);
             }
             state.cursor = None;
@@ -235,7 +255,50 @@ impl Source {
         crate::memory::MemoryRegion::retire_slot(&mut state.metadata).map_err(|_| Error::State)?;
         *self.seed.get() = None;
         self.seed_error.set(None);
+        self.failed.store(0, Ordering::Relaxed);
         Ok(true)
+    }
+    /// Ranked preparation uses the same request, completion and failure service.
+    pub(crate) unsafe fn poll_seed(
+        &self,
+        seed: &mut crate::memory::tier::seed::Seed<'_>,
+        reader: &mut impl SlotReads,
+        parts: impl FnMut(u32, u32) -> Result<[crate::model::CachePart; 3]>,
+    ) -> Result<bool> {
+        if self.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        if seed.remaining == 0 {
+            let done = self.drain_reads(reader)?;
+            self.failed.store(0, Ordering::Relaxed);
+            return Ok(done);
+        }
+        if self.serving.get() == 0
+            && self.requested.load(Ordering::Acquire) == self.filled.load(Ordering::Acquire)
+        {
+            let count = seed.request(&self.tier, &self.entries);
+            if count == 0 {
+                return Ok(true);
+            }
+            for ready in &self.ready[..count] {
+                ready.store(0, Ordering::Relaxed);
+            }
+            self.request(0, count as u32);
+        }
+        self.poll_reads(reader, parts, |_| Ok(()), |_| Ok(false))?;
+        if self.serving.get() == 0 {
+            return Ok(seed.complete(
+                &self.tier,
+                &self.slots[..self.count.load(Ordering::Relaxed) as usize],
+            ));
+        }
+        Ok(false)
+    }
+    pub(crate) unsafe fn drain_reads(&self, reader: &mut impl SlotReads) -> Result<bool> {
+        self.failed.store(1, Ordering::Release);
+        self.filled.store(self.requested.load(Ordering::Acquire), Ordering::Release);
+        self.poll_reads(reader, |_, _| Err(Error::State), |_| Ok(()), |_| Ok(false))?;
+        Ok(!reader.busy())
     }
     pub fn start(&self) -> Result<()> {
         // A failed request can publish before its remaining disk lanes drain.
@@ -283,11 +346,15 @@ impl Source {
     fn release(&self, count: u32, failed: bool) {
         let fills = self;
         let need = unsafe { &*self.need.get() };
-        self.tier.release(
-            &fills.slots[..count as usize],
-            &need[..self.need_count.get() as usize],
-            failed,
-        );
+        let slots = &fills.slots[..count as usize];
+        self.tier.release(slots, &[], false);
+        if failed {
+            for &k in &need[..self.need_count.get() as usize] {
+                if self.ready[k].load(Ordering::Acquire) != 3 {
+                    self.tier.release(&slots[k..k + 1], &[0], true);
+                }
+            }
+        }
     }
     unsafe fn serve_request(
         &self,
@@ -308,13 +375,11 @@ impl Source {
             // larger than the tier must not lose every key it just
             // filled (see `victim`).
             self.tier.reshuffle(requested);
-            let layer = fills.layer.load(Ordering::Relaxed);
             let count = fills.count.load(Ordering::Relaxed);
             let need = unsafe { &mut *self.need.get() };
             let needed = self
                 .tier
                 .assign(
-                    layer,
                     fills.entries[..count as usize]
                         .iter()
                         .map(|entry| entry.load(Ordering::Relaxed)),
@@ -329,14 +394,13 @@ impl Source {
             }
         }
         // Every part of every needed blob, on as many lanes as are free.
-        let layer = fills.layer.load(Ordering::Relaxed);
         let parts = self.need_count.get() * 3;
         while self.cursor.get() < parts && reader.free() {
             let cursor = self.cursor.get();
             let k = (*self.need.get())[(cursor / 3) as usize];
-            let expert = fills.entries[k].load(Ordering::Relaxed);
+            let key = fills.entries[k].load(Ordering::Relaxed);
             let slot = fills.slots[k].load(Ordering::Relaxed);
-            let expert_parts = parts_of(layer, expert)?;
+            let expert_parts = parts_of(key / self.tier.experts(), key % self.tier.experts())?;
             let (to, offset) = self.tier.slot_buffer(slot).unwrap();
             for p in &expert_parts[(cursor % 3) as usize..] {
                 if !reader.free() || !reader.read(

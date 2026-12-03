@@ -21,23 +21,23 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     let _memory = crate::platform::objects::HostPool::new(8 << 20);
     let source = Source::new();
     unsafe { let grant = crate::model::experts::ExpertRequirements::new(0, &crate::memory::tier::Sizing {
-        blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 1, experts: 8, minimum_slots: 16,
+        blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 2, experts: 8, minimum_slots: 16,
     }, 0, None).unwrap(); let mut pins = grant.backings().iter().map(|b| Some(MemoryRegion::allocate(crate::memory::Kind::Expert, b.bytes, b.alignment).unwrap())).collect::<std::vec::Vec<_>>();
     source.tier.adopt(&grant, &mut pins).unwrap(); }
     let resolutions = core::cell::Cell::new(0);
-    let parts = |_: u32, expert: u32| { resolutions.set(resolutions.get() + 1); Ok(core::array::from_fn(|i| CachePart {
+    let parts = |layer: u32, expert: u32| { assert_eq!(layer, 1); resolutions.set(resolutions.get() + 1); Ok(core::array::from_fn(|i| CachePart {
         logical: u64::from(expert) * 48 + i as u64 * 16, bytes: 16, destination: i as u64 * 16,
     })) };
     let poll = |reader: &mut Reader| unsafe { source.poll_reads(reader, parts, |_| Ok(()), |_| Ok(false)) };
     let mut reader = Reader { pending: std::vec![], posted: std::vec![], ready: false, fail_at: None };
-    let request = source.begin(0, &[2, 1]).unwrap();
+    let request = source.begin(1, &[2, 1]).unwrap();
     poll(&mut reader).unwrap();
-    let slots = [2, 1].map(|expert| source.tier.slot_of(0, expert).unwrap());
+    let slots = [2, 1].map(|expert| source.tier.slot_of(1, expert).unwrap());
     assert_eq!((reader.posted.len(), resolutions.get()), (2, 1));
     assert_ne!(source.filled.load(Ordering::Acquire), request);
     poll(&mut reader).unwrap();
     assert_eq!((reader.posted.len(), source.cursor.get(), source.serving.get()), (2, 2, request));
-    assert_eq!([2, 1].map(|expert| source.tier.slot_of(0, expert).unwrap()), slots);
+    assert_eq!([2, 1].map(|expert| source.tier.slot_of(1, expert).unwrap()), slots);
     assert_eq!([0, 1].map(|k| source.ready[k].load(Ordering::Acquire)), [0, 0]);
     reader.ready = true;
     for _ in 0..2 { poll(&mut reader).unwrap(); }
@@ -46,15 +46,15 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     poll(&mut reader).unwrap();
     assert_eq!(source.filled.load(Ordering::Acquire), request);
     let expected: std::vec::Vec<_> = [2, 1].into_iter().flat_map(|expert|
-        parts(0, expert).unwrap().map(|part| (part.logical, part.bytes))).collect();
+        parts(1, expert).unwrap().map(|part| (part.logical, part.bytes))).collect();
     assert_eq!(reader.posted.iter().map(|r| (r.offset, r.bytes)).collect::<std::vec::Vec<_>>(), expected);
     assert_eq!(source.quiet.load(Ordering::Acquire), request);
-    let next = source.begin(0, &[2, 1]).unwrap();
+    let next = source.begin(1, &[2, 1]).unwrap();
     poll(&mut reader).unwrap();
     assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len(), [0, 1].map(|k| source.ready[k].load(Ordering::Acquire))), (next, 6, [3, 3]));
     // A later refusal publishes failure, retaining the accepted target until its disk fence.
     reader.ready = false; reader.fail_at = Some(reader.posted.len() + 1);
-    let failed = source.begin(0, &[3, 4]).unwrap();
+    let failed = source.begin(1, &[3, 4]).unwrap();
     assert_eq!(poll(&mut reader), Err(Error::Engine));
     assert_eq!(source.filled.load(Ordering::Acquire), failed);
     assert_ne!(source.quiet.load(Ordering::Acquire), failed);
@@ -62,7 +62,7 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     reader.ready = true;
     poll(&mut reader).unwrap();
     assert_eq!(source.quiet.load(Ordering::Acquire), failed);
-    assert_eq!([3, 4].map(|expert| source.tier.slot_of(0, expert)), [None; 2]);
+    assert_eq!([3, 4].map(|expert| source.tier.slot_of(1, expert)), [None; 2]);
     source.start().unwrap();
     assert_eq!(source.failed.load(Ordering::Acquire), 0);
     unsafe { source.tier.retire().unwrap(); }

@@ -720,7 +720,7 @@ impl<'a> Walk<'a> {
             {
                 continue;
             }
-            let expert = fills.source.entries[entry as usize].load(Ordering::Relaxed) as i32;
+            let expert = (fills.source.entries[entry as usize].load(Ordering::Relaxed) % fills.source.tier.experts()) as i32;
             self.mark(step, 4, entry as usize);
             // Claim first: this fence cannot replace its row view until
             // every claimed entry has published board_done.

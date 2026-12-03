@@ -20,6 +20,10 @@ Assignment reads the published Expert iterator and writes the retained atomic
 slot table directly; rollback releases only its assigned prefix, and completion
 releases the same table. Keep handling counts usable and kept slots in one
 clock traversal, sharing those counts between cursor limiting and surplus return.
+Ranked seed keys use Source's ordinary multi-lane requests, including across
+layers. Only complete requests set KEPT, within the current keep budget; stopped
+requests retain their slot ownership until accepted I/O drains, leaving complete
+blobs readable and returning partial blobs empty.
 
 The Engine prefix hooks retain one pending SAVE or RESTORE and drive it from
 the existing Image owner, using the same GPU Space, model Device and Step.

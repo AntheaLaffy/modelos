@@ -70,7 +70,7 @@ impl Filler {
         let request = self.fills.source.begin(layer, experts).unwrap();
         let source = &self.fills.source;
         let mut need = [0; MAX_MISSES];
-        let n = source.tier.assign(layer, experts.iter().copied(), &source.slots[..experts.len()], &mut need).unwrap();
+        let n = source.tier.assign(experts.iter().map(|&expert| layer * source.tier.experts() + expert), &source.slots[..experts.len()], &mut need).unwrap();
         source.tier.release(&source.slots[..experts.len()], &need[..n], false);
         self.fills.source.filled.store(request, Ordering::Release);
         self.fills.source.quiet.store(request, Ordering::Release);
@@ -126,7 +126,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     let mut need = [0];
     filler.fills.source.tier.set_lru(true);
     for expert in 0..8 {
-        filler.fills.source.tier.assign(0, [expert].into_iter(), &slots, &mut need).unwrap();
+        filler.fills.source.tier.assign([expert].into_iter(), &slots, &mut need).unwrap();
         filler.fills.source.tier.release(&slots, &need, false);
     }
     assert!(!eligible());

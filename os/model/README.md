@@ -64,7 +64,8 @@ After batch planning and before Step preparation, the loaded policy publishes
 available sources, the PCIe fraction and staging quota. The coherent strategy
 storage holds one cell per layer followed by the shared fraction and quota.
 Probe consumes grouped routed misses; Scan streams the full nonresident
-layer dictionary through the same source owner. A batch retains its entries
+layer dictionary through the same source owner. Ranked activation seeding uses
+the same global Expert-key requests and completion service. A batch retains its entries
 and slots through CPU and I/O drainage. Retained policy swaps keep adaptive
 priority. The Join hook selects the PCIe fraction from placement and
 the Image default within the Program's capability. The policy ABI is version 15.
