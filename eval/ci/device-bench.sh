@@ -29,9 +29,9 @@ run_scene() {
   local s=$1 LIMIT=$2 out=$3 b q p start el termed= due late now rc
   cd "$REPO" || return 1
   start=$(date +%s)
-  ./modelos bench run "$s" --wait --build "$BUILD" > "$out.log" 2>&1 &
+  setsid ./modelos bench run "$s" --wait --build "$BUILD" >> "$out.log" 2>&1 &
   b=$!
-  tree() { pgrep -f "bench-$s-[0-9]"; }
+  tree() { pgrep -r D,I,R,S,T,t -g "$b"; pgrep -f "bench-$s-[0-9]"; }
   stop_tree() {
     for q in $(tree); do echo "$(date -u +%H:%M:%S) SIG$1 $q" >> "$out.log"; kill -"$1" "$q" 2>/dev/null; done
   }

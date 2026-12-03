@@ -39,7 +39,8 @@ target for `ci/device-bench.sh`: it retains its measurement and tears down the g
 The manually dispatched `device-bench.yml` workflow selects `modelos-g485` or
 `modelos-lab`, uses one temporary detached worktree, runs beside development,
 and commits this run's summary to `results/bench/`. Each scene receives SIGTERM
-at its existing limit minus 15 seconds. `ci/device-summary.py` reads completed
+at its existing limit minus 15 seconds. The bench process group includes builds
+that have not submitted a named job yet. `ci/device-summary.py` reads completed
 measurements or incremental client/cold receipts, retaining job status,
 configuration, sample counts and medians. Logs, the appended index and resolved scenes remain under
 `/workspaces/modelos/evidence/ci-device/`; raw jobs remain in place.
