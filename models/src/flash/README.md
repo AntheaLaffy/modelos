@@ -306,3 +306,9 @@ Expert and PLE reads lend retained RAM Objects and payload offsets to the common
 disk Move path. Packed Expert slots leave sector padding outside each payload;
 overlapping parts are submitted serially until their original node fences. PLE
 rows retain independent small RAM destinations until dequantization and drainage.
+
+Native MTP borrows its complete connected graph from the Image architecture
+catalogue, including dense-ID setup, E-9 front/cache, attention, resident FFN
+and head. Activation retains only the four dynamic facts and a parsed view;
+it does not serialize or assemble graph fragments. The publisher declares the
+shared workspace and counter port together with the graph.

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use super::{mtp::tensor as W, vocabulary as V};
 use core::cell::RefCell;
-use modelos_core::model::graph::{self, Places, Resolved, MAX_BUFFERS};
+use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
@@ -54,15 +55,10 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
             let mut model = Model::parse(&data).unwrap();
             model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
             for full in [false, true] {
-                let mut bytes = std::vec![0;GRAPH_BYTES];
-                let (n, front, tail) = if full {
-                    let (n, p) = draft_forward(&model, 80, 8192, 3, &mut bytes).unwrap();
-                    (n, p.front, Some(p))
-                } else {
-                    let (n, p) = draft_front(&model, 80, &mut bytes).unwrap();
-                    (n, p, None)
-                };
-                let graph = Graph::parse(&bytes[..n]).unwrap();
+                let graph = Graph::parse(model.architecture(11 + 2 * model.geometry().layers + u32::from(full)).unwrap()).unwrap();
+                let [counter, combined, residual, injection, quantized, _low, _scales, _mixed, _scratch, key, val] = core::array::from_fn::<_, 11, _>(|i| graph.fact(4 + i as u32).unwrap());
+                let facts = [80u32, 8192, 128 * model.geometry().heads * (model.geometry().head_dim + 2) + 64, 3].map(u32::to_le_bytes);
+                let graph = graph.with_facts(&facts);
                 assert_eq!(
                     (graph.buffers(), graph.stages()),
                     if full { (49, 36) } else { (17, 14) }
@@ -88,28 +84,28 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                 assert_eq!(calls[9].0, "native_mtp_hc");
                 assert_eq!((hc[0].value, hc[1].value), (0, 0));
                 assert_eq!(hc[2].value, calls[8].1[2].value);
-                assert_eq!(hc[2].value, address(front.residual));
-                assert_eq!(hc[5].value, address(front.injection));
+                assert_eq!(hc[2].value, address(residual));
+                assert_eq!(hc[5].value, address(injection));
                 assert_eq!(calls[10].0, "native_quantize");
                 assert_eq!(calls[10].1[0].value, hc[6].value);
-                assert_eq!(calls[10].1[1].value, address(front.quantized));
+                assert_eq!(calls[10].1[1].value, address(quantized));
                 let w = model.prompt().weights();
-                for (index, role, out) in [(11, W::KEY, front.key), (12, W::VALUE, front.value)] {
+                for (index, role, out) in [(11, W::KEY, key), (12, W::VALUE, val)] {
                     let p = &calls[index];
                     assert_eq!(p.0, "native_mmvq");
-                    assert_eq!(p.1[0].value, address(front.quantized));
+                    assert_eq!(p.1[0].value, address(quantized));
                     assert_eq!(p.1[2].value, address(out));
                     assert_eq!(p.1[3].value, u64::from(w.draft_global(role).unwrap()));
                     assert_eq!(p.1[4].value, 1);
                 }
                 assert_eq!(calls[13].0, "native_mtp_cache");
-                assert_eq!(calls[13].1[0].value, address(front.key));
-                assert_eq!(calls[13].1[1].value, address(front.value));
+                assert_eq!(calls[13].1[0].value, address(key));
+                assert_eq!(calls[13].1[1].value, address(val));
                 assert_eq!(calls[13].1[2].value, Ports.live(0, V::NATIVE_WINDOW_POSITIONS).unwrap().0);
                 assert_eq!(calls[13].1[3].value, Ports.live(0, V::NATIVE_WINDOW_STEPS).unwrap().0);
-                if let Some(tail) = tail {
+                if full {
                     assert_eq!(calls[14].0, "native_mmvq");
-                    assert_eq!(calls[14].1[0].value, address(front.quantized));
+                    assert_eq!(calls[14].1[0].value, address(quantized));
                     assert_eq!(
                         calls[14].1[3].value,
                         u64::from(w.draft_global(W::QUERY).unwrap())
@@ -118,22 +114,22 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                     assert_eq!(hcs.len(), 3);
                     let ffn = &hcs[1].1;
                     let mixer = &hcs[2].1;
-                    assert_eq!(ffn[9].value, address(front.injection));
+                    assert_eq!(ffn[9].value, address(injection));
                     assert_ne!(ffn[5].value, ffn[9].value);
                     for read in [ffn, mixer] {
-                        assert_eq!(read[2].value, address(front.residual));
+                        assert_eq!(read[2].value, address(residual));
                         for i in [3, 4, 6, 7] {
                             assert_eq!(read[i].value, hc[i].value);
                         }
                     }
                     let post = &calls.iter().find(|c| c.0 == "native_hc_write").unwrap().1;
-                    assert_eq!(post[0].value, address(front.residual));
-                    assert_eq!(post[1].value, address(tail.combined));
+                    assert_eq!(post[0].value, address(residual));
+                    assert_eq!(post[1].value, address(combined));
                     assert_eq!(post[2].value, ffn[5].value);
                     let select = &calls.last().unwrap().1;
                     assert_eq!(calls.last().unwrap().0, "native_mtp_head_tail");
-                    assert_eq!(select[5].value, address(front.residual));
-                    assert_eq!(select[4].value, address(tail.top_scratch));
+                    assert_eq!(select[5].value, address(residual));
+                    assert_eq!(select[4].value, address(counter));
                     assert_eq!(select[4].bytes, 144);
                 }
                 assert_eq!(calls.iter().filter(|c| c.0 == "native_mtp_cache").count(), 1);

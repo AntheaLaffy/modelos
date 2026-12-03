@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::native_mtp_front::{draft_forward, draft_front};
+use super::{arch::*, mtp::tensor as W, native_head::Tensor, native_mtp_head, native_qsa, vocabulary as V};
 use crate::flash::{
     self, native_hc, native_mmvf, native_mmvq, native_moe, native_mtp_experts, program::Registry,
     state,
@@ -15,7 +15,7 @@ use modelos_core::{
     },
     image::BankBinding,
     memory::{state::transfer::MappedRange, Tier},
-    model::graph::{self, Places, MAX_BUFFERS},
+    model::graph::{self, Graph, Places, MAX_BUFFERS},
     Handle, Work,
 };
 use std::vec::Vec;
@@ -316,20 +316,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             for capacity in [64, 8192] {
                 let mut prefix_kernels = 0;
                 for mode in 0..4u32 {
-                    let mut raw = std::vec![0;GRAPH_BYTES];
-                    let n = match mode {
-                        0 => draft_rest(&model, capacity, 3, &mut raw).unwrap().0,
-                        1 => 0,
-                        2 => draft_front(&model, 80, &mut raw).unwrap().0,
-                        _ => {
-                            draft_forward(&model, 80, capacity, 3, &mut raw).unwrap().0
-                        }
-                    };
                     let facts = draft_facts(&model, 1, 80).unwrap();
+                    let g = model.geometry();
+                    let native_facts = [80u32, capacity, u32::try_from(native_qsa::attention_scratch_floats(g.heads, g.head_dim, capacity).unwrap()).unwrap(), 3].map(u32::to_le_bytes);
                     let graph = if mode == 1 {
                         draft_graph(&model, w.draft_options().unwrap(), false, &facts).unwrap()
                     } else {
-                        Graph::parse(&raw[..n]).unwrap()
+                        Graph::parse(model.architecture(9 + 2 * g.layers + if mode == 0 { 1 } else { mode }).unwrap()).unwrap().with_facts(&native_facts)
                     };
                     let size = graph.layout(1, &mut [0; MAX_BUFFERS]).unwrap();
                     let arena = owner.map(

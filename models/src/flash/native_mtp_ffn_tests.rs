@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::flash::{
-    self,
+    self, arch::segment, mtp::tensor as W, vocabulary as V,
     linear::WeightId,
     native_mmvf, native_mmvq, native_moe, native_mtp_experts,
     program::Call,
@@ -233,8 +233,8 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
         let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
         unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
         let mut owner=Owner::new();let weights=assets(&model,&mut owner);
-        let mixed=owner.map(0xb800000000,2560*4);let mut bytes=std::vec![0;GRAPH_BYTES];let n=draft_ffn(&model,&mut bytes).unwrap();
-        let graph=Graph::parse(&bytes[..n]).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
+        let mixed=owner.map(0xb800000000,2560*4);
+        let graph=Graph::parse(model.architecture(9 + 2 * model.geometry().layers).unwrap()).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
         let arena=owner.map(0xb900000000,size);let mut maps:Vec<_>=weights.iter().collect();maps.extend([&mixed,&arena]);
         let trace=Trace{model:&model,maps:&maps,calls:RefCell::new(Vec::new())};
         assert_eq!(graph::compose(
@@ -267,9 +267,8 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
             }groups+=1;
         }
         assert!(groups>0);std::println!("Original complete MTP FFN sequences: {groups}");
-        use draft_ffn_buffer as B;
-        assert!(offsets[B::ROUTED_SCALES as usize]>offsets[B::ROUTED_Q80 as usize]);
-        assert_ne!(offsets[B::SHARED_Q81 as usize],offsets[B::HIDDEN_Q81 as usize]);
-        assert_eq!(graph.buffer(B::COUNTS).unwrap().element,4);
+        assert!(offsets[15]>offsets[14]);
+        assert_ne!(offsets[3],offsets[6]);
+        assert_eq!(graph.buffer(11).unwrap().element,4);
     }).unwrap().join().unwrap();
 }

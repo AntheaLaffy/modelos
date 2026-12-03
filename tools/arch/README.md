@@ -31,7 +31,12 @@ HC/attention/FFN graphs per layer (without/with solo GDN Commit). A QSA layer
 uses its first record for both modes; its second record is empty. Layer graph
 facts declare combined, injection, Expert input, route IDs, route weights,
 then GDN QKV/convolved/gate/beta/Z/value or QSA index-key/snapshot ports.
-PLE starts at `7 + 2 * layers`, followed by accepted-prefix Commit. Runtime
+PLE starts at `7 + 2 * layers`, followed by accepted-prefix Commit. Native
+MTP adds FFN, rest, front, forward and forward-with-dense-ID-setup records at
+`9 + 2 * layers` through `13 + 2 * layers`. These graphs already share their
+workspace ports. Facts 0–3 are units, dense capacity, attention scratch floats
+and output slot; fact 4 names the counter buffer in the final graph. Remaining
+facts name combined and front buffers for inspection. Runtime
 borrows these final graphs without appending stages or rebinding graph ports.
 Native
 prelude replaces its row-capacity fact; E-9 replaces its capacity, quantized

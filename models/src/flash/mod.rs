@@ -10,12 +10,6 @@ pub mod native_commit;
 /// One native FFN graph, with the route/Join/exchange split points.
 /// The native decode layer graph assembled by the OS graph writer.
 pub mod native_layer;
-/// Original resident MTP FFN as graph data.
-pub mod native_mtp_ffn;
-/// The native drafter front and cache, joined to the rest graph.
-pub mod native_mtp_front;
-/// MtpDrafter::record_rest as graph data.
-pub mod native_mtp_graph;
 /// Original verifier GDN argument data.
 pub mod native_gdn;
 /// Original fused decode hyper-connection argument data.
@@ -89,6 +83,7 @@ pub struct Model<'a> {
     sources: modelos_core::image::Sources<'a>,
     // Parse results borrowed from the immutable E-9 Image declarations.
     draft_graphs: [Result<modelos_core::model::graph::Graph<'a>>; 4],
+    native_mtp_graph: Result<modelos_core::model::graph::Graph<'a>>,
     // The record itself is in the activation's charged metadata Object.
     // Erasing its pointer keeps the immutable Image borrow covariant; the
     // unsafe activation bind/retire contract retains the actual record.
@@ -208,10 +203,13 @@ impl<'a> Model<'a> {
                 image.architecture(index as u32 + 1).map_err(|_| Error::Invalid)?,
             )
         });
+        let native_mtp_graph = image.architecture(13 + 2 * prompt.weights().geometry()?.layers)
+            .map_err(|_| Error::Invalid).and_then(modelos_core::model::graph::Graph::parse);
         let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
         Ok(Self {
             state,
             draft_graphs,
+            native_mtp_graph,
             sources,
             image,
             prompt,
@@ -450,3 +448,13 @@ pub mod ple;
 /// Flash's operations as the composer's kernel vocabulary.
 pub mod vocabulary;
 pub mod walk;
+
+#[cfg(test)]
+#[path = "native_mtp_ffn_tests.rs"]
+mod native_mtp_ffn_tests;
+#[cfg(test)]
+#[path = "native_mtp_front_tests.rs"]
+mod native_mtp_front_tests;
+#[cfg(test)]
+#[path = "native_mtp_graph_tests.rs"]
+mod native_mtp_graph_tests;

@@ -6,16 +6,23 @@ use super::{
     NativeWindowFrame,
 };
 use crate::flash::{
-    arch, native_mtp_front,
+    arch, native_qsa,
     vocabulary as V, Model,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     gpu::page_tables::Mapping,
     memory::state::transfer::MappedRange,
-    model::graph::{Graph, Operand, Places, Writer, MAX_BUFFERS},
+    model::graph::{Graph, Places, MAX_BUFFERS},
     Error, Result, Work,
 };
+
+fn facts(model: &Model<'_>, units: u32, capacity: u32) -> Result<[[u8; 4]; 4]> {
+    let g = model.geometry();
+    let scratch = native_qsa::attention_scratch_floats(g.heads, g.head_dim, capacity)
+        .map_err(|_| Error::Capacity)?;
+    Ok([units, capacity, u32::try_from(scratch).map_err(|_| Error::Capacity)?, 0].map(u32::to_le_bytes))
+}
 
 #[derive(Clone, Copy)]
 pub struct NativeMtpLayout {
@@ -24,7 +31,7 @@ pub struct NativeMtpLayout {
     pub outputs: u32,
     pub host: Layout,
     pub device: Layout,
-    graph: Span,
+    facts: Span,
     parsed: Span,
     counter: Span,
     records: Span,
@@ -54,13 +61,14 @@ impl NativeMtpLayout {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let mut raw = [0; arch::GRAPH_BYTES];
-        let (n, counter) = NativeMtpFrame::record_graph(model, units, capacity, &mut raw)?;
-        let graph_data = Graph::parse(&raw[..n])?;
+        let declaration = model.native_mtp_graph?;
+        let counter = declaration.fact(4)?;
+        let values = facts(model, units, capacity)?;
+        let graph_data = declaration.with_facts(&values);
         let mut offsets = [0; MAX_BUFFERS];
         let empty = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = empty;
-        let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let facts = append(&mut host, Layout::new::<[[u8; 4]; 4]>())?;
         let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
         let mut records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * (2 * super::MAX_WINDOW) as u64)?)?;
         records.bytes /= (2 * super::MAX_WINDOW) as u64;
@@ -76,7 +84,7 @@ impl NativeMtpLayout {
             &mut device,
             array::<u8>(graph_data.layout(1, &mut offsets)?)?,
         )?;
-        let counter = Span { offset: arena.offset + offsets[counter as usize], bytes: 4 };
+        let counter = Span { offset: arena.offset + offsets.get(counter as usize).ok_or(Error::Invalid)?, bytes: 4 };
         let fixup = append(&mut device, array::<u8>(composition.device(DeviceBuffer::Fixup).bytes)?)?;
         let ids = append(&mut device, array::<i32>(u64::from(capacity))?)?;
         let wide = g.n.checked_mul(g.hc).ok_or(Error::Capacity)?;
@@ -88,7 +96,7 @@ impl NativeMtpLayout {
             outputs,
             host: host.pad_to_align(),
             device: device.pad_to_align(),
-            graph,
+            facts,
             parsed,
             counter,
             records,
@@ -117,10 +125,9 @@ impl NativeMtpLayout {
     pub(crate) unsafe fn initialize(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
-        let output = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
-        let (n, _) = NativeMtpFrame::record_graph(model, self.units, self.capacity, output)?;
-        let graph = Graph::parse(&output[..n])?;
-        parsed.write(graph);
+        let values = cpu.as_mut_ptr().add(self.facts.offset as usize).cast::<[[u8; 4]; 4]>();
+        values.write(facts(model, self.units, self.capacity)?);
+        parsed.write(model.native_mtp_graph?.with_facts(&*values));
         Ok(())
     }
 }
@@ -201,42 +208,6 @@ impl<'a> NativeMtpFrame<'a> {
         base.add(layout.bounds.offset as usize).cast::<[i32; 4]>()
             .write([0, 1, 0, layout.streams as i32]);
         self
-    }
-
-    /// Build one fixed graph. The head writes row zero of its bound output;
-    /// each recorded part binds that port to its own logical proposal cell.
-    fn record_graph(
-        model: &Model<'_>,
-        units: u32,
-        capacity: u32,
-        output: &mut [u8],
-    ) -> Result<(usize, u32)> {
-        let (n, ports) = native_mtp_front::draft_forward(model, units, capacity, 0, output)?;
-        let mut writer = Writer::<0, 49, 40, 4096>::new([]);
-        // Original library iota initializes the full dense row, independently
-        // of E9's four hidden-stream MMQ indices. This frame uses dense IDs.
-        writer.stage(
-            "mtp_identity",
-            0,
-            0,
-            0,
-            0,
-            arch::segment::MTP_SETUP,
-            &[
-                Operand {
-                    kind: Operand::CONSTANT,
-                    index: capacity,
-                },
-                Operand {
-                    kind: Operand::LIVE,
-                    index: V::NATIVE_MTP_IDS,
-                },
-            ],
-        )?;
-        let mut buffers = [Operand::default(); 49];
-        writer.append(&Graph::parse(&output[..n])?, &[], &mut buffers)?;
-        let n = writer.finish(output)?;
-        Ok((n, buffers[ports.top_scratch as usize].index))
     }
 
     pub fn layout(&self) -> NativeMtpLayout {

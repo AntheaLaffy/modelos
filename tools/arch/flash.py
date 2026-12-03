@@ -144,7 +144,7 @@ def prompt(g, pooled):
     return encode(facts, buffers, stages)
 
 
-def draft(g, per_stream, cache):
+def draft(g, per_stream, cache, *, encoded=True):
     n, hc, lr = (g[k] for k in ('n', 'hc', 'lr'))
     kv = g['kv_heads'] * g['head_dim']
     # Capacity, widths, quantized bytes, stream rows and unit count. The last
@@ -185,7 +185,7 @@ def draft(g, per_stream, cache):
         ]
     stages = [('mtp_identity', 0, 0, 0, 0, 12, [value(7), b(16)])]
     stages += [(op, 0, 0, 0, 0, 6, ports) for op, ports in operations]
-    return encode(facts, buffers, stages)
+    return encode(facts, buffers, stages) if encoded else (facts, buffers, stages)
 
 
 def native(g, layer, kind, pooled, block=4, head=None):
@@ -338,7 +338,123 @@ def commit(g):
     return encode([], [], [(op, layer, layer, 0, 0, 13, ports) for op, layer, ports in operations])
 
 
-def records(geometry, pooled, *, block=4, head=None):
+def native_mtp(g, per_stream, head):
+    """Final one-row MTP graphs, including their shared workspace wiring.
+
+    Facts 0..3 are units, dense capacity, attention scratch and output slot;
+    the remaining facts name buffer ports used by the charged owner/tests.
+    """
+    n, hc, lr, ff, top = (g[k] for k in ('n', 'hc', 'lr', 'ff', 'top_k'))
+    q, kv = g['heads'] * g['head_dim'], g['kv_heads'] * g['head_dim']
+    partials = hc * (2 * (lr + hc) + 1)
+    b, c, l = buffer, scalar, live
+    global_role = lambda role: c(4 + role + (3 if role >= 10 else 0))
+    rows = lambda entries: [(name, size, [ROWS, constant(width), ONE])
+                           for name, width, size in entries]
+    stages = lambda entries: [(op, 0, 0, 0, 0, segment, ports)
+                              for op, segment, ports in entries]
+    facts = [1, 8192, ((8192 + 63) // 64) * g['heads'] * (g['head_dim'] + 2) + 64, 0]
+    # The original grouped S2 kernels stage ten hits, 640 hidden columns.
+    scratch = 10 * (2 * 640 * 4 + (640 // 32) * (34 + 4))
+    ffn_buffers = rows([
+        ('mtp_router_logits', g['experts'], 4), ('mtp_ids', top, 4),
+        ('mtp_weights', top, 4), ('mtp_shared_q81', n // 32, 36),
+        ('mtp_gate', ff, 4), ('mtp_up', ff, 4), ('mtp_hidden_q81', ff // 32, 36),
+        ('mtp_shared', n, 4), ('mtp_scalar', 1, 4), ('mtp_group_pointers', top, 8),
+        ('mtp_group_starts', top + 1, 4), ('mtp_group_counts', 2, 4),
+        ('mtp_group_tokens', top, 4), ('mtp_group_dst', top, 4),
+        ('mtp_routed_q80', n // 32, 34), ('mtp_routed_scales', n // 32, 4),
+        ('mtp_s2_scratch', scratch, 1), ('mtp_parts', n * top, 4), ('mtp_combined', n, 4)])
+    mixed = l(29)
+    ffn_stages = stages([
+        ('native_quantize', 2, [mixed, b(3), c(n)]),
+        ('native_mmvq', 2, [b(3), c(0), b(4), global_role(16), c(1)]),
+        ('native_mmvq', 2, [b(3), c(0), b(5), global_role(17), c(1)]),
+        ('native_shared_swiglu', 2, [b(4), b(5), b(6)]),
+        ('native_mmvq', 2, [b(6), c(0), b(7), global_role(15), c(1)]),
+        ('native_mmvf', 2, [mixed, b(8), global_role(18), c(1)]),
+        ('native_shared_scale', 2, [b(8), b(7)]),
+        ('native_mmvf', 1, [mixed, b(0), global_role(14), c(1)]),
+        ('native_router', 1, [b(0), b(1), b(2)]),
+        ('native_mtp_experts', 7, [mixed, b(1), *map(b, range(9, 18))]),
+        ('native_combine', 3, [b(17), b(2), b(7), b(18)])])
+    vocab, head_role = head
+    rest_buffers = rows([
+        ('mtp_query_gate', q * 2, 4), ('mtp_query', q, 4), ('mtp_attn_scratch', 1, 4),
+        ('mtp_attention', q, 4), ('mtp_gated', q, 4), ('mtp_gated_q81', q // 32, 36),
+        ('mtp_attention_output', n, 4), ('mtp_hc_low', lr, 4), ('mtp_hc_scales', hc, 4),
+        ('mtp_ffn_injection', hc, 4), ('mtp_hc_mixed', n, 4),
+        ('mtp_hc_scratch', partials, 4), ('mtp_head_logits', vocab, 4),
+        ('mtp_head_ids', 1, 4), ('mtp_head_probabilities', 1, 4),
+        ('mtp_top_scratch', 144, 1), ('mtp_head_q81', n // 32, 36)])
+    rest_buffers[2] = ('mtp_attn_scratch', 4, [ROWS, fact(2), ONE])
+    residual = l(49)
+    rest_stages = stages([
+        ('native_mmvq', 0, [l(61), c(0), b(0), global_role(28), c(1)]),
+        ('native_mtp_attention', 0, [value(1), b(0), l(54), b(1), l(53), l(55), b(2), b(3), b(4)]),
+        ('native_quantize', 0, [b(4), b(5), c(q)]),
+        ('native_mmvq', 0, [b(5), c(0), b(6), global_role(26), c(1)]),
+        ('native_mtp_hc', 0, [c(1), c(1), residual, b(7), b(8), b(9), b(10), b(11), b(6), l(51)])])
+
+    def bind(source, buffers, bindings):
+        mapped = []
+        for index, spec in enumerate(buffers):
+            mapped.append(bindings.get(b(index), b(len(source))))
+            if b(index) not in bindings:
+                source.append(spec)
+        return mapped
+
+    def wire(operations, mapped, bindings):
+        return [(*stage[:6], [mapped[p[1]] if p[0] == 0 else bindings.get(p, p)
+                             for p in stage[6]]) for stage in operations]
+
+    mapped = bind(rest_buffers, ffn_buffers, {})
+    rest_stages += wire(ffn_stages, mapped, {l(29): b(10)})
+    combined = mapped[18][1]
+    rest_stages += stages([
+        ('native_hc_write', 3, [residual, b(combined), b(9)]),
+        ('native_mtp_hc', 5, [c(2), c(0), residual, b(7), b(8), c(0), b(10), b(11)]),
+        ('native_quantize', 5, [b(10), b(16), c(n)]),
+        ('native_mmvq', 5, [b(16), c(0), b(12), c(head_role), c(1)]),
+        ('native_greedy', 5, [b(12), b(13), c(vocab)]),
+        ('native_mtp_head_tail', 5, [value(3), b(12), b(13), b(14), b(15), residual,
+                                      l(56), l(57), l(58), l(59), l(60)])])
+    # The E-9 prefix's buffer map after removing its unused HC/cache suffix.
+    pfacts, prefix_buffers, prefix_stages = draft(g, per_stream, False, encoded=False)
+    pfacts[6] = hc * (((n + 511) // 512) * 512 // 128) * 144 + 128 * 144
+    front_buffers, pmap = [], []
+    for index, (name, size, terms) in enumerate(prefix_buffers):
+        terms = [constant(pfacts[t[1]]) if t[0] == 2 else t for t in terms]
+        pmap.append(c(0) if 6 <= index <= 14 else b(len(front_buffers)))
+        if not 6 <= index <= 14:
+            front_buffers.append((name, size, terms))
+    front_stages = wire(prefix_stages, pmap,
+                        {value(i): value(0) if i == 8 else c(v) for i, v in enumerate(pfacts)})
+    front_buffers += rows([
+        ('mtp_front_low', lr, 4), ('mtp_front_scales', hc, 4), ('mtp_front_injection', hc, 4),
+        ('mtp_front_mixed', n, 4), ('mtp_front_partials', partials, 4),
+        ('mtp_front_q81', n // 32, 36), ('mtp_front_key', kv, 4), ('mtp_front_value', kv, 4)])
+    front_stages += stages([
+        ('native_mtp_hc', 6, [c(0), c(0), b(5), b(9), b(10), b(11), b(12), b(13)]),
+        ('native_quantize', 6, [b(12), b(14), c(n)]),
+        ('native_mmvq', 6, [b(14), c(0), b(15), global_role(7), c(1)]),
+        ('native_mmvq', 6, [b(14), c(0), b(16), global_role(8), c(1)]),
+        ('native_mtp_cache', 6, [b(15), b(16), l(54), l(53)])])
+    full_buffers = list(front_buffers)
+    bindings = {l(49): b(5), l(51): b(11), l(61): b(14),
+                b(7): b(9), b(8): b(10), b(10): b(12), b(11): b(13)}
+    mapped = bind(full_buffers, rest_buffers, bindings)
+    full_stages = front_stages + wire(rest_stages, mapped, bindings)
+    ports = [mapped[15][1], mapped[combined][1], 5, 11, 14, 9, 10, 12, 13, 15, 16]
+    setup = stages([('mtp_identity', 12, [value(1), l(55)])])
+    return [encode(facts, ffn_buffers, ffn_stages),
+            encode(facts + [15, combined], rest_buffers, rest_stages),
+            encode(facts + ports, front_buffers, front_stages),
+            encode(facts + ports, full_buffers, full_stages),
+            encode(facts + ports, full_buffers, setup + full_stages)]
+
+
+def records(geometry, pooled, *, block=4, head=None, draft_head=None, per_stream=False):
     graphs = [prompt(geometry, pooled),
               *(draft(geometry, per_stream, cache)
                 for per_stream in (False, True) for cache in (False, True)),
@@ -348,7 +464,7 @@ def records(geometry, pooled, *, block=4, head=None):
         qsa = layer % geometry['attention_interval'] == geometry['attention_interval'] - 1
         graphs += [native(geometry, layer, 'qsa' if qsa else 'gdn', pooled, block),
                    b'' if qsa else native(geometry, layer, 'gdn-keep', pooled)]
-    return graphs + [ple(geometry), commit(geometry)]
+    return graphs + [ple(geometry), commit(geometry)] + (native_mtp(geometry, per_stream, draft_head) if draft_head else [])
 
 
 def from_weights(data, pooled, block):
@@ -362,7 +478,8 @@ def from_weights(data, pooled, block):
     head_role = 14 if has_draft else 4
     globals_at = struct.unpack_from('<I', data, 56)[0]
     head = (struct.unpack_from('<I', data, globals_at + head_role * 32 + 20)[0], head_role) if globals_count >= head_role + 3 else None
-    return records(geometry, pooled, block=block, head=head)
+    draft_head = (struct.unpack_from('<I', data, globals_at + 15 * 32 + 20)[0], 15) if has_draft and globals_count >= 37 else None
+    return records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1))
 
 
 def catalogue(graphs, origin):
