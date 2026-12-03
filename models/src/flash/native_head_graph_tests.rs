@@ -7,6 +7,7 @@ use crate::flash::{
     native_hc, native_mmvq,
 };
 use core::cell::RefCell;
+use modelos_core::gpu::page_tables::Mapping;
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
@@ -71,16 +72,15 @@ impl Slice<'_, '_, '_> {
             self.calls.borrow_mut().push(observe(self.model, c));
             Ok(())
         };
+        let [norm, down, up] = [1, 2, 3].map(|role| self.model.prompt().weights().global(role).unwrap());
         let result = match op {
-            "native_head_mix" => self.model.native_head_mix_calls(registry,
-                &Mix {
-                    rows,
-                    residual: range(0),
-                    low: range(1),
-                    scales: range(2),
-                    mixed: range(3),
-                    scratch: range(4),
+            "native_head_mix" => self.model.native_hc_bound_calls(
+                &native_hc::ReadBuffers {
+                    rows, residual: range(0), low: range(1), scales: range(2),
+                    mixed: range(3), scratch: range(4), injection: None, previous: None,
                 },
+                native_hc::Tensors { norm, down, up, inject: None },
+                [role(native_hc::down_key(rows).unwrap()), role(native_hc::up_key(rows).unwrap())],
                 self.maps,
                 &mut sink,
             ),

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! Original head mixer and greedy picker. Arithmetic stays in Strata's
-//! unchanged device modules; the final residual remains available to MTP.
+//! Original greedy picker. Arithmetic stays in Strata's unchanged device
+//! modules; the final head HC read uses the shared HC encoder.
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::{
     program::Call,
     Model,
 };
 use modelos_core::{
-    gpu::{page_tables::Mapping, Error, Result},
+    gpu::Result,
     memory::state::transfer::MappedRange,
 };
 
@@ -45,90 +45,7 @@ pub struct Pick<'a> {
     pub ids: MappedRange<'a>,
 }
 
-/// The final HC read, using output_hc_norm/down/up from global roles 1..3.
-/// It has neither an injection projection nor a pending residual write.
-pub struct Mix<'a> {
-    pub rows: u32,
-    pub residual: MappedRange<'a>,
-    pub low: MappedRange<'a>,
-    pub scales: MappedRange<'a>,
-    pub mixed: MappedRange<'a>,
-    pub scratch: MappedRange<'a>,
-}
-impl<'image> Model<'image> {
-    pub(in crate::flash) fn native_head_mix_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &Mix<'_>,
-        operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        use super::native_hc::{self, Row, MAX_ROWS};
-        let keys = [native_hc::down_key(p.rows)?, native_hc::up_key(p.rows)?];
-        let weights = self.prompt().weights();
-        let g = self.prompt().weights().geometry();
-        let tensor = |role, ne0, ne1, kind| {
-            let w = weights.global(role).map_err(|_| Error::Invalid)?;
-            modelos_core::image::retained_range(
-                operands,
-                w.data,
-                u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },
-            )
-        };
-        let wide = g.n * g.hc;
-        let norm = tensor(1, wide, 1, 0)?;
-        let down = tensor(2, wide, g.lr, 30)?;
-        let up = tensor(3, g.lr, wide, 30)?;
-        let rows = u64::from(p.rows);
-        let residual = p.residual.head(rows * u64::from(wide) * 4);
-        let low = p.low.head(rows * u64::from(g.lr) * 4);
-        let scales = p.scales.head(rows * u64::from(g.hc) * 4);
-        let mixed = p.mixed.head(rows * u64::from(g.n) * 4);
-        let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
-        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4);
-
-        let role = |key| {
-            self.entry(registry, key)
-        };
-        let roles = [role(keys[0])?, role(keys[1])?];
-        let mut args = [Row::default(); MAX_ROWS];
-        for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
-            let row = i as u64;
-            *a = Row {
-                residual: residual.address() + row * u64::from(wide) * 4,
-                residual_out: residual.address() + row * u64::from(wide) * 4,
-                norm: norm.address(),
-                down: down.address(),
-                up: up.address(),
-                eps: g.eps.to_bits(),
-                low: low.address() + row * u64::from(g.lr) * 4,
-                scales: scales.address() + row * u64::from(g.hc) * 4,
-                mixed: mixed.address() + row * u64::from(g.n) * 4,
-                ..Row::default()
-            };
-        }
-        let args = native_hc::parameters(
-            &args[..p.rows as usize],
-            scratch.address(),
-            scratch.address(),
-            scratch.address() + partial_bytes,
-        )?;
-        for (role, grid, shared) in [
-            (roles[0], [g.lr / 16 + 1, g.hc, 1], p.rows * g.n * 4),
-            (roles[1], [g.n / 16, 1, 1], 0),
-        ] {
-            sink(Call {
-                entry: role,
-                parameters: args.bytes(),
-                grid,
-                block: [256, 1, 1],
-                shared,
-                cluster: None, state: &[], patches: &[],
-            })?;
-        }
-        Ok(())
-    }
-
+impl Model<'_> {
     /// Architecture stages append this call to their existing recorder.
     pub(in crate::flash) fn native_greedy_calls(
         &self,

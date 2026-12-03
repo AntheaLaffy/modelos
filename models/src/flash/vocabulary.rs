@@ -558,18 +558,33 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_head_mix" => self.model.native_head_mix_calls(self.registry,
-                &super::native_head::Mix {
-                    rows,
-                    residual: range(0)?,
-                    low: range(1)?,
-                    scales: range(2)?,
-                    mixed: range(3)?,
-                    scratch: range(4)?,
-                },
-                self.operands,
-                &mut sink,
-            ),
+            "native_head_mix" => {
+                let weights = self.model.prompt().weights();
+                let tensor = |role| weights.global(role).map_err(|_| gpu::Error::Invalid);
+                self.model.native_hc_bound_calls(&super::native_hc::ReadBuffers {
+                        rows,
+                        residual: range(0)?,
+                        low: range(1)?,
+                        scales: range(2)?,
+                        mixed: range(3)?,
+                        scratch: range(4)?,
+                        injection: None,
+                        previous: None,
+                    },
+                    super::native_hc::Tensors {
+                        norm: tensor(1)?,
+                        down: tensor(2)?,
+                        up: tensor(3)?,
+                        inject: None,
+                    },
+                    [
+                        role(super::native_hc::down_key(rows)?)?,
+                        role(super::native_hc::up_key(rows)?)?,
+                    ],
+                    self.operands,
+                    &mut sink,
+                )
+            }
             "native_hc" => {
                 let previous = match scalar(1)? {
                     0 => None,
