@@ -42,6 +42,13 @@ and the checkpoint state-owner loop are removed; no alternate transport or
 codec replaces them. Memory publishes a snapshot only after its frozen Commit
 and exact completion checks; the Engine must suppress cancelled publication.
 
+`device::mover` times each accepted COPY through its actual SYS completion.
+Only RAM-to-VRAM Moves contribute their operand bytes to the Channel's fastest
+observed upload rate. This host interval includes completion-poll latency; it
+excludes preceding disk reads, mappings and worker preparation. Channel handoff
+keeps that rate for the Instance's existing placement policy context; no sample
+means zero. Empty, RAM-only and prepared compute Ops never supply a link rate.
+
 `page_tables` owns the sole ObjectMemory/PTE/MMU path. Mapping is returned only
 after the actual MMU fence, pins its exact Object generation and must remain
 held through work drainage. `page_tables::mmu` borrows actual BAR0 plus RAM

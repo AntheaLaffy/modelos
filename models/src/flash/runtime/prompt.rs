@@ -266,7 +266,7 @@ impl<'a> FlashSlot<'a> {
             draft,
             fronts,
         };
-        filler.open_round(solo && !prompt, decode, prompt);
+        filler.open_round(solo && !prompt, decode);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         let ple_output = if captured.is_some() {
             let role = self.model.live().roles.ple;

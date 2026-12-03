@@ -324,3 +324,9 @@ parameters. Import binds those pointers directly, using ordinary descriptor
 relocation, without intermediate copies into captured Live input ports. Native Live work
 ports reserve no duplicate token, step or position payloads.
 Captured head/Commit insertion and the final completion fence stay unchanged.
+
+PCIe placement reads the retained Channel's completed upload rate. `PcieAuto`
+keeps its Strata CPU-pool refinement; a single-request captured window consumes
+its share when that exact row template exists. Native windows without a second
+expert group retain their CPU assignment. Prompt COPY declarations read the
+published Join targets, rather than recomputing a static share in worker state.

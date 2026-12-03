@@ -11,34 +11,28 @@ fn the_round_share_is_the_tables_then_the_auto_one_alone_then_the_images() {
     // No table share: a one-Request window takes the refined one, a mixed
     // window the Image's.
     filler.set_placement(Placement { pcie_auto: 64, ..Placement::NONE });
-    filler.open_round(true, true, true);
-    assert_eq!(filler.prompt_pcie(), 64);
-    filler.open_round(false, true, true);
-    assert_eq!(filler.prompt_pcie(), 100);
+    assert_eq!(filler.pcie_share(true, true), 64);
+    assert_eq!(filler.pcie_share(false, true), 100);
     // A native body has no second group list: no share at all.
-    filler.open_round(true, true, false);
-    assert_eq!(filler.prompt_pcie(), 0);
+    assert_eq!(filler.pcie_share(true, false), 0);
     // A fixed share wins in both, capped at the whole (256).
     filler.set_placement(Placement { pcie_num: 32, pcie_auto: 64, ..Placement::NONE });
-    filler.open_round(true, false, true);
-    assert_eq!(filler.prompt_pcie(), 32);
-    filler.open_round(false, false, true);
-    assert_eq!(filler.prompt_pcie(), 32);
+    assert_eq!(filler.pcie_share(true, true), 32);
+    assert_eq!(filler.pcie_share(false, true), 32);
     filler.set_placement(Placement { pcie_num: 1000, ..Placement::NONE });
-    filler.open_round(false, false, true);
-    assert_eq!(filler.prompt_pcie(), 256);
+    assert_eq!(filler.pcie_share(false, true), 256);
 }
 
 #[test]
 fn the_route_tail_skip_applies_only_to_a_decode_window_of_one_request() {
     let filler = Filler::new();
     filler.set_placement(Placement { tail_skip: 3, ..Placement::NONE });
-    filler.open_round(true, true, false);
+    filler.open_round(true, true);
     assert_eq!(filler.fills.round_tail.load(Ordering::Relaxed), 3);
-    filler.open_round(false, true, false);
+    filler.open_round(false, true);
     assert_eq!(filler.fills.round_tail.load(Ordering::Relaxed), 0);
     assert_eq!(filler.fills.round_decode.load(Ordering::Relaxed), 1);
-    filler.open_round(false, false, false);
+    filler.open_round(false, false);
     assert_eq!(filler.fills.round_decode.load(Ordering::Relaxed), 0);
 }
 
@@ -46,7 +40,7 @@ fn the_route_tail_skip_applies_only_to_a_decode_window_of_one_request() {
 fn opening_a_round_clears_the_abort_a_failed_walk_raised() {
     let filler = Filler::new();
     filler.fills.abort.store(1, Ordering::Relaxed);
-    filler.open_round(false, false, false);
+    filler.open_round(false, false);
     assert_eq!(filler.fills.abort.load(Ordering::Relaxed), 0);
 }
 

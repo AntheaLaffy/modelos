@@ -109,7 +109,6 @@ impl Pending {
     }
 }
 /// The policy table names no PCIe share: the Image's captured one holds.
-const PCIE_IMAGE: u32 = u32::MAX;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
 pub(crate) const MAX_ROWS: usize = 8;
 /// The most layers a walk plans.
@@ -142,14 +141,9 @@ struct Fills {
     /// nonzero once a walk failed: the helpers' signals to stop.
     walked: AtomicU64,
     abort: AtomicU32,
-    /// The placement table's share over PCIe as Strata's `pcie_num` (x 256),
-    /// or `PCIE_IMAGE` for the Image's own captured value.
-    pcie_num: AtomicU32,
-    /// The Image's captured share, the refined one for one-Request windows
-    /// (`PCIE_IMAGE`: none yet), and the share this round runs.
+    /// The owner's placement table and the Image's captured PCIe share.
+    placement: Cell<modelos_core::engine::policy::abi::Placement>,
     pcie_image: AtomicU32,
-    pcie_auto: AtomicU32,
-    round_pcie: AtomicU32,
     /// The CPU pool's wall time and the missed Experts it computed, since
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
     pool_ns: AtomicU64,
@@ -167,7 +161,6 @@ struct Fills {
     windows: AtomicU32,
     /// The placement table's route tail skip rank (0: off) and this round's
     /// rank (the table's in a decode window of one Request, else 0).
-    tail_skip: AtomicU32,
     round_tail: AtomicU32,
     /// The request number once every requested blob is in the pool.
     filled: AtomicU32,
@@ -332,10 +325,8 @@ impl Filler {
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
-                pcie_num: AtomicU32::new(PCIE_IMAGE),
+                placement: Cell::new(modelos_core::engine::policy::abi::Placement::NONE),
                 pcie_image: AtomicU32::new(0),
-                pcie_auto: AtomicU32::new(PCIE_IMAGE),
-                round_pcie: AtomicU32::new(PCIE_IMAGE),
                 pool_ns: AtomicU64::new(0),
                 pool_jobs: AtomicU64::new(0),
                 round_decode: AtomicU32::new(0),
@@ -346,7 +337,6 @@ impl Filler {
                 pending_round: [const { AtomicU32::new(0) };
                     modelos_core::engine::policy::abi::SWAPS],
                 windows: AtomicU32::new(0),
-                tail_skip: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
                 filled: AtomicU32::new(0),
                 quiet: AtomicU32::new(0),
@@ -673,54 +663,36 @@ impl Filler {
     /// and one's skip would follow another's tokens; prompt rows are read
     /// in full).
     /// `decode` is whether it runs decode rows, whose routings the adaptive
-    /// tier counts. `pcie` is whether the round's Program runs the plan's
-    /// second group list; a native body has none, so its misses stay the CPU's.
-    pub(crate) fn open_round(&self, alone: bool, decode: bool, pcie: bool) {
+    /// tier counts.
+    pub(crate) fn open_round(&self, alone: bool, decode: bool) {
         self.fills
             .round_decode
             .store(u32::from(decode), Ordering::Relaxed);
         self.fills.abort.store(0, Ordering::Release);
         let rank = if alone {
-            self.fills.tail_skip.load(Ordering::Relaxed)
+            self.fills.placement.get().tail_skip
         } else {
             0
         };
         self.fills.round_tail.store(rank, Ordering::Relaxed);
-        self.fills.round_pcie.store(self.pcie_share(alone, pcie), Ordering::Relaxed);
     }
     /// The selected Program's PCIe share, read without changing worker state.
     pub(crate) fn pcie_share(&self, alone: bool, pcie: bool) -> u32 {
-        let table = self.fills.pcie_num.load(Ordering::Relaxed);
-        let share = if !pcie { 0 } else if table != PCIE_IMAGE { table }
-            else if alone { self.fills.pcie_auto.load(Ordering::Relaxed) } else { PCIE_IMAGE };
-        match share {
-            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
-            share => share.min(256),
-        }
+        let table = self.fills.placement.get();
+        if !pcie { return 0; }
+        table.share().or_else(|| if alone { table.automatic() } else { None })
+            .map_or_else(|| self.pcie_image(), u32::from).min(256)
     }
     /// Read the Instance's placement table: the RAM tier's eviction order
     /// and the `probe` Join's share over PCIe (the table's fixed one, and
     /// the placement policy's for one-Request windows). The GPU reads a blob in
     /// place at about 19 GB/s against the CPU workers' 53 (4 of 8 made the
     /// GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
-    /// warm first token 2.32 s against 2.09, `co22`), so the policies'
-    /// default share is 0. The seed's keep share (`ram_keep`) is taken here
-    /// and applied by `hold_keep_share`.
+    /// warm first token 2.32 s against 2.09, `co22`). The published policy
+    /// now chooses the share from the measured link and CPU pool costs.
     pub(crate) fn set_placement(&self, table: modelos_core::engine::policy::abi::Placement) {
         self.tier.set_lru(table.lru != 0);
-        self.fills.pcie_num.store(
-            table.share().map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
-            Ordering::Relaxed,
-        );
-        self.fills.pcie_auto.store(
-            table
-                .automatic()
-                .map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
-            Ordering::Relaxed,
-        );
-        self.fills
-            .tail_skip
-            .store(table.tail_skip, Ordering::Relaxed);
+        self.fills.placement.set(table);
         self.ram_keep.set(table.keep());
     }
     /// The keep share `set_placement` took, between Steps: a seed still
@@ -762,13 +734,6 @@ impl Filler {
             );
         }
         returned
-    }
-    /// The current round's table-written PCIe share, with its Image default.
-    pub(crate) fn prompt_pcie(&self) -> u32 {
-        match self.fills.round_pcie.load(Ordering::Relaxed) {
-            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
-            share => share.min(256),
-        }
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch

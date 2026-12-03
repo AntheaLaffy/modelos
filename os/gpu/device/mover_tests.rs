@@ -40,6 +40,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             }))
         }
     }
+    crate::platform::envelope::set_ticks_per_second(1_000_000_000);
     unsafe {
         let _host = objects::HostPool::new(8 << 20);
         let disk_bytes = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
@@ -204,16 +205,21 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         assert!(mover.poll().unwrap().is_none(), "the previous release was reset");
         signal.get().write_volatile(1);
         let done = mover.poll().unwrap().unwrap();
-        assert_eq!((done.ticket, done.busy_ns), (ticket, 0));
-        drop(
-            mover
-                .into_device()
-                .ok()
-                .unwrap()
-                .into_channel()
-                .ok()
-                .unwrap(),
-        );
+        assert_eq!(done.ticket, ticket);
+        assert!(done.busy_ns > 0);
+        assert_eq!(mover.device.channel().link(), 0, "RAM-to-RAM is not the PCIe upload rate");
+        // Model the VRAM endpoint at the hardware seam; the COPY list is unchanged.
+        let upload = crate::memory::Move::reserved(upload.object(), Location {
+            tier: Tier::Vram, ..upload.destination()
+        }).listed(copies.as_ptr() as u64, copies.len() as u32);
+        assert_eq!(mover.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Accepted));
+        assert_eq!(mover.device.channel().link(), 0);
+        assert!(mover.poll().unwrap().is_none());
+        signal.get().write_volatile(1);
+        let done = mover.poll().unwrap().unwrap();
+        let channel = mover.into_device().ok().unwrap().into_channel().ok().unwrap();
+        assert_eq!(channel.link(), 4096 * 1_000_000_000 / done.busy_ns);
+        drop(channel);
         for map in maps {
             objects::with_memory(|memory| {
                 let pending = tables.unmap(memory, &mut mmu, map, &quiet).ok().unwrap();

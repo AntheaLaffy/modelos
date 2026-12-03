@@ -256,6 +256,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             pcie_num: 1, ..modelos_core::engine::policy::abi::Placement::NONE });
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
+        let bank = composition.join_bank();
+        unsafe { bank.publish(&std::vec![1; bank.layers() as usize],
+            &std::vec![1; (bank.layers() * bank.entries()) as usize], bank.entries() as usize) }.unwrap();
         let mut step = Step::open(99, &prefill);
         let bound = slot.prepare_round(&mut step, intent,
             native.preparation().slots().reserve().unwrap()).unwrap();
@@ -276,13 +279,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
         assert!(matches!(nodes[2], Node { device: 1,
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
-        assert_eq!(count, 3 + layers * usize::from(filler.prompt_pcie() != 0));
-        if filler.prompt_pcie() != 0 {
-            for node in &nodes[3..count] {
-                assert!(matches!(node, Node { device: 2, op: Op::Move { plan }, .. }
-                    if !core::ptr::eq(*plan, &prelude.declared)));
-            }
-        }
+        assert_eq!(count, 3 + layers);
+        assert!(nodes[3..count].iter().all(|node| matches!(node,
+            Node { device: 2, op: Op::Move { plan }, .. }
+                if !core::ptr::eq(*plan, &prelude.declared))));
 
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
         assert!(step.is_drained());

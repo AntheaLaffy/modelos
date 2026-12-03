@@ -13,7 +13,7 @@ use crate::{
         program::CopyOperands,
         page_tables::Mapping,
     },
-    memory::{state::transfer::MappedRange, CoherentRam, MemoryRegion},
+    memory::{state::transfer::MappedRange, CoherentRam, MemoryRegion, Tier},
     resources::{
         execution::{Error, Result},
         Completion, Device, Op, Posted, Ticket, Work,
@@ -30,6 +30,8 @@ pub struct Mover<'a, 'c> {
     release: u64,
     /// A Move with no transfers still owes the Step one completion.
     empty: Option<Ticket>,
+    /// Accepted COPY start and RAM-to-VRAM bytes, read only at its SYS fence.
+    copying: Option<(u64, u64)>,
     /// A stage's own prepared Program (Code's module upload), installed on
     /// the channel's device when its `Op::Gpu` node posts.
     gpu: Option<Submission<'a>>,
@@ -53,6 +55,7 @@ impl<'a, 'c> Mover<'a, 'c> {
             signal,
             release: release.address(),
             empty: None,
+            copying: None,
             gpu: None,
         }
     }
@@ -125,21 +128,35 @@ impl Device for Mover<'_, '_> {
         let copies = list[..count].iter().map(|copy| copy.with_release(self.release, 1));
         let words = dma::encode_batch(copies, false, self.commands).map_err(|_| Error::Capacity)?;
         // Channel resets the coherent release before publishing accepted commands.
+        let started = unsafe { crate::platform::envelope::role_now_ns() };
         match unsafe { self.device.channel.post(
             ticket, self.push.address(), words as u32, self.signal.get(), 1,
         ) } {
-            Ok(()) => Ok(Posted::Accepted),
+            Ok(()) => {
+                let bytes = if plan.object().location.tier == Tier::Ram && plan.destination().tier == Tier::Vram {
+                    list[..count].iter().map(|copy| u64::from(copy.bytes)).sum()
+                } else { 0 };
+                self.copying = Some((started, bytes));
+                Ok(Posted::Accepted)
+            },
             Err(crate::gpu::Error::Busy) => Ok(Posted::Busy),
             Err(_) => Err(Error::Engine),
         }
     }
 
     fn poll(&mut self) -> Result<Option<Completion>> {
-        let completion = match self.empty.take() {
+        let mut completion = match self.empty.take() {
             Some(ticket) => Some(Completion { ticket, result: Ok(()), busy_ns: 0 }),
             None => self.device.poll()?,
         };
-        if completion.is_some() {
+        if let Some(done) = &mut completion {
+            if let Some((started, bytes)) = self.copying.take() {
+                done.busy_ns = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
+                if started != 0 && done.busy_ns != 0 && bytes != 0 {
+                    let rate = (u128::from(bytes) * 1_000_000_000 / u128::from(done.busy_ns)) as u64;
+                    self.device.channel.link = self.device.channel.link.max(rate);
+                }
+            }
             self.device.clear_prepared()?;
         }
         Ok(completion)

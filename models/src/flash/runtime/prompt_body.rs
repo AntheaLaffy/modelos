@@ -42,12 +42,12 @@ pub(crate) struct PromptBody<'a> {
     operands: &'a [&'a Mapping],
     rows: u32,
     layers: u32,
-    pcie: u32,
+    pcie: bool,
     walked: AtomicU32,
     /// The PCIe share's COPY operands: the worker writes them and raises
     /// `asked` to the layer; the layer's declared Move reads them, copies,
     /// and its release raises `copied`. Unused when the policy sends no
-    /// share over PCIe (`pcie` is 0).
+    /// share over PCIe (`pcie` is false).
     list: UnsafeCell<[CopyOperands; RING]>,
     pub(super) asked: AtomicU32,
     copied: AtomicU32,
@@ -101,7 +101,7 @@ impl<'a> PromptBody<'a> {
         if first != 0 {
             walk.fill(layer, &sources[..first])?;
         }
-        if self.pcie != 0 {
+        if self.pcie {
             let list = &mut *self.list.get();
             if gpu != 0 {
                 let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
@@ -240,7 +240,10 @@ impl<'a> FlashSlot<'a> {
         let c = self.composition;
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
         let filler = self.filler.ok_or(Error::State)?;
-        let pcie = filler.prompt_pcie();
+        let pcie = (0..layers as u32).any(|layer| unsafe {
+            let table = c.join_bank().layer(layer);
+            (0..table.entries() as u32).any(|key| table.target(key) == Target::Probe)
+        });
         // The previous GPU Op fenced; E-9 does not use this scratch until
         // after the body.
         unsafe {
@@ -260,7 +263,7 @@ impl<'a> FlashSlot<'a> {
                 moves: [const { Move::EMPTY }; MAX_LAYERS],
             });
             // Each layer's COPY waits for the worker's `asked` and publishes `copied`.
-            if pcie != 0 {
+            if pcie {
                 for l in 0..layers {
                     let declared = Move::EMPTY
                         .gated(
@@ -288,7 +291,7 @@ impl<'a> FlashSlot<'a> {
             },
             after: 0,
         })?;
-        if pcie != 0 {
+        if pcie {
             for l in 0..layers {
                 // Safety: `moves` lives in the scratch through the Step's drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };

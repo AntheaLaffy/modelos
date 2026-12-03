@@ -63,6 +63,8 @@ pub struct Share {
 }
 #[repr(C)]
 pub struct Channel<'a> {
+    /// Fastest completed RAM-to-VRAM COPY rate, bytes/s; zero until measured.
+    pub(super) link: u64,
     aliases: Aliases,
     engine: Engine,
     put: u32,
@@ -95,6 +97,7 @@ impl<'a> Channel<'a> {
         }
         fence(Ordering::Acquire);
         Ok(Self {
+            link: 0,
             aliases: a,
             engine,
             put,
@@ -129,6 +132,9 @@ impl<'a> Channel<'a> {
     /// Actual engine capability supplied at the retained bootstrap handoff.
     pub fn engine(&self) -> Engine {
         self.engine
+    }
+    pub fn link(&self) -> u64 {
+        self.link
     }
     /// The producer must adopt this index if the channel is handed back after
     /// its last release. Its old pre-handoff cached producer index is stale.

@@ -530,7 +530,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let single = self.single_request(batch);
         let prompt = self.composed_for(batch, plan.round)?.is_some();
         let alone = single && plan.round != modelos_core::engine::policy::StepRound::Slots && !prompt;
-        join.pcie = filler.pcie_share(alone, prompt);
+        let work = batch[0];
+        let rows = if (work.position as usize) < self.requests[work.handle.slot as usize].as_ref().unwrap().count {
+            work.count
+        } else { plan.target_rows(work.handle, work.request)? };
+        let bank = self.requests[work.handle.slot as usize].as_ref().unwrap().bank.unwrap_or(0);
+        let captured = alone && bank == 0 && unsafe { &*self.native_execution.captured.get() }
+            .get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some);
+        join.pcie = filler.pcie_share(alone, prompt || captured);
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
         let (resident, probe) = filler.sources();

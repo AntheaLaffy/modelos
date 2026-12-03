@@ -984,6 +984,7 @@ impl<'a> Instance<'a> {
     /// Publish placement and adaptive-tier tables between Steps. Per-Request
     /// draft advice is handed to C4 when the next ready batch is selected.
     fn policy_round(&mut self) {
+        let link = self.engine.native.as_mut().map_or(0, |native| native.device_mut().channel().link());
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
         // The last published counter observation of the KV Object: input to
@@ -995,9 +996,6 @@ impl<'a> Instance<'a> {
             native.and_then(|native| native.seen.kv),
             native.and_then(|native| native.state_counts()),
         );
-        // No component measures the host-to-GPU link, so the policy reads 0
-        // (not measured) and its PCIe share stays at the Image's.
-        let link = 0;
         if let Some(next) = self.loaded.place(
             self.engine.table,
             counters,
