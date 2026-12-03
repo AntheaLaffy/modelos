@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-03",
+  "source_commit": "119821d5c0d9f01b522aedc1076c13c36ff0bf93",
+  "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796256751753688449",
+  "job_commit": "095e1e7eb67efab89b1f9413084a255698da14af",
+  "job_pass": false,
+  "job_error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+  "check": 53,
+  "check_receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.fQSSzkhc",
+  "scene": "cold-start-27b-modelos-sample20",
+  "conditions": {
+    "samples_requested": 5,
+    "prompt_output_shape": "128/1",
+    "cold_page_protocol": "unchanged",
+    "total_limit_s": 240,
+    "uefi": true,
+    "nvme": true
+  },
+  "observations": {
+    "completed_samples": 4,
+    "sample_ids": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "output_ids": [
+      [
+        17
+      ],
+      [
+        17
+      ],
+      [
+        17
+      ],
+      [
+        17
+      ]
+    ],
+    "qemu_to_first_ns": [
+      11178605586,
+      10997257302,
+      10688047430,
+      10722377239
+    ],
+    "guest_resume_to_first_ns": [
+      7125990167,
+      6898702053,
+      6793330472,
+      6712205291
+    ],
+    "interrupted_sample": 4,
+    "interrupted_phase": "QEMU initialization before guest resume",
+    "signal_log": "00:14:31 run20: 120 s reached, SIGTERM perf.py 1008016",
+    "old_summary": "samples=0 completed=0",
+    "installed_summary": "job=bench-cold-start-27b-modelos-sample20-1796256751753688449 commit=095e1e7eb67efab89b1f9413084a255698da14af samples=4 completed=4 pass=False inputs=/workspaces/worktrees/codex-device/models/qwen3_5/boot.json uefi=True nvme=True qemu_to_first_median_s=10.859817270 guest_resume_to_first_median_s=6.846016263"
+  },
+  "root_cause": "run20.sh deducted a fixed 120-second teardown reserve from the 240-second limit; it sent SIGTERM during the fifth fresh guest. The hourly summary read only the final perf-done.json, which was absent after interruption, instead of the retained incremental cold-start.json.",
+  "operational_changes": [
+    {
+      "path": "/workspaces/.agent-state/coordinator/run20.sh",
+      "patch": "--- /workspaces/.agent-state/coordinator/run20.sh\n+++ /workspaces/.agent-state/coordinator/run20.sh\n@@ -2,9 +2,10 @@\n # One bench scene, at most 20 minutes end to end, build and teardown included (operator quote 473:\n # \"\u6bcf\u4e2a\u6027\u80fd\u6d4b\u8bd5\u5b9e\u9a8c\u4e0d\u80fd\u8d85\u8fc7 20min\"). Usage: bash run20.sh <scene> <receipt-prefix>\n # (writes <prefix>.log; prints the bench exit).\n-# At LIMIT-120 s the job's eval/perf.py gets SIGTERM, which ends its guest through perf.py's own\n+# At LIMIT-15 s the job's eval/perf.py gets SIGTERM, which ends its guest through perf.py's own\n # handler and keeps what the job measured (eval20 f8cef971f); a job still before perf.py (build,\n-# setup, waiting for host memory) gets SIGTERM on its whole tree and its bench client. At LIMIT s,\n+# setup, waiting for host memory) gets SIGTERM on its whole tree and its bench client.\n+# The 15-second grace matches the final TERM-to-KILL teardown below. At LIMIT s,\n # and whenever the bench client has gone, whatever of this scene's job is left is stopped by exact\n # pid. The job tree is every process naming the job directory or scene file `bench-<scene>-<id>`:\n # `modelos test perf` detaches from the bench client, so stopping the client alone left\n@@ -27,13 +28,13 @@\n }\n while kill -0 $b 2>/dev/null; do\n   el=$(( $(date +%s) - start ))\n-  if [ $el -ge $((LIMIT - 120)) ] && [ -z \"$termed\" ]; then\n+  if [ $el -ge $((LIMIT - 15)) ] && [ -z \"$termed\" ]; then\n     termed=1\n     p=$(pgrep -f \"eval/perf.py /workspaces/modelos/jobs/bench-$s-[0-9]\")\n     if [ -n \"$p\" ]; then\n-      for q in $p; do echo \"$(date -u +%H:%M:%S) run20: $((LIMIT - 120)) s reached, SIGTERM perf.py $q\" >> $out.log; kill -TERM $q; done\n+      for q in $p; do echo \"$(date -u +%H:%M:%S) run20: $((LIMIT - 15)) s reached, SIGTERM perf.py $q\" >> $out.log; kill -TERM $q; done\n     else\n-      echo \"$(date -u +%H:%M:%S) run20: $((LIMIT - 120)) s reached before perf.py, SIGTERM job tree and bench $b\" >> $out.log\n+      echo \"$(date -u +%H:%M:%S) run20: $((LIMIT - 15)) s reached before perf.py, SIGTERM job tree and bench $b\" >> $out.log\n       stop_tree TERM; kill -TERM $b\n     fi\n   fi\n"
+    },
+    {
+      "path": "/workspaces/.agent-state/coordinator/device-check.sh",
+      "patch": "--- /workspaces/.agent-state/coordinator/device-check.sh\n+++ /workspaces/.agent-state/coordinator/device-check.sh\n@@ -71,12 +71,16 @@\n             metadata = json.load(open(os.path.join(job, 'done.json')))\n         except (OSError, ValueError):\n             metadata = {}\n-        try:\n-            samples = json.load(open(os.path.join(job, 'perf-done.json'))).get('cold_start') or []\n-        except (OSError, ValueError):\n-            samples = []\n+        samples = []\n+        for filename, key in (('perf-done.json', 'cold_start'), ('cold-start.json', 'samples')):\n+            try:\n+                samples = json.load(open(os.path.join(job, filename))).get(key) or []\n+                break\n+            except (OSError, ValueError):\n+                pass\n         values = [f\"job={os.path.basename(job)}\", f\"commit={metadata.get('repo_commit')}\",\n-                  f\"samples={len(samples)}\", f\"completed={sum(bool(x.get('completed')) for x in samples)}\"]\n+                  f\"samples={len(samples)}\", f\"completed={sum(bool(x.get('completed')) for x in samples)}\",\n+                  f\"pass={metadata.get('pass_')}\"]\n         configuration = metadata.get('configuration') or {}\n         runtime = (configuration.get('build') or {}).get('runtime') or {}\n         values.append(f\"inputs={runtime.get('inputs')} uefi={configuration.get('uefi')} nvme={configuration.get('nvme')}\")\n"
+    }
+  ],
+  "validation": {
+    "wrapper_simulations": 16,
+    "shell_syntax": "passed",
+    "python_focused_before": {
+      "passed": 5,
+      "failed": 0
+    },
+    "device_launched": false,
+    "device_request": "cold-start-27b-modelos-sample20; next coordinator hourly run only",
+    "python_focused_after": {
+      "passed": 5,
+      "failed": 0
+    },
+    "scene_dry_run": "passed",
+    "embedded_summary_python_syntax": "passed",
+    "installation": "Validated temporary files atomically renamed over operational scripts; no running check restarted.",
+    "compilation_source_commit": "119821d5c0d9f01b522aedc1076c13c36ff0bf93",
+    "os_host_no_run": "passed",
+    "os_kernel_no_run": "passed",
+    "models_host_no_run": "passed",
+    "models_kernel_no_run": "passed",
+    "focused_failures_before": 0,
+    "focused_failures_after": 0,
+    "role_x86_64_unknown_none": "passed",
+    "production_and_test_sources_changed": false
+  },
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-0037-coldstart-27b/evidence",
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "operational_script_line_delta": 5,
+  "historical_receipts_modified": false,
+  "publication_base_commit": "34d079534ff6ffc1eaa568586959c5495a423231"
+}
