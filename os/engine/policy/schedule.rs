@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Instance workload classes and the table consumed at channel activation.
 //! A table update never relabels or revokes an already bound/accepted channel.
+use crate::engine::owner_loop::Candidate;
 use crate::gpu::runlist::{Engine, Preemption, Priority, Runlists};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,19 +57,6 @@ impl Table {
     }
 }
 
-/// Facts gathered after polling, before choosing the next Steps.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Contender {
-    pub id: u64,
-    pub class: Class,
-    pub channel: i32,
-    /// Wake-order deadline, distinct from producing Requests' token deadlines.
-    pub waiting_deadline: Option<u64>,
-    pub step_ns: u64,
-    /// Earliest token deadline and earliest one still on time.
-    pub deadlines: (Option<u64>, Option<u64>),
-}
-
 /// One policy publication: eligible Steps and any changed hardware schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
@@ -81,10 +69,10 @@ impl Table {
     /// A measured long Step yields to a shorter Step whose token it would
     /// delay, or whose work is on time while all of its own work is late.
     /// Unmeasured and equal-length Steps never hold each other back.
-    pub fn choose(self, contenders: &[Contender], held: &Runlists, now: u64) -> Choice {
-        let dispatch = contenders.iter().enumerate().fold(0, |mask, (at, mine)| {
+    pub fn choose(self, candidates: &[Candidate], held: &Runlists, now: u64) -> Choice {
+        let dispatch = candidates.iter().enumerate().fold(0, |mask, (at, mine)| {
             let held_back = mine.step_ns != 0
-                && contenders.iter().any(|other| {
+                && candidates.iter().any(|other| {
                     other.step_ns != 0
                         && other.step_ns < mine.step_ns
                         && (other
@@ -95,7 +83,7 @@ impl Table {
                 });
             mask | (u64::from(!held_back) << at)
         });
-        let high = contenders
+        let high = candidates
             .iter()
             .filter(|c| {
                 self.priority
@@ -131,7 +119,7 @@ impl Table {
                     &[
                         (b"", high.id),
                         (b" deadline=", high.waiting_deadline.unwrap_or(0)),
-                        (b" contenders=", contenders.len() as u64),
+                        (b" contenders=", candidates.len() as u64),
                         (b" now=", now),
                     ],
                 );
@@ -146,8 +134,8 @@ impl Table {
 mod tests {
     use super::*;
     use crate::gpu::channel::Engine as Channel;
-    fn contender(id: u64, class: Class, channel: i32, deadline: Option<u64>) -> Contender {
-        Contender { id, class, channel, waiting_deadline: deadline, ..Contender::default() }
+    fn contender(id: u64, class: Class, channel: i32, deadline: Option<u64>) -> Candidate {
+        Candidate { id, class, channel, waiting_deadline: deadline, ..Candidate::default() }
     }
     #[test]
     fn the_latency_instance_due_first_holds_the_high_runlist() {
@@ -156,7 +144,7 @@ mod tests {
         let chat = contender(2, Class::Latency, 1, None);
         let due = contender(3, Class::Latency, 2, Some(90));
         let later = contender(4, Class::Latency, 3, Some(120));
-        let high = |all: &[Contender]| {
+        let high = |all: &[Candidate]| {
             let lists = Table::DEFAULT.choose(all, &held, 0).runlists.unwrap_or(held);
             (0..Runlists::MAX).find(|&at| lists.get(at).unwrap().priority == Priority::High)
         };
@@ -164,7 +152,7 @@ mod tests {
         assert_eq!(high(&[batch, chat]), Some(1));
         assert_eq!(high(&[batch, chat, later, due]), Some(2));
         assert_eq!(high(&[chat, later]), Some(3));
-        let twin = Contender { id: 9, channel: 3, ..due };
+        let twin = Candidate { id: 9, channel: 3, ..due };
         assert_eq!(high(&[twin, due]), Some(2));
         assert_eq!(Table::DEFAULT.choose(&[], &held, 0).runlists, None);
         let off = Table { priority: false, ..Table::DEFAULT };
@@ -182,7 +170,7 @@ mod tests {
         assert_eq!(moved.get(1).unwrap().priority, Priority::Low);
         for at in 2..4 { assert_eq!(moved.get(at), held.get(at)); }
         assert_eq!(Table::DEFAULT.choose(&[contender], &moved, 0).runlists, None);
-        let copy = Contender { channel: 2, ..contender };
+        let copy = Candidate { channel: 2, ..contender };
         assert_eq!(Table::DEFAULT.choose(&[copy], &held, 0).runlists, None);
         let lone = Runlists::of([Channel::Compute, Channel::Copy].into_iter());
         assert_eq!(Table::DEFAULT.choose(&[contender], &lone, 0).runlists, None);
@@ -200,24 +188,24 @@ mod tests {
     fn pacing_and_runlist_selection_share_one_publication() {
         let now = 1_000;
         let held = Runlists::of([Channel::Compute; 2].into_iter());
-        let short = Contender { step_ns: 100, deadlines: (Some(now + 100), Some(now + 100)),
+        let short = Candidate { step_ns: 100, deadlines: (Some(now + 100), Some(now + 100)),
             ..contender(1, Class::Latency, 0, Some(1)) };
-        let long = Contender { step_ns: 500, deadlines: (None, Some(now)),
+        let long = Candidate { step_ns: 500, deadlines: (None, Some(now)),
             ..contender(2, Class::Batch, 1, None) };
         let pick = |short, long| Table::DEFAULT.choose(&[short, long], &held, now).dispatch;
         assert_eq!(pick(short, long), 0b01);
         let choice = Table::DEFAULT.choose(&[short, long], &held, now);
         assert_eq!(choice.runlists.unwrap().get(0).unwrap().priority, Priority::High);
-        let later = Contender { deadlines: (Some(now + 600), Some(now + 600)), ..short };
+        let later = Candidate { deadlines: (Some(now + 600), Some(now + 600)), ..short };
         assert_eq!(pick(later, long), 0b11);
-        assert_eq!(pick(Contender { step_ns: 0, ..short }, long), 0b11);
-        assert_eq!(pick(short, Contender { step_ns: 0, ..long }), 0b11);
-        assert_eq!(pick(short, Contender { step_ns: 100, ..long }), 0b11);
-        let on_time = Contender { deadlines: (None, Some(now + 9_999)), ..short };
-        let late = Contender { deadlines: (None, None), ..long };
+        assert_eq!(pick(Candidate { step_ns: 0, ..short }, long), 0b11);
+        assert_eq!(pick(short, Candidate { step_ns: 0, ..long }), 0b11);
+        assert_eq!(pick(short, Candidate { step_ns: 100, ..long }), 0b11);
+        let on_time = Candidate { deadlines: (None, Some(now + 9_999)), ..short };
+        let late = Candidate { deadlines: (None, None), ..long };
         assert_eq!(pick(on_time, late), 0b01);
         assert_eq!(pick(on_time, long), 0b11);
-        assert_eq!(pick(Contender { deadlines: (None, None), ..short }, late), 0b11);
+        assert_eq!(pick(Candidate { deadlines: (None, None), ..short }, late), 0b11);
         let off = Table { priority: false, ..Table::DEFAULT };
         assert_eq!(off.choose(&[short, long], &held, now).dispatch, 0b01);
     }

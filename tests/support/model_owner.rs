@@ -465,7 +465,7 @@ fn drive_instance<'a>(
         class: modelos_core::engine::policy::schedule::Class::Latency,
         state: 1,
         channel: 37,
-        in_flight: 0,
+        ..Candidate::default()
     }];
     let mut owner_events = [None; owner_loop::EVENTS];
     let mut posted = [0; owner_loop::MAX_INSTANCES];
@@ -673,7 +673,7 @@ fn drive_late_cohort<'a>(
         class: modelos_core::engine::policy::schedule::Class::Latency,
         state: 1,
         channel: 37,
-        in_flight: 0,
+        ..Candidate::default()
     }];
     let mut events = vec![None; work.len()];
     let mut posted = [0; owner_loop::MAX_INSTANCES];
@@ -842,7 +842,7 @@ fn drive_waiting_cohort<'a>(
         class: modelos_core::engine::policy::schedule::Class::Latency,
         state: 1,
         channel: 37,
-        in_flight: 0,
+        ..Candidate::default()
     }];
     let mut events = vec![None; work.len()];
     let mut posted = [0; owner_loop::MAX_INSTANCES];

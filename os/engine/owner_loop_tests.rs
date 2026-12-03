@@ -37,10 +37,10 @@ fn refs(all: &mut BTreeMap<u64, TestInstance>) -> std::vec::Vec<Option<&mut Inst
 fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
     Candidate {
         id,
-        class: crate::engine::policy::schedule::Class::Latency,
         state: 1,
         channel,
         in_flight,
+        ..Candidate::default()
     }
 }
 

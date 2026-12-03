@@ -23,6 +23,8 @@ in that same traversal, using the owner's current time.
 Requests read committed outputs directly from the retained runtime Binding.
 The pass polls original in-flight Instances, refreshes their actual channel
 ownership, then submits real ranked work, including the first idle Step.
+Policy choice and ranked posting borrow the same Candidate slice, with its
+post-poll deadlines, Step timing and channel occupancy.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.

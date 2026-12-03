@@ -54,8 +54,6 @@ pub fn pass<'a>(
     events.fill(None);
     let count = candidates.len().min(MAX_INSTANCES);
     pass.overflow = candidates.len() > MAX_INSTANCES;
-    use crate::engine::policy::schedule::Contender;
-    let mut contenders = [Contender { channel: -1, ..Contender::default() }; MAX_INSTANCES];
     // Service compute and admission/restore receipts before choosing the
     // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
@@ -118,18 +116,13 @@ pub fn pass<'a>(
         if candidate.in_flight != 0 {
             instance.prepare_step()?;
         }
-        contenders[index] = Contender {
-            id: candidate.id,
-            class: candidate.class,
-            channel: candidate.channel,
-            waiting_deadline: instance.waiting_deadline(),
-            step_ns: instance.step_ns(),
-            deadlines: instance.deadlines(now),
-        };
+        candidate.waiting_deadline = instance.waiting_deadline();
+        candidate.step_ns = instance.step_ns();
+        candidate.deadlines = instance.deadlines(now);
     }
     order_events(&mut events[..pass.events]);
     if !pass.overflow {
-        let choice = schedule.choose(&contenders[..count], runlists, now);
+        let choice = schedule.choose(&candidates[..count], runlists, now);
         pass.schedule = choice.runlists;
         pass.posted = post_ranked(
             &mut candidates[..count],
@@ -267,7 +260,7 @@ pub fn poll(
 // stream of Steps does not starve another's.
 
 /// What the driver needs to know about one Instance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Candidate {
     pub id: u64,
     pub class: crate::engine::policy::schedule::Class,
@@ -278,6 +271,11 @@ pub struct Candidate {
     pub channel: i32,
     /// Steps this Instance has posted that have not yet fenced.
     pub in_flight: u32,
+    /// Wake-order deadline, distinct from producing Requests' token deadlines.
+    pub waiting_deadline: Option<u64>,
+    pub step_ns: u64,
+    /// Earliest token deadline and earliest one still on time.
+    pub deadlines: (Option<u64>, Option<u64>),
 }
 
 /// The state codes that may post a Step.
@@ -529,13 +527,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         ),
         None => false,
     };
-    let mut candidates = [Candidate {
-        id: 0,
-        class: crate::engine::policy::schedule::Class::Latency,
-        state: 0,
-        channel: -1,
-        in_flight: 0,
-    }; MAX_INSTANCES];
+    let mut candidates = [Candidate::default(); MAX_INSTANCES];
     let mut count = 0;
     let mut found: [Option<&mut Instance<'static>>; MAX_INSTANCES] = [const { None }; MAX_INSTANCES];
     for (info, class, instance) in crate::engine::owner::registry::entries() {
@@ -551,6 +543,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             state: info.state as u8,
             channel: crate::step::Gpu::channel(&instance.engine),
             in_flight: u32::from(instance.step_in_flight()),
+            ..Candidate::default()
         };
         found[count] = Some(instance);
         count += 1;
