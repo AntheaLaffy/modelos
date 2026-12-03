@@ -70,7 +70,12 @@ jobs:
           ulimit -c 0
           mkdir -p "$UNIT_OUTPUT"
           cd "$WORKTREE"
-          ./modelos test unit --output "$UNIT_OUTPUT" 2>&1 | tee "$UNIT_OUTPUT/unit.log"
+          python3 - <<'PYTHON' 2>&1 | tee "$UNIT_OUTPUT/unit.log"
+          import os, subprocess
+          from tools.paths import build_locks, paths
+          with build_locks(paths['build']):
+              raise SystemExit(subprocess.call(['./modelos', 'test', 'unit', '--output', os.environ['UNIT_OUTPUT']]))
+          PYTHON
       - name: Remove the unit checkout
         if: always()
         run: |
