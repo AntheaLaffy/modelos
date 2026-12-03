@@ -1,0 +1,368 @@
+{
+  "dry_run": false,
+  "gpu_started": false,
+  "reused": [
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-kvcached",
+      "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/done.json"
+      ],
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "pass_": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json'",
+        "requests: planned corpus: [Errno 2] No such file or directory: '/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl'"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep1",
+      "receipt": "bench-rq1-count-2-sleep1-1795867547222721558",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/done.json"
+      ],
+      "commit": "9025f0e3e6a10d57f12e8689f9767d86f9bfecc0",
+      "pass_": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json'",
+        "requests: planned corpus: [Errno 2] No such file or directory: '/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl'"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ1": {
+      "budget_s": 1200,
+      "jobs": [
+        {
+          "points": [
+            "rq1-count-2-modelos",
+            "rq1-count-4-modelos",
+            "rq1-count-6-modelos",
+            "rq1-count-8-modelos",
+            "rq1-rate-0_125-modelos",
+            "rq1-rate-0_25-modelos",
+            "rq1-rate-1-modelos",
+            "rq1-rate-2-modelos",
+            "rq1-rate-4-modelos",
+            "rq1-slo-0_5-modelos",
+            "rq1-slo-0_3-modelos",
+            "rq1-count-12-modelos",
+            "rq1-count-16-modelos"
+          ],
+          "error": "FileNotFoundError: [Errno 2] No such file or directory: '/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl'"
+        },
+        {
+          "points": [
+            "rq1-count-2-fixed-modelos",
+            "rq1-count-4-fixed-modelos",
+            "rq1-count-6-fixed-modelos",
+            "rq1-count-8-fixed-modelos",
+            "rq1-rate-0_125-fixed-modelos",
+            "rq1-rate-0_25-fixed-modelos",
+            "rq1-rate-1-fixed-modelos",
+            "rq1-rate-2-fixed-modelos",
+            "rq1-rate-4-fixed-modelos",
+            "rq1-slo-0_5-fixed-modelos",
+            "rq1-slo-0_3-fixed-modelos",
+            "rq1-count-12-fixed-modelos",
+            "rq1-count-16-fixed-modelos"
+          ],
+          "error": "FileNotFoundError: [Errno 2] No such file or directory: '/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl'"
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq1-count-2-modelos",
+            "rq1-count-4-modelos",
+            "rq1-count-6-modelos",
+            "rq1-count-8-modelos",
+            "rq1-rate-0_125-modelos",
+            "rq1-rate-0_25-modelos",
+            "rq1-rate-1-modelos",
+            "rq1-rate-2-modelos",
+            "rq1-rate-4-modelos",
+            "rq1-slo-0_5-modelos",
+            "rq1-slo-0_3-modelos",
+            "rq1-count-12-modelos",
+            "rq1-count-16-modelos"
+          ],
+          "limit_s": 484,
+          "window_s": 9.5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          },
+          "independent_boot_timings": {
+            "rq1-count-2-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-4-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-6-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-8-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-0_125-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-0_25-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-1-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-2-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-4-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-slo-0_5-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-slo-0_3-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-12-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-16-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            }
+          }
+        },
+        {
+          "names": [
+            "rq1-count-2-fixed-modelos",
+            "rq1-count-4-fixed-modelos",
+            "rq1-count-6-fixed-modelos",
+            "rq1-count-8-fixed-modelos",
+            "rq1-rate-0_125-fixed-modelos",
+            "rq1-rate-0_25-fixed-modelos",
+            "rq1-rate-1-fixed-modelos",
+            "rq1-rate-2-fixed-modelos",
+            "rq1-rate-4-fixed-modelos",
+            "rq1-slo-0_5-fixed-modelos",
+            "rq1-slo-0_3-fixed-modelos",
+            "rq1-count-12-fixed-modelos",
+            "rq1-count-16-fixed-modelos"
+          ],
+          "limit_s": 655,
+          "window_s": 9.5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          },
+          "independent_boot_timings": {
+            "rq1-count-2-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-4-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-6-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-8-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-0_125-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-0_25-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-1-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-2-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-rate-4-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-slo-0_5-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-slo-0_3-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-12-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            },
+            "rq1-count-16-fixed-modelos": {
+              "setup_s": null,
+              "traffic_and_teardown_s": null,
+              "boundary": "no observed setup boundary"
+            }
+          }
+        }
+      ],
+      "sum_job_caps_s": 1139,
+      "hard_bound_s": 1200,
+      "unverified_timing": [
+        [
+          "rq1-count-2-modelos"
+        ],
+        [
+          "rq1-count-4-modelos"
+        ],
+        [
+          "rq1-count-6-modelos"
+        ],
+        [
+          "rq1-count-8-modelos"
+        ],
+        [
+          "rq1-rate-0_125-modelos"
+        ],
+        [
+          "rq1-rate-0_25-modelos"
+        ],
+        [
+          "rq1-rate-1-modelos"
+        ],
+        [
+          "rq1-rate-2-modelos"
+        ],
+        [
+          "rq1-rate-4-modelos"
+        ],
+        [
+          "rq1-slo-0_5-modelos"
+        ],
+        [
+          "rq1-slo-0_3-modelos"
+        ],
+        [
+          "rq1-count-12-modelos"
+        ],
+        [
+          "rq1-count-16-modelos"
+        ],
+        [
+          "rq1-count-2-fixed-modelos"
+        ],
+        [
+          "rq1-count-4-fixed-modelos"
+        ],
+        [
+          "rq1-count-6-fixed-modelos"
+        ],
+        [
+          "rq1-count-8-fixed-modelos"
+        ],
+        [
+          "rq1-rate-0_125-fixed-modelos"
+        ],
+        [
+          "rq1-rate-0_25-fixed-modelos"
+        ],
+        [
+          "rq1-rate-1-fixed-modelos"
+        ],
+        [
+          "rq1-rate-2-fixed-modelos"
+        ],
+        [
+          "rq1-rate-4-fixed-modelos"
+        ],
+        [
+          "rq1-slo-0_5-fixed-modelos"
+        ],
+        [
+          "rq1-slo-0_3-fixed-modelos"
+        ],
+        [
+          "rq1-count-12-fixed-modelos"
+        ],
+        [
+          "rq1-count-16-fixed-modelos"
+        ]
+      ],
+      "setup_exceeds_cap": []
+    }
+  },
+  "missing_outputs": [
+    "rq1-count-2-kvcached: /workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json'",
+    "rq1-count-2-kvcached: requests: planned corpus: [Errno 2] No such file or directory: '/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl'",
+    "rq1-count-2-sleep1: /workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json'",
+    "rq1-count-2-sleep1: requests: planned corpus: [Errno 2] No such file or directory: '/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl'"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ1-small",
+  "commit": "4f0d048c395bc3fe94326fb91f20eca8e4dd45fa",
+  "runner": "modelos-lab",
+  "time": "2026-12-03T12:30:11.115143+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47106214541",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47106214541-1-modelos-lab/suite",
+  "unavailable": [],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796301011.1270273,
+  "total_hard_bound_s": 1200,
+  "elapsed_s": 0.373,
+  "batch_complete": false
+}
