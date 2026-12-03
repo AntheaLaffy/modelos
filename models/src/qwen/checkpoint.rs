@@ -192,7 +192,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
     pub fn layout(&self) -> CheckpointLayout {
         self.layout
     }
-    fn region(&self, index: usize, offset: u64) -> Result<Region> {
+    fn region(&self, index: usize, offset: u64, ranks: &mut [u32; 2]) -> Result<Region> {
         match self.source {
             Source::Dense { layers, row_bytes } => {
                 let layer = &layers[index / 2];
@@ -261,11 +261,13 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 };
                 let (banks, skip, role) = match kind {
                     Layer::GatedDelta => {
-                        let (a, b) = geometry.gdn(schema, layer, self.range).map_err(invalid)?;
+                        let (a, b) = geometry.gdn(ranks[0], self.range);
+                        ranks[0] += part as u32;
                         ([a, b], slot as u64 * pair[part], part as u32)
                     }
                     Layer::Attention => {
-                        let (a, b) = geometry.kv(schema, layer, self.range).map_err(invalid)?;
+                        let (a, b) = geometry.kv(ranks[1], self.range);
+                        ranks[1] += part as u32;
                         (
                             [a, b],
                             first as u64 * geometry.kv_row_bytes(),
@@ -349,9 +351,9 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 header_bytes
             }
         };
-        let mut offset = 0;
+        let (mut offset, mut ranks) = (0, [0, 0]);
         for (i, target) in regions[..count].iter_mut().enumerate() {
-            *target = self.region(i, offset)?;
+            *target = self.region(i, offset, &mut ranks)?;
             offset += target.bytes;
         }
         schema[..self.layout.schema_bytes].fill(0);

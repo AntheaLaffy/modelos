@@ -538,10 +538,10 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             u64::from_le_bytes(header[80..88].try_into().unwrap()),
             10240
         );
-        let (c, r) = geometry.gdn(&schema, 0, range).unwrap();
+        let (c, r) = geometry.gdn(0, range);
         assert_eq!(regions[0].address, c.address() + 4 * 61440);
         assert_eq!(regions[1].address, r.address() + 4 * 3145728);
-        let (tc, _) = grown.gdn(&schema, 0, target_range).unwrap();
+        let (tc, _) = grown.gdn(0, target_range);
         assert_eq!(target_regions[0].address, tc.address() + 12 * 61440);
         let mut offset = 0;
         let mut roles = [0; 7];

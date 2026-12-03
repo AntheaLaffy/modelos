@@ -77,6 +77,7 @@ readback (`walk/prompt.rs`, Strata's prefill grouping); Flash has no
 device-side row composer of its own.
 
 Grouping admits GPU route IDs once and retains source, offset and count rows.
+GPU rows are counted while writing offsets, in each producer's existing order.
 CPU Experts consume those grouped intervals directly, preserving the complete
 Expert's singleton choice across scratch batches. The walk derives CPU layouts
 and checks capabilities at binding; each batch borrows the admitted layout.

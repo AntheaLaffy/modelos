@@ -57,8 +57,8 @@ fn bind_all() {
         let mut full = 0;
         let mut shared_rope = None;
         let mut actual_norms = Vec::new();
-        for i in 0..model.schema().facts().layers {
-            let layer = model.layer(i).unwrap();
+        for (i, layer) in model.layers().enumerate() {
+            let layer = layer.unwrap();
             for tensor in [&layer.input_norm, &layer.output_norm] {
                 actual_norms.push(
                     String::from_utf8(d.tensor(tensor.view().ordinal).unwrap().name.to_vec())
@@ -76,7 +76,7 @@ fn bind_all() {
             assert_eq!(layer.gate_up.weight_scale.view().shape[..2], [34816, 320]);
             match layer.mixing {
                 Mixing::GatedDelta(a) => {
-                    gdn += 1;
+                    assert_eq!(layer.state_rank, gdn); gdn += 1;
                     let alias = model
                         .tensor(format!("model.layers.{i}.linear_attn.conv1d.weight").as_bytes())
                         .unwrap();
@@ -85,7 +85,7 @@ fn bind_all() {
                     assert_eq!(a.qkvz.weight.view().stride[..2], [1, 5120]);
                 }
                 Mixing::Attention(a) => {
-                    full += 1;
+                    assert_eq!(layer.state_rank, full); full += 1;
                     let raw = model
                         .tensor(format!("model.layers.{i}.q_norm.weight").as_bytes())
                         .unwrap();
@@ -121,7 +121,7 @@ fn bind_all() {
             "Every native norm weight follows the actual original operand, not a naming convention"
         );
         assert_eq!((gdn, full), (48, 16));
-        assert!(model.layer(64).is_err());
+        assert!(model.layers().nth(64).is_none());
         assert!(model.tensor(b"missing").is_err());
         println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates().unwrap());
         drop(model);
@@ -239,8 +239,8 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
     ] {
         assert!(!d.program(table.unique(op).unwrap().program).unwrap().function_only);
     }
-    for layer in 0..64 {
-        model.layer(layer).unwrap();
+    for layer in model.layers() {
+        layer.unwrap();
     }
     let coalesced = model
         .tensor(b"model.layers.4.linear_attn.out_proj.weight")

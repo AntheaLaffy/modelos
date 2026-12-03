@@ -60,17 +60,15 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     let map = owner.map(0x400000000, grown.bytes());
     let range = MappedRange::new(&map, 0, grown.bytes());
     for layer in [0, 1, 62] {
-        let a = small.gdn(&schema, layer, range).unwrap();
-        let b = grown.gdn(&schema, layer, range).unwrap();
+        let a = small.gdn(layer - layer / 4, range);
+        let b = grown.gdn(layer - layer / 4, range);
         assert_eq!(
             (a.0.address(), a.1.address()),
             (b.0.address(), b.1.address())
         );
     }
-    assert!(grown.kv(&schema, 0, range).is_err());
-    assert!(grown.gdn(&schema, 3, range).is_err());
-    let (key, value) = grown.kv(&schema, 3, range).unwrap();
-    assert_eq!(key.address(), small.kv(&schema, 3, range).unwrap().0.address());
+    let (key, value) = grown.kv(0, range);
+    assert_eq!(key.address(), small.kv(0, range).0.address());
     assert_eq!(value.address() - key.address(), grown.kv_plane_bytes());
     assert!(Layout::for_tokens(&schema, schema.facts().kv_slots).is_err());
 }
@@ -93,7 +91,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
         let mut expected = Vec::new();
         for layer in 0..schema.layers().unwrap() {
             if schema.layer(layer).unwrap() == Layer::GatedDelta {
-                let (conv, recurrent) = layout.gdn(&schema, layer, state).unwrap();
+                let (conv, recurrent) = layout.gdn(layer - layer / 4, state);
                 for (bank, cell) in [
                     (conv, layout.cell_bytes()[0]),
                     (recurrent, layout.cell_bytes()[1]),
@@ -122,7 +120,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
         let mut bytes = 0;
         let mut copies = 0;
         layout
-            .initialize_rows(&schema, &rows, prefill, state, zeros, |command| {
+            .initialize_rows(&rows, prefill, state, zeros, |command| {
                 let Step::Copy {
                     source,
                     destination,
@@ -170,14 +168,14 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     }
     let mut calls = 0;
     assert!(layout
-        .initialize_rows(&schema, &[0, 0], false, state, zeros, |_| {
+        .initialize_rows(&[0, 0], false, state, zeros, |_| {
             calls += 1;
             Ok(())
         })
         .is_err());
     assert_eq!(calls, 0);
     assert!(layout
-        .initialize_rows(&schema, &[19], false, state, zeros, |_| {
+        .initialize_rows(&[19], false, state, zeros, |_| {
             calls += 1;
             Ok(())
         })
@@ -221,13 +219,13 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     for layer in 0..64 {
         match schema.layer(layer).unwrap() {
             Layer::GatedDelta => {
-                let (c, r) = small.gdn(&schema, layer, range).unwrap();
-                let histories = small.convolution_histories(&schema, layer, range).unwrap();
+                let (c, r) = small.gdn(layer - layer / 4, range);
+                let histories = small.convolution_histories(layer - layer / 4, range);
                 assert_eq!(
                     (c.bytes(), r.bytes(), histories.bytes()),
                     (19 * 61440, 51 * 3145728, 19 * 3 * 61440)
                 );
-                let (c2, r2) = grown.gdn(&schema, layer, range).unwrap();
+                let (c2, r2) = grown.gdn(layer - layer / 4, range);
                 assert_eq!((c.address(), r.address()), (c2.address(), r2.address()));
                 for v in [c, r, histories] {
                     spans.push((v.address(), v.address() + v.bytes()));
@@ -241,7 +239,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
                 }
             }
             Layer::Attention => {
-                let (k, v) = small.kv(&schema, layer, range).unwrap();
+                let (k, v) = small.kv(layer / 4, range);
                 for r in [k, v] {
                     spans.push((r.address(), r.address() + r.bytes()));
                 }
@@ -264,7 +262,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     // The persistent MTP tail ends at the target hidden rows. The draft
     // workspace and proposal ports are already owned by the Step.
     let last = small.mtp_hidden(range, small.state_slots() - 2, small.mtp_columns() - 1).unwrap();
-    let first_kv = small.kv(&schema, 3, range).unwrap().0;
+    let first_kv = small.kv(0, range).0;
     assert_eq!((last.address() + last.bytes()).next_multiple_of(256), first_kv.address());
     spans.sort();
     for pair in spans.windows(2) {
@@ -278,7 +276,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let mut known = vec![(zeros.address(), zeros.address() + 4096)];
     let mut bytes = 0;
     small
-        .initialize_rows(&schema, &[0, 15], false, range, zeros, |c| {
+        .initialize_rows(&[0, 15], false, range, zeros, |c| {
             let Step::Copy {
                 source,
                 destination,
@@ -350,8 +348,8 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
         let mut expected = Vec::new();
         for layer in 0..schema.layers().unwrap() {
             if schema.layer(layer).unwrap() != modelos_models::qwen3_5::image::Layer::GatedDelta { continue; }
-            let (conv, rec) = layout.gdn(schema, layer, state).unwrap();
-            let history = layout.convolution_histories(schema, layer, state).unwrap();
+            let (conv, rec) = layout.gdn(layer - layer / 4, state);
+            let history = layout.convolution_histories(layer - layer / 4, state);
             expected.push((history.address() + u64::from(slot * layout.mtp_columns() + keep - 1) * conv_bytes,
                 conv.address() + u64::from(slot) * conv_bytes, conv_bytes));
             expected.push((rec.address() + u64::from(layout.recurrent_slot(2, keep - 1)) * recurrent_bytes,
@@ -447,15 +445,15 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         // The hybrid state's planes bind over every extent: a GDN plane runs
         // across a seam and the attention planes lie past the first extent.
         let (mut across, mut later) = (0, 0);
-        for layer in 0..256 {
-            if let Ok((conv, recurrent)) = state.gdn(&schema, layer, kv) {
-                across += usize::from(!conv.more().is_empty());
-                across += usize::from(!recurrent.more().is_empty());
-            }
-            if let Ok((key, value)) = state.kv(&schema, layer, kv) {
-                later += usize::from(!core::ptr::eq(key.mapping(), &maps[0]));
-                later += usize::from(!core::ptr::eq(value.mapping(), &maps[0]));
-            }
+        for rank in 0..state.layer_counts()[0] {
+            let (conv, recurrent) = state.gdn(rank, kv);
+            across += usize::from(!conv.more().is_empty());
+            across += usize::from(!recurrent.more().is_empty());
+        }
+        for rank in 0..state.layer_counts()[1] {
+            let (key, value) = state.kv(rank, kv);
+            later += usize::from(!core::ptr::eq(key.mapping(), &maps[0]));
+            later += usize::from(!core::ptr::eq(value.mapping(), &maps[0]));
         }
         assert!(across > 0 && later > 0, "across={across} later={later}");
         // The metadata port initializes over the KV; a decode round binds the

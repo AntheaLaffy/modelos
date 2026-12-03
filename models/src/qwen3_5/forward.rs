@@ -109,16 +109,16 @@ impl Wave<'_, '_> {
             count += 1;
             Ok(())
         };
-        self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots, matches!(self.round, Round::Prompt(..)), self.state,
+        self.state_layout.initialize_rows(self.initialize_slots, matches!(self.round, Round::Prompt(..)), self.state,
             self.scratch.get(B::Zeros), &mut write)?;
         let initialize = 0..count;
         let mut count = initialize.end;
         if self.inputs.verification.is_some() && !matches!(self.round, Round::Prompt(..)) {
             let cell = self.state_layout.cell_bytes()[0];
-            for layer in 0..self.model.schema().facts().layers {
-                if !matches!(self.layers[layer as usize].mixing, Mixing::GatedDelta(_)) { continue; }
-                let (conv, _) = self.state_layout.gdn(self.model.schema(), layer, self.state)?;
-                let histories = self.state_layout.convolution_histories(self.model.schema(), layer, self.state)?;
+            for layer in self.layers {
+                if !matches!(layer.mixing, Mixing::GatedDelta(_)) { continue; }
+                let (conv, _) = self.state_layout.gdn(layer.state_rank, self.state);
+                let histories = self.state_layout.convolution_histories(layer.state_rank, self.state);
                 let addresses = |q: &Request, column: u32| {
                     (conv.address() + u64::from(q.slot) * cell,
                      histories.address() + (u64::from(q.slot) * u64::from(self.state_layout.mtp_columns()) + u64::from(column)) * cell)
@@ -196,7 +196,7 @@ impl Wave<'_, '_> {
         let Mixing::GatedDelta(w) = &self.layers[i as usize].mixing else { return Err(Error::Invalid); };
         let v = self.inputs.verification.unwrap();
         let state = self.stage_state(o)?;
-        let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, state)?;
+        let (conv, recurrent) = self.state_layout.gdn(self.layers[i as usize].state_rank, state);
         self.recipe_stage(b"gdn_projections", i, s, o, &mut |c| sink(c, None))?;
         let start = ports.histories.start;
         let count = self.inputs.requests.len() * 2 + self.inputs.requests.iter().map(|q| q.tokens as usize).sum::<usize>();
@@ -344,12 +344,12 @@ impl Places for Wave<'_, '_> {
             21 => i.tables.merge_indptr, 22 => i.tables.output_indptr, 23 => i.tables.valid,
             24 => i.tables.chunk_size, 25 => i.tables.total_rows,
             26 | 27 => {
-                let (k, v) = if matches!(self.round, Round::Draft { .. }) { self.state_layout.mtp_kv(self.state) }
-                    else { self.state_layout.kv(self.model.schema(), layer, self.state) }.map_err(|_| modelos_core::Error::Invalid)?;
+                let (k, v) = if matches!(self.round, Round::Draft { .. }) { self.state_layout.mtp_kv(self.state).map_err(|_| modelos_core::Error::Invalid)? }
+                    else { self.state_layout.kv(self.layers[layer as usize].state_rank, self.state) };
                 if role == 26 { k } else { v }
             }
             28 | 29 => {
-                let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, self.state).map_err(|_| modelos_core::Error::Invalid)?;
+                let (conv, recurrent) = self.state_layout.gdn(self.layers[layer as usize].state_rank, self.state);
                 if role == 28 { conv } else { recurrent }
             }
             _ => return Err(modelos_core::Error::Invalid),

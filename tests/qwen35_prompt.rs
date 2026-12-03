@@ -172,8 +172,7 @@ fn exercise(record: bool, whole: bool) {
     // at this VA would leave its retired small-directory tail in the fixture.
     let maximum = Layout::for_shape(model.schema(), 2048, Some((16, 47))).unwrap();
     let workspace = owner.map(0x4000000000, maximum.bytes());
-    let layers: Vec<_> = (0..model.schema().facts().layers)
-        .map(|i| model.layer(i).unwrap())
+    let layers: Vec<_> = model.layers().map(Result::unwrap)
         .collect();
     let mut code = Vec::new();
     let mut slots = Vec::new();
@@ -602,7 +601,7 @@ fn exercise(record: bool, whole: bool) {
             let mut gathered = 0;
                 hybrid_input::walk(&full, true, |command|{match command{
                 Step::Copy{source,destination,bytes:_bytes}=>{
-                    let (_, recurrent) = state_layout.gdn(model.schema(), 0, full.state).unwrap();
+                    let (_, recurrent) = state_layout.gdn(0, full.state);
                     assert!(destination < full.state.address() || destination >= recurrent.address(),
                         "prompt convolution writes its own history; no preceding convolution clear");
                     copies+=1;if source>=full.scratch.get(B::Hidden).address()&&source<full.scratch.get(B::Hidden).address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).address()&&destination<full.scratch.get(B::HeadHidden).address()+requests as u64*10240{assert!(final_norm);gathered+=1;}

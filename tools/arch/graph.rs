@@ -7,7 +7,6 @@
 use modelos_core::model::graph::{Operand, Term, Writer};
 use modelos_models::qwen::{arch::segment as seg, binding::{Model, Hybrid}};
 use modelos_models::qwen3_5::{
-    image::Layer,
     workspace::{Buffer, Layout, COUNT},
 };
 
@@ -90,7 +89,7 @@ pub fn dense(
 /// selects the segments it visits. Buffer extents are facts: the owner-charged
 /// workspace of `layout`, which a round replaces with its own.
 pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
-    use modelos_models::qwen3_5::{binding::Mixing, mtp};
+    use modelos_models::qwen3_5::{binding::{Layer, Mixing}, mtp};
     let mut facts = [0; COUNT + 1];
     for b in Buffer::ALL { facts[b as usize] = layout.buffer_bytes(b) as u32; }
     facts[COUNT] = layout.rows();
@@ -99,9 +98,8 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
         w.buffer(b as u32, b.name(), 1, [Term::fact(b as u32), Term::constant(1), Term::constant(1)]).unwrap();
     }
     let ports = super::recipe::record(Some(model.schema())).1;
-    let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32| {
+    let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32, l: &Layer<'_>| {
         let (_, names) = ports.iter().find(|(name, _)| &name[..name.len()-4] == recipe.as_bytes()).unwrap();
-        let l = model.layer(layer).unwrap();
         let mut operands: Vec<_> = names.iter().map(|&name| {
             if name.is_empty() { return Operand { kind: Operand::STATE, index: 0 }; }
             if let Some(b) = Buffer::ALL.into_iter().find(|b| b.name() == name) {
@@ -165,23 +163,26 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
         w.once(op, layer, segment, &operands).unwrap();
     };
     let layers = model.schema().facts().layers;
-    stage("embedding", "embedding", seg::COMMON, 0);
+    let mut bound = model.layers();
+    let mut l = bound.next().unwrap().unwrap();
+    stage("embedding", "embedding", seg::COMMON, 0, &l);
     for layer in 0..layers {
-        stage("input_norm", "input_norm", seg::COMMON, layer);
-        match model.schema().layer(layer).unwrap() {
-            Layer::GatedDelta => {
-                stage("gated_delta", "gated_delta", seg::DECODE_MIXING, layer);
-                stage("gated_delta", "gdn_prompt", seg::PROMPT_MIXING, layer);
+        if layer != 0 { l = bound.next().unwrap().unwrap(); }
+        stage("input_norm", "input_norm", seg::COMMON, layer, &l);
+        match &l.mixing {
+            Mixing::GatedDelta(_) => {
+                stage("gated_delta", "gated_delta", seg::DECODE_MIXING, layer, &l);
+                stage("gated_delta", "gdn_prompt", seg::PROMPT_MIXING, layer, &l);
             }
-            Layer::Attention => stage("attention", "attention", seg::COMMON, layer),
+            Mixing::Attention(_) => stage("attention", "attention", seg::COMMON, layer, &l),
         }
-        stage("feed_forward", "feed_forward", seg::COMMON, layer);
+        stage("feed_forward", "feed_forward", seg::COMMON, layer, &l);
     }
-    stage("final_norm", "final_norm", seg::NORM, layers-1);
-    stage("final_norm", "final_norm", seg::MTP_NORM, layers-1);
-    stage("draft", "draft", seg::DRAFT, layers-1);
-    stage("sample", "sample", seg::DECODE_SAMPLE, layers-1);
-    stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1);
+    stage("final_norm", "final_norm", seg::NORM, layers-1, &l);
+    stage("final_norm", "final_norm", seg::MTP_NORM, layers-1, &l);
+    stage("draft", "draft", seg::DRAFT, layers-1, &l);
+    stage("sample", "sample", seg::DECODE_SAMPLE, layers-1, &l);
+    stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1, &l);
     let mut out = vec![0; 512 << 10];
     let n = w.finish(&mut out).unwrap();
     out.truncate(n);

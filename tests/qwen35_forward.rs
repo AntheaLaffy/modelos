@@ -46,8 +46,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     ];
     let model = Model::bind_hybrid(NativeBinding::new(directory, &parts), &s).unwrap();
     let state_layout = state::Layout::for_tokens(model.schema(), 64).unwrap();
-    let layers: Vec<_> = (0..model.schema().facts().layers)
-        .map(|i| model.layer(i).unwrap())
+    let layers: Vec<_> = model.layers().map(Result::unwrap)
         .collect();
     let mut code = Vec::new();
     let mut slots = Vec::new();

@@ -123,8 +123,8 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let (_, runtime) = frame_layout(self)?;
         let count = self.schema().facts().layers as usize;
         let layers = frame.as_mut_ptr().cast::<Layer<'a>>();
-        for i in 0..count {
-            layers.add(i).write(self.layer(i as u32).map_err(invalid)?);
+        for (i, layer) in self.layers().enumerate() {
+            layers.add(i).write(layer.map_err(invalid)?);
         }
         let runtime = frame
             .as_mut_ptr()

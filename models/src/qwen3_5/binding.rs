@@ -61,6 +61,8 @@ pub enum Mixing<'a> {
     Attention(FullAttention<'a>),
 }
 pub struct Layer<'a> {
+    /// Ordinal among layers with this same state geometry.
+    pub state_rank: u32,
     /// These original CuTe Gemma entries apply +1 internally and consume raw weights.
     pub input_norm: Tensor<'a>,
     pub output_norm: Tensor<'a>,
@@ -136,46 +138,53 @@ impl<'a> Model<'a, Hybrid<'a>> {
     pub fn head(&self) -> Result<Nvfp4<'a>> {
         self.fp4_with(&mut |n| self.tensor(n.as_bytes()), "lm_head")
     }
-    pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
-        let kind = self.family.schema.layer(index)?;
-        let mut n = layer_name(index).map_err(|_| Error::Bounds)?;
-        let start = n.len();
-        let mut get = |suffix: &str| {
-            n.truncate(start);
-            n.write_str(suffix).map_err(|_| Error::Bounds)?;
-            self.tensor(n.as_bytes())
-        };
-        let input_norm = get("input_layernorm.weight")?;
-        let output_norm = get("post_attention_layernorm.weight")?;
-        let gate_up = self.fp4_with(&mut get, "mlp.gate_up_proj")?;
-        let down = self.fp4_with(&mut get, "mlp.down_proj")?;
-        let mixing = match kind {
-            Kind::GatedDelta => Mixing::GatedDelta(GatedDelta {
-                qkvz: self.fp8_with(&mut get, "linear_attn.in_proj_qkvz")?,
-                ba: get("linear_attn.in_proj_ba.weight")?,
-                output: self.fp8_with(&mut get, "linear_attn.out_proj")?,
-                convolution: get("linear_attn.attn.conv_weights")?,
-                a_log: get("linear_attn.attn.A_log")?,
-                dt_bias: get("linear_attn.attn.dt_bias")?,
-                norm: get("linear_attn.norm.weight")?,
-            }),
-            Kind::Attention => Mixing::Attention(FullAttention {
-                qkv: self.fp8_with(&mut get, "qkv_proj")?,
-                output: self.fp8_with(&mut get, "o_proj")?,
-                query_norm: get("q_norm.weight")?,
-                key_norm: get("k_norm.weight")?,
-                rotary: get("rotary_emb.cos_sin_cache")?,
-                axis_map: get("rotary_emb.axis_map")?,
-                key_scale: get("attn.k_scale")?,
-                value_scale: get("attn.v_scale")?,
-            }),
-        };
-        Ok(Layer {
-            input_norm,
-            output_norm,
-            gate_up,
-            down,
-            mixing,
+    pub fn layers(&self) -> impl Iterator<Item = Result<Layer<'a>>> + '_ {
+        let mut ranks = [0, 0];
+        (0..self.schema().facts().layers).map(move |index| {
+            let kind = self.family.schema.layer(index)?;
+            let rank = &mut ranks[usize::from(kind == Kind::Attention)];
+            let state_rank = *rank;
+            *rank += 1;
+            let mut n = layer_name(index).map_err(|_| Error::Bounds)?;
+            let start = n.len();
+            let mut get = |suffix: &str| {
+                n.truncate(start);
+                n.write_str(suffix).map_err(|_| Error::Bounds)?;
+                self.tensor(n.as_bytes())
+            };
+            let input_norm = get("input_layernorm.weight")?;
+            let output_norm = get("post_attention_layernorm.weight")?;
+            let gate_up = self.fp4_with(&mut get, "mlp.gate_up_proj")?;
+            let down = self.fp4_with(&mut get, "mlp.down_proj")?;
+            let mixing = match kind {
+                Kind::GatedDelta => Mixing::GatedDelta(GatedDelta {
+                    qkvz: self.fp8_with(&mut get, "linear_attn.in_proj_qkvz")?,
+                    ba: get("linear_attn.in_proj_ba.weight")?,
+                    output: self.fp8_with(&mut get, "linear_attn.out_proj")?,
+                    convolution: get("linear_attn.attn.conv_weights")?,
+                    a_log: get("linear_attn.attn.A_log")?,
+                    dt_bias: get("linear_attn.attn.dt_bias")?,
+                    norm: get("linear_attn.norm.weight")?,
+                }),
+                Kind::Attention => Mixing::Attention(FullAttention {
+                    qkv: self.fp8_with(&mut get, "qkv_proj")?,
+                    output: self.fp8_with(&mut get, "o_proj")?,
+                    query_norm: get("q_norm.weight")?,
+                    key_norm: get("k_norm.weight")?,
+                    rotary: get("rotary_emb.cos_sin_cache")?,
+                    axis_map: get("rotary_emb.axis_map")?,
+                    key_scale: get("attn.k_scale")?,
+                    value_scale: get("attn.v_scale")?,
+                }),
+            };
+            Ok(Layer {
+                state_rank,
+                input_norm,
+                output_norm,
+                gate_up,
+                down,
+                mixing,
+            })
         })
     }
 }

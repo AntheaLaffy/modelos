@@ -37,11 +37,12 @@ impl Tables<'_> {
             }
             self.counts[e] += 1;
         }
-        let mut row = 0;
+        let (mut row, mut gpu_rows) = (0, 0);
         if captured {
             for &e in &self.order[..count] {
                 self.offsets[e as usize] = row;
                 row += self.counts[e as usize];
+                if table.target(e) != Target::Cpu { gpu_rows += self.counts[e as usize]; }
             }
         } else {
             count = 0;
@@ -56,11 +57,10 @@ impl Tables<'_> {
                         count += 1;
                     }
                 }
+                if !cpu { gpu_rows = row; }
             }
         }
         self.offsets[experts] = row;
-        let gpu_rows = (0..experts).filter(|&e| table.target(e as u32) != Target::Cpu)
-            .map(|e| self.counts[e]).sum();
         // Reuse counts as fill cursors within each Expert. They end with
         // the same counts, without a second retained cursor allocation.
         self.counts[..experts].fill(0);
@@ -115,6 +115,9 @@ mod tests {
         assert_eq!(t.slots, &[3, 6, 0, 4, 7, 2, 5, 1]);
         assert_eq!(t.source, &[1, 3, 2, 0, 1, 3, 0, 2]);
         assert_eq!(t.identity, &[0, 1, 2, 3, 4, 5, 6, 7]);
+        let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Probe, &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident]), true).unwrap();
+        assert_eq!((s.gpu_rows, s.cpu_rows), (6, 2));
+        assert_eq!((&t.order[..4], &t.offsets[..], &t.identity[..]), (&[3, 1, 0, 2][..], &[5, 3, 7, 0, 8][..], &[0, 3, 6, 1, 4, 2, 7, 5][..]));
         // Rebuild the same storage for no GPU groups; no previous rows leak.
         let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Scan, &[Target::Cpu; 4]), false).unwrap();
         assert_eq!(

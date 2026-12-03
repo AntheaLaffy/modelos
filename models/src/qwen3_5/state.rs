@@ -38,7 +38,6 @@ impl Layout {
     /// All copies precede the reader in the same Program and publish no Version.
     pub fn initialize_rows(
         &self,
-        schema: &Schema<'_>,
         rows: &[u32],
         prefill: bool,
         state: MappedRange<'_>,
@@ -48,18 +47,16 @@ impl Layout {
         if rows.is_empty() {
             return Ok(());
         }
-        for layer in 0..schema.layers()? {
-            if schema.layer(layer)? == Layer::GatedDelta {
-                let (conv, recurrent) = self.gdn(schema, layer, state)?;
-                for (bank, cell) in [(conv, self.conv_cell), (recurrent, self.recurrent_cell)]
-                    .into_iter().skip(usize::from(prefill)) {
-                    let first = bank.sub(u64::from(self.canonical_slot(rows[0])) * cell, cell);
-                    for (i, &row) in rows.iter().enumerate() {
-                        let destination = bank.address() + u64::from(self.canonical_slot(row)) * cell;
-                        let source = if i == 0 { zeros } else { first };
-                        for copy in zero_copies(source.address(), destination, cell, source.bytes()) {
-                            emit(copy)?;
-                        }
+        for rank in 0..self.gdn_layers {
+            let (conv, recurrent) = self.gdn(rank, state);
+            for (bank, cell) in [(conv, self.conv_cell), (recurrent, self.recurrent_cell)]
+                .into_iter().skip(usize::from(prefill)) {
+                let first = bank.sub(u64::from(self.canonical_slot(rows[0])) * cell, cell);
+                for (i, &row) in rows.iter().enumerate() {
+                    let destination = bank.address() + u64::from(self.canonical_slot(row)) * cell;
+                    let source = if i == 0 { zeros } else { first };
+                    for copy in zero_copies(source.address(), destination, cell, source.bytes()) {
+                        emit(copy)?;
                     }
                 }
             }
@@ -179,54 +176,42 @@ impl Layout {
     pub fn kv_plane_bytes(&self) -> u64 {
         self.kv_plane
     }
-    fn rank(&self, schema: &Schema<'_>, layer: u32, kind: Layer) -> Result<u32> {
-        let mut rank = 0;
-        for i in 0..layer {
-            if schema.layer(i)? == kind {
-                rank += 1;
-            }
-        }
-        Ok(rank)
-    }
     pub fn gdn<'a>(
         &self,
-        schema: &Schema<'_>,
-        layer: u32,
+        rank: u32,
         state: MappedRange<'a>,
-    ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
-        let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
-        Ok((
+    ) -> (MappedRange<'a>, MappedRange<'a>) {
+        let rank = u64::from(rank);
+        (
             state.sub(rank * self.conv_layer, self.conv_layer),
             state.sub(
                 self.recurrent_offset + (rank * self.recurrent_layer),
                 self.recurrent_layer,
             ),
-        ))
+        )
     }
     pub fn kv<'a>(
         &self,
-        schema: &Schema<'_>,
-        layer: u32,
+        rank: u32,
         state: MappedRange<'a>,
-    ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
-        let rank = self.rank(schema, layer, Layer::Attention)? as u64;
+    ) -> (MappedRange<'a>, MappedRange<'a>) {
+        let rank = u64::from(rank);
         let at = self.kv_offset + ((rank * 2) * self.kv_plane);
-        Ok((
+        (
             state.sub(at, self.kv_plane),
             state.sub(at + self.kv_plane, self.kv_plane),
-        ))
+        )
     }
     pub fn convolution_histories<'a>(
         &self,
-        schema: &Schema<'_>,
-        layer: u32,
+        rank: u32,
         state: MappedRange<'a>,
-    ) -> Result<MappedRange<'a>> {
-        let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
-        Ok(state.sub(
+    ) -> MappedRange<'a> {
+        let rank = u64::from(rank);
+        state.sub(
             self.history_offset + (rank * self.history_layer),
             self.history_layer,
-        ))
+        )
     }
     pub fn mtp_kv<'a>(
         &self,
@@ -272,10 +257,9 @@ impl Model<'_, Hybrid<'_>> {
                 columns.div_ceil(128).min(spec.launch_witness().0[0]), columns, indices[index], source, destination, &mut sink)
         };
         let slot = layout.canonical_slot(lease);
-        for layer in 0..self.schema().layers()? {
-            if self.schema().layer(layer)? != Layer::GatedDelta { continue; }
-            let (conv, recurrent) = layout.gdn(self.schema(), layer, state)?;
-            let history = layout.convolution_histories(self.schema(), layer, state)?;
+        for rank in 0..layout.gdn_layers {
+            let (conv, recurrent) = layout.gdn(rank, state);
+            let history = layout.convolution_histories(rank, state);
             select(history.sub(u64::from(slot * layout.columns) * layout.conv_cell,
                     u64::from(layout.columns) * layout.conv_cell),
                 conv.sub(u64::from(slot) * layout.conv_cell, layout.conv_cell), layout.columns, 0)?;

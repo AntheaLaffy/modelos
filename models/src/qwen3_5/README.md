@@ -235,7 +235,9 @@ GPU initialization before it can execute requests.
 `activation::FACTORY` supplies the existing OS model ports over one charged
 context and parameter frame. It borrows directory metadata, keeps the owner's
 actual state stride, and retains prebound layers beside the common native
-`Binding`. The executable factory can delegate this checked schema to it;
+`Binding`. Binding carries GDN and attention ranks through the layer traversal;
+state addresses use those ordinals without scanning Schema prefixes. The
+executable factory can delegate this checked schema to it;
 the OS selects no architecture by model name. Metadata alias initialization
 precedes parameter initialization in the actual Resources/Acceptance path,
 so the context constructs its serializer once the actual token count is known.
