@@ -160,8 +160,6 @@ pub struct Written {
     pub initial_count: u32,
     verification: bool,
     requests: u32,
-    sequences: u32,
-    valid: u32,
     causal: bool,
 }
 /// Actual input token followed by its drafts, packed in Work order. Previous
@@ -391,8 +389,6 @@ impl Round<'_> {
             initial_count,
             verification: verifying,
             requests: live as u32,
-            sequences: sequences.len() as u32,
-            valid,
             causal: parallel || verifying || drafting,
         })
     }
@@ -405,26 +401,20 @@ pub struct Bound<'a> {
     pub draft_ids: MappedRange<'a>,
 }
 impl Written {
-    /// Fixed field offsets follow the original kernels, including padded input
-    /// rows and the entire launched validity mask, rather than a live prefix.
+    /// Publish token planes and KV indices at their live sizes, with one COPY
+    /// for the fixed table island. Per-field CE release/acquire pairs otherwise
+    /// serialize many tiny transfers; padding and the full valid mask stay in
+    /// that island, before the same Program's first reader.
     pub fn uploads<'l>(&self, l: &'l Layout, source: u64, destination: u64) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 'l {
-        let (r, n, b) = (self.physical_rows, self.sequences, self.summary.blocks);
-        let p = self.prompt.map(|p| p.shape());
+        let r = self.physical_rows;
+        let first = l.spans[Field::Gdn as usize].offset;
+        let last = l.spans[if self.verification { Field::Accepted }
+            else if self.prompt.is_some() { Field::ChunkOffsets } else { Field::Total } as usize];
         [
             (Field::Ids, r * 8), (Field::Store, r * 8), (Field::Positions, r * 24),
-            (Field::Gdn, n * 4), (Field::Expert, 4),
-            (Field::QueryIndptr, (n + 1) * 4), (Field::KvIndptr, (n + 1) * 4),
-            (Field::LastPage, n * 4), (Field::Indices, self.summary.indices * 4),
-            (Field::Requests, b * 4), (Field::QueryTiles, b * 4), (Field::KvTiles, b * 4),
-            (Field::OutputIndptr, (n + 1) * 4), (Field::MergeIndptr, (self.summary.rows + 1) * 4),
-            (Field::Valid, self.valid), (Field::Chunk, 4), (Field::Total, 4),
-            (Field::HasInitial, p.map_or(0, |s| s.sequences)),
-            (Field::GdnIndptr, if p.is_some() || self.verification { (n + 1) * 4 } else { 0 }),
-            (Field::ChunkIndices, p.map_or(0, |s| s.chunks * 8)),
-            (Field::ChunkOffsets, p.map_or(0, |s| (s.sequences + 1) * 8)),
-            (Field::SpecIndices, if self.verification { n * l.state.mtp_columns() * 4 } else { 0 }),
-            (Field::Accepted, if self.verification { n * 4 } else { 0 }),
-        ].into_iter().filter(|(_, bytes)| *bytes != 0).map(move |(field, bytes)| {
+            (Field::Gdn, (last.offset + last.bytes - first) as u32),
+            (Field::Indices, self.summary.indices * 4),
+        ].into_iter().map(move |(field, bytes)| {
             let offset = l.spans[field as usize].offset;
             modelos_core::gpu::program::CopyOperands { source: source + offset, destination: destination + offset, bytes }
         })

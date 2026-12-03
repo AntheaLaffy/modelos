@@ -231,7 +231,7 @@ impl Flight<'_> {
             .map(|bytes| 1 + bytes.div_ceil(4096).next_power_of_two().ilog2() as usize).sum();
         // The full target-hidden save and the head's zero-padding copies are ports too.
         let padding = 1 + (ROWS as u64 * geometry.hidden_row_bytes()).div_ceil(4096).next_power_of_two().ilog2() as usize;
-        24 + padding + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
+        6 + padding + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
             + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {

@@ -39,3 +39,11 @@ os/models 普通和 kernel 的四种 `cargo test --no-run --lib --tests` 均通�
 新 recipe 发布时仅就地替换唯一 27B Image 的 `modelos.recipe` 目录记录，保持权重、rotary、modules、schema 和 architecture 的原始 bank/record；沿用 canonical build 的两把锁。设备请求合入已有每小时 27B 场景，保持 2048/128 B1、五次重复以及原始输出和完成数口径；记录新 commit 的首 token、总耗时、主块/尾块 GPU Program、准入及 flush，实际数值出来后写回协调文件。没有启动新的测量或创建第二份 Image。
 
 同步主线 `b657b4368` 时保留其 prefill convolution 初始化删除；本任务仅合并 PromptA reset。合并后的普通/kernel 聚焦各 4/4 通过，四种编译和真正 role 构建均通过。一次默认 policy 的 core 编译收到 SIGKILL，原日志为 `publication-models-no-run.log`；同条件重跑通过，最终日志为 `publication-retry-*`。矩阵哨兵检查按连续字节比较相同的完整内容，全部 48 层、重复使用和 ragged 请求的覆盖保持原样。
+
+
+检查 55（`71823c90c`）和 56（`4108898a6`）已包含 `302f43692`、
+`b657b4368` 及 `dcdb091d7`。原三种形状、每组五批、out128 的总耗时、
+首 token、吞吐已回填到
+[检查54–56表及B16分段](27b-batch16-prefill-20261203.md)
+和三个原设备请求下。这是多个提交合在一起的场景结果，不归因到单个提交。
+前文“未上设备”是提交当时状态；本次只读取现有日志，没有重跑。

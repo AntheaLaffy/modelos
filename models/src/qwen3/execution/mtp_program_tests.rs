@@ -178,10 +178,10 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).bytes).cast::<CopyOperands>(),
             Flight::copy_ports(&geometry, batch.len())) };
         let uploads: Vec<_> = copies.iter().filter(|c| c.source >= areas.rows.address() && c.source - areas.rows.address() < areas.rows.bytes()).collect();
-        assert_eq!(uploads.len(), 20);
-        assert_eq!(uploads[8].bytes, (work.position + target_rows) * 4);
+        assert_eq!(uploads.len(), 5);
+        assert_eq!(uploads[4].bytes, (work.position + target_rows) * 4);
         assert!(uploads.iter().map(|c| u64::from(c.bytes)).sum::<u64>() < metadata_layout.bytes());
-        std::println!("target_rows={target_rows} metadata_before={} metadata_after={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>());
+        std::println!("target_rows={target_rows} metadata_before={} metadata_after={} copies={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>(), uploads.len());
         let index_offset = METADATA * 8 + 2 * ROWS * metadata_layout.draft_bytes();
         let index_source = areas.readback.address() + index_offset as u64;
         let pages = copies.iter().find(|c| c.source == index_source).unwrap();

@@ -218,10 +218,11 @@ bind these addresses, so adjacent and separated leases reuse one shape. The wave
 stages this before its first state reader; it does not publish a Version.
 `Scratch::bind` borrows the activation owner's immutable zero source and
 coherent sampled-output range; neither has a second workspace allocation.
-Target publication patches COPY ports for each kernel-read table span, including
-physical input padding, MRope planes, GDN chunk tables and the full launched
-attention validity mask. KV indices copy only the used list; draft variants
-share each Request's published list. Constructors establish no device readiness. The shared activation/runtime binding is described below.
+Target publication patches five COPY ports: padded input IDs, store positions,
+MRope planes, one fixed table island and the used KV list. The table island
+includes GDN chunk/verification tables and the full launched attention validity
+mask; one CE release/acquire covers the island instead of one per field. Draft
+variants share each Request's published KV list. Constructors establish no device readiness. The shared activation/runtime binding is described below.
 
 `Model::bind_inline` reads the explicit CPU-readable RAW view inside the
 retained native directory. It never derives a CPU pointer from a GPU tensor

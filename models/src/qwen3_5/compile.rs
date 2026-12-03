@@ -31,7 +31,7 @@ impl Model<'_, Hybrid<'_>> {
             + tails)
             + f.batch as usize)
             + zero_copies::<()>(0, 0, f.batch as u64 * f.hidden as u64 * 2, 4096).count())
-            + 24
+            + 6
             + f.batch as usize);
         StagingLayout::for_launches(bank, kernels, kernels, copies)
     }
