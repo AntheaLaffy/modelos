@@ -446,9 +446,9 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         channel: Some(channel),
         worker_stopped: worker_stopped.clone(),
     }));
-    // The Engine retains the same runtime Binding until detach succeeds.
     let mut gpu = Gpu::new();
     gpu.bind_model(crate::model::runtime::Binding::after_retention(port)).ok().unwrap();
+    assert!(gpu.detach_model().unwrap().is_none());
     assert_eq!(gpu.release_model(), Err(Error::State));
     assert_eq!(gpu.native.as_ref().map(|runtime| runtime.queue_id()), Some(3));
     assert!(gpu.released.is_none());

@@ -584,7 +584,7 @@ fn drive_instance<'a>(
         let operation = instance.placement_request().unwrap();
         assert!(!operation.resident);
         assert_eq!(instance.poll_placement(), Ok(false));
-        let channel = instance.detach_placement_channel().unwrap();
+        let channel = instance.detach_placement_channel().unwrap().unwrap();
         assert!(!channel.in_flight());
         assert_eq!(instance.state(), InstanceState::Parking);
         assert_eq!(instance.poll_placement(), Ok(false));

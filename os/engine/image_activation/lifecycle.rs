@@ -361,11 +361,11 @@ impl Resident {
             return Ok(prefix_progress);
         }
         if self.operation.is_none() {
-            self.operation = Some(request);
-            self.next = request.ticket;
             let (id, rm_handle, compute) =
                 self.code.as_ref().ok_or(Error::State)?.channel_facts();
-            let channel = instance.detach_placement_channel()?;
+            let Some(channel) = instance.detach_placement_channel()? else { return Ok(prefix_progress); };
+            self.operation = Some(request);
+            self.next = request.ticket;
             self.channel = Some(crate::gpu::device::channels::Taken {
                 id,
                 rm_handle,

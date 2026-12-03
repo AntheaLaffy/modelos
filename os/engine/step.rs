@@ -606,18 +606,18 @@ impl<'a> Gpu<'a> {
         p.complete = true;
         Ok(())
     }
-    fn detach_model(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
+    fn detach_model(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
         if self.training_active() { return Err(Error::State); }
         let mut native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {
                 self.planned_slot = None;
                 self.mixed = false;
-                Ok(channel)
+                Ok(Some(channel))
             }
             Err(error) => {
                 self.native = Some(native);
-                Err(error)
+                if error == Error::State { Ok(None) } else { Err(error) }
             }
         }
     }
@@ -632,7 +632,7 @@ impl<'a> Gpu<'a> {
         // A worker may still own its retained Context during a detach retry.
         // Keep the runtime and its channel until the exact detach succeeds.
         if self.native.is_some() {
-            self.released = Some(self.detach_model()?);
+            self.released = Some(self.detach_model()?.ok_or(Error::State)?);
         }
         self.mixed = false;
         Ok(())
@@ -655,8 +655,8 @@ impl<'a> crate::Instance<'a> {
             .map(|p| p.request)
     }
     /// Detach only after the original park request and all Request/output work
-    /// drained. Refusal leaves the same model runtime and backing retained.
-    pub fn detach_placement_channel(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
+    /// drained. None retains the same runtime while its worker acknowledges stop.
+    pub fn detach_placement_channel(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
         self.engine.detach_model()
     }
     /// Finish a park only with the Image owner's final real retirement Step.

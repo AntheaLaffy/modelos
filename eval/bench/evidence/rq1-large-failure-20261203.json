@@ -123,6 +123,17 @@
  ],
  "remaining": [
   "No matched RQ1-large vendor scene exists in the current suite; count-2 vendor scenes use the original small-model workload.",
-  "The g485 guest logged ROLE_INSTANCE_FAILED step=owner for Flash in Parking, live=0, ticket=15, error=2 (State); the precise failing call is not identified by the retained log. Longer budget does not establish that this state failure is repaired."
- ]
+  "The retained guest log names the owner boundary rather than its inner failing call. The asynchronous stop mismatch is fixed from the source contract; this turn has no new GPU confirmation."
+ ],
+ "park_repair": {
+  "source": [
+   "models/src/flash/runtime.rs: detach calls workers.stop_walks",
+   "models/src/activation/implementation.rs: stop_walks calls each assignment.stop",
+   "os/engine/cpu/dispatch.rs: Assignment::stop requests STOPPING and returns State until the AP publishes STOPPED",
+   "os/engine/step.rs: pending runtime detach now returns Ok(None) while retaining the same Binding",
+   "os/engine/image_activation/lifecycle.rs: do not latch operation or reset while channel detach is pending"
+  ],
+  "host_test": "os/engine/step_tests.rs: unload_retries_the_same_runtime_and_keeps_its_detached_channel",
+  "device_confirmation": "Next existing scheduled RQ1-large dispatch; no extra device dispatch"
+ }
 }
