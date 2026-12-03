@@ -338,25 +338,25 @@ impl Source {
         let parts = self.need_count.get() * 3;
         while self.cursor.get() < parts && reader.free() {
             let cursor = self.cursor.get();
-            let (i, part) = (cursor / 3, (cursor % 3) as usize);
-            let k = (*self.need.get())[i as usize];
+            let k = (*self.need.get())[(cursor / 3) as usize];
             let expert = fills.entries[k].load(Ordering::Relaxed);
             let slot = fills.slots[k].load(Ordering::Relaxed);
             let expert_parts = parts_of(layer, expert)?;
-            let p = expert_parts[part];
             let (to, offset) = self.tier.slot_buffer(slot).unwrap();
-            if !reader.read(
-                crate::image::FileRange {
-                    offset: p.logical,
-                    bytes: p.bytes,
-                },
-                to,
-                offset + p.destination,
-                EXPERT_PART,
-            )? {
-                break;
+            for p in &expert_parts[(cursor % 3) as usize..] {
+                if !reader.free() || !reader.read(
+                    crate::image::FileRange {
+                        offset: p.logical,
+                        bytes: p.bytes,
+                    },
+                    to,
+                    offset + p.destination,
+                    EXPERT_PART,
+                )? {
+                    return Ok(());
+                }
+                self.cursor.set(self.cursor.get() + 1);
             }
-            self.cursor.set(cursor + 1);
         }
         if self.landed.get() < parts {
             return Ok(());
