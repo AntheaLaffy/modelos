@@ -1,7 +1,10 @@
 name: Device benchmark
 
-# The hourly dispatcher selects one real-traffic suite batch on either runner.
+# Each runner rotates through the frozen real-traffic suite once per hour.
 on:
+  schedule:
+    - cron: '0 * * * *'
+    - cron: '30 * * * *'
   workflow_dispatch:
     inputs:
       device:
@@ -16,7 +19,7 @@ on:
         default: hourly
 
 concurrency:
-  group: device-bench-${{ inputs.device }}
+  group: device-bench-${{ inputs.device || (github.event.schedule == '30 * * * *' && 'modelos-lab' || 'modelos-g485') }}
   cancel-in-progress: false
 
 permissions:
@@ -25,16 +28,49 @@ permissions:
 
 jobs:
   bench:
-    runs-on: [self-hosted, modelos-gpu, "${{ inputs.device }}"]
+    runs-on: [self-hosted, modelos-gpu, "${{ inputs.device || (github.event.schedule == '30 * * * *' && 'modelos-lab' || 'modelos-g485') }}"]
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       CARGO_BUILD_JOBS: 4
+      DEVICE: ${{ inputs.device || (github.event.schedule == '30 * * * *' && 'modelos-lab' || 'modelos-g485') }}
+      PART: ${{ inputs.part || 'hourly' }}
     steps:
+      - name: Respect the lab's avoided intervals
+        id: avoid
+        if: env.DEVICE == 'modelos-lab'
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from datetime import datetime, time, timezone
+          from pathlib import Path
+          path = Path('/workspaces/.agent-state/coordinator/lab-avoid')
+          now = datetime.now(timezone.utc)
+          for line in path.read_text().splitlines() if path.exists() else []:
+              interval = line.split('#', 1)[0].strip()
+              if not interval:
+                  continue
+              try:
+                  start, end = interval.split()
+                  if len(start) == len(end) == 5:
+                      start, end = time.fromisoformat(start), time.fromisoformat(end)
+                      current = now.time()
+                      active = start <= current < end if start <= end else current >= start or current < end
+                  else:
+                      start, end = (datetime.fromisoformat(s.replace('Z', '+00:00')) for s in (start, end))
+                      start, end = (s if s.tzinfo else s.replace(tzinfo=timezone.utc) for s in (start, end))
+                      active = start <= now < end
+              except ValueError:
+                  print(f'lab-avoid: skipping device check; unparsed interval: {interval}')
+                  active = True
+              if active:
+                  print(f'lab-avoid: skipping device check at {now.isoformat()}: {interval}')
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                      output.write('skip=true\n')
+                  break
+          PYTHON
       - name: Prepare the device checkout
-        env:
-          DEVICE: ${{ inputs.device }}
-          PART: ${{ inputs.part }}
+        if: steps.avoid.outputs.skip != 'true'
         run: |
           set -eu
           echo "/workspaces/.agent-state/coordinator/bin" >> "$GITHUB_PATH"
@@ -60,6 +96,7 @@ jobs:
           echo "SUITE_PART=$PART" >> "$GITHUB_ENV"
       - name: Run the frozen suite portion beside development
         id: measure
+        if: steps.avoid.outputs.skip != 'true'
         run: |
           set -eu
           export OUT="/workspaces/modelos/evidence/ci-device/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_NAME/results/bench"
@@ -89,7 +126,7 @@ jobs:
                          stdout=subprocess.DEVNULL, check=True)
           PYTHON
       - name: Retain g485 receipts and remove its temporary worktree
-        if: always() && inputs.device == 'modelos-g485'
+        if: always() && env.DEVICE == 'modelos-g485'
         env:
           RECEIPT: ${{ steps.measure.outputs.receipt }}
         run: |
