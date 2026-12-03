@@ -1,0 +1,603 @@
+{
+  "date": "2026-12-03T19:33:45.686047+00:00",
+  "source_commit": "4d277d5b8816cab6ad4be43967589d386cc38e62",
+  "plan": "docs/osdi/experiments.md (unchanged)",
+  "scope": "Coverage and scheduling record only; no new device measurements.",
+  "changes": [
+    "Connect both existing 27B vLLM long-context sleep levels once, reusing any receipt including failed attempts.",
+    "Connect existing Flash Strata sessions20 once at N=1; native N=1/2/4 uses the same 76 turns and dependencies, with session-tail serialization.",
+    "Full-suite cold starts use three fresh guests as quote565 specifies; hourly batches retain one.",
+    "Apply the existing cap scaling to full-suite parts too; two-hour total and per-part margins stay bounded.",
+    "Keep missing LithOS/KTransformers scenes unavailable even when source/function evidence is cited."
+  ],
+  "parts": {
+    "RQ1": {
+      "budget_s": 2700,
+      "full_job_caps_s": 1860,
+      "jobs": [
+        {
+          "points": [
+            "rq1-count-2-modelos",
+            "rq1-count-4-modelos",
+            "rq1-count-6-modelos",
+            "rq1-count-8-modelos",
+            "rq1-rate-0_125-modelos",
+            "rq1-rate-0_25-modelos",
+            "rq1-rate-1-modelos",
+            "rq1-rate-2-modelos",
+            "rq1-rate-4-modelos",
+            "rq1-slo-0_5-modelos",
+            "rq1-slo-0_3-modelos",
+            "rq1-count-12-modelos",
+            "rq1-count-16-modelos"
+          ],
+          "limit_s": 510,
+          "window_s": 10
+        },
+        {
+          "points": [
+            "rq1-count-2-fixed-modelos",
+            "rq1-count-4-fixed-modelos",
+            "rq1-count-6-fixed-modelos",
+            "rq1-count-8-fixed-modelos",
+            "rq1-rate-0_125-fixed-modelos",
+            "rq1-rate-0_25-fixed-modelos",
+            "rq1-rate-1-fixed-modelos",
+            "rq1-rate-2-fixed-modelos",
+            "rq1-rate-4-fixed-modelos",
+            "rq1-slo-0_5-fixed-modelos",
+            "rq1-slo-0_3-fixed-modelos",
+            "rq1-count-12-fixed-modelos",
+            "rq1-count-16-fixed-modelos"
+          ],
+          "limit_s": 690,
+          "window_s": 10
+        },
+        {
+          "points": [
+            "rq1-large-count-2-modelos-sample20",
+            "rq1-large-count-4-modelos-sample20",
+            "rq1-large-count-6-modelos-sample20",
+            "rq1-large-count-8-modelos-sample20",
+            "rq3-budget-large-off-sample20",
+            "rq3-budget-large-on-sample20"
+          ],
+          "limit_s": 660,
+          "window_s": null
+        }
+      ],
+      "references": [
+        {
+          "scene": "rq1-count-2-kvcached",
+          "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+          "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+          "pass_": true
+        },
+        {
+          "scene": "rq1-count-2-sleep1",
+          "receipt": "bench-rq1-count-2-sleep1-1795867547222721558",
+          "commit": "9025f0e3e6a10d57f12e8689f9767d86f9bfecc0",
+          "pass_": false
+        },
+        {
+          "scene": "rq1-count-2-sleep2",
+          "receipt": "bench-rq1-count-2-sleep2-1796303467775251731",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "pass_": false
+        },
+        {
+          "scene": "rq1-count-2-sllm-native",
+          "receipt": "bench-rq1-count-2-sllm-native-1796303551880188477",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "pass_": false
+        },
+        {
+          "scene": "rq1-count-2-mps",
+          "receipt": "bench-rq1-count-2-mps-1796303635734029075",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "pass_": false
+        },
+        {
+          "scene": "rq1-count-2-resident-timeslice",
+          "receipt": "bench-rq1-count-2-resident-timeslice-1796303719945583564",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "pass_": false
+        },
+        {
+          "scene": "rq1-count-2-aegaeon",
+          "receipt": "bench-rq1-count-2-aegaeon-1796303804550111276",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "pass_": false
+        }
+      ]
+    },
+    "RQ4": {
+      "budget_s": 1500,
+      "full_job_caps_s": 1440,
+      "jobs": [
+        {
+          "points": [
+            "agentx-27b-modelos-sample20"
+          ],
+          "limit_s": 540,
+          "window_s": null
+        },
+        {
+          "points": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 900,
+          "window_s": null
+        }
+      ],
+      "references": [
+        {
+          "scene": "agentx-27b-vllm-mtp-sample20",
+          "receipt": "bench-agentx-27b-vllm-mtp-sample20-1795859913560685499",
+          "commit": "d2c20bce5c7064a567f3bb873696e88e6a2c2301",
+          "pass_": false
+        },
+        {
+          "scene": "agentx-27b-sglang-mtp-sample20",
+          "receipt": "bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+          "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+          "pass_": false
+        },
+        {
+          "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+          "receipt": "bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219",
+          "commit": "f128409f17b25f42949bb99f9e5f673b48bf4aa5",
+          "pass_": false
+        },
+        {
+          "scene": "agentx-flash-strata-sample20",
+          "receipt": "bench-agentx-flash-strata-sample20-1795872335198779068",
+          "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+          "pass_": true
+        },
+        {
+          "scene": "agentx-flash-llamacpp-sample20",
+          "receipt": "bench-agentx-flash-llamacpp-sample20-1795881214002555539",
+          "commit": "a007fcd3d4a86ae315407a8aff281ef762bc0c18",
+          "pass_": false
+        }
+      ]
+    },
+    "RQ2": {
+      "budget_s": 900,
+      "full_job_caps_s": 835,
+      "jobs": [
+        {
+          "points": [
+            "cold-start-27b-modelos-sample20"
+          ],
+          "limit_s": 172,
+          "window_s": null
+        },
+        {
+          "points": [
+            "activation-modelos-27b"
+          ],
+          "limit_s": 98,
+          "window_s": null
+        },
+        {
+          "points": [
+            "cold-start-flash-modelos-sample20"
+          ],
+          "limit_s": 148,
+          "window_s": null
+        },
+        {
+          "points": [
+            "activation-modelos-flash"
+          ],
+          "limit_s": 98,
+          "window_s": null
+        },
+        {
+          "points": [
+            "agentx-flash-modelos-sessions20"
+          ],
+          "limit_s": 172,
+          "window_s": null
+        },
+        {
+          "points": [
+            "activation-27b-vllm-sleep1-long-sample20"
+          ],
+          "limit_s": 49,
+          "window_s": null
+        },
+        {
+          "points": [
+            "activation-27b-vllm-sleep2-long-sample20"
+          ],
+          "limit_s": 49,
+          "window_s": null
+        },
+        {
+          "points": [
+            "agentx-flash-strata-sessions20"
+          ],
+          "limit_s": 49,
+          "window_s": null
+        }
+      ],
+      "references": [
+        {
+          "scene": "cold-start-criu",
+          "receipt": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "pass_": true
+        },
+        {
+          "scene": "cold-start-sglang",
+          "receipt": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "pass_": true
+        },
+        {
+          "scene": "cold-start-27b-sglang-sample20",
+          "receipt": "bench-cold-start-27b-sglang-sample20-1795859329754407984",
+          "commit": "bafe784199d855c2e08aa303aa885ef8d2cf6086",
+          "pass_": false
+        },
+        {
+          "scene": "cold-start-27b-vllm-sample20",
+          "receipt": "bench-cold-start-27b-vllm-sample20-1796289508261868391",
+          "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+          "pass_": false
+        },
+        {
+          "scene": "cold-start-27b-llamacpp-sample20",
+          "receipt": "bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "pass_": true
+        },
+        {
+          "scene": "cold-start-flash-llamacpp-sample20",
+          "receipt": "bench-cold-start-flash-llamacpp-sample20-1795904296590405891",
+          "commit": "82047f3d87fa3b3538b5fceb1e11c878e5bcaf32",
+          "pass_": true
+        },
+        {
+          "scene": "activation-27b-vllm-sleep1-sample20",
+          "receipt": "bench-activation-27b-vllm-sleep1-sample20-1795872552592009252",
+          "commit": "6852f2115b9ccb092c526acbddd8c538dcb5c7a1",
+          "pass_": false
+        },
+        {
+          "scene": "activation-27b-vllm-sleep2-sample20",
+          "receipt": "bench-activation-27b-vllm-sleep2-sample20-1796289508639882214",
+          "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+          "pass_": false
+        }
+      ]
+    },
+    "RQ3": {
+      "budget_s": 900,
+      "full_job_caps_s": 836,
+      "jobs": [
+        {
+          "points": [
+            "rq3-copy-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-pages-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-faults-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-counters-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-copy-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-pages-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-faults-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-counters-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-copy-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-pages-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-faults-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-counters-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-copy-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-pages-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-faults-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-counters-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-chat-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-chat-flash-no-priority-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-chat-flash-no-preemption-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-chat-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-chat-27b-no-priority-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        },
+        {
+          "points": [
+            "rq3-chat-27b-no-preemption-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 2
+        }
+      ],
+      "references": [
+        {
+          "baseline": "XSched",
+          "receipt": "/workspaces/modelos/jobs/base-xsched-function-r3",
+          "pass_": false,
+          "kind": "recorded_native_function_failure"
+        }
+      ]
+    },
+    "RQ5-M1": {
+      "budget_s": 900,
+      "full_job_caps_s": 840,
+      "jobs": [
+        {
+          "points": [
+            "rq5-27b-linux-image-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null
+        },
+        {
+          "points": [
+            "rq5-flash-linux-image-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null
+        }
+      ],
+      "references": [
+        {
+          "scene": "m1-27b-vllm-stages-sample20",
+          "receipt": "bench-m1-27b-vllm-stages-sample20-1796295616532075036",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "pass_": false
+        },
+        {
+          "scene": "m1-27b-vllm-stages-sample20",
+          "receipt": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+          "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+          "pass_": false
+        },
+        {
+          "scene": "m1-27b-sglang-stages-sample20",
+          "receipt": "bench-m1-27b-sglang-stages-sample20-1796295791086378596",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "pass_": false
+        },
+        {
+          "scene": "m1-flash-strata-stages-sample20",
+          "receipt": "bench-m1-flash-strata-stages-sample20-1796295964949602531",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "pass_": false
+        }
+      ]
+    }
+  },
+  "gaps": [
+    {
+      "part": "RQ1-large",
+      "requirement": "Matched Linux baselines for 27B plus Flash offload, count/rate/tightened SLO",
+      "missing_or_boundary": "Only ModelOS count 2/4/6/8 and budget off/on scenes exist. Seven vendor scenes are count-2 0.6B/8B; they do not measure the large-model mix. No large vendor loaders/configurations and no large rate/SLO scenes are declared.",
+      "evidence": "eval/bench/manifest.toml"
+    },
+    {
+      "part": "RQ1-small",
+      "requirement": "Fixed-share baseline and the one-count allowance",
+      "missing_or_boundary": "Resident time slicing and MPS already supply always-resident fixed0.20/0.70 shares at count2. The suite schedules each never-run vendor at one count as quote565 permits. Other vendor count/rate/SLO scenes exist but are outside that one-count allowance; their absence from this queue is a coverage boundary, not a newly required extra baseline.",
+      "evidence": "eval/bench/experiments/rq1/rq1-count-2-resident-timeslice.json"
+    },
+    {
+      "part": "RQ2",
+      "requirement": "CRIU and fresh SGLang on both large models; ServerlessLLM cold start and activation",
+      "missing_or_boundary": "CRIU/fresh SGLang historical small receipts and 27B SGLang are referenced. No 27B/Flash CRIU scene, Flash fresh SGLang scene, or ServerlessLLM cold-start/activation scene declares these exact models and inputs; RQ1 ServerlessLLM private resident workloads are a different operation.",
+      "evidence": "eval/bench/manifest.toml"
+    },
+    {
+      "part": "RQ2",
+      "requirement": "Flash sleep/wake Linux comparison with long context",
+      "missing_or_boundary": "27B vLLM sleep1/2 short and long scenes are connected. No Flash vLLM sleep scene exists. activation-strata-fresh has historical 0.6B/Flash process-switch receipts and an 8192-context backend; it does not supply the sample20 long-context sleep comparison.",
+      "evidence": "eval/bench/experiments/activation/activation-strata-fresh.json"
+    },
+    {
+      "part": "RQ3",
+      "requirement": "XSched performance for latency chat beside each large agent",
+      "missing_or_boundary": "Existing released XSched graph-enabled function attempt stopped in the upstream launch worker before HTTP; suite cites xsched-function-r3.json. No paired 27B/Flash performance receipt; unchanged attempt is not scheduled again.",
+      "evidence": "eval/bench/evidence/xsched-function-r3.json"
+    },
+    {
+      "part": "RQ3",
+      "requirement": "LithOS and MPS priority/time slicing on the same chat/agent corpora",
+      "missing_or_boundary": "No LithOS or MPS-priority paired replay scene. libsmctrl-function-r2.json records three native mask-test failures, explicitly not LithOS or inference. RQ1 MPS/time-slicing receipts use different models and traffic. Source/function evidence remains referenced while the missing scene stays unavailable.",
+      "evidence": "eval/bench/evidence/libsmctrl-function-r2.json"
+    },
+    {
+      "part": "RQ3",
+      "requirement": "Weight TLB misses and physical-memory off/on",
+      "missing_or_boundary": "Pages off/on has TPOT windows, but TLB collection backend is incomplete. Physical-memory cost reuses RQ2 activation/pinned-staging observations; no separate pinned-staging off/on pair is scheduled.",
+      "evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+    },
+    {
+      "part": "RQ4",
+      "requirement": "KTransformers Flash W1/W2",
+      "missing_or_boundary": "Pinned KTransformers0.7.2 has no full Flash qwen4exp GGUF serving implementation in the recorded source review. No scene/receipt. This support record remains referenced and does not complete the missing performance comparison.",
+      "evidence": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json"
+    },
+    {
+      "part": "RQ4",
+      "requirement": "Matched baseline W2 Poisson rate sweep, 1x/in2x/out2x, and W1 concurrency sweep",
+      "missing_or_boundary": "Native 27B/Flash preparation adds all 18 W2 rate/variant windows. Five vendor sample20 receipts measure W1 independent requests, without these W2 windows or a concurrency sweep. Recorded vendor lifecycle replay accepts one corpus, while the window loop is in the ModelOS scene runner; a vendor window runner and per-window receipts are missing. Existing Strata ShareGPT receipts listed below are fixed-shape historical observations, not the frozen three-variant Poisson comparison. Native 27B sessions20 and vendor sessions20 scenes exist but are not RQ4 concurrency sweeps.",
+      "evidence": "eval/lifecycle.py:recorded_together; eval/perf.py:windows"
+    },
+    {
+      "part": "RQ5-M1",
+      "requirement": "Complete same-Image cost comparison",
+      "missing_or_boundary": "Both Linux Image controls are scheduled together and alternate with pending M1 stages. Native counters come from RQ4 sources; missing native counter fields or Linux outputs remain missing. Scheduling and host compilation do not supply hardware counters.",
+      "evidence": "eval/bench/suite.py:figure_inputs"
+    },
+    {
+      "part": "RQ5-M1",
+      "requirement": "M1 switch, cold start and new shape, vLLM sleep1/2, SGLang, Strata, 0.6B/27B/Flash",
+      "missing_or_boundary": "Three staged scenes cover 27B vLLM/SGLang and Flash Strata startup. Seven stage fields are combined from recorded receipts; each remaining stage attempt is scheduled once then retained even on failure. Dedicated staged sleep1/2 switch/new-shape and 0.6B scenes are absent; stage-null fields remain missing. The full invocation also inherits the Image/M1 rotation: deferred stage jobs are reported but not all executed inside that one invocation. Joint scheduling with the two Image controls is missing; each pending startup currently reserves840s of the same900s part. No claim is made that all M1 points finish within2h.",
+      "evidence": "eval/bench/stages.py"
+    },
+    {
+      "part": "execution inputs",
+      "requirement": "Declared 0.6B files at /workspaces/models/qwen3-0.6b/hf",
+      "missing_or_boundary": "Real RQ2 dry-run stops before preparation for seven absent legacy paths. Canonical /local-nvme/models/qwen3-0.6b/hf exists; the selected frozen scenes still declare /workspaces/models/... . No model copy or benchmark configuration was changed.",
+      "evidence": "Workspace task evidence/rq2-dry/suite.json"
+    }
+  ],
+  "hourly_selection": {
+    "RQ1_small": "One of13 original point/fixed-share pairs per dispatch, selected by original timestamp;1140s job cap and8s arrival prefix before scaling. Full suite retains all26 windows. Upstream e7e26d547 rotation retained.",
+    "RQ1_large": "One of six points per original dispatch rotation: counts2/4/6/8 or budget off/on; available vendor count2 attempts follow; lab maps this batch to RQ1-small.",
+    "RQ4": "27B and Flash AgentX five context strata plus18 W2 windows each; existing vendor W1 receipts cited.",
+    "RQ2": "Native cold/activation for both models; Flash N1/2/4; vendor receipt references or one never-run attempt.",
+    "RQ3": "22 mechanism states: each model chat on/no-priority/no-preemption and copy/pages/faults/counters off/on. Budget pair is in RQ1.",
+    "RQ5_M1": "Both Linux Image controls; a single pending stage scene gets840s on its turn after the controls have receipts; failed stage attempt does not silently repeat.",
+    "lab": "Flash scenes/input packs filtered before provisioning; lab alone is not full quote470 coverage."
+  },
+  "supplementary_existing_w2_receipts": [
+    {
+      "scene": "strata-sharegpt-1client",
+      "receipt": "bench-strata-sharegpt-1client-1794508298223340298",
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true,
+      "boundary": "Historical Strata fixed-shape ShareGPT; not matched Poisson rate/variant windows"
+    },
+    {
+      "scene": "strata-sharegpt-4clients",
+      "receipt": "bench-strata-sharegpt-4clients-1794508388794707979",
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true,
+      "boundary": "Historical Strata fixed-shape ShareGPT; not matched Poisson rate/variant windows"
+    }
+  ],
+  "verification": {
+    "rust_builds": "os/models host+kernel no-run and x86_64-unknown-none role: five passed; logs in workspace task evidence.",
+    "python_regression": "27 existing bench tests passed before and after; no test changes.",
+    "wiring": "12 direct preparation/bench dry-run cases; both full/hourly sessions retain76 turns; receipt reuse includes failures.",
+    "real_dry_run": "No GPU started; stopped on seven absent legacy declared inputs.",
+    "device_measurements": "None; next existing scheduled RQ2 batch requested, no manual device dispatch.",
+    "scheduling": "Full suite and all six hourly selections resolve every job under dry-run, with input provisioning stubbed because of the separately recorded missing legacy input paths. Full bound7200s; each job-cap sum <= part budget minus60s. No GPU started.",
+    "line_counts": "Initial snapshot Rust81120; integrated base Rust81032. This task changes no Rust. Python suite24 added/19 removed (net +5), required for shared native/Strata session wiring and full-part scaling; test lines unchanged. The prior upstream RQ3 reduction and its2-second windows are retained. Audit JSON and module README are records.",
+    "integration": "Retained upstream runnable filtering and RQ3 grouped-build order,2-second windows and post-filter cap redistribution from f588d8687. Twelve final scheduling selections resolve with provisioning stubbed only for the separately recorded missing paths. Retained upstream e7e26d547 RQ1-small pair rotation; the26 full-suite points are unchanged."
+  },
+  "integrated_base": "e7e26d547619199029054c058adc2ce1d6a56ec8"
+}

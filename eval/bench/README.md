@@ -139,6 +139,16 @@ remain in the report and are not rerun. Lifecycle baselines are read from
 `lifecycle/activation.json` and `lifecycle/idle-cost.json`. Submission logs mark
 the build/submission lease wait and the builder invocation before guest submission.
 
+RQ2 also schedules the existing 27B sleep1/2 long-context scenes and Flash
+Strata sessions20 once when they have no receipt. Strata serializes the same
+76 turns at N=1; native Flash keeps N=1/2/4 windows. Original lengths, tool
+gaps and session dependencies remain. Full-suite cold starts use three fresh
+guests; hourly batches use one. Full and hourly parts share the existing cap
+scaling, reserving 60 seconds per part. The itemized coverage and remaining
+baseline/measurement gaps are in `results/suite-coverage-20261203.json`.
+Recorded LithOS-related function failures and KTransformers source support
+limits remain references; their absent performance scenes stay unavailable.
+
 The original Flash sessions20 corpus and manifest are stored in Git, preserving
 all 76 turns, lengths, dependency edges and tool gaps across both runners. Each
 N=1/2/4 window observes 15 seconds in the hourly batch (30 in the full

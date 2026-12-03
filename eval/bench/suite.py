@@ -125,20 +125,21 @@ def plan(history):
         add("RQ1", f"rq1-count-2-{vendor}", 90, vendor=True)
     add("RQ1", "rq1-count-2-aegaeon", 300, vendor=True)
 
-    for model in ("27b", "flash"):
-        add("RQ4", [f"agentx-{model}-modelos-sample20"], 900 if model == 'flash' else 540, window=None)
     for name in ("agentx-27b-vllm-mtp-sample20", "agentx-27b-sglang-mtp-sample20",
                  "agentx-27b-sglang-mtp-hicache-sample20", "agentx-flash-strata-sample20",
                  "agentx-flash-llamacpp-sample20"):
         add("RQ4", name, 84, window=None, vendor=True)
     for model in ("27b", "flash"):
+        add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
         add("RQ2", f"activation-modelos-{model}", 120, window=None)
     add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
     for name in ("cold-start-criu", "cold-start-sglang", "cold-start-27b-sglang-sample20",
                  "cold-start-27b-vllm-sample20", "cold-start-27b-llamacpp-sample20",
                  "cold-start-flash-llamacpp-sample20",
-                 "activation-27b-vllm-sleep1-sample20", "activation-27b-vllm-sleep2-sample20"):
+                 "activation-27b-vllm-sleep1-sample20", "activation-27b-vllm-sleep2-sample20",
+                 "activation-27b-vllm-sleep1-long-sample20", "activation-27b-vllm-sleep2-long-sample20",
+                 "agentx-flash-strata-sessions20"):
         add("RQ2", name, 60, window=None, vendor=True)
     # Budget on/off is already RQ1's twins. Keep each input set together;
     # consecutive default arms reuse the same build, with independent guests.
@@ -149,8 +150,6 @@ def plan(history):
     for model in ("flash", "27b"):
         for state in ("on", "no-priority", "no-preemption"):
             add("RQ3", f"rq3-chat-{model}-{state}-sample20", 38, window=2)
-    for item in jobs['RQ3']:
-        item['limit_s'] = (PARTS['RQ3'] - 60) // len(jobs['RQ3'])
     evidence = ROOT/'eval/bench/evidence/xsched-function-r3.json'
     failure = json.loads(evidence.read_text())
     reused.append(dict(part="RQ3", baseline="XSched", points=["rq3-xsched-chat-agent"],
@@ -200,7 +199,7 @@ def prepare(item, out, real_traffic=False):
         return cfg
     cfg.update(closed_repeats=1, open_repeats=1)
     if cfg.get("cold_start"):
-        cfg["cold_start"]["samples"] = 1
+        cfg["cold_start"]["samples"] = 1 if real_traffic else 3
     if names[0] in ("activation-modelos-27b", "activation-modelos-flash"):
         cfg["scene"]["activation_samples"] = 1
     windows = []
@@ -234,15 +233,18 @@ def prepare(item, out, real_traffic=False):
         if len(names) > 1:
             cfg['scene'].pop('model_instances', None)
     if names[0].endswith("-sessions20"):
-        # Same resident Flash; concurrency changes between windows, never by another boot.
+        # Native N=1/2/4 shares a boot; Strata uses the same turns at N=1.
         # Window receipts carry the session metrics; the single-replay indexer
         # would otherwise look for requests.json and report a missing replay.
-        cfg.pop('session_sample_manifest', None)
-        cfg['result_metrics'] = dict(requests='values.measurements.measurements.windows.measurements.request_timings',
-            sessions='values.measurements.measurements.windows.measurements.jobs.sessions',
-            throughput='values.measurements.measurements.windows.measurements.jobs.jobs_per_hour_per_gpu')
-        cfg["scene"]["windows"] = []
-        for n in (1, 2, 4):
+        native = cfg.get('engine') == 'modelos'
+        mode = cfg['scene'] if native else cfg['lifecycle']
+        if native:
+            cfg.pop('session_sample_manifest', None)
+            cfg['result_metrics'] = dict(requests='values.measurements.measurements.windows.measurements.request_timings',
+                sessions='values.measurements.measurements.windows.measurements.jobs.sessions',
+                throughput='values.measurements.measurements.windows.measurements.jobs.jobs_per_hour_per_gpu')
+            mode['windows'] = []
+        for n in (1, 2, 4) if native else (1,):
             rows = [json.loads(line) for line in Path(windows[0]["corpus"]).read_text().split('\n') if line.strip()]
             sessions, tails = {}, [None] * n
             for row in rows:
@@ -258,9 +260,12 @@ def prepare(item, out, real_traffic=False):
             target = out / f"flash-sessions-{n}.jsonl"
             target.write_text("".join(json.dumps(r)+"\n" for r in rows))
             cfg["artifacts"].append(dict(path=str(target), immutable=True))
-            cfg["scene"]["windows"].append(dict(label=f"flash-sessions-{n}", corpus=str(target),
-                source_corpus=absolute(scene(names[0])['corpus']), concurrent_clients=n,
-                timeout_ms=cfg['request_timeout_ms'], closed_clients=True, window_s=15 if real_traffic else 30))
+            if native:
+                mode['windows'].append(dict(label=f"flash-sessions-{n}", corpus=str(target),
+                    source_corpus=absolute(scene(names[0])['corpus']), concurrent_clients=n,
+                    timeout_ms=cfg['request_timeout_ms'], closed_clients=True, window_s=15 if real_traffic else 30))
+            else:
+                cfg['corpus'] = mode['corpus'] = str(target)
     if names[0].startswith("agentx-") and "modelos" in names[0] and not names[0].endswith("-sessions20"):
         model = "27b" if "27b" in names[0] else "flash"
         if real_traffic:
@@ -874,14 +879,15 @@ def main():
                                 limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
                                 timing=timing([names[cycle % len(names)]], receipts(history)))
         items = [j for j in items if runnable(j['names'][0])]
-        scale = (seconds-60)/sum(j['limit_s'] for j in items) if items else 1
+        jobs, selected = {part: items}, {part: seconds}
+    for part, items in jobs.items():
+        scale = (selected[part]-60)/sum(j['limit_s'] for j in items) if items else 1
         if part != 'RQ3':
             scale = min(1, scale)
         for item in items:
             item['limit_s'] = int(item['limit_s']*scale)
             if item['window_s'] is not None and part != 'RQ3':
                 item['window_s'] *= scale
-        jobs, selected = {part: items}, {part: seconds}
     report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],
                   margin_s=0 if args.part else 300, complete=False,
                   batch=args.part, commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
@@ -903,7 +909,6 @@ def main():
                 raw_data=[str(path.relative_to(ROOT)), *evidence.get('raw_receipts', []),
                     *(test['log'] for test in evidence.get('tests', {}).values()),
                     *(str(Path(evidence['source_root'])/row['file']) for row in evidence.get('evidence', []))]))
-            report['unavailable'].remove(f'{part} {baseline}: no bench scene')
     report['unavailable'] = [v for v in report['unavailable'] if v.split()[0] in selected]
     report['reused'][:] = [r for r in report['reused'] if r['part'] in selected]
     from eval.bench.inputs import provision
