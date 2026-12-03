@@ -485,8 +485,6 @@ impl<'a> Binding<'a> {
                 }
             }
             let sequence = if let Some((storage, relocations)) = recording.as_mut() {
-                let recipe = modelos_core::model::graph::Graph::parse(rounds.model.binding.directory()
-                    .tensor_inline_named(b"modelos.program").map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
                 let mut sequence = storage.record(&mut **relocations, &[]);
                 let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding)?;
                 let frames = &rounds.model.schema().recipe;
@@ -534,7 +532,7 @@ impl<'a> Binding<'a> {
                     Ok(())
                 };
                 let mut target_ports = Some(target_ports);
-                modelos_core::model::graph::compose_program(&recipe, |e| e,
+                modelos_core::model::graph::compose_program(&rounds.model.schema().program, |e| e,
                     |name, request, index| {
                         use modelos_core::model::graph::Fragment;
                         let i = request as usize;

@@ -20,7 +20,7 @@ layer ranges and segment masks: inputs, body layers, PLE, head, acceptance,
 Commit and MTP. The OS `compose_program` expands those records over Flash's
 actual frame and bank bindings; Flash has no private Part list or graph driver.
 E-9 binds capacity and unit-count facts to its recorded template.
-Model initialization parses the four immutable E-9 declarations once; prompt
+Model initialization parses the prompt/window recipes and four immutable E-9 declarations once; prompt
 chunks and recordings attach their changing facts to those retained views.
 Each native layer record already connects HC, GDN/QSA and FFN, with its
 owner buffer ports in the graph facts. GDN declares both Commit variants;

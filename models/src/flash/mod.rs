@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Flash architecture metadata. Device modules are opaque original bytes.
 extern crate alloc;
-use modelos_core::{Error, Result};
+use modelos_core::{model::graph::Graph, Error, Result};
 mod prompt;
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
@@ -65,7 +65,7 @@ pub use experts_catalogue::{Experts, Format, Initial};
 /// Loading retains declarations; activation publishes initialized state.
 pub struct Model<'a> {
     image: modelos_core::image::Directory<'a>,
-    pub(crate) graph: modelos_core::model::graph::Graph<'a>,
+    pub(crate) graph: Graph<'a>,
     prompt: Prompt<'a>,
     live: Live,
     experts: Experts<'a>,
@@ -76,8 +76,9 @@ pub struct Model<'a> {
     reset_count: usize,
     sources: modelos_core::image::Sources<'a>,
     // Parse results borrowed from the immutable E-9 Image declarations.
-    draft_graphs: [Result<modelos_core::model::graph::Graph<'a>>; 4],
-    native_mtp_graph: Result<modelos_core::model::graph::Graph<'a>>,
+    draft_graphs: [Result<Graph<'a>>; 4],
+    native_mtp_graph: Result<Graph<'a>>,
+    programs: [Graph<'a>; 2],
     // Image declarations and the charged activation record share StateFrame.
     // The erased pointer keeps the immutable Image borrow covariant; activation
     // retains its mapped record until every reader drains.
@@ -211,14 +212,12 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Invalid)?,
         )
         .map_err(|_| Error::Invalid)?;
-        let graph = modelos_core::model::graph::Graph::parse(image.architecture(0)?)?;
-        let draft_graphs = core::array::from_fn(|index| {
-            modelos_core::model::graph::Graph::parse(
-                image.architecture(index as u32 + 1).map_err(|_| Error::Invalid)?,
-            )
-        });
-        let native_mtp_graph = image.architecture(13 + 2 * prompt.weights().geometry().layers)
-            .map_err(|_| Error::Invalid).and_then(modelos_core::model::graph::Graph::parse);
+        let parse_graph = |index| image.architecture(index).map_err(|_| Error::Invalid).and_then(Graph::parse);
+        let graph = parse_graph(0)?;
+        let draft_graphs = core::array::from_fn(|index| parse_graph(index as u32 + 1));
+        let native_mtp_graph = parse_graph(13 + 2 * prompt.weights().geometry().layers);
+        let programs = [parse_graph(14 + 2 * experts.layers())?,
+            parse_graph(15 + 2 * experts.layers())?];
         let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
         let state = if image.graphs.count() == 0 { None } else { Some(state.ok_or(Error::Invalid)?) };
         let state = state.map(|shape| alloc::boxed::Box::new(state::allocation::StateFrame {
@@ -232,6 +231,7 @@ impl<'a> Model<'a> {
             draft_graphs,
             graph,
             native_mtp_graph,
+            programs,
             sources,
             image,
             prompt,

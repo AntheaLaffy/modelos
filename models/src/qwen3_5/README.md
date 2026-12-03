@@ -202,7 +202,7 @@ Memory projector; the recipe has no separate SGLang prefix-cache destination.
 Parallel prefill and 2..15-row padding remain work.
 
 The wave borrows the owner's prebound `binding::Layer` frame. Schema retains
-the compiled table, MTP descriptor and maximum template workspace parsed once
+the compiled table, MTP descriptor, Program graph and maximum template workspace parsed once
 at Image admission; each Wave only computes its row/chunk-dependent layout.
 The frame and all mapped tensor owners remain
 retained through Step drainage. The common-recording host case additionally

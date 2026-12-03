@@ -438,8 +438,6 @@ impl<'a> FlashSlot<'a> {
                 .collect::<Result<Vec<_>>>()?;
             let draft_graph = round.draft.as_ref().map(|draft|
                 crate::flash::arch::draft_graph(model, draft.options, true, &draft.facts)).transpose()?;
-            let recipe = modelos_core::model::graph::Graph::parse(model.architecture(
-                14 + 2 * layers as u32 + u32::from(round.window.is_some()))?)?;
             let mut sequence = commands.record(relocations, workers);
             if let Some(flag) = copied { sequence.wait_external(flag).map_err(retention_error)?; }
             if let (Some((_, template, _)), Some(window)) = (round.captured, round.window) {
@@ -451,7 +449,7 @@ impl<'a> FlashSlot<'a> {
             }
             let mut compiled = Vec::new();
             sequence.append(|sequence| modelos_core::model::graph::compose_program(
-                &recipe, modelos_core::gpu::Error::from,
+                &model.programs[usize::from(round.window.is_some())], modelos_core::gpu::Error::from,
                 |name, layer, index| {
                     use modelos_core::model::graph::Fragment;
                     let mut selected_banks = banks;

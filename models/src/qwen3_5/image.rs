@@ -43,6 +43,7 @@ pub struct Schema<'a> {
     mtp: super::mtp::Descriptor<'a>,
     pub(super) workspace: u64,
     pub recipe: modelos_core::gpu::program::Recipe<'a>,
+    pub(crate) program: modelos_core::model::graph::Graph<'a>,
 }
 impl<'a> Schema<'a> {
     pub fn parse(data: &'a [u8], directory: NativeDirectory<'a>) -> Result<Self> {
@@ -82,7 +83,9 @@ impl<'a> Schema<'a> {
         let bytes = directory.tensor_inline_named(b"modelos.recipe")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Missing)?;
         let recipe = modelos_core::gpu::program::Recipe::parse(bytes)?;
-        Ok(Self { data, header, directory, compiled, mtp, workspace, recipe })
+        let program = modelos_core::model::graph::Graph::parse(directory.tensor_inline_named(b"modelos.program")
+            .map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
+        Ok(Self { data, header, directory, compiled, mtp, workspace, recipe, program })
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()
