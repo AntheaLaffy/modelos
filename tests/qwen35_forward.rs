@@ -171,7 +171,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             .iter()
             .map(|p| plan::Sequence {
                 queries: if verify { 3 } else { 1 },
-                pages: p,
+                pages: p.len() as u32,
                 last_page: 1,
             })
             .collect();
@@ -179,7 +179,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut kv = q.clone();
         let mut output = q.clone();
         let mut merge = q.clone();
-        let mut indices = vec![0; rows as usize * 3];
         let mut last = vec![0; rows as usize];
         let mut requests = vec![0; rows as usize * 2];
         let mut qt = requests.clone();
@@ -199,7 +198,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             plan::Tables {
                 query_indptr: &mut q,
                 kv_indptr: &mut kv,
-                indices: Some(&mut indices),
                 last_page: &mut last,
                 requests: &mut requests,
                 query_tiles: &mut qt,

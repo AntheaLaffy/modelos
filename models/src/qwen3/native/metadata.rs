@@ -36,8 +36,6 @@ impl<'a> KvAssignment<'a> {
     pub(crate) fn slots(&self) -> &'a [u32] {
         self.slots
     }
-    /// The KV's one range over every extent's actual MMU-fenced Mapping,
-    /// each pinning its Object.
     pub fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
@@ -46,13 +44,10 @@ impl<'a> KvAssignment<'a> {
 /// Exact dynamic offsets within ONE owner-charged coherent input buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    /// Exact initialized bytes; no Image or context-sized fixed array.
+    /// GPU table footprint; the CPU row payload ends at `indices`.
     pub bytes: u64,
     /// Packed query rows.
     pub rows: u32,
-    /// Number of prior-context indices and indptr entries consumed by kernels.
-    pub index_count: u32,
-    pub indptr_count: u32,
     /// Native 64-bit token IDs, positions, slot IDs and context index array.
     pub ids: u64,
     pub positions: u64,
@@ -67,67 +62,41 @@ impl Layout {
     /// Size the original ABI from CURRENT normalized Work in compute order.
     /// Decode Requests precede prefill Requests; a decode row has count one.
     pub fn for_work(work: &[Work], decode_rows: u32) -> Self {
-        let mut rows = 0u32;
-        let mut indices = 0u32;
-        for (i, w) in work.iter().enumerate() {
-            rows = rows + w.count;
-            indices = indices
-                + if i < (decode_rows as usize) {
-                    w.position + 1
-                } else {
-                    w.position
-                };
-        }
+        let rows = work.iter().map(|w| w.count).sum();
+        let indices = work.iter().enumerate().map(|(i, w)| w.position + u32::from(i < decode_rows as usize)).sum();
         let requests = work.len() as u32;
-        let extend = requests - decode_rows;
-        let indptr_count = requests + 1 + u32::from(decode_rows != 0 && extend != 0);
-        Self::shape(rows, indices, indptr_count, extend)
+        Self::shape(rows, indices, requests + 1 + u32::from(decode_rows != 0 && decode_rows != requests), requests - decode_rows)
     }
     /// Caller-charged upper footprint for this Image's row/Request limits and
     /// one actual private KV pool. It emits no Work, layout or token data.
     pub fn capacity(rows: u32, requests: u32, indices: u32) -> u64 {
         Self::shape(rows, indices, requests + 2, requests).bytes
     }
-    fn shape(
-        rows: u32,
-        indices: u32,
-        indptr_count: u32,
-        extend: u32,
-    ) -> Self {
+    fn shape(rows: u32, indices: u32, indptr_count: u32, extend: u32) -> Self {
         let mut bytes = 0u64;
         let mut place = |count: u64, width: u64| {
             let at = (bytes + 15) & !15;
             bytes = at + (count * width);
             at
         };
-        let ids = place(rows as u64, 8);
-        let positions = place(rows as u64, 8);
-        let slots = place(rows as u64, 8);
-        let lengths = place(rows as u64, 4);
-        let indptr = place(indptr_count as u64, 4);
-        let qo = place(extend as u64 + 1, 8);
-        // Context grows every decode, while row/request geometry stays fixed.
-        // Keep that variable payload last so every operand address remains
-        // stable for the same decode shape.
-        let indices_offset = place(indices as u64, 8);
-        Self {
-            bytes,
-            rows,
-            index_count: indices,
-            indptr_count,
-            ids,
-            positions,
-            slots,
-            indices: indices_offset,
-            lengths,
-            indptr,
-            qo,
-        }
+        let mut layout = Self {
+            bytes: 0, rows,
+            ids: place(rows as u64, 8),
+            positions: place(rows as u64, 8),
+            slots: place(rows as u64, 8),
+            lengths: place(rows as u64, 4),
+            indptr: place(indptr_count as u64, 4),
+            qo: place(extend as u64 + 1, 8),
+            // Retained reservation-native indices follow the row payload.
+            indices: place(indices as u64, 8),
+        };
+        layout.bytes = bytes;
+        layout
     }
 }
 /// Read-only known-input data. Prompt words are the reserve-owned flat bank,
 /// not generated outputs or admission's reusable slice. Engine verifies the
-/// full prompt bounds/generation before normalizing Work into these rows.
+/// prompt bounds before normalizing Work into these rows.
 pub struct Metadata<'a> {
     /// Current rows in original native compute order.
     pub work: &'a [Work],
@@ -181,10 +150,7 @@ impl Metadata<'_> {
                 extend_base + extend
             };
             word(out, l.indptr + u64::from(ptr) * 4, index);
-            for &slot in &a[..context as usize] {
-                wide(out, l.indices + u64::from(index) * 8, u64::from(slot));
-                index += 1;
-            }
+            index += context;
             word(out, l.indptr + u64::from(ptr + 1) * 4, index);
             for p in w.position..w.position + w.count {
                 let token = if decode {

@@ -227,7 +227,7 @@ impl Flight<'_> {
             .map(|bytes| 1 + bytes.div_ceil(4096).next_power_of_two().ilog2() as usize).sum();
         // The full target-hidden save and the head's zero-padding copies are ports too.
         let padding = 1 + (ROWS as u64 * geometry.hidden_row_bytes()).div_ceil(4096).next_power_of_two().ilog2() as usize;
-        6 + padding + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
+        6 + padding + 3 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
             + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(draft_bytes: usize) -> Result<u32> {
@@ -357,6 +357,13 @@ impl<'a> Binding<'a> {
                     cpu,
                     &mut scratch_layout,
                 )?;
+            let index_destination = target.inputs.tables.indices.address();
+            let real_indices = round.work[..batch.len()].iter().map(|w| w.position + w.count).sum::<u32>();
+            let sinks = written.summary.indices - real_indices;
+            let index_uploads = self.compiler.inputs.index_copies(&round.work[..batch.len()], index_destination, 4,
+                round.work[..batch.len()].iter().map(|w| w.position + w.count))
+                .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
+                    destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
             let layout = Flight::layout(mtp);
             let (_, extra_cpu) = preparation.step_storage(&slot)?;
@@ -364,7 +371,7 @@ impl<'a> Binding<'a> {
             let capacity = Flight::copy_ports(&rounds.geometry(), batch.len());
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
             let mut count = 0;
-            for upload in written.uploads(&rounds.metadata.layout, source.address(), rounds.metadata.destination.address()) {
+            for upload in written.uploads(&rounds.metadata.layout, source.address(), rounds.metadata.destination.address()).chain(index_uploads) {
                 copy_cpu.add(count).write(upload);
                 count += 1;
             }
@@ -430,7 +437,7 @@ impl<'a> Binding<'a> {
                     let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
                     let inputs = &self.compiler.inputs;
                     let indices = inputs.range.sub((inputs.layout.ids + inputs.bank(round.work[i]) * 4) as u64, u64::from(end) * 4);
-                    let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: end * 4 };
+                    let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: if batch.len() == 1 { 4 } else { end * 4 } };
                     copy_cpu.add(count).write(operands);
                     indices_ports[i] = Some(count);
                     count += 1;
@@ -653,6 +660,7 @@ impl<'a> Binding<'a> {
                 Some(sequence)
             } else { None };
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
+            self.compiler.inputs.retain_indices(batch, index_destination);
             #[cfg(target_os = "linux")]
             if let Some((at, ready)) = vendor_image {
                 use crate::activation::preparation::ProgramImage;
@@ -711,6 +719,7 @@ impl<'a> Binding<'a> {
             self.retained = Some(RetainedRound::Mtp(&mut *frame));
             Ok(step)
         })();
+        if result.is_err() { self.compiler.inputs.retain_indices(&[], 0); }
         if result.is_err() && self.retained.is_none() && self.device.as_ref().is_none_or(|d| !d.channel().in_flight()) {
             self.clear_prepared()?;
             for a in self.compiler.inputs.assignments() {
@@ -726,6 +735,7 @@ impl<'a> Binding<'a> {
         let Some(RetainedRound::Mtp(flight)) = self.retained.as_mut() else { return Err(Error::State); };
         let batch = flight.round.batch;
         if !proof.succeeded() {
+            self.compiler.inputs.retain_indices(&[], 0);
             if proof.was_accepted() {
                 self.in_place_failed = true;
                 return Err(Error::Engine);

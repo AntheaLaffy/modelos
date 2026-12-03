@@ -49,11 +49,15 @@ head-input views; strided prefill retains its original gather. Dense single
 outputs run the final layer output projection, post-norm and FFN only for their
 last row; hidden-only chunks stop that layer after attention. KV writes still
 cover every input row. Causal inputs
-have a charged VRAM destination and coherent producer; serialization clears only
-query-prefix storage before writing the current token and index tables.
-The sampler's counter reset COPY reads the activation owner's immutable zero page.
-The same Program copies only the current payload before compute; a reused encoding refreshes that
-copy's operands/length while preserving its release/acquire dependency.
+have a charged VRAM destination and coherent producer. Admission builds the
+reservation's u32 and u64 index views once in the retained input Mapping.
+Serialization writes only current rows and causal lengths/indptr. The Program
+publishes the whole reserved index view on first single-Request use or when its
+Request/table address changes, then refreshes current row indices. Multi-Request
+CSR tables copy prefixes directly from those views and append immutable sink zeros.
+Cancellation or failure drops the retained table identity. The sampler's counter
+reset COPY reads the activation owner's immutable zero page. Reused encodings
+refresh COPY operands while preserving release/acquire dependencies.
 Unchanged fenced descriptors reuse their device image; changed ports retain
 the required upload. CPU/emulated checks qualify this
 new operand path until its physical first-use receipt.

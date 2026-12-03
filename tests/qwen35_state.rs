@@ -440,7 +440,6 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     {
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, state.bytes());
-        let first = MappedRange::new(&maps[0], 0, maps[0].bytes());
         let assignments = [KvAssignment::from_memory(&r, &slots, kv)];
         // The hybrid state's planes bind over every extent: a GDN plane runs
         // across a seam and the attention planes lie past the first extent.
@@ -456,8 +455,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             later += usize::from(!core::ptr::eq(value.mapping(), &maps[0]));
         }
         assert!(across > 0 && later > 0, "across={across} later={later}");
-        // The metadata port initializes over the KV; a decode round binds the
-        // Request's assignment to it. The first extent alone is refused.
+        // The metadata port retains the Request's full KV mapping.
         let cells: Vec<_> = (0..layout.bytes())
             .map(|_| std::cell::UnsafeCell::new(0u8))
             .collect();
@@ -478,14 +476,6 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         };
-        let mut out = vec![0; layout.bytes() as usize];
-        let round = |kv| hybrid::Round {
-            common: common(),
-            kv,
-            chunk: |_| None,
-        };
-        assert!(round(first).write(&layout, &mut out, None, None).is_err());
-        round(kv).write(&layout, &mut out, None, None).unwrap();
         let bound = unsafe { port.prepare(&cells, common(), |_| None, None, None) }.unwrap();
         assert_eq!(bound.inputs.requests.len(), work.len());
     }

@@ -246,11 +246,14 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 *address = rounds.inputs.range.address() + offset;
             }
             let upload = modelos_core::gpu::program::CopyOperands {
-                source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.bytes as u32,
+                source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.indices as u32,
             };
             let (program, copies) = preparation.record_dense(
                 rounds.model, &forward, last, self.compiler.registry,
-                slot, &upload, self.compiler.windows.unwrap(), self.compiler.local.unwrap(), sampled,
+                slot, core::iter::once(upload).chain(self.compiler.inputs.index_copies(batch,
+                    forward.config.indices, 8, batch.iter().enumerate().map(|(i, w)|
+                        w.position + u32::from(i < if phase == Phase::Decode { batch.len() } else { forward.config.decode_rows as usize })))),
+                self.compiler.windows.unwrap(), self.compiler.local.unwrap(), sampled,
             ).map_err(stage(6))?;
             slot.program = Some((program, copies, sampled));
         }
@@ -289,8 +292,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
             &*aliases.readback
         };
+        self.compiler.inputs.retain_indices(batch, copies[0].destination + u64::from(copies[0].bytes));
         let step = self.bind_target_step(program, slot, copies, step, output, sampled);
         if step.is_err() {
+            self.compiler.inputs.retain_indices(&[], 0);
             unsafe { self.compiler.inputs.clear_assignments() };
         }
         step
@@ -300,6 +305,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let Some(RetainedRound::Target { sampled }) = self.retained.as_ref() else { return Err(Error::State); };
         let step_batch = proof.batch();
         let publish = proof.succeeded();
+        if !publish { self.compiler.inputs.retain_indices(&[], 0); }
         let validation = if !publish {
             Err(Error::State)
         } else if *sampled {

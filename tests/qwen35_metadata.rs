@@ -102,7 +102,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| None,
     };
     let written = round(&work, 0).write(&layout, &mut out, None, None).unwrap();
@@ -134,7 +133,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             i as u32 + u32::from(state.has_mtp())
         );
         assert_eq!(wide(bound.inputs.store_indices, i), slots[i][0] as u64);
-        assert_eq!(word(bound.inputs.tables.indices, i), slots[i][0]);
     }
     assert_eq!(word(bound.inputs.expert_mask, 0), 128);
     drop(bound);
@@ -266,7 +264,6 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| None,
     }
     .write(&layout, &mut out, None, None)
@@ -312,7 +309,6 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             word(tables.indices, i),
             work[i].handle.slot + u32::from(geometry.has_mtp())
         );
-        assert_eq!(word(bound.inputs.tables.indices, i), slots[i][0]);
     }
     assert_eq!(word(bound.inputs.expert_mask, 0), 128);
     assert_eq!(assignments.len(), 2);
@@ -336,7 +332,6 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| Some(2),
     }
     .write(&layout, &mut out, None, None)
@@ -493,7 +488,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         };
         let written = Round {
             common: common(&work),
-            kv: whole(&map),
             chunk: |_| None,
         }
         .write(&layout, &mut out, None, None)
@@ -569,10 +563,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 row += 1;
             }
             assert_eq!(plan.last_row(i as u32), row - 1);
-            for &slot in &slots[i][..(w.position + w.count) as usize] {
-                assert_eq!(word(bound.inputs.tables.indices, page), slot);
-                page += 1;
-            }
+            page += (w.position + w.count) as usize;
         }
         assert_eq!(word(tables.indptr, work.len()), tokens);
         assert_eq!(wide(tables.chunk_offsets, work.len()), chunks as u64);
@@ -663,7 +654,6 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         };
         let written = Round {
             common,
-            kv: whole(&map),
             chunk: |_| None,
         }
         .write(&layout, &mut out, None, None)
@@ -782,7 +772,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| None,
     };
     let candidates = [101, 102, 103, 201, 202];
@@ -941,7 +930,6 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| None,
     };
     let shifted_ids = [102, 103, 201];
@@ -1073,7 +1061,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             prompt_stride: f.sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| Some(
             plan::decode_chunk_size(
                 core::iter::once(262144),
@@ -1118,8 +1105,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             u64::from(slots[262141 + row])
         );
     }
-    assert_eq!(word(bound.inputs.tables.indices, 0), slots[0]);
-    assert_eq!(word(bound.inputs.tables.indices, 262143), slots[262143]);
     assert_eq!(word(bound.inputs.tables.kv_indptr, 1), 262144);
     assert_eq!(reservation.writer(), None);
     drop(bound);
@@ -1145,7 +1130,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             prompt_stride: f.sequence,
             assignments: &assignments,
         },
-        kv: whole(&map),
         chunk: |_| Some(chunk),
     }
     .write(&layout, &mut out, None, None)

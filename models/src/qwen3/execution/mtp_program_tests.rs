@@ -123,6 +123,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     inputs.reserve(Work { position: 0, count: 2, ..sibling }, &[1, 2], 16).unwrap();
     inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    let dense = inputs.index_copies(core::slice::from_ref(&work), metadata_map.virtual_address(), 8, core::iter::once(3)).next().unwrap();
+    let wide = unsafe { core::slice::from_raw_parts(input_base.add((dense.source - input_map.virtual_address()) as usize).cast::<u64>(), dense.bytes as usize / 8) };
+    assert_eq!(wide, unsafe { inputs.slot_ids(work) }.iter().map(|&v| u64::from(v)).collect::<Vec<_>>());
     let state_layout = model.state_layout(64).unwrap();
     assert_eq!(state_layout.metadata_source_bytes, 0);
     let layout = model.preparation_layout(
@@ -178,16 +181,18 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).bytes).cast::<CopyOperands>(),
             Flight::copy_ports(&geometry, batch.len())) };
         let uploads: Vec<_> = copies.iter().filter(|c| c.source >= areas.rows.address() && c.source - areas.rows.address() < areas.rows.bytes()).collect();
-        assert_eq!(uploads.len(), 5);
-        assert_eq!(uploads[4].bytes, (work.position + target_rows) * 4);
+        assert_eq!(uploads.len(), 4);
         assert!(uploads.iter().map(|c| u64::from(c.bytes)).sum::<u64>() < metadata_layout.bytes());
         std::println!("target_rows={target_rows} metadata_before={} metadata_after={} copies={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>(), uploads.len());
         let index_source = input_map.virtual_address() + (input_layout.ids + request_slot * model.schema().facts().sequence as usize * 4) as u64;
         let pages = copies.iter().find(|c| c.source == index_source).unwrap();
-        assert_eq!(pages.bytes, (work.position + target_rows + 1) * 4);
+        assert_eq!(pages.bytes, native.compiler.inputs.reservation(work).capacity() * 4);
         let at = (index_source - input_map.virtual_address()) as usize;
         let staged = unsafe { core::slice::from_raw_parts(input_base.add(at).cast::<u32>(), pages.bytes as usize / 4) };
         assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
+        let next = [Work { position: work.position + 1, ..work }];
+        let delta = native.compiler.inputs.index_copies(&next, pages.destination, 4, core::iter::once(work.position + 2)).next().unwrap();
+        assert_eq!((delta.source, delta.destination, delta.bytes), (index_source + u64::from(next[0].position) * 4, pages.destination + u64::from(next[0].position) * 4, 4));
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
         let key = flight.round.template_key(preparation.image, &[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS]);
@@ -223,8 +228,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         }
         let push = &push[..installed.commands.push_words.len()];
         assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
-            (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
-            "both draft passes share one page-list COPY");
+            (pages.destination >> 32) as u32, pages.destination as u32]).count(), 2,
+            "target publication and the shared draft refresh retain both COPY dependencies");
         for layer in 0..model.schema().facts().layers {
             if model.schema().layer(layer).unwrap() != qwen3_5::image::Layer::GatedDelta { continue; }
             let (conv, _) = geometry.gdn(layers[layer as usize].state_rank, whole(&state));

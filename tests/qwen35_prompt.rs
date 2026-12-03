@@ -341,7 +341,7 @@ fn exercise(record: bool, whole: bool) {
             .zip(&pages)
             .map(|(r, p)| attention_plan::Sequence {
                 queries: r.tokens,
-                pages: p,
+                pages: p.len() as u32,
                 last_page: 1,
             })
             .collect();
@@ -349,7 +349,6 @@ fn exercise(record: bool, whole: bool) {
         let mut kv = q.clone();
         let mut output = q.clone();
         let mut merge = vec![0; tokens as usize + 1];
-        let mut indices = vec![0; 4096];
         let mut last = vec![0; requests as usize];
         let mut rq = vec![0; 1024];
         let mut qt = rq.clone();
@@ -368,7 +367,6 @@ fn exercise(record: bool, whole: bool) {
             attention_plan::Tables {
                 query_indptr: &mut q,
                 kv_indptr: &mut kv,
-                indices: Some(&mut indices),
                 last_page: &mut last,
                 requests: &mut rq,
                 query_tiles: &mut qt,

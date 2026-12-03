@@ -139,7 +139,7 @@ pub struct CopySlot {
     pub(super) operands: CopyOperands,
 }
 impl CopySlot {
-    pub(super) const WORDS: usize = 17 + 6;
+    pub const WORDS: usize = 17 + 6;
 
     /// Ordinal of a COPY emitted by on_stream, for the driver's graph update.
     pub fn stream_index(&self) -> usize { self.at }

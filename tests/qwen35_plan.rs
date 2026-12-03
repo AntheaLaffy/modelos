@@ -4,7 +4,6 @@ use modelos_models::qwen3_5::plan::*;
 struct Owned {
     q: Vec<u32>,
     kv: Vec<u32>,
-    indices: Vec<u32>,
     last: Vec<u32>,
     requests: Vec<u32>,
     qt: Vec<u32>,
@@ -20,7 +19,6 @@ impl Owned {
         Self {
             q: vec![99; 3],
             kv: vec![99; 3],
-            indices: vec![99; 5],
             last: vec![99; 2],
             requests: vec![99; 8],
             qt: vec![99; 8],
@@ -36,7 +34,6 @@ impl Owned {
         Tables {
             query_indptr: &mut self.q,
             kv_indptr: &mut self.kv,
-            indices: Some(&mut self.indices),
             last_page: &mut self.last,
             requests: &mut self.requests,
             query_tiles: &mut self.qt,
@@ -59,16 +56,16 @@ fn config(chunk: Option<u32>) -> Configuration {
         kv_chunk: chunk,
     }
 }
-fn sequences<'a>(a: &'a [u32], b: &'a [u32]) -> [Sequence<'a>; 2] {
+fn sequences(a: &[u32], b: &[u32]) -> [Sequence; 2] {
     [
         Sequence {
             queries: 2,
-            pages: a,
+            pages: a.len() as u32,
             last_page: 2,
         },
         Sequence {
             queries: 3,
-            pages: b,
+            pages: b.len() as u32,
             last_page: 4,
         },
     ]
@@ -90,7 +87,6 @@ fn uneven_requests_stage_exact_query_kv_tile_partial_and_merge_tables() {
     );
     assert_eq!(o.q, [0, 2, 5]);
     assert_eq!(o.kv, [0, 3, 5]);
-    assert_eq!(o.indices, [2, 5, 7, 11, 13]);
     assert_eq!(o.last, [2, 4]);
     assert_eq!(o.output, [0, 6, 12]);
     assert_eq!(o.merge, [0, 3, 6, 8, 10, 12]);
@@ -142,12 +138,11 @@ fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
     let pages: Vec<u32> = (1..=129).collect();
     let s = [Sequence {
         queries: 1,
-        pages: &pages,
+        pages: pages.len() as u32,
         last_page: 1,
     }];
     let chunk = decode_chunk_size([129].into_iter(), 24, 4, 16, 170);
     let mut o = Owned::new();
-    o.indices.resize(129, 99);
     let c = Configuration {
         query_heads: 24,
         kv_heads: 4,
@@ -170,5 +165,4 @@ fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
     assert_eq!(&o.output[..2], &[0, 2]);
     assert_eq!(&o.kt[..2], &[0, 1]);
     assert_eq!(&o.valid[..3], &[1, 1, 0]);
-    assert_eq!(o.indices, pages);
 }

@@ -3,7 +3,7 @@
 //! Frozen Work and retained assignments write the kernel operands directly.
 use super::{forward, image::Schema, plan, prompt, prompt_tables, state, workspace};
 use crate::qwen3::native::metadata as common;
-use core::{cell::UnsafeCell, mem::MaybeUninit, slice};
+use core::{cell::UnsafeCell, slice};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy, Debug)]
@@ -145,8 +145,6 @@ impl Layout {
 }
 pub struct Round<'a, C = fn(u32) -> Option<u32>> {
     pub common: common::Metadata<'a>,
-    /// The KV's one range over every extent (`Model::initialize_metadata`).
-    pub kv: MappedRange<'a>,
     /// Select the original split-KV chunk size from this round's physical rows.
     pub chunk: C,
 }
@@ -184,9 +182,9 @@ unsafe fn words<'a>(out: *mut u8, span: Span) -> &'a mut [u32] {
     )
 }
 impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
-    /// Write kernel inputs without publishing or claiming a writer. A draft
-    /// prefix may omit KV indices, published once by the enclosing Step
-    /// before selecting its variant. The activation owns the immutable zeros.
+    /// Write rows and lengths without publishing or claiming a writer. The
+    /// enclosing Step copies indices from retained reservation views. The
+    /// activation owns the immutable sink zeros.
     pub fn write(
         &self,
         l: &Layout,
@@ -214,31 +212,15 @@ impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
         } else {
             rows
         };
-        let mut seqs: [MaybeUninit<plan::Sequence<'_>>; 16] = [const { MaybeUninit::uninit() }; 16];
+        let mut seqs = [plan::Sequence { queries: 1, pages: 1, last_page: 1 }; 16];
         let mut requests = [prompt_tables::Request::default(); 16];
-        for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
-            let end = w.position + w.count;
-            let pages = &a.slots()[..end as usize];
-            seqs[i].write(plan::Sequence {
-                queries: w.count,
-                pages,
-                last_page: 1,
-            });
+        for (i, w) in b.work.iter().enumerate() {
+            seqs[i] = plan::Sequence { queries: w.count, pages: w.position + w.count, last_page: 1 };
             requests[i] = prompt_tables::Request {
                 slot: w.handle.slot + u32::from(l.state.has_mtp()),
                 tokens: w.count,
                 has_initial: w.position != 0,
             };
-        }
-        // Immutable reserved page0 is initialized by the same owner. StoreKV
-        // skips it; these rows have no Request, reservation or GDN state lease.
-        let sink_page = [0u32];
-        for seq in seqs.iter_mut().take(sequences).skip(live) {
-            seq.write(plan::Sequence {
-                queries: 1,
-                pages: &sink_page,
-                last_page: 1,
-            });
         }
         let gdn = if parallel {
             Some(prompt_tables::Plan::new(&requests[..live], l.gdn_chunk))
@@ -253,8 +235,7 @@ impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
             page_size: 1,
             kv_chunk: chunk,
         };
-        let sequences =
-            unsafe { slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(), sequences) };
+        let sequences = &seqs[..sequences];
         let span = |f: Field| l.spans[f as usize];
         for (field, width, planes) in [(Field::Ids, 8, 1), (Field::DraftIds, 4, 1),
             (Field::Store, 8, 1), (Field::Positions, 8, 3)] {
@@ -263,9 +244,6 @@ impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
                 .for_each(|plane| plane[logical as usize * width..].fill(0));
         }
         let ptr = out.as_mut_ptr();
-        let indices = span(Field::Indices);
-        let indices = out.get_mut(indices.offset as usize..(indices.offset + indices.bytes) as usize)
-            .map(|bytes| unsafe { slice::from_raw_parts_mut(bytes.as_mut_ptr().cast(), bytes.len() / 4) });
         let valid = if chunk.is_some() {
             rows as u32 * l.splits * (l.heads / l.kv_heads).div_ceil(configuration.query_tile)
         } else {
@@ -277,7 +255,6 @@ impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
                 plan::Tables {
                     query_indptr: words(ptr, span(Field::QueryIndptr)),
                     kv_indptr: words(ptr, span(Field::KvIndptr)),
-                    indices,
                     last_page: words(ptr, span(Field::LastPage)),
                     requests: words(ptr, span(Field::Requests)),
                     query_tiles: words(ptr, span(Field::QueryTiles)),
@@ -397,7 +374,7 @@ pub struct Bound<'a> {
     pub draft_ids: MappedRange<'a>,
 }
 impl Written {
-    /// Publish token planes and KV indices at their live sizes, with one COPY
+    /// Publish token planes at their live sizes, with one COPY
     /// for the fixed table island. Per-field CE release/acquire pairs otherwise
     /// serialize many tiny transfers; padding and the full valid mask stay in
     /// that island, before the same Program's first reader.
@@ -409,7 +386,6 @@ impl Written {
         [
             (Field::Ids, r * 8), (Field::Store, r * 8), (Field::Positions, r * 24),
             (Field::Gdn, (last.offset + last.bytes - first) as u32),
-            (Field::Indices, self.summary.indices * 4),
         ].into_iter().map(move |(field, bytes)| {
             let offset = l.spans[field as usize].offset;
             modelos_core::gpu::program::CopyOperands { source: source + offset, destination: destination + offset, bytes }
@@ -517,7 +493,6 @@ impl<'a> Port<'a> {
             slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len());
         let written = Round {
             common,
-            kv: self.kv,
             chunk,
         }.write(&self.layout, out, verification, draft)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);

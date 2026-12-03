@@ -92,7 +92,7 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     let l = Layout::for_work(&w, 1);
     let mut out = vec![0xa5; l.bytes as usize + 8];
     assert_eq!(m.write(&mut out), l);
-    assert_eq!((l.rows, l.index_count, l.indptr_count), (4, 4, 4));
+    assert_eq!(l.rows, 4);
     assert_eq!(
         (0..4)
             .map(|i| wide(&out, l.ids + i * 8))
@@ -111,12 +111,7 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
             .collect::<Vec<_>>(),
         [3, 5, 6, 7]
     );
-    assert_eq!(
-        (0..4)
-            .map(|i| wide(&out, l.indices + i * 8))
-            .collect::<Vec<_>>(),
-        [1, 2, 3, 4]
-    );
+    assert!(out[l.indices as usize..l.bytes as usize].iter().all(|&b| b == 0xa5));
     assert_eq!(
         (0..4)
             .map(|i| word(&out, l.indptr + i * 4))
@@ -169,7 +164,7 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     let l = Layout::for_work(&w, 257);
     let mut out = vec![0xa5; l.bytes as usize];
     assert_eq!(metadata.write(&mut out), l);
-    assert_eq!((l.rows, l.indptr_count, l.index_count), (257, 258, 257));
+    assert_eq!(l.rows, 257);
     assert_eq!(word(&out, l.indptr + 257 * 4), 257);
     assert_eq!(wide(&out, l.slots + 256 * 8), 513);
     assert!(out[l.lengths as usize + 257 * 4..l.indptr as usize].iter().all(|&b| b == 0xa5));
@@ -205,7 +200,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         assignments: &assignments,
     };
     let layout = metadata.write(&mut output[..bytes]);
-    assert_eq!((layout.rows, layout.index_count), (128, 0));
+    assert_eq!(layout.rows, 128);
     assert_eq!(
         (
             wide(&output, layout.ids),
@@ -229,7 +224,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         assignments: &assignments,
     };
     let layout = metadata.write(&mut output[..bytes]);
-    assert_eq!((layout.rows, layout.index_count), (1, 129));
+    assert_eq!(layout.rows, 1);
     assert_eq!(
         (wide(&output, layout.ids), wide(&output, layout.positions)),
         (41, 128)
@@ -269,8 +264,7 @@ fn decode_operand_addresses_stay_fixed_while_causal_indices_grow() {
                 first.indices
             )
         );
-        assert_eq!(next.index_count, 2 * position + 7);
-        assert_eq!(next.bytes, next.indices + u64::from(next.index_count) * 8);
+        assert_eq!(next.bytes, next.indices + u64::from(2 * position + 7) * 8);
         assert!(next.bytes > first.bytes);
     }
 }

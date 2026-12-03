@@ -77,7 +77,10 @@ impl<'a> Model<'a, Hybrid<'a>> {
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
             + (crate::qwen3::execution::mtp::ARGUMENTS * batch as usize + crate::qwen::arch::MTP_TARGET_ROWS as usize) * size_of::<u64>();
         let layout = crate::activation::preparation::preparation_layout(
-            shape.staging_layout(bank),
+            modelos_core::gpu::program::StagingLayout {
+                push_words: shape.staging_layout(bank).push_words + batch as usize * modelos_core::gpu::program::CopySlot::WORDS,
+                ..shape.staging_layout(bank)
+            },
             state.metadata_bytes,
             crate::qwen3::execution::mtp::Flight::readback_cells(metadata::Layout::for_model(self.schema(), state.kv_tokens)?.draft_bytes())?,
             extra as u64,

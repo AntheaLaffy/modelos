@@ -37,7 +37,7 @@ impl<'a> Preparation<'a> {
         last_rows: &[u32],
         registry: Registry<'a>,
         slot: &SlotLease<'_, 'a>,
-        upload: &CopyOperands,
+        uploads: impl Iterator<Item = CopyOperands>,
         windows: DriverWindows,
         local: LocalStorage,
         sampled: bool,
@@ -57,25 +57,27 @@ impl<'a> Preparation<'a> {
         let (_, cpu) = self.step_storage(slot)?;
         // The charged slot keeps operands beside recording ports until installation.
         let copies = cpu.add(crate::activation::preparation::StepStorage::new::<()>().bytes).cast::<CopyOperands>();
-        let ports = copies.add(last_rows.len() + 1).cast::<core::mem::MaybeUninit<CopySlot>>();
-        copies.write(*upload);
-        let mut copy_count = 1;
-        for copy in plan.select_copies(last_rows, sampled) {
+        let ports = copies.add(2 * last_rows.len() + 1).cast::<core::mem::MaybeUninit<CopySlot>>();
+        let mut copy_count = 0;
+        for copy in uploads.chain(plan.select_copies(last_rows, sampled)) {
             copies.add(copy_count).write(copy);
             copy_count += 1;
         }
+        let upload_count = copy_count - plan.select_copies(last_rows, sampled).count();
         let copies = core::slice::from_raw_parts(copies, copy_count);
         if let Some(program) = self.cached(&key) { return Ok((program, copies)); }
         slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local);
         let readback = slot.storage().readback;
         let mut sequence = storage.record(relocations, &[]);
-        (*ports).write(sequence.copy(upload.source, upload.destination, upload.bytes, None).map_err(retention_error)?);
+        for (i, copy) in copies.iter().take(upload_count).enumerate() {
+            (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None).map_err(retention_error)?);
+        }
         let facts = crate::qwen::arch::dense_facts(config, config.outputs);
         let graph = model.architecture().with_facts(&facts);
         compose(&graph, plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
             if op == "select" {
-                for (i, copy) in copies.iter().enumerate().skip(1) {
+                for (i, copy) in copies.iter().enumerate().skip(upload_count) {
                     (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None)?);
                 }
                 return Ok(());

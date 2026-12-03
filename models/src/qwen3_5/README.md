@@ -17,7 +17,12 @@ banks are compared through the public `Recipe::launch_frame` evaluator. The GDN
 fixture retains only consumed ABI values, without a production metadata type.
 
 Each wave binds its dynamic COPY operands once: fresh state clears, convolution
-history ports, saved target hidden rows and prompt head gathers. Recording
+history ports, saved target hidden rows and prompt head gathers. Attention staging
+uses page counts and preserves the original compact indptr/last-page semantics.
+The retained Request arena supplies native index views; row metadata neither
+packs nor uploads page prefixes. A single Request publishes its reserved view
+once, then target and draft rounds keep constant-size index COPY dependencies.
+Multiple Requests assemble their compact CSR indices directly from the same views. Recording
 consumes that table's explicit port order, including the verification recipe's
 `copy.source`, `copy.destination` and `copy.bytes` inputs. Cached replay patches
 the retained slots from the table without evaluating recipes or recording commands.

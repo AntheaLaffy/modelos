@@ -64,10 +64,11 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             output_weight:l.output.address,post_norm:l.output_norm.address,gate_up_weight:l.gate_up.address,down_weight:l.down.address }
     }).collect();
     let step_bytes = crate::activation::preparation::StepStorage::new::<()>().bytes;
-    let staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());
+    let mut staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());
+    staging.push_words += 3 * CopySlot::WORDS;
     let mut layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,
-        (step_bytes+4*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64).unwrap();
+        (step_bytes+7*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64).unwrap();
     for region in [&mut layout.template_descriptors, &mut layout.template_push, &mut layout.template_relocations] {
         *region = core::alloc::Layout::from_size_align(region.size()*4, region.align()).unwrap();
     }
@@ -98,7 +99,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
         let upload=CopyOperands { source:areas.rows.address(),destination:whole(&metadata).address(),bytes:512 };
-        let (program,copies)=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,&upload,windows,local,sampled) }.unwrap();
+        let (program,copies)=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,core::iter::once(upload),windows,local,sampled) }.unwrap();
         assert_eq!(copies.len(),if forward.config.phase==1 || !sampled { 1 } else { 4 });
         let bound=unsafe {
             let (storage, _) = preparation.slot_recording_storage(&slot,windows,local);

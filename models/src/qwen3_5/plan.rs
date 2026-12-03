@@ -3,10 +3,11 @@
 //! Pure CPU staging into caller-provided aliases of the Step's mapped inputs.
 //! No KV allocation, Request scheduling, device queue or independent owner.
 
-pub struct Sequence<'a> {
+#[derive(Clone, Copy)]
+pub struct Sequence {
     pub queries: u32,
-    /// Exact physical page indices retained by the caller's KV reservation.
-    pub pages: &'a [u32],
+    /// Page count in the caller's retained native reservation view.
+    pub pages: u32,
     pub last_page: u32,
 }
 #[derive(Clone, Copy)]
@@ -29,8 +30,6 @@ pub struct Summary {
 pub struct Tables<'a> {
     pub query_indptr: &'a mut [u32],
     pub kv_indptr: &'a mut [u32],
-    /// None when this Step already published the reserved page list.
-    pub indices: Option<&'a mut [u32]>,
     pub last_page: &'a mut [u32],
     pub requests: &'a mut [u32],
     pub query_tiles: &'a mut [u32],
@@ -69,7 +68,7 @@ pub fn decode_chunk_size(
 }
 impl Configuration {
     /// Encode the owner's retained sequences into its charged tables.
-    pub fn stage(&self, sequences: &[Sequence<'_>], mut t: Tables<'_>) -> Summary {
+    pub fn stage(&self, sequences: &[Sequence], t: Tables<'_>) -> Summary {
         let mut maximum = 0u64;
         let (mut row, mut index, mut block, mut partial) = (0usize, 0usize, 0usize, 0u32);
         t.query_indptr[0] = 0;
@@ -78,7 +77,7 @@ impl Configuration {
         t.merge_indptr[0] = 0;
         t.valid.fill(0);
         for (request, s) in sequences.iter().enumerate() {
-            let len = (s.pages.len() as u64 - 1) * self.page_size as u64 + s.last_page as u64;
+            let len = (u64::from(s.pages) - 1) * self.page_size as u64 + s.last_page as u64;
             maximum = maximum.max(len);
             let tiles = (s.queries as u64 * (self.query_heads / self.kv_heads) as u64)
                 .div_ceil(u64::from(self.query_tile)) as u32;
@@ -86,10 +85,7 @@ impl Configuration {
                 Some(k) => len.div_ceil(u64::from(k)) as u32,
                 None => 1,
             };
-            if let Some(indices) = t.indices.as_deref_mut() {
-                indices[index..index + s.pages.len()].copy_from_slice(s.pages);
-            }
-            index += s.pages.len();
+            index += s.pages as usize;
             t.last_page[request] = s.last_page;
             for tile in 0..tiles {
                 for chunk in 0..chunks {
@@ -137,7 +133,6 @@ mod tests {
     struct Storage {
         query_indptr: [u32; 4],
         kv_indptr: [u32; 4],
-        indices: [u32; 4],
         last_page: [u32; 3],
         requests: [u32; 16],
         query_tiles: [u32; 16],
@@ -153,7 +148,6 @@ mod tests {
             Self {
                 query_indptr: [9; 4],
                 kv_indptr: [9; 4],
-                indices: [9; 4],
                 last_page: [9; 3],
                 requests: [9; 16],
                 query_tiles: [9; 16],
@@ -169,7 +163,6 @@ mod tests {
             Tables {
                 query_indptr: &mut self.query_indptr,
                 kv_indptr: &mut self.kv_indptr,
-                indices: Some(&mut self.indices),
                 last_page: &mut self.last_page,
                 requests: &mut self.requests,
                 query_tiles: &mut self.query_tiles,
@@ -182,9 +175,9 @@ mod tests {
             }
         }
     }
-    const SEQUENCES: [Sequence<'static>; 2] = [
-        Sequence { queries: 1, pages: &[5, 6], last_page: 3 },
-        Sequence { queries: 2, pages: &[9], last_page: 16 },
+    const SEQUENCES: [Sequence; 2] = [
+        Sequence { queries: 1, pages: 2, last_page: 3 },
+        Sequence { queries: 2, pages: 1, last_page: 16 },
     ];
     fn configuration(kv_chunk: Option<u32>) -> Configuration {
         Configuration { query_heads: 4, kv_heads: 2, query_tile: 1, page_size: 16, kv_chunk }
@@ -200,7 +193,6 @@ mod tests {
         );
         assert_eq!(s.query_indptr[..3], [0, 1, 3]);
         assert_eq!(s.kv_indptr[..3], [0, 2, 3]);
-        assert_eq!(s.indices[..3], [5, 6, 9]);
         assert_eq!(s.last_page[..2], [3, 16]);
         assert_eq!(s.output_indptr[..3], [0, 1, 3]);
         assert_eq!(s.merge_indptr[..4], [0, 1, 2, 3]);

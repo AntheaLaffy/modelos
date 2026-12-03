@@ -41,6 +41,7 @@ pub struct InputsLayout {
     pub bytes: usize,
     words: usize,
     pub(super) ids: usize,
+    wide: usize,
     slots: usize,
     assignments: usize,
     commits: usize,
@@ -57,6 +58,7 @@ impl InputsLayout {
         }
         let words = place::<u32>(&mut bytes, total)?;
         let ids = place::<u32>(&mut bytes, total)?;
+        let wide = place::<u64>(&mut bytes, total)?;
         let slots = place::<InputSlot>(&mut bytes, count)?;
         let assignments = place::<MaybeUninit<KvAssignment<'_>>>(&mut bytes, count)?;
         let commits = place::<Commit>(&mut bytes, count)?;
@@ -64,6 +66,7 @@ impl InputsLayout {
             bytes,
             words,
             ids,
+            wide,
             slots,
             assignments,
             commits,
@@ -82,6 +85,7 @@ pub struct Inputs<'a> {
     pool: *mut KvPool<{ objects::RANGES }>,
     memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     assigned: usize,
+    index_table: Cell<Option<(u32, u64)>>,
     _exclusive: core::marker::PhantomData<&'a mut [u64]>,
 }
 impl<'a> Inputs<'a> {
@@ -117,6 +121,7 @@ impl<'a> Inputs<'a> {
             layout,
             pool, memory,
             assigned: 0,
+            index_table: Cell::new(None),
             _exclusive: core::marker::PhantomData,
         })
     }
@@ -173,6 +178,9 @@ impl<'a> Inputs<'a> {
         reservation
             .write_slots(ids)
             .expect("Memory reservation demand fits the admitted context");
+        for (n, &id) in ids.iter().enumerate() {
+            unsafe { self.cpu.add(self.layout.wide).cast::<u64>().add(i * self.layout.sequence + n).write(u64::from(id)); }
+        }
         unsafe {
             ptr::copy_nonoverlapping(prompt.as_ptr(), self.word_ptr(self.bank(w)), prompt.len());
         }
@@ -183,6 +191,30 @@ impl<'a> Inputs<'a> {
             outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
         };
         Ok(())
+    }
+    /// Reservation-native ABI views are built once and retained by this arena's Mapping.
+    /// A single Request publishes its whole reserved view once; subsequent rounds
+    /// refresh current row indices. Multiple Requests need the kernel's compact CSR table.
+    pub(super) fn index_copies<'s>(
+        &'s self, work: &'s [Work], destination: u64, width: u32,
+        counts: impl Iterator<Item = u32> + 's,
+    ) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 's {
+        let retained = work.len() == 1 && self.index_table.get() == Some((work[0].handle.slot, destination));
+        let mut offset = 0;
+        work.iter().zip(counts).map(move |(w, count)| {
+            let start = if retained { u64::from(w.position) * u64::from(width) } else { 0 };
+            let count = if work.len() == 1 { if retained { w.count } else { self.reservation(*w).capacity() } } else { count };
+            let bank = if width == 8 { self.layout.wide } else { self.layout.ids };
+            let copy = modelos_core::gpu::program::CopyOperands {
+                source: self.range.address() + bank as u64 + self.bank(*w) as u64 * u64::from(width) + start,
+                destination: destination + offset + start, bytes: count.max(1) * width,
+            };
+            offset += u64::from(count * width);
+            copy
+        })
+    }
+    pub(super) fn retain_indices(&self, work: &[Work], destination: u64) {
+        self.index_table.set((work.len() == 1).then(|| (work[0].handle.slot, destination)));
     }
     pub(super) fn reservation(&self, w: Work) -> &KvReservation {
         self.slots()[w.handle.slot as usize]
@@ -223,6 +255,7 @@ impl<'a> Inputs<'a> {
         }
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
+        self.index_table.set(None);
         let r = self
             .slot_mut(w.handle.slot as usize)
             .reservation
