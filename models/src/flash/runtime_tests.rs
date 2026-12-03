@@ -60,11 +60,11 @@ impl<'a> FlashSlot<'a> {
         let residency = Box::leak((0..model.experts().layers() * model.experts().experts())
             .map(|_| UnsafeCell::new(-1)).collect::<std::vec::Vec<_>>().into_boxed_slice());
         let resident = unsafe { ResidentSources::after_activation(model.live().plan.cache_base, model.experts().experts(), residency, &[], 0) };
+        unsafe { PromptBody::bind(model, composition, resident) };
         Self {
             composition,
             native_execution,
             state_banks: [None; MAX_REQUESTS],
-            resident,
             model,
             device: None,
             queue_id: 0,

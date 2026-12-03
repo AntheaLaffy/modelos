@@ -92,7 +92,6 @@ pub(crate) struct FlashSlot<'a> {
     composition: &'a Composition<'a>,
     native_execution: &'a NativeExecutionFrame<'a>,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
-    resident: ResidentSources<'a>,
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: &'a Model<'a>,
@@ -277,11 +276,11 @@ impl<'a> FlashSlot<'a> {
         resident: ResidentSources<'a>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
+        unsafe { PromptBody::bind(model, composition, resident) };
         Self {
             composition,
             native_execution,
             state_banks,
-            resident,
             model,
             device: Some(device),
             queue_id,

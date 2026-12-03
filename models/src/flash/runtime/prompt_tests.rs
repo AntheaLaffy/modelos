@@ -245,8 +245,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         // CPU aliases resolve through the boot's canonical Object table.
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
-        // The first prompt's reset COPY must survive appending the worker
-        // and each layer's PCIe Move. Otherwise compute waits on an unposted flag.
         let key = RequestKey { session: 1, handle: work.handle, request: work.request };
         let ready = [ReadyRequest { key, ready_tokens: 157, proposals: 0 }];
         let costs = [PassDemand { request: key, pass: 0, target_rows: 157, target_query_work: 0 }];
@@ -286,13 +284,15 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
 
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
         assert!(step.is_drained());
-        // A later prompt without reset still appends the same worker and
-        // layer Moves immediately after compute, without a phantom prelude.
+        let Op::Move { plan } = nodes[3].op else { unreachable!() };
+        plan.set_list_len(1);
+        body.advance(layers as u32);
         let mut round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(100, &prefill);
         let (layers, seq, flag) = slot.prompt_program(&mut round, &mut step).unwrap();
         slot.prompt_body(&mut round, &mut step, layers, seq, flag).unwrap();
+        assert_eq!((body.progress(), body.asked.load(core::sync::atomic::Ordering::Acquire), plan.list().1), ((0, layers as u32), 0, 1));
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
