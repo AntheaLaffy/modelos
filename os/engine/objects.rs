@@ -1170,27 +1170,21 @@ impl<'a> Instance<'a> {
     }
     /// Owner snapshot: queued work, device/output work and rows, without clocks.
     pub fn request_counts(&self) -> (u64, u64, u64) {
+        let pending = |r: &Request| r.restoring.is_none() && matches!(
+            r.state,
+            RequestState::Admitted | RequestState::Prefill | RequestState::Decode | RequestState::Cancelling
+        );
         let mut running = 0;
         let mut rows = 0;
         for r in self.requests.iter().flatten() {
             if r.state != RequestState::Cancelled {
                 rows += u64::from(r.admission.output).saturating_add(u64::from(r.position));
             }
-            let posted = self
-                .flight
-                .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == r.handle));
-            if posted
-                || r.restoring.is_some()
-                || matches!(
-                    r.state,
-                    RequestState::Restoring
-                        | RequestState::Completing
-                        | RequestState::Done
-                        | RequestState::Draining
-                        | RequestState::Cancelled
-                )
-            {
-                running += 1;
+            running += u64::from(!pending(r));
+        }
+        if let Some(flight) = self.flight {
+            for work in &self.batch[..flight.count] {
+                running += u64::from(pending(self.requests[work.handle.slot as usize].as_ref().unwrap()));
             }
         }
         (self.accounting.live - running, running, rows)
