@@ -6,11 +6,7 @@ use crate::image::activation::region;
 use super::{
     body::Body,
     code::Code,
-    experts::HeldExperts,
-    plan::{
-        BudgetTable, PrepareRequirements,
-        Requirements, PREPARE_BACKINGS,
-    },
+    plan::{PrepareRequirements, Requirements, PREPARE_BACKINGS},
     prepare,
     retirement::Allocation,
 };
@@ -80,14 +76,13 @@ const fn local_slot(k: usize) -> usize {
 const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
 /// The same packed metadata layout for the room query and the allocation.
 struct Metadata {
-    offsets: [usize; 7],
+    offsets: [usize; 6],
     ask: Ask,
     copies: usize,
-    experts: bool,
 }
 impl Metadata {
     fn new(retained: usize, entries: usize, functions: usize,
-           copies: usize, experts: bool) -> Result<Self> {
+           copies: usize) -> Result<Self> {
         let regions = [
             (SLOTS + PREPARE_BACKINGS, size_of::<Allocation>(), align_of::<Allocation>()),
             (retained, size_of::<&Mapping>(), align_of::<&Mapping>()),
@@ -95,16 +90,15 @@ impl Metadata {
             (functions, size_of::<Function>(), align_of::<Function>()),
             (copies, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
             (1, size_of::<Option<Pool>>(), align_of::<Option<Pool>>()),
-            (usize::from(experts), size_of::<HeldExperts>(), align_of::<HeldExperts>()),
         ];
-        let mut offsets = [0; 7];
+        let mut offsets = [0; 6];
         let mut end = 0;
         let mut alignment = 1;
         for (offset, (count, size, align)) in offsets.iter_mut().zip(regions) {
             (*offset, end) = region(end, count, size, align)?;
             alignment = alignment.max(align);
         }
-        Ok(Self { offsets, ask: Ask::from((end as u64, alignment as u64)), copies, experts })
+        Ok(Self { offsets, ask: Ask::from((end as u64, alignment as u64)), copies })
     }
 }
 
@@ -817,7 +811,6 @@ pub(crate) struct Resources<'c> {
     input_arena: Option<MemoryRegion<CoherentRam>>,
     native_arena: Option<MemoryRegion<CoherentRam>>,
     pool: *mut Option<Pool>,
-    held_experts: *mut HeldExperts,
     reserved: Option<ReservedState>,
     kv_tokens: u32,
     kv_page_tokens: u32,
@@ -863,9 +856,6 @@ pub(crate) struct Resources<'c> {
     state_restored: bool,
     id: u64,
     requirements: Requirements,
-    experts_initialized: bool,
-    /// The policy limits used to charge the actual retained backing.
-    resource_budget: BudgetTable,
     /// Fixed compiler preparation storage when the model declares it.
     prepare_backings: Option<prepare::PrepareBackings>,
     instance: u64,
@@ -957,13 +947,9 @@ impl<'c> Resources<'c> {
         tokens: u32,
         pending: u64,
         reserved: &mut Option<ReservedState>,
-        admit: impl FnOnce(&Requirements, &BudgetTable) -> bool,
+        admit: impl FnOnce(&Requirements) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let id = code.next_step_id().map_err(|error| (error, None))?;
-        let budget = BudgetTable {
-            ram_bytes: u64::MAX,
-            vram_bytes: u64::MAX,
-        };
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
@@ -1047,7 +1033,7 @@ impl<'c> Resources<'c> {
             let retained = code.mappings()?.len() + code.tensors().len() + SLOTS
                 + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
             let metadata = Metadata::new(retained, layout.entries, layout.functions,
-                copy_capacity, experts.is_some())?;
+                copy_capacity)?;
             let words = copy_capacity
                 .checked_mul(11)
                 .and_then(|n| n.checked_add(6))
@@ -1083,11 +1069,11 @@ impl<'c> Resources<'c> {
                 }
             }
             if let Some(experts) = experts {
-                asks = unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m)) }?;
+                asks = asks.with_experts(experts);
             }
             Ok((asks, metadata))
         })().map_err(|error| (error, None))?;
-        if !admit(&requirements, &budget) {
+        if !admit(&requirements) {
             return Ok(None);
         }
         // A joined native Code left the channel's copy engine in the body's
@@ -1101,7 +1087,6 @@ impl<'c> Resources<'c> {
             input_arena: None,
             native_arena: None,
             pool: ptr::null_mut(),
-            held_experts: ptr::null_mut(),
             reserved: reserved.take(),
             kv_tokens,
             kv_page_tokens: state.page_tokens,
@@ -1139,8 +1124,6 @@ impl<'c> Resources<'c> {
             state_restored: false,
             id,
             requirements,
-            experts_initialized: false,
-            resource_budget: budget,
             prepare_backings: None,
             instance: code.instance(),
             queue,
@@ -1170,7 +1153,7 @@ impl<'c> Resources<'c> {
         }
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
-        let [slots, refs, entries, functions, copies, pool, held_experts] = metadata.offsets;
+        let [slots, refs, entries, functions, copies, pool] = metadata.offsets;
         let asks = self.requirements.ram;
         self.metadata = Some(MemoryRegion::allocate(4, asks[0].bytes, asks[0].alignment)
             .map_err(|_| Error::Capacity)?);
@@ -1182,9 +1165,6 @@ impl<'c> Resources<'c> {
         self.copies = base.add(copies).cast();
         self.pool = base.add(pool).cast();
         self.pool.write(None);
-        if metadata.experts {
-            self.held_experts = base.add(held_experts).cast();
-        }
         for i in 0..SLOTS + PREPARE_BACKINGS {
             self.slots.add(i).write(Allocation::new());
         }
@@ -1316,11 +1296,7 @@ impl<'c> Resources<'c> {
         }
         if let Some(requirements) = self.requirements.prepare() {
             match prepare::PrepareBackings::allocate(requirements, space, &mut *self.slots.add(SLOTS).cast()) {
-                Ok((owner, objects)) => {
-                    self.prepare_backings = Some(owner);
-                    self.requirements
-                        .realize_prepare(objects, &self.resource_budget)?;
-                }
+                Ok(owner) => self.prepare_backings = Some(owner),
                 Err((error, owner)) => {
                     self.prepare_backings = Some(owner);
                     return Err(error);
@@ -2240,34 +2216,6 @@ impl<'c> Resources<'c> {
     /// Same logical Core registry Instance, retained from the one Image reader.
     pub fn instance(&self) -> u64 {
         self.instance
-    }
-    /// Realize the adopted expert pins before the first Ready publication.
-    /// # Safety
-    /// Serialized activation owner, after weight handoff/seed drainage and
-    /// before binding execution. The model retains these pins through all
-    /// grant users and C7 retains this metadata until they retire.
-    pub(crate) unsafe fn realize_experts(&mut self) -> Result<()> {
-        if self.held_experts.is_null()
-            || self.experts_initialized
-        {
-            return Ok(());
-        }
-        let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
-        let actual = HeldExperts::read(floor, |index| {
-            let Some((id, _)) = self.model.ram_tier().and_then(|tier| tier.chunk(index)) else {
-                return Ok(None);
-            };
-            let object = objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::Invalid)?;
-            Ok(Some(object))
-        })?;
-        self.held_experts.write(actual);
-        let exact = (&*self.held_experts).requirements();
-        objects::with_memory(|memory| {
-            self.requirements
-                .realize_experts(exact, memory, &self.resource_budget)
-        })?;
-        self.experts_initialized = true;
-        Ok(())
     }
     /// Borrow the fixed preparation storage after every actual Mapping and
     /// initialization fence. Models without fixed preparation return `None`.

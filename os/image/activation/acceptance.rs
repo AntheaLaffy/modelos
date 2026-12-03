@@ -282,7 +282,6 @@ impl Acceptance {
         resources: &mut Resources<'static>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        resources.realize_experts()?;
         let count = MAPS;
         if self.mapped != count {
             if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {

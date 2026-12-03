@@ -27,9 +27,6 @@ pub(super) const PREPARE_BACKINGS: usize = 2;
 pub(super) struct BackingRequirement {
     pub tier: Tier,
     pub ask: Ask,
-    /// The Object the owner retained for this backing.  `None` asks the
-    /// allocator for a new one; `Some` charges its actual bytes.
-    pub held: Option<memory::Object>,
 }
 
 /// One logical region inside a charged backing.  The offset makes
@@ -77,7 +74,6 @@ fn packed_backing(tier: Tier, bytes: u64, alignment: u64) -> Result<Option<Backi
     Ok(Some(BackingRequirement {
         tier,
         ask: Ask::from((bytes, alignment.max(4096))),
-        held: None,
     }))
 }
 
@@ -153,29 +149,6 @@ impl PrepareRequirements {
             backings,
         })
     }
-
-    /// Replace every requested backing with the Object the C7 owner
-    /// retained.
-    pub(crate) fn realize(
-        mut self,
-        objects: [Option<memory::Object>; PREPARE_BACKINGS],
-    ) -> Self {
-        for (backing, object) in self.backings.iter_mut().zip(objects) {
-            if let (Some(requirement), Some(object)) = (*backing, object) {
-                *backing = Some(BackingRequirement { held: Some(object), ..requirement });
-            }
-        }
-        self
-    }
-}
-
-/// C6's retained expert declaration together with the exact bytes C7 charges
-/// for the Objects already held. The declaration's
-/// slices remain owned by the activation/model context for the grant's life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ExpertCharge {
-    requirements: ModelExpertRequirements<'static>,
-    bytes: [u64; memory::TIERS],
 }
 
 /// Exact ordered geometry consumed by the existing Resources stage.  RAM
@@ -189,7 +162,7 @@ pub struct Requirements {
     device: [Ask; DEVICE_ROLES],
     pub(super) state: Option<StateRequirements>,
     prepare: Option<PrepareRequirements>,
-    expert: Option<ExpertCharge>,
+    expert: Option<ModelExpertRequirements<'static>>,
 }
 
 impl Requirements {
@@ -215,75 +188,9 @@ impl Requirements {
         self.prepare
     }
 
-    /// Attach C6's expert geometry. Requested backings stay allocation-free
-    /// values; held Objects are charged at their actual physical size.
-    pub(super) fn with_experts_in<const O: usize, const R: usize>(
-        mut self,
-        expert: ModelExpertRequirements<'static>,
-        memory: &memory::ObjectMemory<O, R>,
-    ) -> Result<Self> {
-        let mut bytes = [0u64; memory::TIERS];
-        for (index, backing) in expert.backings.iter().enumerate() {
-            let charged = match backing.object {
-                Some(id) => {
-                    let object = memory.get(id).map_err(|_| Error::Invalid)?;
-                    if expert.backings[..index]
-                        .iter()
-                        .any(|prior| prior.object == Some(id))
-                    {
-                        0
-                    } else {
-                        object.bytes
-                    }
-                }
-                None => backing.bytes,
-            };
-            let total = &mut bytes[backing.tier as usize];
-            *total = total.checked_add(charged).ok_or(Error::Capacity)?;
-        }
-        self.expert = Some(ExpertCharge {
-            requirements: expert,
-            bytes,
-        });
-        Ok(self)
-    }
-
-    pub(super) fn bytes(&self, tier: Tier) -> Result<u64> {
-        let asks = match tier {
-            Tier::Ram => &self.ram[..],
-            Tier::Vram => &self.device[..],
-            Tier::Disk => &[],
-        };
-        let base = asks.iter().try_fold(0u64, |sum, ask| {
-            sum.checked_add(ask.bytes).ok_or(Error::Capacity)
-        })?;
-        // A reserved wake/growth asks for no second KV allocation, but its
-        // actual Objects still consume the same policy budget. Count each
-        // held extent in its real tier; `backing_bytes` remains the complete
-        // logical layout and may be larger than an incremental reservation.
-        let base = match self.state {
-            Some(StateRequirements { backing: StateBacking::Held(extents), .. }) => extents
-                .iter()
-                .flatten()
-                .filter(|object| object.location.tier == tier)
-                .try_fold(base, |sum, object| {
-                    sum.checked_add(object.bytes).ok_or(Error::Capacity)
-                })?,
-            Some(state) if state.backing == StateBacking::Requested(tier) => base
-                .checked_add(state.backing_bytes).ok_or(Error::Capacity)?,
-            _ => base,
-        };
-        let base = self
-            .prepare
-            .iter()
-            .flat_map(|prepare| prepare.backings.iter().flatten())
-            .filter(|backing| backing.tier == tier)
-            .try_fold(base, |sum, backing| {
-                sum.checked_add(backing.held.map_or(backing.ask.bytes, |object| object.bytes))
-                    .ok_or(Error::Capacity)
-            })?;
-        base.checked_add(self.expert.map_or(0, |expert| expert.bytes[tier as usize]))
-            .ok_or(Error::Capacity)
+    pub(super) fn with_experts(mut self, expert: ModelExpertRequirements<'static>) -> Self {
+        self.expert = Some(expert);
+        self
     }
 
     pub(crate) fn room_asks(self) -> impl Iterator<Item = (Tier, Ask)> + Clone {
@@ -300,46 +207,25 @@ impl Requirements {
                 self.prepare
                     .into_iter()
                     .flat_map(|prepare| prepare.backings.into_iter().flatten())
-                    .filter_map(|backing| {
-                        backing.held.is_none().then_some((backing.tier, backing.ask))
-                    }),
+                    .map(|backing| (backing.tier, backing.ask)),
             )
             .chain(
                 self.expert
                     .into_iter()
-                    .flat_map(|expert| expert.requirements.backings.iter())
+                    .flat_map(|expert| expert.backings.iter())
                     .filter(|backing| backing.object.is_none())
                     .map(|backing| (backing.tier, Ask::from((backing.bytes, backing.alignment)))),
             )
     }
 }
 
-/// Replaceable policy values. The tier totals include preparation buffers and
-/// object backing together; the table never changes the physical fitting
-/// allocation result. An owner that imposes no finite policy limit writes
-/// `u64::MAX` explicitly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BudgetTable {
-    pub ram_bytes: u64,
-    pub vram_bytes: u64,
-}
-
-impl BudgetTable {
-    fn allows(&self, asks: &Requirements) -> Result<bool> {
-        let ram = asks.bytes(Tier::Ram)?;
-        let vram = asks.bytes(Tier::Vram)?;
-        Ok(ram <= self.ram_bytes && vram <= self.vram_bytes)
-    }
-}
-
-/// One admission decision over ordered demand, physical fit and optional policy
-/// totals. Peer reclamation keeps the asker's accepted and system owners held.
+/// One admission decision over ordered demand and physical fit. Peer
+/// reclamation keeps the asker's accepted and system owners held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourcePlan {
     Ready,
     NeedsRoom(Tier),
     Retain(Tier),
-    DeferredByBudget,
 }
 
 impl ResourcePlan {
@@ -352,20 +238,13 @@ impl ResourcePlan {
 }
 
 /// Inspect the same ordered asks at first admission and suspended retry.
-/// Resources supplies its complete Requirements for policy accounting, including
-/// held backing that consumes budget but requires no new physical allocation.
+/// Held backing stays charged in ObjectMemory and asks for no new allocation.
 pub fn resource_plan<const O: usize, const R: usize>(
     memory: &memory::ObjectMemory<O, R>,
     records: usize,
     instance: Option<u64>,
     asks: impl Iterator<Item = (Tier, Ask)> + Clone,
-    policy: Option<(&Requirements, &BudgetTable)>,
 ) -> Result<ResourcePlan> {
-    if let Some((requirements, table)) = policy {
-        if !table.allows(requirements)? {
-            return Ok(ResourcePlan::DeferredByBudget);
-        }
-    }
     let Some(tier) = memory
         .room_query(None, records, asks.clone().map(Ok))
         .map_err(|_| Error::Capacity)?
@@ -381,50 +260,11 @@ pub fn resource_plan<const O: usize, const R: usize>(
     Ok(if retain { ResourcePlan::Retain(tier) } else { ResourcePlan::NeedsRoom(tier) })
 }
 
-impl Requirements {
-    /// Replace requested preparation backings with the exact Objects retained
-    /// by this activation owner. The progress is still Reserved and cannot be
-    /// published until those Objects are mapped and initialization fences.
-    pub(crate) fn realize_prepare(
-        &mut self,
-        objects: [Option<memory::Object>; PREPARE_BACKINGS],
-        table: &BudgetTable,
-    ) -> Result<()> {
-        let mut exact = *self;
-        let prepare = exact.prepare.ok_or(Error::State)?;
-        exact.prepare = Some(prepare.realize(objects));
-        if !table.allows(&exact)? {
-            return Err(Error::Capacity);
-        }
-        *self = exact;
-        Ok(())
-    }
-
-    /// Replace the cold expert demand with actual retained pool Objects.
-    /// Before first publication, the owner acquires its exact
-    /// charged geometry, just as fixed preparation realizes its own pins.
-    pub(super) fn realize_experts<const O: usize, const R: usize>(
-        &mut self,
-        expert: ModelExpertRequirements<'static>,
-        memory: &memory::ObjectMemory<O, R>,
-        table: &BudgetTable,
-    ) -> Result<()> {
-        let exact = self.with_experts_in(expert, memory)?;
-        if !table.allows(&exact)? {
-            return Err(Error::Capacity);
-        }
-        *self = exact;
-        Ok(())
-    }
-
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::memory::{state::layout::StateBacking, Kind, Range};
     use crate::model::experts::Backing as ExpertBacking;
-    use crate::model::PreparationSlotLayout;
     use alloc::boxed::Box;
 
     const MIB: u64 = 1 << 20;
@@ -456,35 +296,16 @@ mod tests {
                 backing_bytes: 20 * MIB, alignment: 2 * MIB,
                 backing: StateBacking::Requested(tier),
             });
-            let budget = BudgetTable { ram_bytes: 20 * MIB, vram_bytes: 20 * MIB };
-            assert_eq!(resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &budget)),
-            ).unwrap(), ResourcePlan::NeedsRoom(tier));
-            // The original request fits as two extents after RAM/VRAM is returned.
+            assert_eq!(resource_plan(&memory, 0, None, asks.room_asks()).unwrap(), ResourcePlan::NeedsRoom(tier));
             memory.add_range(tier, Range { address: 32 * MIB, bytes: 12 * MIB }).unwrap();
-            assert_eq!(resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &budget)),
-            ).unwrap(), ResourcePlan::Ready);
-            let tight = BudgetTable { ram_bytes: 19 * MIB, vram_bytes: 19 * MIB };
-            assert_eq!(resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &tight)),
-            ).unwrap(), ResourcePlan::DeferredByBudget);
+            assert_eq!(resource_plan(&memory, 0, None, asks.room_asks()).unwrap(), ResourcePlan::Ready);
             let backing = KvBacking::reserve(&mut memory, tier, 20 * MIB, 2 * MIB, 10, 1).unwrap();
             let mut held = [None; crate::memory::state::kv::KV_EXTENTS];
             for (slot, extent) in held.iter_mut().zip(backing.extents()) { *slot = Some(*extent); }
             asks.state.as_mut().unwrap().backing = StateBacking::Held(held);
-            // Held backing asks for no second allocation, but keeps its full budget charge.
-            assert_eq!(resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &budget)),
-            ).unwrap(), ResourcePlan::Ready);
-            assert_eq!(resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &tight)),
-            ).unwrap(), ResourcePlan::DeferredByBudget);
+            // ObjectMemory charges held extents once; the retry requests no second backing.
+            assert_eq!(memory.owned(0, tier).1, 20 * MIB);
+            assert_eq!(resource_plan(&memory, 0, None, asks.room_asks()).unwrap(), ResourcePlan::Ready);
             backing.retire(&mut memory).ok().unwrap();
         }
     }
@@ -533,29 +354,13 @@ mod tests {
             backings,
         };
         let asks = requirements(EMPTY)
-            .with_experts_in(expert, &memory)
-            .unwrap();
+            .with_experts(expert);
 
-        let budget = BudgetTable {
-            ram_bytes: 16 * MIB,
-            vram_bytes: 8 * MIB,
-        };
-        let plan = resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &budget)),
-            ).unwrap();
-        assert_eq!(plan, ResourcePlan::Ready);
-        assert_eq!(
-            resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &BudgetTable {
-                    ram_bytes: 16 * MIB - 1,
-                    ..budget
-                })),
-            )
-            .unwrap(),
-            ResourcePlan::DeferredByBudget
-        );
+        assert_eq!(memory.owned(0, Tier::Ram).1, 16 * MIB);
+        assert_eq!(asks.room_asks().filter(|(_, ask)| ask.bytes != 0).collect::<alloc::vec::Vec<_>>(),
+            [(Tier::Vram, Ask::from((8 * MIB, 2 * MIB)))]);
+        assert_eq!(resource_plan(&memory, 0, None, asks.room_asks()).unwrap(), ResourcePlan::Ready);
+        memory.free(held).unwrap();
     }
 
     #[test]
@@ -576,149 +381,26 @@ mod tests {
             assert_eq!(memory.stats(tier).largest_free, 8 * MIB);
             let before = (memory.stats(tier), memory.occupancy());
             let large = [(tier, Ask::from((12 * MIB, 2 * MIB)))];
-            assert_eq!(resource_plan(&memory, 0, None, large.into_iter(), None).unwrap(),
+            assert_eq!(resource_plan(&memory, 0, None, large.into_iter()).unwrap(),
                 ResourcePlan::NeedsRoom(tier));
-            assert_eq!(resource_plan(&memory, 0, Some(1), large.into_iter(), None).unwrap(),
+            assert_eq!(resource_plan(&memory, 0, Some(1), large.into_iter()).unwrap(),
                 ResourcePlan::NeedsRoom(tier));
-            assert_eq!(resource_plan(&memory, 0, Some(2), large.into_iter(), None).unwrap(),
+            assert_eq!(resource_plan(&memory, 0, Some(2), large.into_iter()).unwrap(),
                 ResourcePlan::Retain(tier));
 
             let small = Ask::from((8 * MIB, 2 * MIB));
-            assert_eq!(resource_plan(&memory, 0, None, [(tier, small)].into_iter(), None).unwrap(),
+            assert_eq!(resource_plan(&memory, 0, None, [(tier, small)].into_iter()).unwrap(),
                 ResourcePlan::Ready);
             // The first ask consumes the only record left after metadata;
             // later tiers must see that same shared record count.
             let records = memory.occupancy().1;
             assert_eq!(resource_plan(&memory, records - 1, None,
-                [(Tier::Ram, small), (tier, small)].into_iter(), None).unwrap(),
+                [(Tier::Ram, small), (tier, small)].into_iter()).unwrap(),
                 ResourcePlan::NeedsRoom(tier));
             assert_eq!(resource_plan(&memory, records + 1, None,
-                large.into_iter(), None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
+                large.into_iter()).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
             assert_eq!((memory.stats(tier), memory.occupancy()), before);
         }
     }
 
-    #[test]
-    fn policy_and_physical_fit_are_separate() {
-        let mut memory = memory::ObjectMemory::<8, 8>::new(43);
-        memory
-            .add_range(
-                Tier::Ram,
-                Range {
-                    address: 2 * MIB,
-                    bytes: 16 * MIB,
-                },
-            )
-            .unwrap();
-        let asks = requirements(Ask::from((8 * MIB, 2 * MIB)));
-
-        let budget = BudgetTable {
-            ram_bytes: 4 * MIB,
-            vram_bytes: u64::MAX,
-        };
-        let plan = resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &budget)),
-            ).unwrap();
-        assert_eq!(plan, ResourcePlan::DeferredByBudget);
-        assert_eq!(
-            resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &BudgetTable {
-                    ram_bytes: 0,
-                    vram_bytes: u64::MAX,
-                })),
-            )
-            .unwrap(),
-            ResourcePlan::DeferredByBudget
-        );
-        assert_eq!(
-            resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &BudgetTable {
-                    ram_bytes: u64::MAX,
-                    vram_bytes: u64::MAX,
-                })),
-            )
-            .unwrap(),
-            ResourcePlan::Ready
-        );
-
-    }
-
-    #[test]
-    fn admission_realizes_prepare_requests_to_exact_object_versions() {
-        let mut memory = memory::ObjectMemory::<8, 8>::new(53);
-        memory
-            .add_range(
-                Tier::Ram,
-                Range {
-                    address: 2 * MIB,
-                    bytes: 32 * 1024,
-                },
-            )
-            .unwrap();
-        let region = |backing, offset, bytes| RegionRequirement { backing, offset, bytes };
-        let slot = SlotRequirements {
-            rows: region(0, 8192, 1024),
-            ..SlotRequirements::default()
-        };
-        let mut backings = [None; PREPARE_BACKINGS];
-        backings[0] = Some(BackingRequirement {
-            tier: Tier::Ram,
-            ask: Ask::from((12 * 1024, 4096)),
-            held: None,
-        });
-        let prepare = PrepareRequirements {
-            template_descriptors: region(0, 0, 4096),
-            template_push: region(0, 4096, 512),
-            template_relocations: RegionRequirement::default(),
-            slots: [Some(slot), None],
-            backings,
-        };
-        let requested = requirements(EMPTY).with_prepare(prepare);
-        let table = BudgetTable {
-            ram_bytes: 16 * 1024,
-            vram_bytes: u64::MAX,
-        };
-
-        assert_eq!(resource_plan(&memory, 0, None,
-                requested.room_asks(),
-                Some((&requested, &table)),
-            ).unwrap(), ResourcePlan::Ready);
-        let mut owner_progress = requested;
-        let tight = BudgetTable {
-            ram_bytes: 12 * 1024,
-            vram_bytes: u64::MAX,
-        };
-        assert_eq!(resource_plan(&memory, 0, None,
-                requested.room_asks(),
-                Some((&requested, &tight)),
-            ).unwrap(), ResourcePlan::Ready);
-        let mut tight_progress = requested;
-        let object_id = memory
-            .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
-            .unwrap();
-        let object = memory.get(object_id).unwrap();
-        let mut objects = [None; PREPARE_BACKINGS];
-        objects[0] = Some(object);
-        assert!(matches!(
-            tight_progress.realize_prepare(objects, &tight),
-            Err(Error::Capacity)
-        ));
-        owner_progress.realize_prepare(objects, &table).unwrap();
-        assert_eq!(
-            owner_progress.prepare().unwrap().backings[0]
-                .unwrap()
-                .held,
-            Some(object)
-        );
-        assert!(table.allows(&owner_progress).unwrap());
-        assert!(owner_progress
-            .room_asks()
-            .filter(|(tier, _)| *tier == Tier::Ram)
-            .all(|ask| ask.1.bytes == 0));
-
-        memory.free(object_id).unwrap();
-    }
 }

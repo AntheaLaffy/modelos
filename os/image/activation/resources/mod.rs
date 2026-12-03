@@ -6,11 +6,10 @@
 
 use super::{body, code, retirement};
 
-mod experts;
 mod owner;
 mod plan;
 mod prepare;
 
 pub(crate) use owner::{mapping_progress, Growth, ReservedState, Resources};
-pub use plan::{resource_plan, BudgetTable, Requirements, ResourcePlan};
+pub use plan::{resource_plan, Requirements, ResourcePlan};
 pub use prepare::TemplateSources;

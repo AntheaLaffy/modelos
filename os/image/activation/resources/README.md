@@ -21,13 +21,14 @@ Empty regions keep their existing empty slice representation.
 The initialization Step fences before the model views become available.
 Resources calculates that geometry once, after selecting the retained KV's
 backing tier. The owner consumes C7's `resource_plan` conclusion over those
-asks and the same budget table before consuming the reservation. A wait keeps
-the reservation and records those exact ordered asks;
+asks before consuming the reservation. ObjectMemory owns the charged bytes;
+Instance RAM shares and the registry VRAM share drive the existing room policy.
+A wait keeps the reservation and records those exact ordered asks;
 an admitted construction uses the same Requirements and metadata offsets.
 First admission and suspended retry share this physical fit and peer-reclaim
 query; one pass through RAM, VRAM and Disk returns the first tier that needs
 room, sharing the Object record count across the tiers. `ResourcePlan` directly
-carries Ready, room, retain or policy deferral.
+carries Ready, room or retain.
 Eager preparation uses the largest constant bank retained by the module layout.
 
 Two disjoint 4 GiB VA leases supply driver windows, not physical mappings.

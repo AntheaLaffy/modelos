@@ -9,7 +9,7 @@ use crate::{
         program::{RelocationSlot, TemplateStorage},
     },
     image::activation::retirement::Allocation,
-    memory::{CoherentRam, Kind, MemoryRegion, Object, Tier},
+    memory::{CoherentRam, Kind, MemoryRegion, Tier},
     model::{program::SlotStorage, PreparationHandoff, PreparationSlot},
     platform::objects,
     resources::SlotBatch,
@@ -89,7 +89,7 @@ impl PrepareBackings {
         requirements: PrepareRequirements,
         space: &mut Space<'_>,
         allocations: &'static mut [Allocation; PREPARE_BACKINGS],
-    ) -> core::result::Result<(Self, [Option<Object>; PREPARE_BACKINGS]), (Error, Self)> {
+    ) -> core::result::Result<Self, (Error, Self)> {
         let mut this = Self {
             requirements,
             ram: [const { None }; PREPARE_BACKINGS],
@@ -98,7 +98,6 @@ impl PrepareBackings {
             relocations_initialized: false,
             sources: None,
         };
-        let mut objects = [None::<Object>; PREPARE_BACKINGS];
         let mut allocate = || -> Result<()> {
             for (index, backing) in requirements.backings.into_iter().enumerate() {
                 let Some(backing) = backing else { continue };
@@ -127,9 +126,6 @@ impl PrepareBackings {
                     }
                     Tier::Disk => return Err(Error::State),
                 };
-                objects[index] = Some(
-                    objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::State)?,
-                );
                 this.allocations[index].reservation = Some(
                     space.reserve_object(id, alignment).map_err(|_| Error::Capacity)?,
                 );
@@ -139,7 +135,7 @@ impl PrepareBackings {
         if let Err(error) = allocate() {
             return Err((error, this));
         }
-        Ok((this, objects))
+        Ok(this)
     }
 
     /// Progress at most the owners' existing MMU map Steps. Readiness still
@@ -331,7 +327,6 @@ mod tests {
         Some(super::super::plan::BackingRequirement {
             tier,
             ask: Ask::from((4096, 4096)),
-            held: None,
         })
     }
 

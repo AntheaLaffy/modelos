@@ -3,7 +3,7 @@
 //! Original stage owners stay here through binding and transfer to Retained;
 //! the engine boot adapter supplies only disk/System/GPU startup handoffs.
 use crate::{image, platform::envelope};
-use image::activation::resources::{resource_plan, BudgetTable, Requirements, ResourcePlan};
+use image::activation::resources::{resource_plan, ResourcePlan};
 mod copies;
 mod prefix;
 pub(crate) mod suspended;
@@ -119,16 +119,13 @@ unsafe fn wait_room(
     records: usize,
     asks: crate::Result<impl Iterator<Item = (crate::memory::Tier, crate::memory::Ask)> + Clone>,
     asker: u64,
-    policy: Option<(&Requirements, &BudgetTable)>,
 ) -> bool {
     let Ok(asks) = asks else { return false };
     let peers = (stage == Stage::UploadStarted).then_some(asker);
     let Ok(admission) = crate::platform::objects::with_memory(|memory|
-        resource_plan(memory, records, peers, asks.clone(), policy)) else { return false };
-    match admission {
-        ResourcePlan::Ready => return false,
-        ResourcePlan::DeferredByBudget => return true,
-        _ => {}
+        resource_plan(memory, records, peers, asks.clone())) else { return false };
+    if admission == ResourcePlan::Ready {
+        return false;
     }
     if !admission.reclaim(|tier| images.is_some_and(|images| images.request_room(tier, asker))) {
         if let Ok(room) = suspended::Room::allocations(records, asks) {
@@ -932,7 +929,7 @@ impl Owner {
                         Ok(false) => {
                             wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                                 Stage::Body, 0,
-                                body.staging_room_asks().map(|asks| asks.into_iter()), body.instance(), None);
+                                body.staging_room_asks().map(|asks| asks.into_iter()), body.instance());
                             return;
                         }
                         Err(error) => {
@@ -1042,7 +1039,7 @@ impl Owner {
                     self.retained_activations.as_mut(), &mut self.pending_room,
                     Stage::UploadStarted, 2,
                     image::activation::upload::Upload::room_asks(body).map(|asks| asks.into_iter()),
-                    body.instance(), None,
+                    body.instance(),
                 ) {
                     return;
                 }
@@ -1161,7 +1158,7 @@ impl Owner {
         } else {
             image::activation::code::Code::new(body, tensors, space, self.models,
                 |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                    Stage::CodeStarted, 0, Ok(asks.iter().copied()), instance, None))
+                    Stage::CodeStarted, 0, Ok(asks.iter().copied()), instance))
         };
         if let Ok(None) = result {
             return;
@@ -1220,7 +1217,7 @@ impl Owner {
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        Stage::ResourcesStarted, 0, resources.restore_room_requests(), code.instance(), None) {
+                        Stage::ResourcesStarted, 0, resources.restore_room_requests(), code.instance()) {
                         return;
                     }
                     self.stages.set(Stage::ResourcesStarted);
@@ -1255,9 +1252,9 @@ impl Owner {
                     self.restore_tokens,
                     pending,
                     &mut self.restore_growth,
-                    |asks, budget| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                    |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                         Stage::ResourcesStarted, 0,
-                        Ok(asks.room_asks()), instance, Some((asks, budget))),
+                        Ok(asks.room_asks()), instance),
                 );
                 if let Ok(None) = result {
                     return;
@@ -1329,7 +1326,7 @@ impl Owner {
                     })();
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                         Stage::AcceptanceStarted, if resources.preparation_mapping_count() == 0 { 3 } else { 1 },
-                        execution.and_then(image::activation::acceptance::Acceptance::room_requests), resources.instance(), None) {
+                        execution.and_then(image::activation::acceptance::Acceptance::room_requests), resources.instance()) {
                         return;
                     }
                     let image_object = match self.native_image.as_ref() {

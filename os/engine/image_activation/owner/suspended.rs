@@ -53,7 +53,7 @@ impl Room {
         match self {
             Self::Allocations { records, asks } => {
                 unsafe { crate::platform::objects::with_memory(|memory|
-                    resource_plan(memory, *records, instance, asks.iter().copied(), None)) }
+                    resource_plan(memory, *records, instance, asks.iter().copied())) }
             }
             Self::Changed { tier, stamp } => Ok(if Self::stamp(*tier) != *stamp {
                 ResourcePlan::Ready
@@ -133,7 +133,7 @@ mod tests {
                 let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
                 let mut pending = None;
                 assert!(super::super::wait_room(Some(&mut retained), &mut pending,
-                    stage, 3, Ok(asks.into_iter()), 1, None));
+                    stage, 3, Ok(asks.into_iter()), 1));
                 let (saved_stage, room) = pending.take().unwrap();
                 assert_eq!(saved_stage, stage);
                 assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
@@ -143,42 +143,31 @@ mod tests {
                 if stage == Stage::UploadStarted {
                     assert_eq!(room.admission(Some(1)).unwrap(),
                         crate::platform::objects::with_memory(|memory|
-                            resource_plan(memory, 3, Some(1), asks.into_iter(), None)).unwrap());
+                            resource_plan(memory, 3, Some(1), asks.into_iter())).unwrap());
                 }
                 filler.retire().ok().unwrap();
                 assert_eq!(room.admission(None).unwrap(), ResourcePlan::Ready);
                 assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
-                    stage, 3, Ok(asks.into_iter()), 1, None));
+                    stage, 3, Ok(asks.into_iter()), 1));
                 assert!(pending.is_none());
             }
         }
     }
 
     #[test]
-    fn resources_consume_policy_and_physical_room_before_allocating() {
+    fn resources_consume_physical_room_before_allocating() {
         unsafe {
             let _pool = crate::platform::objects::HostPool::new(16 << 20);
             let empty = Ask::from((0, 1));
             let mut ram = [empty; 6];
             ram[0] = Ask::from((12 << 20, 4096));
-            let requirements = super::super::Requirements::new(ram, [empty; 3]);
-            let mut budget = super::super::BudgetTable {
-                ram_bytes: 8 << 20, vram_bytes: u64::MAX,
-            };
+            let requirements = crate::image::activation::resources::Requirements::new(ram, [empty; 3]);
             let mut pending = None;
-            // Physical room alone cannot admit a demand over its policy limit.
-            assert!(super::super::wait_room(None, &mut pending,
-                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1,
-                Some((&requirements, &budget))));
-            assert!(pending.is_none());
-            budget.ram_bytes = u64::MAX;
             assert!(!super::super::wait_room(None, &mut pending,
-                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1,
-                Some((&requirements, &budget))));
+                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1));
             let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
             assert!(super::super::wait_room(None, &mut pending,
-                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1,
-                Some((&requirements, &budget))));
+                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1));
             let (stage, room) = pending.take().unwrap();
             assert_eq!(stage, Stage::ResourcesStarted);
             assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
@@ -243,7 +232,6 @@ mod tests {
         assert!(!ResourcePlan::NeedsRoom(Tier::Vram).reclaim(|_| false));
         assert!(!ResourcePlan::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
         assert!(!ResourcePlan::Ready.reclaim(|_| panic!("a fit needs no reclaim")));
-        assert!(!ResourcePlan::DeferredByBudget.reclaim(|_| panic!("a policy deferral needs no reclaim")));
     }
 
 }
