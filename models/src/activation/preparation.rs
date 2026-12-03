@@ -44,7 +44,7 @@ pub(crate) fn preparation_layout(
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
     let push = push_words * 4;
-    let relocation_count = staging.relocation_slots().map_err(|_| Error::Capacity)? + 1;
+    let relocation_count = staging.relocation_slots() + 1;
     let relocations =
         Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
     let slot = PreparationSlotLayout {

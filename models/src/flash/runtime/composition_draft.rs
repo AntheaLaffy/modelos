@@ -90,7 +90,6 @@ impl<'a> Composition<'a> {
             first_needed,
             region.bytes(),
             ring,
-            true,
         )
         .map_err(|e| {
             if e == modelos_core::gpu::Error::Unsupported {

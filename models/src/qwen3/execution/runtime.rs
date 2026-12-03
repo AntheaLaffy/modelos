@@ -233,8 +233,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             self.compiler
                 .inputs
                 .prepare_assignments(batch, rounds.inputs.kv)
-        }
-        .map_err(stage(2))?;
+        };
         let prepared = (|| unsafe {
             let aliases = preparation.slot_aliases(&slot).map_err(stage(3))?;
             let metadata = crate::qwen3::native::metadata::Metadata {

@@ -154,7 +154,7 @@ pub fn roundtrip(
             },
         )
         .unwrap();
-        radix::finish_save(&mut *entry, true).unwrap();
+        radix::finish_save(&mut *entry, true);
         owner
             .memory
             .add_range(

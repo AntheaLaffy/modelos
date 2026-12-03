@@ -416,7 +416,7 @@ impl Cached {
             },
         )
         .unwrap();
-        radix::finish_save(&mut *entry, true).unwrap();
+        radix::finish_save(&mut *entry, true);
         Self {
             memory,
             queue,

@@ -45,7 +45,7 @@ fn save(f: &mut Fixture, e: &mut Entry, key: &[u32], consumed: u64, b: Backing) 
 
 fn publish(f: &mut Fixture, e: &mut Entry, key: &[u32], consumed: u64) {
     save(f, e, key, consumed, ram(0)).unwrap();
-    unsafe { finish_save(e, true) }.unwrap();
+    unsafe { finish_save(e, true) };
 }
 
 fn hit(f: &mut Fixture, prompt: &[u32]) -> Option<*mut Entry> {
@@ -79,7 +79,7 @@ fn a_saving_entry_is_hidden_until_published_and_erased_when_refused() {
     assert_eq!(e.phase, SAVING);
     assert!(unsafe { contains(&*f.cache(), &key) });
     assert!(hit(&mut f, &[1, 2, 3, 4]).is_none());
-    unsafe { finish_save(&mut *e, false) }.unwrap();
+    unsafe { finish_save(&mut *e, false) };
     assert_eq!(f.used(), base);
     assert!(!unsafe { contains(&*f.cache(), &key) });
     assert_eq!(e.phase, EMPTY);
@@ -255,7 +255,7 @@ fn remove_and_invalidate_wait_for_readers_and_refund_the_ledger() {
     // Neither can touch a frame that is still being saved.
     assert_eq!(unsafe { remove(&mut *a) }, Err(Error::Busy));
     assert_eq!(unsafe { invalidate_entry(&mut *a) }, Err(Error::Busy));
-    unsafe { finish_save(&mut *a, true) }.unwrap();
+    unsafe { finish_save(&mut *a, true) };
     let lease = unsafe { acquire_prefix(f.cache(), &[1, 2, 3, 4]) }.unwrap().unwrap();
     assert_eq!(unsafe { remove(&mut *a) }, Err(Error::Busy));
     unsafe { invalidate_entry(&mut *a) }.unwrap();
@@ -285,7 +285,7 @@ fn a_move_charges_the_target_then_commits_or_restores_the_ledger() {
     };
     // Only a published entry can move.
     assert!(unsafe { MoveOp::begin(&mut *e, disk(10), None) }.is_err());
-    unsafe { finish_save(&mut *e, true) }.unwrap();
+    unsafe { finish_save(&mut *e, true) };
     let ram_used = f.used()[RAM];
     let op = unsafe { MoveOp::begin(&mut *e, disk(10), None) }.unwrap();
     assert_eq!(e.phase, MOVING);

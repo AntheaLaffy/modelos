@@ -247,7 +247,7 @@ impl<'a> Inputs<'a> {
         &mut self,
         work: &[Work],
         kv: MappedRange<'a>,
-    ) -> Result<&'a [KvAssignment<'a>]> {
+    ) -> &'a [KvAssignment<'a>] {
         for w in work {
             let i = w.handle.slot as usize;
             let slot: &'a InputSlot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i);
@@ -267,10 +267,10 @@ impl<'a> Inputs<'a> {
                 .write(a);
             self.assigned += 1;
         }
-        Ok(slice::from_raw_parts(
+        slice::from_raw_parts(
             self.cpu.add(self.layout.assignments).cast(),
             self.assigned,
-        ))
+        )
     }
     pub(super) fn assignments(&self) -> &[KvAssignment<'a>] {
         unsafe {

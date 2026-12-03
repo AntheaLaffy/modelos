@@ -66,7 +66,7 @@ impl StagingLayout {
     /// publications. Each kernel has one site in descriptors. Pushbuffer
     /// sites occupy at least six words each. Add a slot per worker
     /// publication and per explicit readback argument declaration.
-    pub fn relocation_slots(self) -> Result<usize> {
-        Ok(self.kernels + self.push_words / 6)
+    pub fn relocation_slots(self) -> usize {
+        self.kernels + self.push_words / 6
     }
 }

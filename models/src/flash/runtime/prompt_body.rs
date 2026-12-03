@@ -200,7 +200,7 @@ impl<'a> FlashSlot<'a> {
             None => checkout().ok_or(Error::State)?,
         };
         let taken = lease.take().ok_or(Error::State)?;
-        self.copy = Some(unsafe { c.worker_copy(taken) }?);
+        self.copy = Some(unsafe { c.worker_copy(taken) });
         self.copy_lease = Some(lease);
         Ok(())
     }

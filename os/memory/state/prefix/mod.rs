@@ -409,13 +409,12 @@ unsafe fn erase(e: *mut Entry) {
 /// # Safety
 /// All accepted users have fenced. A refused preparation may be erased only
 /// before the original frame is visible to a device.
-pub unsafe fn finish_save(e: *mut Entry, published: bool) -> Result<()> {
+pub unsafe fn finish_save(e: *mut Entry, published: bool) {
     if published {
         (*e).phase = READY;
     } else {
         erase(e);
     }
-    Ok(())
 }
 /// Acquire the longest published prefix from the owner-selected radix.
 /// # Safety

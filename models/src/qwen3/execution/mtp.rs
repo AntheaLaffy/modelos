@@ -311,7 +311,7 @@ impl<'a> Binding<'a> {
             let assignments = self
                 .compiler
                 .inputs
-                .prepare_assignments(batch, rounds.metadata.kv)?;
+                .prepare_assignments(batch, rounds.metadata.kv);
             round.assignments = assignments;
             let aliases = preparation.slot_aliases(&slot)?;
             let (readback, output) = (aliases.storage.readback, &*aliases.readback);

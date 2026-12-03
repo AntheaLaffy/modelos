@@ -117,22 +117,8 @@ impl Batches {
     /// `scratch_bytes` is the owner's reusable prompt region. For a ring,
     /// `ring` supplies (physical slots, page size); reserve one page because
     /// an unaligned batch can straddle an additional page. A small final
-    /// batch is exact, while a region unable to hold 64 rows uses the
-    /// drafter's own fallback path, as the original does.
-    pub fn new(
-        g: &WeightGeometry,
-        rows: u32,
-        position: u32,
-        first_needed: u64,
-        scratch_bytes: u64,
-        ring: Option<(u32, u32)>,
-    ) -> Result<Self> {
-        Self::plan(g, rows, position, first_needed, scratch_bytes, ring, false)
-    }
-    /// With `exact_tail` the composed owner reuses E-9's exact tail with a
-    /// 64-row arena for a short chunk. This changes no active cell, bound or
-    /// kernel arithmetic; the source selector above still describes when Strata
-    /// falls back.
+    /// batch is exact, using a 64-row arena for a short chunk. A region
+    /// unable to hold 64 rows cannot run the drafter.
     pub(super) fn plan(
         g: &WeightGeometry,
         rows: u32,
@@ -140,7 +126,6 @@ impl Batches {
         first_needed: u64,
         scratch_bytes: u64,
         ring: Option<(u32, u32)>,
-        exact_tail: bool,
     ) -> Result<Self> {
         position.checked_add(rows).ok_or(Error::Bounds)?;
         let first = first_needed
@@ -165,14 +150,7 @@ impl Batches {
         if capacity < 64 {
             return Err(Error::Unsupported);
         }
-        capacity = capacity.min(u64::from(rows - first));
-        if capacity < 64 {
-            if exact_tail {
-                capacity = 64;
-            } else {
-                return Err(Error::Unsupported);
-            }
-        }
+        capacity = capacity.min(u64::from(rows - first)).max(64);
         Ok(Self {
             next: first,
             end: rows,
@@ -208,7 +186,7 @@ mod tests {
         let data = super::super::runtime::tests::physical_parts().unwrap();
         let model = super::super::Model::parse(&data).unwrap();
         let g = model.prompt().weights().geometry().unwrap();
-        let batches: std::vec::Vec<_> = Batches::new(&g, 2949, 0, 0, u64::MAX, Some((65, 4)))
+        let batches: std::vec::Vec<_> = Batches::plan(&g, 2949, 0, 0, u64::MAX, Some((65, 4)))
             .unwrap()
             .collect();
         assert_eq!(batches.len(), 12);
@@ -227,7 +205,7 @@ mod tests {
         assert_eq!(cells, (0..2949).collect::<std::vec::Vec<_>>());
         // E-9 skips individual unreachable cells, unlike the fallback's
         // whole-group skip. A non-aligned first cell stays non-aligned.
-        let tail: std::vec::Vec<_> = Batches::new(&g, 2949, 100, 2913, u64::MAX, None)
+        let tail: std::vec::Vec<_> = Batches::plan(&g, 2949, 100, 2913, u64::MAX, None)
             .unwrap()
             .collect();
         assert_eq!(
@@ -239,15 +217,14 @@ mod tests {
             }]
         );
         assert_eq!(
-            Batches::new(&g, 2949, 100, 3050, 0, None).unwrap().count(),
+            Batches::plan(&g, 2949, 100, 3050, 0, None).unwrap().count(),
             0
         );
+        let short = Batches::plan(&g, 3, 0, 0, u64::MAX, None).unwrap();
+        assert_eq!(short.capacity(), 64);
+        assert_eq!(short.collect::<std::vec::Vec<_>>(), [Batch { first: 0, rows: 3, position: 0 }]);
         assert!(matches!(
-            Batches::new(&g, 3, 0, 0, u64::MAX, None),
-            Err(Error::Unsupported)
-        ));
-        assert!(matches!(
-            Batches::new(&g, 2949, 0, 0, 0, None),
+            Batches::plan(&g, 2949, 0, 0, 0, None),
             Err(Error::Unsupported)
         ));
     }

@@ -244,7 +244,7 @@ impl Pending {
                 self.finish_restore(frame, Ok(()))?;
             }
             Ok(None) => {
-                index::finish_save(frame.entry(), false)?;
+                index::finish_save(frame.entry(), false);
                 frame.valid = false;
                 frame.planned = false;
                 self.done = true;
@@ -872,7 +872,7 @@ impl Store {
                     }) {
                         Ok(save) => save,
                         Err(_) => {
-                            index::finish_save(f.entry(), false)?;
+                            index::finish_save(f.entry(), false);
                             return Err(Error::Engine);
                         }
                     };
@@ -962,16 +962,7 @@ impl Store {
     ) -> Result<()> {
         let copied = f.finish_transfer(&mut op.transfer, completion)?;
         let published = copied && complete && !op.cancelled;
-        Self::finish_radix_save(f, op, published)?;
-        op.done = true;
-        if !copied {
-            return Err(Error::Engine);
-        }
-        Ok(())
-    }
-
-    unsafe fn finish_radix_save(f: &mut Frame, op: &mut Pending, published: bool) -> Result<()> {
-        index::finish_save(f.entry(), published)?;
+        index::finish_save(f.entry(), published);
         f.valid = published;
         op.published = published;
         Self::record(
@@ -980,6 +971,10 @@ impl Store {
             f.layout.version.position,
             f.frame.space.payload_bytes,
         );
+        op.done = true;
+        if !copied {
+            return Err(Error::Engine);
+        }
         Ok(())
     }
     fn record(what: &[u8], work: Work, tokens: u64, bytes: u64) {
@@ -1118,7 +1113,7 @@ mod tests {
                 },
             )?;
             f.entry.slot = self.frames.len();
-            index::finish_save(f.entry(), true)?;
+            index::finish_save(f.entry(), true);
             self.frames.push(f);
             Ok(bytes)
         }
@@ -1231,7 +1226,7 @@ mod tests {
             store.set_capacity(Tier::Ram, 1 << 20);
             let slot = add_saved(&mut store, memory, &[9, 10]);
             let f = &mut store.frames[slot];
-            index::finish_save(f.entry(), true).unwrap();
+            index::finish_save(f.entry(), true);
             f.valid = true;
             (store, slot)
         }

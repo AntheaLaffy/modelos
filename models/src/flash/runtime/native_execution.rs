@@ -53,7 +53,7 @@ impl<'a> NativeExecutionLayout<'a> {
         let native_bytes = staging.descriptors / staging.kernels * native_kernels;
         let shapes = 3 + usize::from(model.composed_draft_declared()?);
         // Original launches have at most five declared state-pointer parameters.
-        let sites = staging.relocation_slots().map_err(|_| Error::Capacity)?
+        let sites = staging.relocation_slots()
             + 3 * super::super::walk::MAX_LAYERS + 5 * staging.kernels;
         let mut layout = crate::activation::preparation::preparation_layout(staging, 0, 0, Timing::BYTES)?;
         layout.template_descriptors = Layout::from_size_align(staging.descriptors + native_bytes * (shapes - 1), 256)
