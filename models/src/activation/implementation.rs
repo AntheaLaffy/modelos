@@ -29,23 +29,22 @@ use modelos_core::{
 /// carries the inline `modelos.qwen3_5` schema. Both run on the one native
 /// compiler and runtime; only their recipes differ.
 enum Live<'a> {
-    Dense(common::binding::Model<'a>),
-    Hybrid(crate::qwen::binding::Model<'a, crate::qwen::binding::Hybrid<'a>>),
-}
-enum Arguments<'a> {
-    Dense(qwen::activation::Arguments<'a>),
-    Hybrid(qwen3_5::activation::Arguments<'a>),
-}
-enum Metadata<'a> {
-    Dense(qwen::NativeInputs<'a>),
-    /// The hybrid views, until the owner's KV stride gives the token count.
-    Views(MappedRange<'a>, MappedRange<'a>, MappedRange<'a>),
-    Hybrid(qwen3_5::metadata::Port<'a>),
+    Dense {
+        model: common::binding::Model<'a>,
+        metadata: Option<qwen::NativeInputs<'a>>,
+        arguments: Option<qwen::activation::Arguments<'a>>,
+    },
+    Hybrid {
+        model: common::binding::Model<'a, common::binding::Hybrid<'a>>,
+        views: Option<(MappedRange<'a>, MappedRange<'a>, MappedRange<'a>)>,
+        metadata: Option<qwen3_5::metadata::Port<'a>>,
+        arguments: Option<qwen3_5::activation::Arguments<'a>>,
+    },
 }
 /// The one native model context. What differs between models is the
 /// Image's: its facts, graph, shapes and state contract.
 struct Context<'a> {
-    model: UnsafeCell<Option<Live<'a>>>,
+    model: UnsafeCell<Live<'a>>,
     directory: NativeDirectory<'a>,
     /// The weights and rotary banks as the model's tensors resolve them,
     /// written by `bind_tensors` once residency mapped the banks.
@@ -54,8 +53,6 @@ struct Context<'a> {
     state_contract: StateContract,
     eager: ShapeClassId,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
-    metadata: UnsafeCell<Option<Metadata<'a>>>,
-    arguments: UnsafeCell<Option<Arguments<'a>>>,
     preparation: UnsafeCell<
         Option<crate::activation::preparation::Preparation<'a>>,
     >,
@@ -306,17 +303,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if entry == u32::MAX || experts == 0 {
             return Err(Error::Invalid);
         }
-        let parts = self
+        *out = self
             .model
             .expert_parts(entry / experts, entry % experts)
             .map_err(|_| Error::Invalid)?;
-        for (cell, part) in out.iter_mut().zip(parts) {
-            *cell = modelos_core::model::CachePart {
-                logical: part.logical,
-                bytes: part.bytes,
-                destination: part.destination,
-            };
-        }
         Ok(3)
     }
     fn cache_filled(&self, filled: u32) {
@@ -817,7 +807,7 @@ unsafe fn bind_context<'a>(
             let m = common::binding::Model::bind_hybrid_inline(binding).map_err(|_| Error::Invalid)?;
             let facts = m.schema().facts();
             (
-                Live::Hybrid(m),
+                Live::Hybrid { model: m, views: None, metadata: None, arguments: None },
                 facts,
                 state_contract(true, true),
                 common::arch::HYBRID_DECODE_CLASS,
@@ -826,7 +816,7 @@ unsafe fn bind_context<'a>(
             let m = common::binding::Model::new(binding, ()).map_err(|_| Error::Invalid)?;
             let facts = m.binding.directory().metadata();
             (
-                Live::Dense(m),
+                Live::Dense { model: m, metadata: None, arguments: None },
                 facts,
                 state_contract(false, false),
                 common::arch::DENSE_SAMPLE_CLASS,
@@ -834,23 +824,16 @@ unsafe fn bind_context<'a>(
         };
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
         context.write(Context {
-            model: UnsafeCell::new(Some(model)),
+            model: UnsafeCell::new(model),
             directory,
             parts: UnsafeCell::new(None),
             facts,
             state_contract: contract,
             eager,
             inputs: UnsafeCell::new(None),
-            metadata: UnsafeCell::new(None),
-            arguments: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
         });
         Ok(&*context)
-    }
-}
-impl<'a> Context<'a> {
-    fn live(&self) -> Result<&Live<'a>> {
-        unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
     }
 }
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
@@ -873,9 +856,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         })
     }
     fn state_layout_for_tokens(&self, tokens: u32) -> Result<modelos_core::model::StateLayout> {
-        match self.live()? {
-            Live::Dense(m) => m.state_layout(tokens),
-            Live::Hybrid(m) => m.state_layout(tokens),
+        match unsafe { &*self.model.get() } {
+            Live::Dense { model: m, .. } => m.state_layout(tokens),
+            Live::Hybrid { model: m, .. } => m.state_layout(tokens),
         }
     }
     fn execution_layout(
@@ -883,9 +866,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         _bank: usize,
         _compute_units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
-        let p = match self.live()? {
-            Live::Hybrid(m) => return m.execution_layout(),
-            Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m)?,
+        let p = match unsafe { &*self.model.get() } {
+            Live::Hybrid { model: m, .. } => return m.execution_layout(),
+            Live::Dense { model: m, .. } => qwen::activation::ExecutionLayout::for_model(m)?,
         };
         Ok(modelos_core::model::ExecutionLayout {
             frame: p.frame,
@@ -898,10 +881,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         state: modelos_core::model::StateLayout,
         bank: usize,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        match self.live()? {
-            Live::Hybrid(m) => m.preparation_layout(shape, state, bank),
-            Live::Dense(_) if shape != common::arch::DENSE_SAMPLE_CLASS => Ok(None),
-            Live::Dense(m) => crate::activation::preparation::preparation_layout(
+        match unsafe { &*self.model.get() } {
+            Live::Hybrid { model: m, .. } => m.preparation_layout(shape, state, bank),
+            Live::Dense { .. } if shape != common::arch::DENSE_SAMPLE_CLASS => Ok(None),
+            Live::Dense { model: m, .. } => crate::activation::preparation::preparation_layout(
                 m.native_staging_layout_for_bank(bank)
                     .map_err(|_| Error::Invalid)?,
                 state.metadata_bytes,
@@ -939,10 +922,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
-        *self.metadata.get() = Some(match self.live()? {
-            Live::Dense(_) => Metadata::Dense(qwen::NativeInputs::new(destination, kv)),
-            Live::Hybrid(_) => Metadata::Views(destination, kv, source.unwrap().0),
-        });
+        match &mut *self.model.get() {
+            Live::Dense { metadata, .. } => *metadata = Some(qwen::NativeInputs::new(destination, kv)),
+            Live::Hybrid { views, metadata, .. } => {
+                *metadata = None;
+                *views = Some((destination, kv, source.unwrap().0));
+            }
+        }
         Ok(())
     }
     unsafe fn initialize_arguments(
@@ -952,26 +938,21 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<()> {
-        let arguments = match self.live()? {
-            Live::Dense(m) => Arguments::Dense(
-                qwen::activation::ExecutionLayout::for_model(m)?
-                    .initialize(m, frame, kv, stride)?,
-            ),
-            Live::Hybrid(m) => {
-                let (arguments, tokens) = m.initialize_arguments(frame, kv, stride)?;
-                let metadata = &mut *self.metadata.get();
-                let Some(Metadata::Views(destination, kv, zeros)) = *metadata else {
-                    return Err(Error::State);
-                };
-                let layout = qwen3_5::metadata::Layout::for_model(m.schema(), tokens)
-                    .map_err(|_| Error::Invalid)?;
-                *metadata = Some(Metadata::Hybrid(
-                    qwen3_5::metadata::Port::new(layout, destination, kv, zeros),
-                ));
-                Arguments::Hybrid(arguments)
+        match &mut *self.model.get() {
+            Live::Dense { model, arguments, .. } => {
+                *arguments = Some(qwen::activation::ExecutionLayout::for_model(model)?
+                    .initialize(model, frame, kv, stride)?);
             }
-        };
-        *self.arguments.get() = Some(arguments);
+            Live::Hybrid { model, views, metadata, arguments } => {
+                let (a, tokens) = model.initialize_arguments(frame, kv, stride)?;
+                let (destination, kv, zeros) = views.ok_or(Error::State)?;
+                let layout = qwen3_5::metadata::Layout::for_model(model.schema(), tokens)
+                    .map_err(|_| Error::Invalid)?;
+                *views = None;
+                *metadata = Some(qwen3_5::metadata::Port::new(layout, destination, kv, zeros));
+                *arguments = Some(a);
+            }
+        }
         Ok(())
     }
     unsafe fn retire(&self) {
@@ -979,14 +960,22 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         // before any original CPU frame, Mapping or backing may be retired.
         // The model itself stays: a retained wake binds new banks to it.
         *self.preparation.get() = None;
-        *self.arguments.get() = None;
-        *self.inputs.get() = None;
-        *self.metadata.get() = None;
-        *self.parts.get() = None;
-        match self.live() {
-            Ok(Live::Dense(m)) => unsafe { m.attach(&[]) },
-            Ok(Live::Hybrid(m)) => unsafe { m.attach(&[]) },
-            Err(_) => {}
+        match &mut *self.model.get() {
+            Live::Dense { model, metadata, arguments } => {
+                *arguments = None;
+                *self.inputs.get() = None;
+                *metadata = None;
+                *self.parts.get() = None;
+                model.attach(&[]);
+            }
+            Live::Hybrid { model, views, metadata, arguments } => {
+                *arguments = None;
+                *self.inputs.get() = None;
+                *metadata = None;
+                *views = None;
+                *self.parts.get() = None;
+                model.attach(&[]);
+            }
         }
     }
     unsafe fn bind_tensors(&self, binding: TensorBinding<'a>) -> Result<()> {
@@ -1000,9 +989,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         };
         let slot = &mut *self.parts.get();
         let parts: &'a [MappedPart<'a>] = &*(slot.insert([part(0)?, part(1)?]) as *const [MappedPart<'a>]);
-        match self.live()? {
-            Live::Dense(m) => m.attach(parts),
-            Live::Hybrid(m) => m.attach(parts),
+        match unsafe { &*self.model.get() } {
+            Live::Dense { model: m, .. } => m.attach(parts),
+            Live::Hybrid { model: m, .. } => m.attach(parts),
         }
         Ok(())
     }
@@ -1041,17 +1030,21 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         use modelos_core::model::BindFailure;
         let prepared = (|| {
             let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
-            let arguments = (&mut *self.arguments.get()).take().ok_or(Error::State)?;
-            let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
-            Ok(match (self.live()?, arguments, (&*self.metadata.get()).as_ref()) {
-                (Live::Dense(m), Arguments::Dense(a), Some(Metadata::Dense(metadata))) => {
+            Ok(match &mut *self.model.get() {
+                Live::Dense { model: m, arguments, metadata } => {
+                    let a = arguments.take().ok_or(Error::State)?;
+                    let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
+                    let metadata = metadata.as_ref().ok_or(Error::State)?;
                     let slot = a.runtime;
                     let rounds = qwen::NativeRounds::after_mapping(
                         m, registry, scratch, a.layers, metadata, a.last, kv_slots, compute_units,
                     )?;
                     (slot, qwen::Source::Qwen(rounds), preparation, inputs)
                 }
-                (Live::Hybrid(m), Arguments::Hybrid(a), Some(Metadata::Hybrid(metadata))) => {
+                Live::Hybrid { model: m, arguments, metadata, .. } => {
+                    let a = arguments.take().ok_or(Error::State)?;
+                    let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
+                    let metadata = metadata.as_ref().ok_or(Error::State)?;
                     // One 512-thread CTA per SM is the sampler's scheduling
                     // budget, as in the dense path, not a physical device limit.
                     let rounds = qwen3_5::rounds::Rounds::after_mapping(
@@ -1069,7 +1062,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     .map_err(|_| Error::Invalid)?;
                     (a.runtime, qwen::Source::Hybrid(rounds), preparation, inputs)
                 }
-                _ => return Err(Error::State),
             })
         })();
         let (slot, model, preparation, inputs) = match prepared {

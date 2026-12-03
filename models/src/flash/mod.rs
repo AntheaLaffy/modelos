@@ -69,7 +69,7 @@ mod live;
 pub use live::{Draft, DraftAppend, DraftAppends, Live, Plan, Residency, Role};
 mod experts_catalogue;
 mod slots;
-pub use experts_catalogue::{ExpertPart, Experts, Format, Initial};
+pub use experts_catalogue::{Experts, Format, Initial};
 
 /// Checked immutable architecture input, retained through Instance retirement.
 /// Constructing it acquires no resources and publishes no initialized state.

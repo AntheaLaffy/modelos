@@ -2,7 +2,7 @@
 //! Immutable Expert catalogue borrowed from the activated Image.
 use super::record;
 use core::mem::size_of;
-use modelos_core::{Error, Result};
+use modelos_core::{model::CachePart, Error, Result};
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Header {
@@ -162,14 +162,6 @@ impl<'a> Experts<'a> {
     }
 }
 
-/// One faithful gate/up/down source slice for the owner's existing Move Ops.
-/// logical is in this Model's catalogue namespace, not a physical disk offset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExpertPart {
-    pub logical: u64,
-    pub bytes: u64,
-    pub destination: u64,
-}
 impl super::Model<'_> {
     /// Candidate native slots follow the original profile. Captured slots
     /// follow the Image's residency table: `out[slot]` is
@@ -335,13 +327,9 @@ impl super::Model<'_> {
     /// Frozen Image keys resolve through the ONE source catalogue. Retain this
     /// Model and the selected read-only source binding through transfer fences.
     /// The recipe does not fetch, map, allocate or make an ExpertBlob ready.
-    pub fn expert_parts(&self, layer: u32, expert: u32) -> Result<[ExpertPart; 3]> {
+    pub fn expert_parts(&self, layer: u32, expert: u32) -> Result<[CachePart; 3]> {
         let f = self.experts().format(layer)?;
-        let mut out = [ExpertPart {
-            logical: 0,
-            bytes: 0,
-            destination: 0,
-        }; 3];
+        let mut out = [CachePart::default(); 3];
         for (i, key) in self.experts().keys(layer)?.iter().enumerate() {
             let object = self
                 .sources()
@@ -353,7 +341,7 @@ impl super::Model<'_> {
             } else {
                 (f.bytes - f.down, f.down)
             };
-            out[i] = ExpertPart {
+            out[i] = CachePart {
                 logical: object.logical + u64::from(expert) * count,
                 bytes: count,
                 destination,

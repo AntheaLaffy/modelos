@@ -499,13 +499,7 @@ impl Filler {
         };
         if let Some(seed) = state.cursor.as_mut() {
             if !seed.poll(&self.tier, reader, |layer, expert| {
-                Ok(model
-                    .expert_parts(layer, expert)?
-                    .map(|part| modelos_core::model::CachePart {
-                        logical: part.logical,
-                        bytes: part.bytes,
-                        destination: part.destination,
-                    }))
+                model.expert_parts(layer, expert)
             })? {
                 return Ok(false);
             }
