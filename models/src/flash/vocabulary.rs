@@ -1214,7 +1214,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .ok_or(gpu::Error::Missing)?;
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 if !p.device_plan { sequence.wait_external(cpu.tables)?; }
-                self.model.native_grouped_calls(p.groups, &p.work, &mut |call| {
+                p.groups.native_grouped_calls(&p.work, &mut |call| {
                     self.model.record_call(self.registry, &mut *sequence, call)
                 })
             }

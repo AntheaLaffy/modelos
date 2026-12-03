@@ -566,12 +566,7 @@ impl Store {
             return Ok(PrefixRestore::Miss);
         };
         let slot = unsafe { (*lease.entry).slot };
-        let Some(frame) = self.frames.get(slot).filter(|f| {
-            ptr::eq(&f.entry, lease.entry) && f.valid && f.snapshot.is_some()
-        }) else {
-            unsafe { lease.release_after_fence() };
-            return Ok(PrefixRestore::Miss);
-        };
+        let frame = &self.frames[slot];
         let source = if frame.entry.backing.tier == Tier::Disk as u32 {
             Tier::Disk
         } else {

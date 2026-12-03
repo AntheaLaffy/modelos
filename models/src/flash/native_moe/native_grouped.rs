@@ -65,26 +65,23 @@ pub struct GroupWork<'a> {
     pub(crate) staged: bool,
     pub(crate) sub16: bool,
 }
-impl<'image> Model<'image> {
+impl DeclaredGroups<'_, '_> {
     pub(in crate::flash) fn native_grouped_calls(
         &self,
-        groups: &DeclaredGroups<'_, 'image>,
         work: &GroupWork<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if !core::ptr::eq(groups.model, self) {
-            return Err(Error::Invalid);
-        }
         let f = self
+            .model
             .experts()
-            .format(groups.layer)
+            .format(self.layer)
             .map_err(|_| Error::Invalid)?;
         let layout = ExpertLayout::from_format(&f);
-        let grid_y = (groups.rows * 10).min(crate::flash::walk::prompt::GROUP as u32);
+        let grid_y = (self.rows * 10).min(crate::flash::walk::prompt::GROUP as u32);
         let gu = grouped_gu_key(layout.gu_type, work.staged)?;
         let down = grouped_down_key(layout.down_type, work.sub16)?;
         let role = |key| {
-            self.prompt()
+            self.model.prompt()
                 .kernel_role(key)
                 .map_err(|_| Error::Invalid)?
                 .ok_or(Error::Missing)
@@ -93,17 +90,14 @@ impl<'image> Model<'image> {
         let down_role = role(down)?;
         let mixed = work
             .mixed
-            .head(crate::flash::native_mmvq::q8_bytes(f.n, groups.rows)?);
+            .head(crate::flash::native_mmvq::q8_bytes(f.n, self.rows)?);
         let hidden = work
             .hidden
-            .head(crate::flash::native_mmvq::q8_bytes(f.ff, groups.rows)? * 10);
+            .head(crate::flash::native_mmvq::q8_bytes(f.ff, self.rows)? * 10);
         let output = work
             .output
-            .head(u64::from(groups.rows) * 10 * u64::from(f.n) * 4);
-        if (mixed.address() | hidden.address()) & 3 != 0 || output.address() & 3 != 0 {
-            return Err(Error::Invalid);
-        }
-        let t = groups.tables;
+            .head(u64::from(self.rows) * 10 * u64::from(f.n) * 4);
+        let t = self.tables;
 
         let args = Grouped {
             pointers: t.pointers.address(),
