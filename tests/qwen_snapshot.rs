@@ -52,10 +52,10 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
     let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand::new(11, 128, 16).unwrap())
+        .reserve(&mut owner.memory, handle(0), KvDemand { request: 11, tokens: 128 + 16 })
         .unwrap();
     let target = pool
-        .reserve(&mut owner.memory, handle(1), KvDemand::new(12, 256, 16).unwrap())
+        .reserve(&mut owner.memory, handle(1), KvDemand { request: 12, tokens: 256 + 16 })
         .unwrap();
     let mapped = owner.map_object(pool.object(), 0x100000000);
     let range = MappedRange::new(&mapped, 0, mapped.bytes());
@@ -179,7 +179,7 @@ fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
     let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand::new(11, 128, 16).unwrap())
+        .reserve(&mut owner.memory, handle(0), KvDemand { request: 11, tokens: 128 + 16 })
         .unwrap();
     freeze(&source);
     let mapped = owner.map_object(pool.object(), 0x100000000);
@@ -232,7 +232,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
     let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand::new(11, 128, 16).unwrap())
+        .reserve(&mut owner.memory, handle(0), KvDemand { request: 11, tokens: 128 + 16 })
         .unwrap();
     freeze(&source);
     let mapped = owner.map_object(pool.object(), 0x100000000);

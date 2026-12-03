@@ -255,7 +255,7 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
             crate::resources::Handle {
                 slot: 0,
             },
-            crate::memory::state::KvDemand::new(1, 7, 1).unwrap(),
+            crate::memory::state::KvDemand { request: 1, tokens: 7 + 1 },
         )
         .unwrap();
     assert_eq!(
@@ -415,7 +415,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let handle = Handle {
         slot: 0,
     };
-    let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand::new(1, 5, 2).unwrap()).unwrap();
+    let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand { request: 1, tokens: 5 + 2 }).unwrap();
     let live = [&first, &second, &shifted_first, &shifted_second];
     let range = lease.mapped_range(&live).unwrap();
     assert_eq!(range.address(), base);
@@ -430,7 +430,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
             Handle {
                 slot: 1,
             },
-            crate::memory::state::KvDemand::new(2, 5, 2).unwrap(),
+            crate::memory::state::KvDemand { request: 2, tokens: 5 + 2 },
         )
         .unwrap();
     assert!(private.slot(0).unwrap() > lease.slot(6).unwrap());

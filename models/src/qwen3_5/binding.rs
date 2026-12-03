@@ -14,16 +14,8 @@ use modelos_core::{
 /// NativeBinding from an actual Mapping, never from a nominal bank address.
 #[derive(Clone, Copy)]
 pub struct Tensor<'a> {
-    view: View,
-    range: MappedRange<'a>,
-}
-impl<'a> Tensor<'a> {
-    pub fn view(&self) -> View {
-        self.view
-    }
-    pub fn range(&self) -> MappedRange<'a> {
-        self.range
-    }
+    pub view: View,
+    pub range: MappedRange<'a>,
 }
 pub struct Fp8<'a> {
     pub weight: Tensor<'a>,
@@ -92,9 +84,6 @@ impl<'a> Model<'a, Hybrid<'a>> {
     }
     pub fn schema(&self) -> &Schema<'a> {
         &self.family.schema
-    }
-    pub fn compiled(&self) -> &super::specialization::Table<'a> {
-        self.family.schema.compiled()
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
         let view = self.family.schema.named(name)?;

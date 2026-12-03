@@ -142,15 +142,15 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
                     }
                     _ => unreachable!(),
                 };
-                tensor.view().ordinal
+                tensor.view.ordinal
             } else {
                 match name {
                     "embedding" => model.schema().named(b"model.embed_tokens.weight").unwrap().ordinal,
                     "final_norm" => model.schema().named(b"model.norm.weight").unwrap().ordinal,
-                    "input_norm" => l.input_norm.view().ordinal, "output_norm" => l.output_norm.view().ordinal,
+                    "input_norm" => l.input_norm.view.ordinal, "output_norm" => l.output_norm.view.ordinal,
                     "ba" | "conv_weight" | "a_log" | "dt_bias" | "gdn_norm" => {
                         let Mixing::GatedDelta(w) = &l.mixing else { unreachable!() };
-                        match name { "ba" => w.ba, "conv_weight" => w.convolution, "a_log" => w.a_log, "dt_bias" => w.dt_bias, _ => w.norm }.view().ordinal
+                        match name { "ba" => w.ba, "conv_weight" => w.convolution, "a_log" => w.a_log, "dt_bias" => w.dt_bias, _ => w.norm }.view.ordinal
                     }
                     _ if recipe == "draft" => model.schema().named(format!("mtp.layers.0.self_attn.{}", match name {
                         "query_norm" => "q_norm.weight", "key_norm" => "k_norm.weight", "rotary" => "rotary_emb.cos_sin_cache",
@@ -159,7 +159,7 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
                     _ => {
                         let Mixing::Attention(w) = &l.mixing else { unreachable!() };
                         match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary,
-                            "axis_map" => w.axis_map, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => unreachable!() }.view().ordinal
+                            "axis_map" => w.axis_map, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => unreachable!() }.view.ordinal
                     }
                 }
             };
@@ -238,7 +238,7 @@ fn hybrid_staging(model: &Model<'_, Hybrid<'_>>) -> Result<StagingLayout> {
             + zero_copies::<()>(0, 0, recurrent, 4096).count()) * counts[0] as usize)
             * f.batch as usize);
         let [_, vh, _, vd, _] = model.schema().linear_geometry();
-        let chunk = model.compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
+        let chunk = model.schema().compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
         let matrix = (((u64::from(f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS))
             * u64::from(vh))
             * u64::from(chunk))

@@ -143,12 +143,12 @@ impl Layout {
         self.spans[Field::Indices as usize].offset as usize
     }
 }
-pub struct Round<'a> {
+pub struct Round<'a, C = fn(u32) -> Option<u32>> {
     pub common: common::Metadata<'a>,
     /// The KV's one range over every extent (`Model::initialize_metadata`).
     pub kv: MappedRange<'a>,
-    /// None is direct attention; Some is the original split-KV chunk size.
-    pub chunk: Option<u32>,
+    /// Select the original split-KV chunk size from this round's physical rows.
+    pub chunk: C,
 }
 #[derive(Clone, Copy)]
 pub struct Written {
@@ -166,7 +166,7 @@ pub struct Verification<'a> {
     pub tokens: &'a [u32],
     pub previous: &'a [Option<u32>],
 }
-/// Shifted retained prefix and its final token, within the recorded row shape.
+/// Shifted retained prefix and its final token, within the padded physical row shape.
 #[derive(Clone, Copy)]
 pub struct Draft<'a> {
     pub known: &'a [UnsafeCell<u32>],
@@ -183,7 +183,7 @@ unsafe fn words<'a>(out: *mut u8, span: Span) -> &'a mut [u32] {
         span.bytes as usize / 4,
     )
 }
-impl Round<'_> {
+impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
     /// Write kernel inputs without publishing or claiming a writer. A draft
     /// prefix may omit KV indices, published once by the enclosing Step
     /// before selecting its variant. The activation owns the immutable zeros.
@@ -203,7 +203,7 @@ impl Round<'_> {
         let parallel = !verifying && !drafting && (b.decode_rows as usize) < live;
         let logical = b.work.iter().map(|w| w.count).sum::<u32>();
         let rows = if let Some(d) = draft {
-            if d.rows > 16 { workspace::prompt_rows(d.rows)? } else { workspace::padded_rows(d.rows)? }
+            d.rows
         } else if parallel {
             workspace::prompt_rows(logical)?
         } else {
@@ -245,12 +245,13 @@ impl Round<'_> {
         } else {
             None
         };
+        let chunk = (self.chunk)(rows as u32);
         let configuration = plan::Configuration {
             query_heads: l.heads,
             kv_heads: l.kv_heads,
             query_tile: l.attention_tiles[usize::from(parallel || verifying || drafting)],
             page_size: 1,
-            kv_chunk: self.chunk,
+            kv_chunk: chunk,
         };
         let sequences =
             unsafe { slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(), sequences) };
@@ -265,7 +266,7 @@ impl Round<'_> {
         let indices = span(Field::Indices);
         let indices = out.get_mut(indices.offset as usize..(indices.offset + indices.bytes) as usize)
             .map(|bytes| unsafe { slice::from_raw_parts_mut(bytes.as_mut_ptr().cast(), bytes.len() / 4) });
-        let valid = if self.chunk.is_some() {
+        let valid = if chunk.is_some() {
             rows as u32 * l.splits * (l.heads / l.kv_heads).div_ceil(configuration.query_tile)
         } else {
             (rows as u32 * (l.heads / l.kv_heads)).div_ceil(configuration.query_tile) + sequences.len() as u32 - 1
@@ -508,7 +509,7 @@ impl<'a> Port<'a> {
         &self,
         cpu: &'a [core::cell::UnsafeCell<u8>],
         common: common::Metadata<'_>,
-        chunk: Option<u32>,
+        chunk: impl Fn(u32) -> Option<u32>,
         verification: Option<Verification<'_>>,
         draft: Option<Draft<'_>>,
     ) -> Result<Bound<'a>> {

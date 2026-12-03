@@ -40,8 +40,8 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 16).unwrap();
     let mut pool = KvPool::<8>::from_backing(pool_backing).unwrap();
     let id = pool.object();
-    let a = pool.reserve(&mut m, handle(0), KvDemand::new(11, 5, 1).unwrap()).unwrap();
-    let b = pool.reserve(&mut m, handle(1), KvDemand::new(12, 1, 1).unwrap()).unwrap();
+    let a = pool.reserve(&mut m, handle(0), KvDemand { request: 11, tokens: 5 + 1 }).unwrap();
+    let b = pool.reserve(&mut m, handle(1), KvDemand { request: 12, tokens: 1 + 1 }).unwrap();
     assert_eq!(a.capacity(), 6);
     assert_eq!((a.slot(0), b.slot(0)), (Ok(1), Ok(17)));
     assert_eq!(m.free(id), Err(Error::Busy));
@@ -57,13 +57,13 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
             Handle {
                 ..handle(0)
             },
-            KvDemand::new(13, 3, 1).unwrap(),
+            KvDemand { request: 13, tokens: 3 + 1 },
         )
         .unwrap();
     assert_eq!(c.slot(0), Ok(1));
     pool.release(&mut m, c).ok().unwrap();
     pool.release(&mut m, b).ok().unwrap();
-    let whole = pool.reserve(&mut m, handle(0), KvDemand::new(14, 32, 32).unwrap()).unwrap();
+    let whole = pool.reserve(&mut m, handle(0), KvDemand { request: 14, tokens: 32 + 32 }).unwrap();
     assert_eq!(whole.slot(63), Ok(64));
     pool.release(&mut m, whole).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
@@ -83,7 +83,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 1).unwrap();
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
-    let r = pool.reserve(&mut m, handle(0), KvDemand::new(7, 4, 3).unwrap()).unwrap();
+    let r = pool.reserve(&mut m, handle(0), KvDemand { request: 7, tokens: 4 + 3 }).unwrap();
     assert_eq!(r.version().valid, 0);
     assert_eq!(r.writer(), None);
     // EMULATED initial data/MMU fence. This is no physical initialization proof.
@@ -172,11 +172,11 @@ fn independent_owners_and_capacity_failure_retain_their_reservations() {
     let mut a = KvPool::<1>::from_backing(pool_backing).unwrap();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
     let mut b = KvPool::<1>::from_backing(pool_backing).unwrap();
-    let r = a.reserve(&mut m, handle(0), KvDemand::new(1, 5, 1).unwrap()).unwrap();
-    let other = b.reserve(&mut m, handle(0), KvDemand::new(1, 5, 1).unwrap()).unwrap();
+    let r = a.reserve(&mut m, handle(0), KvDemand { request: 1, tokens: 5 + 1 }).unwrap();
+    let other = b.reserve(&mut m, handle(0), KvDemand { request: 1, tokens: 5 + 1 }).unwrap();
     assert_ne!(r.object(), other.object());
     b.release(&mut m, other).ok().unwrap();
-    assert!(a.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).is_err());
+    assert!(a.reserve(&mut m, handle(1), KvDemand { request: 2, tokens: 1 + 1 }).is_err());
     let (error, a) = a.retire(&mut m).err().unwrap();
     assert_eq!(error, Error::Busy);
     let mut a = a;
@@ -190,13 +190,13 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 1024, 1).unwrap();
     let mut pool = KvPool::<257>::from_backing(pool_backing).unwrap();
     let requests: Vec<_> = (0..257)
-        .map(|i| pool.reserve(&mut m, handle(i), KvDemand::new(i + 1, 1, 1).unwrap()).unwrap())
+        .map(|i| pool.reserve(&mut m, handle(i), KvDemand { request: i + 1, tokens: 1 + 1 }).unwrap())
         .collect();
     assert_eq!(requests.len(), 257);
     assert_eq!(m.objects().count(), 1); // One physical KV Object, not 257 allocators/Objects.
     assert!(requests.windows(2).all(|pair| pair[1].slot(0).unwrap() - pair[0].slot(0).unwrap() == 2));
     assert_eq!(requests[256].slot(0), Ok(513));
-    assert!(pool.reserve(&mut m, handle(257), KvDemand::new(258, 1, 1).unwrap()).is_err());
+    assert!(pool.reserve(&mut m, handle(257), KvDemand { request: 258, tokens: 1 + 1 }).is_err());
     for r in requests {
         pool.release(&mut m, r).ok().unwrap();
     }
@@ -221,7 +221,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let mapping = owner.map_object(pool.object(), 0x100000000);
     let r = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand::new(17, 4, 2).unwrap())
+        .reserve(&mut owner.memory, handle(0), KvDemand { request: 17, tokens: 4 + 2 })
         .unwrap();
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
@@ -288,17 +288,15 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 16).unwrap();
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     for (h, prompt, output) in [
-        (handle(0), u32::MAX, 1),
         (handle(0), 32, 1),
     ] {
-        let reservation = KvDemand::new(1, prompt, output)
-            .and_then(|demand| pool.reserve(&mut m, h, demand));
+        let reservation = pool.reserve(&mut m, h, KvDemand { request: 1, tokens: prompt + output });
         assert!(reservation.is_err());
-        let all = pool.reserve(&mut m, h, KvDemand::new(2, 16, 16).unwrap()).unwrap();
+        let all = pool.reserve(&mut m, h, KvDemand { request: 2, tokens: 16 + 16 }).unwrap();
         assert_eq!(all.slot(31), Ok(32));
         pool.release(&mut m, all).ok().unwrap();
     }
-    let r = pool.reserve(&mut m, handle(0), KvDemand::new(1, 1, 1).unwrap()).unwrap();
+    let r = pool.reserve(&mut m, handle(0), KvDemand { request: 1, tokens: 1 + 1 }).unwrap();
     assert_eq!(r.slot(0), Ok(1));
     assert_eq!(m.free(pool.object()), Err(Error::Busy));
     pool.release(&mut m, r).ok().unwrap();
@@ -313,13 +311,13 @@ fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() 
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 1).unwrap();
     let mut old = KvPool::<8>::from_backing(pool_backing).unwrap();
     let old_id = old.object();
-    let live = old.reserve(&mut m, handle(0), KvDemand::new(7, 32, 32).unwrap()).unwrap();
+    let live = old.reserve(&mut m, handle(0), KvDemand { request: 7, tokens: 32 + 32 }).unwrap();
     let before = m.stats(Tier::Vram).allocated_bytes;
     let backing = KvBacking::reserve(&mut m, Tier::Vram, 8192, 4096, 128, 1).unwrap();
     let new_id = backing.object();
     assert_ne!(old_id, new_id);
     assert_eq!(m.stats(Tier::Vram).allocated_bytes, before + 8192);
-    let pressure = old.reserve(&mut m, handle(1), KvDemand::new(8, 1, 1).unwrap()).err().unwrap();
+    let pressure = old.reserve(&mut m, handle(1), KvDemand { request: 8, tokens: 1 + 1 }).err().unwrap();
     assert_eq!(pressure, Error::NoSpace);
     old.release(&mut m, live).ok().unwrap();
     old.retire(&mut m).ok().unwrap();
@@ -331,7 +329,7 @@ fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() 
         charge,
         "handoff does not allocate again"
     );
-    let live = grown.reserve(&mut m, handle(0), KvDemand::new(9, 64, 64).unwrap()).unwrap();
+    let live = grown.reserve(&mut m, handle(0), KvDemand { request: 9, tokens: 64 + 64 }).unwrap();
     grown.release(&mut m, live).ok().unwrap();
     grown.retire(&mut m).ok().unwrap();
     assert_eq!(m.stats(Tier::Vram).allocated_bytes, 0);
@@ -351,7 +349,7 @@ fn an_unaffordable_growth_leaves_old_pool_and_other_backing_untouched() {
     ));
     assert_eq!(m.stats(Tier::Vram).allocated_bytes, before);
     assert!(m.get(other).is_ok());
-    let live = pool.reserve(&mut m, handle(0), KvDemand::new(7, 32, 32).unwrap()).unwrap();
+    let live = pool.reserve(&mut m, handle(0), KvDemand { request: 7, tokens: 32 + 32 }).unwrap();
     pool.release(&mut m, live).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
     m.free(other).unwrap();
@@ -426,7 +424,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
     let mut owner = support::Owner::new();
     let mut pool = split_pool(&mut owner);
     let r = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand::new(17, 4, 2).unwrap())
+        .reserve(&mut owner.memory, handle(0), KvDemand { request: 17, tokens: 4 + 2 })
         .unwrap();
     let extents: Vec<_> = r.extents().collect();
     assert_eq!(extents.len(), 3);

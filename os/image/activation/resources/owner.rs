@@ -245,7 +245,7 @@ mod pressure_tests {
                 crate::Handle {
                     slot: 0,
                 },
-                crate::memory::state::KvDemand::new(1, 16383, 1).unwrap(),
+                crate::memory::state::KvDemand { request: 1, tokens: 16383 + 1 },
             )
             .unwrap();
         assert_eq!(reservation.capacity(), 16384);

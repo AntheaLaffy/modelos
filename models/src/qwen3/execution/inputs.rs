@@ -157,7 +157,7 @@ impl<'a> Inputs<'a> {
     pub(super) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let i = w.handle.slot as usize;
 
-        let demand = KvDemand::new(w.request, w.count, budget)?;
+        let demand = KvDemand { request: w.request, tokens: w.count + budget };
         let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, w.handle, demand)?;
         // The pool initialization fenced before this exclusive fresh Version.
         unsafe { reservation.initialize_after_fence() };

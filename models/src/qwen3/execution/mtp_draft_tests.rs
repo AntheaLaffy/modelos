@@ -43,7 +43,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let lease = pool.reserve(
         &mut owner.memory,
         modelos_core::Handle { slot: 0 },
-        KvDemand::new(1, 128, 128).unwrap(),
+        KvDemand { request: 1, tokens: 128 + 128 },
     ).unwrap();
     unsafe { lease.initialize_after_fence() };
     let mut slots = vec![0; lease.capacity() as usize];
@@ -84,7 +84,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         u64::from_le_bytes(value)
     };
     // Record the full shape before any target sample is available.
-    let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
+    let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, 16, &mut scratch_layout) }.unwrap();
     assert_eq!((input.position, input.count, input.token), (4, 3, 101));
     assert_eq!(recorded.scratch.rows(), 16);
     let retained_hidden = recorded.scratch.get(Buffer::Hidden).address();
@@ -95,7 +95,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         target[..3].copy_from_slice(&samples);
         r.keep[0] = keep;
         r.accept(&target);
-        let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
+        let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, 16, &mut scratch_layout) }.unwrap();
         assert_eq!((input.position, input.count), (4, keep));
         assert_eq!(draft.scratch.rows(), 16);
         assert_eq!(draft.inputs.summary.rows, 16);
@@ -121,7 +121,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         // page and page list stay byte-identical for every accepted length.
         let full: Vec<_> = cpu.iter().map(|cell| unsafe { cell.get().read() }).collect();
         let (sparse, _) = unsafe { r.draft(rounds, 0, true, whole(&output),
-            &cpu[..metadata_layout.draft_bytes()], r.work[0].count, &mut scratch_layout) }.unwrap();
+            &cpu[..metadata_layout.draft_bytes()], 16, &mut scratch_layout) }.unwrap();
         drop(sparse);
         assert!(cpu.iter().zip(&full).all(|(cell, value)| unsafe { cell.get().read() == *value }));
         r.first_draft = 777;

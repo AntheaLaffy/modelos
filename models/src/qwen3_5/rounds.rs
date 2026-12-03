@@ -66,9 +66,10 @@ impl<'a> Rounds<'a> {
         scratch_layout: impl FnOnce(u32, Option<(u32, u32)>) -> Result<workspace::Layout>,
     ) -> Result<(Wave<'a, 'a>, super::metadata::Written)> {
         let f = self.model.schema().facts();
+        let verifying = verification.is_some();
         let common = Metadata {
             work,
-            decode_rows: if verification.is_some() || draft.is_some() {
+            decode_rows: if verifying || draft.is_some() {
                 0
             } else {
                 decode_rows
@@ -80,17 +81,17 @@ impl<'a> Rounds<'a> {
         // Prompt retains the original direct EXTEND recipe. Generated Decode
         // uses the original graph planner's split-KV and merge, including its
         // single-chunk case; direct full-context reduction rounds differently.
-        let chunk = if draft.is_some() || (decode_rows as usize) < work.len() {
+        let chunk = |physical_rows| if draft.is_some() || (decode_rows as usize) < work.len() {
             None
         } else {
-            let tile = self.metadata.layout.attention_tiles[usize::from(verification.is_some())];
+            let tile = self.metadata.layout.attention_tiles[usize::from(verifying)];
             let requests = work.len() as u32;
-            let rows = if verification.is_some() {
+            let rows = if verifying {
                 // Multi-query verification has one query table per live
                 // Request; its padded matrix rows have no sink Request.
                 requests
             } else {
-                workspace::padded_rows(requests)?
+                physical_rows
             };
             // Metadata stages the same reserved sink page for each padded
             // row. Include those one-token requests in the original CTA sum.

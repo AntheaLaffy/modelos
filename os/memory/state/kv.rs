@@ -507,18 +507,11 @@ pub struct KvReservation {
     version: UnsafeCell<Version>,
     writer: Cell<Option<Writer>>,
 }
-/// Validated context capacity for one Request, excluding the pool's padding.
+/// Admitted context capacity for one Request, excluding the pool's padding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KvDemand {
-    request: u32,
-    tokens: u32,
-}
-
-impl KvDemand {
-    pub fn new(request: u32, prompt: u32, output: u32) -> Result<Self> {
-        let tokens = prompt.checked_add(output).ok_or(Error::Capacity)?;
-        Ok(Self { request, tokens })
-    }
+    pub request: u32,
+    pub tokens: u32,
 }
 
 /// Request token slots and the original contiguous VA over the held
@@ -770,7 +763,7 @@ mod extent_tests {
                 Handle {
                     slot: 0,
                 },
-                KvDemand::new(1, 7, 1).unwrap(),
+                KvDemand { request: 1, tokens: 7 + 1 },
             )
             .unwrap();
         assert_eq!(reservation.object(), pool.object());
@@ -834,12 +827,12 @@ mod reservation_wait_tests {
         let mut leases = alloc::vec::Vec::new();
         for slot in 0..4 {
             leases.push(Some(
-                pool.reserve(&mut m, handle(slot), KvDemand::new(slot + 1, 4, 4).unwrap()).unwrap(),
+                pool.reserve(&mut m, handle(slot), KvDemand { request: slot + 1, tokens: 4 + 4 }).unwrap(),
             ));
         }
         let physical = (m.stats(Tier::Ram), m.occupancy());
         assert_eq!(
-            pool.reserve(&mut m, handle(4), KvDemand::new(5, 4, 4).unwrap()).err(),
+            pool.reserve(&mut m, handle(4), KvDemand { request: 5, tokens: 4 + 4 }).err(),
             Some(Error::NoSpace)
         );
         for slot in [0, 2] {
@@ -852,7 +845,7 @@ mod reservation_wait_tests {
         let version = leases[1].as_ref().unwrap().version();
         for _ in 0..7 {
             assert_eq!(
-                pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).err(),
+                pool.reserve(&mut m, handle(4), KvDemand { request: 5, tokens: 6 + 6 }).err(),
                 Some(Error::NoSpace)
             );
             assert_eq!(pool.ranges.stats(), logical);
@@ -862,7 +855,7 @@ mod reservation_wait_tests {
         pool.release(&mut m, leases[1].take().unwrap())
             .ok()
             .unwrap();
-        let admitted = pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).unwrap();
+        let admitted = pool.reserve(&mut m, handle(4), KvDemand { request: 5, tokens: 6 + 6 }).unwrap();
         assert_eq!(admitted.capacity(), 12);
         pool.release(&mut m, admitted).ok().unwrap();
         pool.release(&mut m, leases[3].take().unwrap())

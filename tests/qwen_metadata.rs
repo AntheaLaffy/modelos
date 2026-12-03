@@ -68,10 +68,10 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     let pool = owner.map_object(broker.object(), 0x100000000);
     let w = [work(3, 19, 2, 1), work(1, 27, 1, 3)];
     let a = broker
-        .reserve(&mut owner.memory, w[0].handle, KvDemand::new(w[0].request, 2, 1).unwrap())
+        .reserve(&mut owner.memory, w[0].handle, KvDemand { request: w[0].request, tokens: 2 + 1 })
         .unwrap();
     let b = broker
-        .reserve(&mut owner.memory, w[1].handle, KvDemand::new(w[1].request, 4, 1).unwrap())
+        .reserve(&mut owner.memory, w[1].handle, KvDemand { request: w[1].request, tokens: 4 + 1 })
         .unwrap();
     advance(&a, 2);
     advance(&b, 1);
@@ -147,7 +147,7 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
         .iter()
         .map(|w| {
             let r = broker
-                .reserve(&mut owner.memory, w.handle, KvDemand::new(w.request, 1, 1).unwrap())
+                .reserve(&mut owner.memory, w.handle, KvDemand { request: w.request, tokens: 1 + 1 })
                 .unwrap();
             advance(&r, 0);
             r
@@ -189,7 +189,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     let mapped = owner.map_object(broker.object(), 0x100000000);
     let prefill = [work(0, 17, 0, 128)];
     let reservation = broker
-        .reserve(&mut owner.memory, prefill[0].handle, KvDemand::new(17, 128, 2).unwrap())
+        .reserve(&mut owner.memory, prefill[0].handle, KvDemand { request: 17, tokens: 128 + 2 })
         .unwrap();
     advance(&reservation, 0); // Pool initialization/visibility is simulated.
     let slots = ids(&reservation);

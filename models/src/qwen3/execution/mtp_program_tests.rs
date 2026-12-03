@@ -190,7 +190,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
-        let key = flight.round.template_key(preparation.image, &[target_rows; ROWS]);
+        let key = flight.round.template_key(preparation.image, &[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS]);
         let installed = unsafe { preparation.cached(&key) }.unwrap();
         let bytes = &bytes[..installed.commands.0.len()];
         let push = unsafe { core::slice::from_raw_parts(

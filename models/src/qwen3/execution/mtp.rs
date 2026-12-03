@@ -151,7 +151,7 @@ impl<'a> MtpRound<'a> {
     fn template_key(&self, image: modelos_core::resources::ObjectId, prime_rows: &[u32; ROWS]) -> modelos_core::model::graph::TemplateKey {
         let mut dimensions = [0; 20];
         for (i, w) in self.work[..self.batch.len()].iter().enumerate() {
-            dimensions[i] = u64::from(if !self.pass(i, true) { 0u32 } else { match prime_rows[i] { 1 => 1, 2..=16 => 16, 17..=128 => 128, _ => 2048 } })
+            dimensions[i] = u64::from(if !self.pass(i, true) { 0u32 } else { prime_rows[i] })
                 | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
                 | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
                 | (u64::from(self.pass(i, false)) << 34)
@@ -282,7 +282,6 @@ impl<'a> Binding<'a> {
                 round.prompt[i] = prompt.len() as u32;
                 round.capacity[i] = self.compiler.inputs.reservation(w).capacity();
                 let rows = passes[0].target_rows;
-                prime_rows[i] = passes.get(1).map_or(0, |p| p.target_rows);
                 for pass in &passes[1..] {
                     round.passes |= 1 << (2 * i + usize::from(pass.pass - 1));
                 }
@@ -407,26 +406,6 @@ impl<'a> Binding<'a> {
                         .begin_write(step.id(), w.position, w.count);
                 }
             }
-            let mut key = round.template_key(preparation.image, &prime_rows);
-            key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
-            let mut vendor_image: Option<(usize, bool)> = None;
-            #[cfg(target_os = "linux")]
-            if let Some(vendor) = self.vendor.as_mut() {
-                use crate::activation::preparation::ProgramImage;
-                let cache = &mut *preparation.cache.get();
-                let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
-                    let at = cache.len();
-                    cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: alloc::vec::Vec::new() }));
-                    at
-                });
-                let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
-                vendor_image = Some((at, vendor.select(*key)?));
-            }
-            let cached = preparation.cached(&key);
-            let mut recording = if cached.is_none() && vendor_image.is_none() {
-                slot.begin_recording();
-                Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
-            } else { None };
             let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
             if mtp {
                 for i in 0..ROWS { output[IDENTITY + i].get().write(i as i64); }
@@ -458,6 +437,7 @@ impl<'a> Binding<'a> {
                 }
                 for pass in &passes[1..] {
                     let (prime, shape_rows) = (pass.pass == 1, pass.target_rows);
+                    let shape_rows = if shape_rows > 16 { qwen3_5::workspace::prompt_rows(shape_rows)? } else { qwen3_5::workspace::padded_rows(shape_rows)? };
                     let variants = if round.verify { round.work[i].count } else { 1 };
                     let first = METADATA * 8 + snapshots * stride;
                     let mut prepared = None;
@@ -469,6 +449,7 @@ impl<'a> Binding<'a> {
                         snapshots += 1;
                     }
                     let (draft, input) = prepared.unwrap();
+                    if prime { prime_rows[i] = draft.scratch.rows(); }
                     arguments[ARGUMENTS*i + 6 + usize::from(!prime)] = readback.address() + first as u64;
                     let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
                     arguments[ARGUMENTS*i + 8] = ids.address() + u64::from(round.work[i].count - 1) * 4;
@@ -487,6 +468,26 @@ impl<'a> Binding<'a> {
                     count += usize::from(prime) + head;
                 }
             }
+            let mut key = round.template_key(preparation.image, &prime_rows);
+            key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
+            let mut vendor_image: Option<(usize, bool)> = None;
+            #[cfg(target_os = "linux")]
+            if let Some(vendor) = self.vendor.as_mut() {
+                use crate::activation::preparation::ProgramImage;
+                let cache = &mut *preparation.cache.get();
+                let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
+                    let at = cache.len();
+                    cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: alloc::vec::Vec::new() }));
+                    at
+                });
+                let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
+                vendor_image = Some((at, vendor.select(*key)?));
+            }
+            let cached = preparation.cached(&key);
+            let mut recording = if cached.is_none() && vendor_image.is_none() {
+                slot.begin_recording();
+                Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
+            } else { None };
             let sequence = if recording.is_some() || vendor_image.is_some_and(|(_, ready)| !ready) {
                 let mut sequence = if let Some((storage, relocations)) = recording.as_mut() {
                     storage.record(&mut **relocations, &[])
@@ -496,7 +497,7 @@ impl<'a> Binding<'a> {
                     #[cfg(not(target_os = "linux"))]
                     { unreachable!() }
                 };
-                let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding)?;
+                let spec = rounds.model.schema().compiled().unique(qwen3_5::Op::Embedding)?;
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
@@ -851,18 +852,18 @@ mod tests {
         assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
         assert_eq!(first.states[0].cached(5, 999), None);
         // Request state bases are bound through the same argument manifest.
-        let original = first.template_key(IMAGE, &[3; ROWS]);
+        let original = first.template_key(IMAGE, &[16; ROWS]);
         first.work[0].handle.slot = 5;
-        assert_eq!(first.template_key(IMAGE, &[3; ROWS]), original);
-        let relocated = first.template_key(IMAGE, &[3; ROWS]);
+        assert_eq!(first.template_key(IMAGE, &[16; ROWS]), original);
+        let relocated = first.template_key(IMAGE, &[16; ROWS]);
         first.states[0].previous = 3;
-        assert_eq!(first.template_key(IMAGE, &[3; ROWS]), relocated);
+        assert_eq!(first.template_key(IMAGE, &[16; ROWS]), relocated);
         let mut fresh = round(&batch, 1, 2, 9);
         fresh.work[0].position = 0;
         fresh.passes = 1;
-        let initialized = fresh.template_key(IMAGE, &[3; ROWS]);
+        let initialized = fresh.template_key(IMAGE, &[16; ROWS]);
         fresh.work[0].handle.slot = 5;
-        assert_eq!(fresh.template_key(IMAGE, &[3; ROWS]), initialized, "fresh clears bind their physical rows");
+        assert_eq!(fresh.template_key(IMAGE, &[16; ROWS]), initialized, "fresh clears bind their physical rows");
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {
@@ -874,7 +875,7 @@ mod tests {
         let ready = round(&batch, 1, 2, 9);
         assert!(ready.prime_sample(0));
         assert!(ready.pass(0, false));
-        assert_ne!(ready.template_key(IMAGE, &[3; ROWS]), r.template_key(IMAGE, &[3; ROWS]));
+        assert_ne!(ready.template_key(IMAGE, &[16; ROWS]), r.template_key(IMAGE, &[16; ROWS]));
         let mut full = round(&batch, 3, 2, 7);
         full.passes = 1;
         assert!(full.prime_sample(0));
@@ -888,9 +889,9 @@ mod tests {
     fn draft_shapes_follow_the_frozen_pass_instead_of_target_counts() {
         let batch = [input(0)];
         let r = round(&batch, 3, 2, 16);
-        assert_eq!(r.template_key(IMAGE, &[2; ROWS]), r.template_key(IMAGE, &[3; ROWS]));
-        assert_ne!(r.template_key(IMAGE, &[1; ROWS]), r.template_key(IMAGE, &[3; ROWS]));
-        assert_ne!(r.template_key(IMAGE, &[3; ROWS]), r.template_key(IMAGE, &[128; ROWS]));
+        assert_ne!(r.template_key(IMAGE, &[128; ROWS]), r.template_key(IMAGE, &[2048; ROWS]));
+        assert_ne!(r.template_key(IMAGE, &[1; ROWS]), r.template_key(IMAGE, &[16; ROWS]));
+        assert_ne!(r.template_key(IMAGE, &[16; ROWS]), r.template_key(IMAGE, &[128; ROWS]));
     }
 
     #[test]
@@ -907,7 +908,7 @@ mod tests {
                 r.work[i] = Work { count, ..batch[i] };
                 r.prompt[i] = 128;
             }
-            r.template_key(IMAGE, &[3; ROWS])
+            r.template_key(IMAGE, &[16; ROWS])
         };
         assert_ne!(shape(&pair, &[2, 2]), shape(&triple, &[1, 1, 2]));
     }
@@ -920,9 +921,9 @@ mod tests {
         r.passes = 1;
         r.verify = false;
         r.sampled = true;
-        let sampled = r.template_key(IMAGE, &[3; ROWS]);
+        let sampled = r.template_key(IMAGE, &[16; ROWS]);
         r.sampled = false;
-        assert_ne!(r.template_key(IMAGE, &[3; ROWS]), sampled);
+        assert_ne!(r.template_key(IMAGE, &[16; ROWS]), sampled);
         r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.pass(0, false));

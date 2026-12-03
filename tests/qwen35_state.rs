@@ -419,7 +419,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     let handle = Handle {
         slot: 0,
     };
-    let r = pool.reserve(&mut owner.memory, handle, KvDemand::new(7, 3, 1).unwrap()).unwrap();
+    let r = pool.reserve(&mut owner.memory, handle, KvDemand { request: 7, tokens: 3 + 1 }).unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.
     unsafe { r.initialize_after_fence() };
     support::publish_kv(&r, 0, &[10, 11, 12], 3);
@@ -482,11 +482,11 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         let round = |kv| hybrid::Round {
             common: common(),
             kv,
-            chunk: None,
+            chunk: |_| None,
         };
         assert!(round(first).write(&layout, &mut out, None, None).is_err());
         round(kv).write(&layout, &mut out, None, None).unwrap();
-        let bound = unsafe { port.prepare(&cells, common(), None, None, None) }.unwrap();
+        let bound = unsafe { port.prepare(&cells, common(), |_| None, None, None) }.unwrap();
         assert_eq!(bound.inputs.requests.len(), work.len());
     }
     owner.retire(destination);
