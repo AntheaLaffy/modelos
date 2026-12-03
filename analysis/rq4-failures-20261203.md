@@ -101,3 +101,100 @@ starting a GPU. Its exit status still records the existing baseline receipt
 missing fields plus the dry-run notice. Host checks exercise both successful
 and failed QMP sampling before teardown, and verify every retained W2 row
 against its original corpus and arrival scaling. No test lines were added.
+
+
+## Lab long-request boundary, 2026-12-03 16:00 UTC
+
+Downloaded both original artifacts again, including
+[47127361559](https://github.com/yunwei37/modelos/actions/runs/47127361559)
+(source `34f011c95`, result `848e958a3`). Its only native job is
+`bench-agentx-27b-modelos-sample20-1796308212722004313`: exit 1,
+535.200 seconds including setup, 221 missing output entries. Lab omits Flash
+before provisioning; this run contains no Flash execution to diagnose.
+
+The original `window-0-observed.jsonl` records:
+
+| Case | Input tokens | Output tokens | Complete | TTFT ms | TPOT ms |
+|---|---:|---:|---|---:|---:|
+| ax-25-2208 | 448 | 24 | true | 302.594236 | 13.951948695652174 |
+| ax-11-897 | 27,648 | 0 | false | null | null |
+| ax-11-1084 | 48,064 | 0 | false | null | null |
+| ax-1-3195 | 75,520 | 0 | false | null | null |
+| ax-38-2229 | 156,224 | 0 | false | null | null |
+
+The second and third requests record a 180-second `TimeoutError`. The fourth
+was in flight at termination and the fifth had not been dispatched. The
+partial summary has three terminal requests; the raw observation file retains
+all five planned rows. These counts and latencies describe this receipt only.
+
+The last `TRACE_REQUEST` is Step `0xf1`, handle 1, session 3, position
+`0x1fc0`, 64 prefill rows: the owner published progress through position 8,192.
+Its `ROLE_ROUND_PROFILE` has `pass_ns=0x5a27eaec5`,
+`wall_ns=0x205925f` and `kernel_ns=0x1e34c20`. Later admission records occur at
+`now_ns=0x2e8581dd58` and `0x58799cafca`, so the owner still admitted requests
+after that final published Step. There is no subsequent completed-round,
+`ROLE_GPU_FAULT placed`, replay refusal, or instance-failure line in this
+83,511-byte original guest log.
+
+### What the current source can and cannot identify
+
+The default hybrid state starts with `min(sequence, rows)` backed tokens
+(`models/src/activation/implementation.rs`, `Context::state_layout`): 8,192
+for this Image. `KvLayout::within` lays out the full context while mapping
+these startup heads; additional KV goes through
+`Resources::serve_fault`, `Space::service_events` and the existing fault
+mapping/replay owner. Thus the last completed long-request position coincides
+with the first-touch boundary. This is a source/log correspondence, not a
+recorded fault address or proof of a particular replay failure.
+
+The original boot producer explicitly writes `0x40830` to the first channel's
+primary PDB at `0x4b0200`; no corresponding literal PDB write appears for the
+other three channel instances in its instruction stream. Their actual live
+PDB values are produced by firmware and are absent from these artifacts.
+At source `349adcc64`, the default interactive class selects the high-priority compute
+channel, while `Allocation::binding` accepts replay attribution only after
+matching the actual PDB and both replay bits. Reading those live values,
+replay/nonreplay fault packets, and the pending Step is necessary to distinguish
+a missing channel replay binding from a kernel or mapping failure. No PDB
+flags, placement policy, paging mechanism or request budget was changed on
+this correspondence alone.
+
+For g485 Flash, the original log stops after first admission, with no
+completed Program/Step and no raw fault packet. Its first raw request records
+zero output and a timeout; the other four planned requests remain in the file.
+No saved register, current Program, worker position or fault packet identifies
+which operation held this request. The two original launcher receipts predate
+the `termination_registers` change in `1f74f21ba`.
+
+The subsequent scheduled RQ2 run `47133222200` was also downloaded. Its five
+new jobs exit -15 during preparation and have no new guest launcher/log in
+the artifact; its retained older session receipt is a separate job. It adds
+no execution-state observation for either RQ4 failure.
+The existing 16:00 RQ3 run `47145302438` (source `fe1833151`) was then read:
+all 22 points exit -15 after 28.174–28.199 seconds, and the artifact manifest
+lists every new job directory as absent. It contains no new launcher or
+termination-register capture for these attempts. Only existing scheduled
+receipts were read.
+
+### Remaining metric and execution work
+
+The exact outstanding observation is the stalled native Step plus the actual
+channel PDB and fault-ring state at the next scheduled failure. CPU registers
+alone may locate a stopped owner but cannot identify an unreleased GPU command.
+At source `349adcc64`, the `eval/guest.py` termination handler saves CPU registers only;
+`Space::service_events` does not record an unmatched fault's raw packet.
+This handoff does not claim an execution repair.
+
+`eval/bench/suite.py::plan` still selects the two independent sample20
+AgentX points for RQ4. The 27B sessions20 source has 42 turns across five
+sessions and Flash has 76 turns across eight sessions; neither is the
+five-independent-request source above. The frozen RQ4 sample rows cannot
+supply complete-session jobs/hour. The existing RQ2 Flash sessions source
+can supply its own session observations. At `349adcc64`, RQ4's
+`session_sources` is only a list of job paths and `figure_inputs` does not
+extract those window metrics. The subsequent `f5588740c` adds figure-value
+collection for existing jobs, including session windows in RQ2; it does not
+add a scheduled 27B session source or change RQ4's sample20 inputs. The frozen plan,
+corpora, pass conditions, paper, original results and baseline reuse stay as
+recorded. Completing the requested full-session output still requires the
+original session-source wiring as well as the execution repair.
