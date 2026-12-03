@@ -286,11 +286,7 @@ impl Round<'_> {
             )
         };
         // Decode dummy rows retain negative state indices and immutable KV0.
-        for i in 0..if parallel || verifying || drafting {
-            live
-        } else {
-            rows
-        } {
+        for i in live..sequences.len() {
             put(out, span(Field::Gdn), i, u32::MAX);
         }
         let mut initial_count = 0;
