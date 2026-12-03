@@ -196,10 +196,10 @@ with patch.object(flash_image,'directory',configured):
             full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
             full(&state_device),full(&state_kv), &[]) }.unwrap();
         unsafe { model.bind_native_state(state) };
-        // A long-context reset exceeds the old 512-entry batches. Both banks
-        // and their one final release fit in the actual charged COPY storage.
+        // Both banks reset only their running/index state. Their descriptors
+        // and one final release fit in the actual charged COPY storage.
         let resets: Vec<_> = (0..2).flat_map(|bank| state.reset(bank)).collect::<Result<_>>().unwrap();
-        assert!(state.reset(0).count() > super::super::MAX_COPIES);
+        assert!(resets.iter().map(|c| u64::from(c.bytes)).sum::<u64>() < state_kv.bytes());
         let span = native.layout().composition.host(super::super::HostBuffer::CopyCommands);
         let mut commands = vec![0; span.bytes as usize / 4];
         let words = gpu::dma::encode_batch(resets.iter().map(|copy| modelos_core::gpu::dma::DmaCopy { source: copy.source, destination: copy.destination, bytes: copy.bytes, release: 0x300000, value: 1 }),

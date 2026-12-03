@@ -112,7 +112,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // All selected banks reset through one charged list, with no owner cursor.
     let initial = round(maps, plan, window);
     let expected = (0..2).map(|bank| model.native_state().unwrap().reset(bank).count()).sum::<usize>();
-    assert!(expected > MAX_COPIES);
     composition.prelude_copies(|copies| {
         let count = slot.native_bank_state(&initial, copies)?;
         assert_eq!(count, expected);

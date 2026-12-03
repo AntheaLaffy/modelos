@@ -221,6 +221,9 @@ and an append list (empty without captured appends). Native declarations use v7;
 the captured v4/v5 alternatives are removed.
 
 Both producers bind every bank's reset descriptors once into `StateFrame`.
+State resets recurrence, PLE history and the main index state, including
+its pooled rows. Main and draft Q8 codes/scales are written by append before
+attention reads their selected positions, so reset leaves them untouched.
 Each Step copies its selected banks' descriptors into the charged prelude list.
 The original COPY device runs the complete list under one fence, and the same Step's compute waits for that release. COPY
 command and operand capacity covers every bank's complete reset, including long

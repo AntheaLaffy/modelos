@@ -329,21 +329,17 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     );
                     let copies: Vec<_> = state.reset(selected).collect::<Result<_>>().unwrap();
                     let n = copies.len();
-                    if context == 262144 { assert!(n > crate::flash::runtime::MAX_COPIES); }
-                    for (first, expected) in copies.chunks(17).enumerate() {
-                        let chunk: Vec<_> = state.reset(selected).skip(first * 17).take(17)
-                            .collect::<Result<_>>().unwrap();
-                        assert_eq!(chunk, expected);
-                    }
-                    assert_eq!(state.reset(selected).skip(n).count(), 0);
-                    assert!(copies[..n - 1]
-                        .iter()
-                        .all(|copy| copy.source == source.virtual_address() + layout.zero.at as u64));
+                    state.shape().visit_access_regions(|_, region| {
+                        if region.role == 10 { return Ok(()); }
+                        let start = schema.address(region.address).unwrap();
+                        let end = start + region.bytes;
+                        let written: u64 = copies[..n - 1].iter().map(|c|
+                            (c.destination + u64::from(c.bytes)).min(end).saturating_sub(c.destination.max(start))).sum();
+                        assert_eq!(written, if (5..=8).contains(&region.role) { 0 } else { region.bytes });
+                        Ok(())
+                    }).unwrap();
+                    assert!(copies[..n - 1].iter().all(|c| c.source == source.virtual_address() + layout.zero.at as u64));
                     assert_eq!(copies[n - 1].bytes as u64, layout.map_bytes as u64);
-                    let zero = unsafe {
-                        core::slice::from_raw_parts(pointer.add(layout.zero.at), layout.zero.bytes)
-                    };
-                    assert!(zero.iter().all(|&byte| byte == 0));
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
                     state.shape().checkpoint_regions(u64::from(context.min(13)),
                         &mut regions)

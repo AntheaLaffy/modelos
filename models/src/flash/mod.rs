@@ -250,15 +250,17 @@ impl<'a> Model<'a> {
             model.access_count = state.shape().access_region_count()?;
             use modelos_core::image::{InitSpan, Initialization};
             use state::allocation::ZERO_BYTES;
-            let mut copies = alloc::vec::Vec::new();
+            let copies = &mut model.initialization;
             for slot in 0..state.banks {
                 let bank = state.bank.select(slot);
-                let mut emit = |canonical: u64, selected: u64, bytes: u64| -> Result<()> {
+                state.shape().visit_access_regions(|_, region| {
+                    if (5..=8).contains(&region.role) { return Ok(()); }
+                    let (canonical, selected, bytes) = (region.address, bank.address(region.address).map_err(|_| Error::Invalid)?, region.bytes);
                     for at in (0..bytes).step_by(ZERO_BYTES) {
                         copies.push(InitSpan { source: Initialization::Zero, offset: selected + at,
                             bytes: (bytes - at).min(ZERO_BYTES as u64) });
                     }
-                    let tensors = &model.image().tensors;
+                    let tensors = &model.image.tensors;
                     for b in 0..tensors.banks() {
                         let bank = tensors.bank(b)?;
                         let base = tensors.alias(bank.alias)?.va;
@@ -269,7 +271,7 @@ impl<'a> Model<'a> {
                             let hi = (canonical + bytes).min(base + span.offset + span.bytes);
                             if lo < hi {
                                 let source = source + lo - base - span.offset;
-                                model.image().data(source, hi - lo)?;
+                                model.image.data(source, hi - lo)?;
                                 u32::try_from(hi - lo).map_err(|_| Error::Capacity)?;
                                 copies.push(InitSpan { source: Initialization::Payload(source),
                                     offset: selected + lo - canonical, bytes: hi - lo });
@@ -277,17 +279,8 @@ impl<'a> Model<'a> {
                         }
                     }
                     Ok(())
-                };
-                if bank.ranges() == 0 {
-                    state.shape().visit_access_regions(|_, r| emit(r.address, r.address, r.bytes))?;
-                } else {
-                    for index in 0..bank.ranges() {
-                        let (canonical, selected, bytes) = bank.range(index);
-                        emit(canonical, selected, bytes)?;
-                    }
-                }
+                })?;
             }
-            model.initialization = copies;
             model.reset_count = model.initialization.len() / live.slots.count as usize;
         } else {
             let layout = state::allocation::StateLayout::for_model(&model)?;

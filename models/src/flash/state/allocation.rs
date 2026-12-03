@@ -107,8 +107,17 @@ pub struct StateLayout {
     maps_at: usize,
 }
 impl StateLayout {
+    // Q8 codes and scales (including draft KV) are written by append before
+    // attention reads them. Only recurrence, history and index state need zero.
+    fn zero_spans(&self) -> impl Iterator<Item = Span> + '_ {
+        core::iter::once(Span { at: 0, bytes: self.main.at }).chain((0..self.qsa).map(|layer| Span {
+            at: self.main.at + layer as usize * self.main_pool.layout.size() + self.main_pool.fields[4].at,
+            bytes: self.main_pool.layout.size() - self.main_pool.fields[4].at,
+        }))
+    }
     pub(crate) fn reset_count(&self) -> usize {
-        self.bank_bytes.div_ceil(ZERO_BYTES) + 1 + usize::from(self.rotary.bytes != 0)
+        self.zero_spans().map(|span| span.bytes.div_ceil(ZERO_BYTES)).sum::<usize>()
+            + 1 + usize::from(self.rotary.bytes != 0)
     }
 
     pub fn access_count(&self) -> Result<usize> {
@@ -231,14 +240,10 @@ impl StateLayout {
             aligned(product(&[table_stride as u64, u64::from(banks)])?, 4096)?,
         )?;
         let zero = append(&mut metadata, aligned(ZERO_BYTES as u64, 4096)?)?;
-        let resets = append(&mut metadata, array::<CopyOperands>(
-            (bank_bytes.div_ceil(ZERO_BYTES) + 2) as u64 * u64::from(banks),
-        )?)?;
-        let metadata = metadata.pad_to_align();
         if schema.bytes > u32::MAX as usize {
             return Err(Error::Capacity);
         }
-        Ok(Self {
+        let mut state = Self {
             device,
             metadata,
             context,
@@ -265,13 +270,18 @@ impl StateLayout {
             tables,
             zero,
             record,
-            resets,
+            resets: Span::default(),
             rotary: Span::default(),
             rotary_config: None,
             qsa_at,
             positional_at,
             maps_at,
-        })
+        };
+        // One extra descriptor per bank for the optional admitted rotary table.
+        let copies = (state.reset_count() + 1) as u64 * u64::from(banks);
+        state.resets = append(&mut state.metadata, array::<CopyOperands>(copies)?)?;
+        state.metadata = state.metadata.pad_to_align();
+        Ok(state)
     }
     /// # Safety
     /// CPU/source are the same exclusive charged coherent metadata allocation,
@@ -384,28 +394,23 @@ impl StateLayout {
         }
         let resets = p.add(self.resets.at).cast::<CopyOperands>();
         for bank in 0..self.banks {
-            let n = self.bank_bytes.div_ceil(ZERO_BYTES);
-            for index in 0..self.reset_count() {
-                let copy = if index < n {
-                    let at = index * ZERO_BYTES;
-                    CopyOperands {
-                        source: source.address() + self.zero.at as u64,
-                        destination: kv.address() + (bank as usize * self.bank_bytes + at) as u64,
-                        bytes: (self.bank_bytes - at).min(ZERO_BYTES) as u32,
-                    }
-                } else if index == n {
-                    CopyOperands {
-                        source: source.address() + (self.schema.at + self.maps_at) as u64,
-                        destination: destination.address() + (self.tables.at + bank as usize * self.table_stride) as u64,
-                        bytes: u32::try_from(self.map_bytes).map_err(|_| Error::Capacity)?,
-                    }
-                } else {
-                    CopyOperands {
-                        source: source.address() + self.rotary.at as u64,
-                        destination: destination.address() + self.rotary.at as u64,
-                        bytes: u32::try_from(self.rotary.bytes).map_err(|_| Error::Capacity)?,
-                    }
-                };
+            let base = kv.address() + bank as u64 * self.bank_bytes as u64;
+            let zeros = self.zero_spans().flat_map(|span| (0..span.bytes).step_by(ZERO_BYTES).map(move |at| CopyOperands {
+                source: source.address() + self.zero.at as u64,
+                destination: base + (span.at + at) as u64,
+                bytes: (span.bytes - at).min(ZERO_BYTES) as u32,
+            }));
+            let maps = CopyOperands {
+                source: source.address() + (self.schema.at + self.maps_at) as u64,
+                destination: destination.address() + (self.tables.at + bank as usize * self.table_stride) as u64,
+                bytes: self.map_bytes as u32,
+            };
+            let rotary = (self.rotary.bytes != 0).then_some(CopyOperands {
+                source: source.address() + self.rotary.at as u64,
+                destination: destination.address() + self.rotary.at as u64,
+                bytes: u32::try_from(self.rotary.bytes).map_err(|_| Error::Capacity)?,
+            });
+            for (index, copy) in zeros.chain(core::iter::once(maps)).chain(rotary).enumerate() {
                 resets.add(bank as usize * self.reset_count() + index).write(copy);
             }
         }

@@ -85,7 +85,10 @@ with tempfile.TemporaryDirectory() as d:
         unsafe { arguments.bind_mapping(&model, full(&host)) }.unwrap();
         let (composition, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
         let resets: Vec<_> = model.state_frame().unwrap().reset(0).collect::<Result<_>>().unwrap();
-        assert_eq!(resets.len(), model.initialization.len());
+        assert!(resets.iter().all(|copy| model.state().unwrap().visit_access_regions(|_, region| {
+            if (5..=8).contains(&region.role) { assert!(copy.destination >= region.address + region.bytes || copy.destination + u64::from(copy.bytes) <= region.address); }
+            Ok(())
+        }).is_ok()));
         for (copy, raw) in resets.iter().zip(&model.initialization) {
             assert_eq!((copy.destination, u64::from(copy.bytes)), (raw.offset, raw.bytes));
             let bytes = unsafe { core::slice::from_raw_parts(cpu.add((copy.source - host.virtual_address()) as usize), copy.bytes as usize) };
