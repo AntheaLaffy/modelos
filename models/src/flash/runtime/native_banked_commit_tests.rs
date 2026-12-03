@@ -342,27 +342,21 @@ pub(super) fn exercise(
                     let (a, bytes) = model.state().unwrap().gdn_layer(layer - layer / g.attention_interval);
                     for group in groups.groups() {
                         let i = group.first as usize;
-                        let conv = args::<c::ConvLayers>(&calls[i * 2]);
-                        let step = args::<c::StepLayers>(&calls[i * 2 + 1]);
+                        let conv = args::<[u64; 6]>(&calls[i * 2]);
+                        let step = args::<[u64; 10]>(&calls[i * 2 + 1]);
                         let selected = group.bank.range(a, bytes).unwrap().address();
                         let record =
                             record_device + i as u64 * stride as u64 * 4;
-                        assert_eq!(conv.keep, record);
-                        assert_eq!(step.keep, record);
-                        assert_eq!(step.state, selected);
-                        assert_eq!(
-                            conv.history,
-                            selected + model.prompt().weights().state().unwrap().gdn_conv_offset
-                        );
-                        assert_eq!(conv.qkv, qkv.address() + u64::from(group.first) * 10240 * 4);
-                        assert_eq!(
-                            step.convolved,
-                            convolved.address() + u64::from(group.first) * 10240 * 4
-                        );
-                        assert_eq!(
-                            step.gate,
-                            gate.address() + u64::from(group.first) * u64::from(g.hv) * 4
-                        );
+                        assert_eq!(conv, [
+                            selected + model.prompt().weights().state().unwrap().gdn_conv_offset,
+                            0, qkv.address() + u64::from(group.first) * 10240 * 4, 0, 10240, record,
+                        ]);
+                        assert_eq!(step, [
+                            selected, 0, convolved.address() + u64::from(group.first) * 10240 * 4, 0,
+                            10240, gate.address() + u64::from(group.first) * u64::from(g.hv) * 4,
+                            beta.address() + u64::from(group.first) * u64::from(g.hv) * 4, 0,
+                            u64::from(g.hk) | (u64::from(g.hv) << 32), record,
+                        ]);
                     }
                 }
                 NativeCommitInputs::Qsa {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original MTP head postprocessing. Probabilities are computed before
 //! subset IDs become token IDs; selection carries the raw HC residual.
-use modelos_core::gpu::program::{Launch, Recipe};
+use modelos_core::gpu::program::Recipe;
 use super::{
     program::Call,
     Model,
@@ -24,58 +24,6 @@ struct TopRow {
     parts: [f32; 32],
 }
 pub const TOP_ROW_BYTES: u64 = core::mem::size_of::<TopRow>() as u64;
-
-#[derive(Clone, Copy, Default)]
-pub struct TopProbability {
-    pub logits: u64,
-    pub vocabulary: u32,
-    pub ids: u64,
-    pub probabilities: u64,
-    pub scratch: u64,
-}
-impl TopProbability {
-    pub fn parameters(&self) -> Launch<40> {
-        Recipe::arguments::<40>([
-            (8, self.logits), (4, (self.vocabulary) as u64), (8, self.ids), (8, self.probabilities),
-            (8, self.scratch),
-        ])
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct MapIds {
-    pub ids: u64,
-    pub vocabulary: u64,
-    pub rows: u32,
-}
-impl MapIds {
-    pub fn parameters(&self) -> Launch<20> {
-        Recipe::arguments::<20>([(8, self.ids), (8, self.vocabulary), (4, (self.rows) as u64)])
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Select {
-    pub residual: u64,
-    pub stride: u64,
-    pub ids: u64,
-    pub row: u64,
-    pub next_residual: u64,
-    pub next_token: u64,
-    pub output: u64,
-    pub draft: u32,
-    pub probabilities: u64,
-    pub output_probability: u64,
-}
-impl Select {
-    pub fn parameters(&self) -> Launch<80> {
-        Recipe::arguments::<80>([
-            (8, self.residual), (8, self.stride), (8, self.ids), (8, self.row), (8, self.next_residual),
-            (8, self.next_token), (8, self.output), (4, (self.draft) as u64), (8, self.probabilities),
-            (8, self.output_probability),
-        ])
-    }
-}
 
 /// Tail of the original greedy subset-head path. The preceding greedy
 /// picker produced subset IDs. `row` is the owner's device selection in
@@ -120,33 +68,18 @@ impl<'image> Model<'image> {
             self.entry(registry, MAP_KEY)?,
             self.entry(registry, SELECT_KEY)?,
         ];
-        let probability = TopProbability {
-            logits: p.logits.address(),
-            vocabulary: vocab.ne0,
-            ids: p.ids.address(),
-            probabilities: p.probabilities.address(),
-            scratch: p.scratch.address(),
-        }
-        .parameters();
-        let map = MapIds {
-            ids: p.ids.address(),
-            vocabulary: vocabulary.address(),
-            rows: p.rows,
-        }
-        .parameters();
-        let select = Select {
-            residual: p.residual.address(),
-            stride,
-            ids: p.ids.address(),
-            row: p.row.address(),
-            next_residual: p.next_residual.address(),
-            next_token: p.next_token.address(),
-            output: p.output.address(),
-            draft: p.draft,
-            probabilities: p.probabilities.address(),
-            output_probability: p.output_probability.address(),
-        }
-        .parameters();
+        let probability = Recipe::arguments::<40>([
+            (8, p.logits.address()), (4, u64::from(vocab.ne0)), (8, p.ids.address()),
+            (8, p.probabilities.address()), (8, p.scratch.address()),
+        ]);
+        let map = Recipe::arguments::<20>([
+            (8, p.ids.address()), (8, vocabulary.address()), (4, u64::from(p.rows)),
+        ]);
+        let select = Recipe::arguments::<80>([
+            (8, p.residual.address()), (8, stride), (8, p.ids.address()), (8, p.row.address()),
+            (8, p.next_residual.address()), (8, p.next_token.address()), (8, p.output.address()),
+            (4, u64::from(p.draft)), (8, p.probabilities.address()), (8, p.output_probability.address()),
+        ]);
         sink(
             Call::with(&probability, roles[0], [8, p.rows, 1], [128, 1, 1], 0),
         )?;

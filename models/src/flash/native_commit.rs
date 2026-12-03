@@ -27,50 +27,6 @@ use modelos_core::{
     memory::state::transfer::MappedRange,
 };
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ConvLayers {
-    pub history: u64,
-    pub history_stride: u64,
-    pub qkv: u64,
-    pub qkv_stride: u64,
-    pub channels: u32,
-    pub keep: u64,
-}
-impl ConvLayers {
-    pub fn parameters(&self) -> Launch<CONV_BYTES> {
-        Recipe::arguments::<CONV_BYTES>([
-            (8, self.history), (8, self.history_stride), (8, self.qkv), (8, self.qkv_stride),
-            (4, (self.channels) as u64), (8, self.keep),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct StepLayers {
-    pub state: u64,
-    pub state_stride: u64,
-    pub convolved: u64,
-    pub convolved_stride: u64,
-    pub channels: u32,
-    pub gate: u64,
-    pub beta: u64,
-    pub gate_beta_stride: u64,
-    pub key_heads: u32,
-    pub value_heads: u32,
-    pub keep: u64,
-}
-impl StepLayers {
-    pub fn parameters(&self) -> Launch<STEP_BYTES> {
-        Recipe::arguments::<STEP_BYTES>([
-            (8, self.state), (8, self.state_stride), (8, self.convolved), (8, self.convolved_stride),
-            (4, (self.channels) as u64), (8, self.gate), (8, self.beta), (8, self.gate_beta_stride),
-            (4, (self.key_heads) as u64), (4, (self.value_heads) as u64), (8, self.keep),
-        ])
-    }
-}
-
 /// Original QsaIndexerLayers, including every supplied snapshot source.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -181,29 +137,15 @@ impl Model<'_> {
 
             // One retained layer per launch: unused layer strides are zero,
             // independent of the Request partition and other layer arenas.
-            let conv = ConvLayers {
-                history: history.address(),
-                history_stride: 0,
-                qkv: qkv.address(),
-                qkv_stride: 0,
-                channels,
-                keep: records.address(),
-            }
-            .parameters();
-            let step = StepLayers {
-                state: recurrence.address(),
-                state_stride: 0,
-                convolved: h.address(),
-                convolved_stride: 0,
-                channels,
-                gate: gate.address(),
-                beta: beta.address(),
-                gate_beta_stride: 0,
-                key_heads: g.hk,
-                value_heads: g.hv,
-                keep: records.address(),
-            }
-            .parameters();
+            let conv = Recipe::arguments::<CONV_BYTES>([
+                (8, history.address()), (8, 0), (8, qkv.address()), (8, 0),
+                (4, u64::from(channels)), (8, records.address()),
+            ]);
+            let step = Recipe::arguments::<STEP_BYTES>([
+                (8, recurrence.address()), (8, 0), (8, h.address()), (8, 0),
+                (4, u64::from(channels)), (8, gate.address()), (8, beta.address()), (8, 0),
+                (4, u64::from(g.hk)), (4, u64::from(g.hv)), (8, records.address()),
+            ]);
             sink(
                 Call::with(&conv, roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(&[(group.bank, group.first, &[0])]),
             )?;
