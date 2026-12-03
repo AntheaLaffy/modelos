@@ -90,10 +90,10 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     }
     if mode == "--live" {
         let bytes = std::fs::read(path)?;
-        let (live, _) = flash::Live::parse(&bytes).map_err(|_| "invalid live")?;
+        let (live, _, window_cells, input, _) = flash::Live::parse(&bytes).map_err(|_| "invalid live")?;
         println!("{{\"rows\":{},\"slots\":{},\"drafts\":{},\"context\":{},\"window_cells\":{},\"input\":{},\"port_addresses\":{}}}",
             live.max_tokens,live.slots.count,live.draft.max_drafts,live.draft.context,
-            live.window_cells(&bytes).map_err(|_| "window")?,live.draft_input(&bytes).map_err(|_| "input")?.is_some(),
+            window_cells,input.is_some(),
             live.roles.iter().filter(|r|r.va!=0).count());
         return Ok(());
     }
@@ -298,7 +298,7 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),image.controls().banks(),
         image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,binding_count,driver_windows,
         image.description().context,state_layout.kv_tokens,model.live().draft.context,model.prompt().weights().state().map_err(|_|"weight state")?.rotary.max_pos,
-        model.live().draft_appends(image.part(image::Part::Live)?.ok_or("missing live")?).map_err(|_|"draft appends")?.count(),prompt(model.prompt()).map_err(|_|"prompt")?);
+        model.draft_appends.len(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }
 fn main() {

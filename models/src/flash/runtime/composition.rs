@@ -399,7 +399,7 @@ impl<'a> Composition<'a> {
         rows: u32,
     ) -> Result<NativeInputFrame<'a>> {
         let end = (position + rows) as usize;
-        if model.composed_draft_declared()? {
+        if model.composed_draft_declared() {
             let mtp = core::slice::from_raw_parts_mut(
                 self.host_pointer(HostBuffer::MtpRecords).cast::<u32>(),
                 rows as usize,

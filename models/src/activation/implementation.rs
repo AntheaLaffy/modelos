@@ -630,7 +630,7 @@ impl modelos_core::model::Factory for Models {
             return bind_context(NativeBinding::new(native, &[]), storage);
         }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
-        let state_contract = state_contract(true, model.composed_draft_declared()?);
+        let state_contract = state_contract(true, model.composed_draft_declared());
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model,

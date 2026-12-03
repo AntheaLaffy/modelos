@@ -100,8 +100,8 @@ impl<'a> FlashSlot<'a> {
             passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows))?;
         let work = plan.groups[0].unwrap().work;
         let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
-        let draft = if prompt && self.model.composed_draft_declared()? {
-            let window = self.model.live().window_cells(self.model.slot_data)?;
+        let draft = if prompt && self.model.composed_draft_declared() {
+            let window = self.model.window_cells;
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
             unsafe { self.composition.draft_round(self.model, work, first_needed) }?
         } else { None };

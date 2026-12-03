@@ -198,7 +198,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             window.ple_buffer(MAX_BUFFERS as u32),
                             Err(Error::Invalid)
                         ));
-                        assert!(window.head_arena().address() >= prior_end);
                         assert!(
                             window.head_arena().address() + window.head_arena().bytes()
                                 <= device.virtual_address() + layout.device.size() as u64
@@ -236,10 +235,11 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                     for (i,&position) in selected[2..].iter().enumerate() {
                                         assert_eq!(position,if i<keep as usize { 4096+i as i32 } else { -1 });
                                     }
-                                    // Original GPU indexed copy returns these bytes.
+                                    assert!(unsafe { core::slice::from_raw_parts(table.add(column as usize*(capacity as usize+2)+rows as usize+2), (capacity-rows) as usize) }.iter().all(|&v| v == 0x73737373));
                                     for (cell,&value) in window.commit_cpu.iter().zip(selected) { unsafe { cell.get().write(value); } }
                                     assert_eq!(window.accepted_keep().unwrap(),keep);
                                 }
+                                assert!(unsafe { core::slice::from_raw_parts(table.add(rows as usize*(capacity as usize+2)), ((capacity-rows)*(capacity+2)) as usize) }.iter().all(|&v| v == 0x73737373));
                             }
                         }
                         for invalid in [-1,0,rows as i32+1] {

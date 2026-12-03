@@ -56,7 +56,7 @@ fn product(parts: &[u64]) -> modelos_core::gpu::Result<u64> {
 }
 
 mod live;
-pub use live::{Draft, DraftAppend, DraftAppends, Live, Plan, Residency, Role};
+pub use live::{Draft, DraftAppend, Live, Plan, Residency, Role};
 mod experts_catalogue;
 mod slots;
 pub use experts_catalogue::{Experts, Format, Initial};
@@ -69,7 +69,11 @@ pub struct Model<'a> {
     prompt: Prompt<'a>,
     live: Live,
     experts: Experts<'a>,
-    slot_data: &'a [u8],
+    /// Zero means the full declared attention context.
+    pub window_cells: u64,
+    /// A zero VA declares unbound capacity; an empty role means no drafter.
+    pub draft_input: Option<Role>,
+    pub draft_appends: alloc::vec::Vec<DraftAppend<'a>>,
     pub(crate) state: alloc::boxed::Box<state::allocation::StateFrame<'a>>,
     initialization: alloc::vec::Vec<modelos_core::image::InitSpan>,
     access_count: usize,
@@ -196,7 +200,7 @@ impl<'a> Model<'a> {
             .part(Part::Live)
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
-        let (live, bank) = Live::parse(slot_data)?;
+        let (live, bank, window_cells, draft_input, draft_appends) = Live::parse(slot_data)?;
         if live.slots.count == 0 || live.slots.count as usize > runtime::MAX_REQUESTS {
             return Err(Error::Capacity);
         }
@@ -253,7 +257,9 @@ impl<'a> Model<'a> {
             prompt,
             live,
             experts,
-            slot_data,
+            window_cells,
+            draft_input,
+            draft_appends,
             native_state: core::cell::Cell::new(core::ptr::null()),
             native_live: core::cell::Cell::new(core::ptr::null()),
         };
@@ -381,15 +387,8 @@ impl<'a> Model<'a> {
     pub(crate) unsafe fn release_native_live(&self) {
         self.native_live.set(core::ptr::null());
     }
-    pub(crate) fn composed_draft_declared(&self) -> Result<bool> {
-        Ok(self.prompt.weights().draft_options().is_some()
-            && self.draft_input()?.is_some())
-    }
-    pub fn draft_input(&self) -> Result<Option<Role>> {
-        self.live.draft_input(self.slot_data)
-    }
-    pub fn draft_appends(&self) -> Result<DraftAppends<'a>> {
-        self.live.draft_appends(self.slot_data)
+    pub(crate) fn composed_draft_declared(&self) -> bool {
+        self.prompt.weights().draft_options().is_some() && self.draft_input.is_some()
     }
     pub fn sources(&self) -> &modelos_core::image::Sources<'a> {
         &self.sources

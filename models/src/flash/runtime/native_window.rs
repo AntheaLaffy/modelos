@@ -248,11 +248,10 @@ impl<'a> NativeWindowFrame<'a> {
             greedy.stage(data.add(8), &[rows], self.inputs.tokens());
             let table = data.add((1+greedy.cells())*8).cast::<i32>();
             let stride = self.layout.capacity as usize + 2;
-            for column in 0..self.layout.capacity as usize {
-                let keep = (column as u32 + 1).min(rows);
+            for (column, keep) in (1..=rows).enumerate() {
                 table.add(column*stride).write(keep as i32);
                 table.add(column*stride+1).write(keep as i32-1);
-                for i in 0..self.layout.capacity {
+                for i in 0..rows {
                     table.add(column*stride+2+i as usize).write(if i<keep { (self.inputs.position()+i) as i32 } else { -1 });
                 }
             }

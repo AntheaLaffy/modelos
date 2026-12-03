@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Checked immutable live ports. Workspace is charged to the same Model owner.
+use super::alloc::vec::Vec;
 use modelos_core::image::record;
-use core::mem::size_of;
 use modelos_core::{Error, Result};
 
 mod allocation;
@@ -19,38 +19,6 @@ pub struct DraftAppend<'a> {
     pub qmd: u32,
     pub parameters: u32,
     pub constants: &'a [u8],
-}
-pub struct DraftAppends<'a> {
-    data: &'a [u8],
-    left: u32,
-}
-impl<'a> Iterator for DraftAppends<'a> {
-    type Item = Result<DraftAppend<'a>>;
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.left == 0 {
-            return None;
-        }
-        self.left -= 1;
-        let parsed = (|| {
-            let [template, qmd, parameters, bytes]: [u32; 4] = unsafe { record(self.data, 0) }?;
-            let end = 16usize.checked_add(bytes as usize).ok_or(Error::Invalid)?;
-            let constants = self.data.get(16..end).ok_or(Error::Invalid)?;
-            if parameters.checked_add(40).is_none_or(|n| n > bytes) {
-                return Err(Error::Invalid);
-            }
-            self.data = &self.data[end..];
-            Ok(DraftAppend {
-                template,
-                qmd,
-                parameters,
-                constants,
-            })
-        })();
-        if parsed.is_err() {
-            self.left = 0;
-        }
-        Some(parsed)
-    }
 }
 /// Named MOSLIV01/v8 wire ports. Their addresses and extents are Image data;
 /// the fixed schema has one field per operation, not a model-size array count.
@@ -161,13 +129,12 @@ pub struct Live {
     pub slots: super::slots::Slots,
 }
 impl Live {
-    /// Numeric attention-window limit; zero means the full declared context.
-    pub fn window_cells(&self, data: &[u8]) -> Result<u64> {
-        unsafe { record(data, self.slot_end()? as u64) }.map_err(Into::into)
-    }
-    /// Parse the live header and bound its slot table, draft input and
-    /// every append site inside the part once, retaining the parsed bank view.
-    pub fn parse(data: &[u8]) -> Result<(Self, modelos_core::image::bank_binding::Bank<'_>)> {
+    /// Bound and decode the Live part once, retaining its extension values
+    /// and append constants borrowed from the immutable Image.
+    pub fn parse(data: &[u8]) -> Result<(
+        Self, modelos_core::image::bank_binding::Bank<'_>,
+        u64, Option<Role>, Vec<DraftAppend<'_>>,
+    )> {
         let l: Live = unsafe { record(data, 0) }?;
         if l.magic != *b"MOSLIV01"
             || l.version != 8
@@ -178,43 +145,37 @@ impl Live {
         {
             return Err(Error::Invalid);
         }
+        let slot_end = (l.slots.count as usize)
+            .checked_add(1)
+            .and_then(|n| n.checked_mul(l.slots.ranges as usize))
+            .and_then(|n| n.checked_mul(8))
+            .and_then(|n| n.checked_add(l.slots.rows as usize))
+            .ok_or(Error::Invalid)?;
         let bank = if l.slots.ranges == 0 {
             modelos_core::image::bank_binding::Bank::identity()
         } else {
             modelos_core::image::bank_binding::Bank::new(
-                data.get(l.slots.rows as usize..l.slot_end()?).ok_or(Error::Invalid)?,
+                data.get(l.slots.rows as usize..slot_end).ok_or(Error::Invalid)?,
                 l.slots.count, 0,
             )?
         };
-        l.draft_input(data)?;
-        l.draft_appends(data)?.try_for_each(|site| site.map(drop))?;
-        Ok((l, bank))
-    }
-    pub(super) fn slot_end(&self) -> Result<usize> {
-        (self.slots.count as usize)
-            .checked_add(1)
-            .and_then(|n| n.checked_mul(self.slots.ranges as usize))
-            .and_then(|n| n.checked_mul(8))
-            .and_then(|n| n.checked_add(self.slots.rows as usize))
-            .ok_or(Error::Invalid)
-    }
-    /// Named drafter input extent; zero VA declares unbound capacity.
-    /// An empty role means no drafter; the captured residual is no substitute.
-    pub fn draft_input(&self, data: &[u8]) -> Result<Option<Role>> {
-        let at = self.slot_end()?.checked_add(8).ok_or(Error::Invalid)?;
-        let role: Role = unsafe { record(data, at as u64) }?;
-        Ok((role.bytes != 0).then_some(role))
-    }
-    pub fn draft_appends<'a>(&self, data: &'a [u8]) -> Result<DraftAppends<'a>> {
-        let at = self
-            .slot_end()?
-            .checked_add(8 + size_of::<Role>())
-            .ok_or(Error::Invalid)?;
-        let [count, _]: [u32; 2] = unsafe { record(data, at as u64) }?;
-        Ok(DraftAppends {
-            data: data.get(at + 8..).ok_or(Error::Invalid)?,
-            left: count,
-        })
+        let extension = data.get(slot_end..).ok_or(Error::Invalid)?;
+        let window_cells = unsafe { record(extension, 0) }?;
+        let input: Role = unsafe { record(extension, 8) }?;
+        let [count, _]: [u32; 2] = unsafe { record(extension, 24) }?;
+        let mut data = &extension[32..];
+        let mut appends = Vec::new();
+        for _ in 0..count {
+            let [template, qmd, parameters, bytes]: [u32; 4] = unsafe { record(data, 0) }?;
+            let end = 16usize.checked_add(bytes as usize).ok_or(Error::Invalid)?;
+            let constants = data.get(16..end).ok_or(Error::Invalid)?;
+            if parameters.checked_add(40).is_none_or(|n| n > bytes) {
+                return Err(Error::Invalid);
+            }
+            appends.push(DraftAppend { template, qmd, parameters, constants });
+            data = &data[end..];
+        }
+        Ok((l, bank, window_cells, (input.bytes != 0).then_some(input), appends))
     }
 }
 

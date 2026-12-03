@@ -62,7 +62,7 @@ impl<'a> NativeExecutionLayout<'a> {
         let window = NativeWindowLayout::new(model, capacity)?;
         let context =
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?;
-        let mtp = if model.composed_draft_declared()? {
+        let mtp = if model.composed_draft_declared() {
             Some(NativeMtpLayout::new(
                 model,
                 &composition,

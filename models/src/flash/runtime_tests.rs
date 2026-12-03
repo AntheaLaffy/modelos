@@ -277,7 +277,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
         let data = physical_parts().expect("Workspace Flash parts");
         let model = crate::flash::Model::parse(&data).unwrap();
         with_committed_slot(&model, 4, |slot| {
-            if model.draft_input().unwrap().is_some() {
+            if model.draft_input.is_some() {
                 assert!(
                     model.facts().rows >= model.prompt().chunk(),
                     "v5 admission charges the graph's widest supported prompt"
