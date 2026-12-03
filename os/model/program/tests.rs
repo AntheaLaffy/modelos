@@ -68,9 +68,9 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     ));
     let mut flight = StepTicket::new(crate::step::Step::new(id, &[Node { device: 0, op: Op::Gpu, after: 0 }], &[]).unwrap(),
         (slot, Rc::clone(&held)), None);
-    assert_eq!(unsafe { flight.post(&mut devices) }, Ok(0));
+    assert_eq!(flight.step.post_ready(&mut devices), Ok(0));
     assert!(slots.reserve().is_none());
-    assert_eq!(unsafe { flight.post(&mut devices) }, Ok(1));
+    assert_eq!(flight.step.post_ready(&mut devices), Ok(1));
     unsafe { flight.poll(&mut devices) }.unwrap();
     assert!(unsafe { flight.retirement() }.is_none());
     assert_eq!(flight.busy().total(), 0);
@@ -197,7 +197,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         let mut open = crate::step::Step::open(serial, &[]);
         open.append(nodes[0]).unwrap();
         let mut step = unsafe { ProgramBinding::Native(bound).prepare_step(open, None) };
-        assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
+        assert_eq!(step.step.post_ready(&mut [&mut gpu]), Ok(1));
         assert_eq!(unsafe { fifo.add(round % 2).read() }, areas.push.address() + (skip * 4) as u64
             | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
         assert_eq!(slots.first.image.get(), 1, "post does not publish a device range");
@@ -376,7 +376,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         open.append(nodes[0]).unwrap();
         let step = unsafe { ProgramBinding::Native(bound).prepare_step(open, None) };
         let mut flight = step;
-        assert_eq!(unsafe { flight.post(&mut [&mut gpu]) }, Ok(1));
+        assert_eq!(flight.step.post_ready(&mut [&mut gpu]), Ok(1));
         unsafe { flight.poll(&mut [&mut gpu]) }.unwrap();
         assert!(unsafe { flight.retirement() }.is_none());
         if index == 0 {
@@ -430,7 +430,7 @@ fn only_a_completed_program_keeps_its_slot_device_image() {
         let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
         let mut step = unsafe { ProgramBinding::Native(bound(slots.reserve().unwrap())).prepare_step(
             crate::step::Step::new(next_id(0).unwrap(), &nodes, &[]).unwrap(), None) };
-        assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
+        assert_eq!(step.step.post_ready(&mut devices), Ok(1 + usize::from(gpu_accepts)));
         assert_eq!(image.get(), 1, "a peer acceptance does not complete the Program upload");
         if cancel { step.cancel(); }
         unsafe { step.poll(&mut devices) }.unwrap();

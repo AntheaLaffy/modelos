@@ -525,7 +525,7 @@ impl<'a> Gpu<'a> {
             (Busy::default(), 0, 0, native.fill());
         let task = self.task.insert(task);
         with_round_devices(&mut **native, |devices| {
-            unsafe { task.post(devices) }
+            task.step.post_ready(devices)
         }).map(|_| Some((phase, self.count, first)))
     }
     /// Drain the current Step into `output`. Returns whether it completed; a

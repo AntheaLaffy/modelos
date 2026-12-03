@@ -47,8 +47,6 @@ pub enum RequestState {
     Done,
     /// Cancellation was requested; device fences still own the reservation.
     Cancelling,
-    /// Cancellation is retiring queued Work that never reached a device.
-    Draining,
     /// Cancellation is fenced; the next `acknowledge` releases the reservation.
     Cancelled,
 }
@@ -1638,22 +1636,6 @@ impl<'a> Instance<'a> {
             }
             self.poll_prefix_restores()?;
             let Some(mut flight) = self.flight else {
-                for r in self.requests.iter_mut().flatten() {
-                    if r.state == RequestState::Cancelling && r.restoring.is_none() {
-                        r.state = RequestState::Draining; // no outstanding device fence
-                        r.state = RequestState::Cancelled;
-                        events[0] = Some(Event {
-                            handle: r.handle,
-                            request: r.admission.request,
-                            session: r.admission.session,
-                            token: 0,
-                            sequence: r.sequence,
-                            terminal: true,
-                            cancelled: true,
-                        });
-                        return Ok(Some(1));
-                    }
-                }
                 return self.answer(None, events, false, now).map(Some);
             };
             let n = flight.count;
@@ -1747,19 +1729,16 @@ impl<'a> Instance<'a> {
         let n = flight.map_or(self.request_slots, |f| f.count);
         let mut emitted = 0;
         for j in 0..n {
-            let (w, token) = if flight.is_some() {
-                (self.engine.posted_rows()[j], self.output[j])
+            let w = if flight.is_some() {
+                self.engine.posted_rows()[j]
             } else {
                 // Earlier committed answers need no empty Step or device queues.
                 let slot = (self.cursor + j) % self.request_slots;
-                let Some(r) = self.requests[slot].filter(|r| r.restoring.is_none() && r.ready()) else {
+                let Some(r) = self.requests[slot].filter(|r| r.restoring.is_none()
+                    && (r.ready() || r.state == RequestState::Cancelling)) else {
                     continue;
                 };
-                let w = Work { count: 1, ..r.work() };
-                let Some(token) = self.engine.native.as_ref().map_or(Ok(None), |native| native.committed_output(w))? else {
-                    continue;
-                };
-                (w, token)
+                Work { count: 1, ..r.work() }
             };
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
             let prefill = flight.is_some_and(|f| f.phase == Phase::Prefill && w.position < r.prompt);
@@ -1775,11 +1754,20 @@ impl<'a> Instance<'a> {
                     cancelled: true,
                 });
                 emitted += 1;
+                if flight.is_none() { return Ok(emitted); }
                 continue;
             }
             if cancelled_only {
                 continue;
             }
+            let token = if flight.is_some() {
+                self.output[j]
+            } else {
+                let Some(token) = self.engine.native.as_ref().map_or(Ok(None), |native| native.committed_output(w))? else {
+                    continue;
+                };
+                token
+            };
             // A decode row riding in a mixed Prefill Step advances one token.
             r.position = if prefill {
                 r.position

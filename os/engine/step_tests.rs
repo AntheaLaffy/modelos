@@ -159,7 +159,7 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         let (mut device, mut worker) = queue.split().unwrap();
         let id = next_id(0).unwrap();
         let mut ticket = StepTicket::new(Step::new(id, &nodes, &[]).unwrap(), (), None);
-        assert_eq!(unsafe { ticket.post(&mut [&mut device]) }, Ok(1));
+        assert_eq!(ticket.step.post_ready(&mut [&mut device]), Ok(1));
         let mut kernel = Kernel { called: false, result };
         assert!(!worker.run_one(&mut kernel));
         assert_eq!(release.load(Ordering::Acquire), 0);
@@ -655,7 +655,7 @@ fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     step.append(gpu_node()).unwrap();
     step.seal();
     let mut task = crate::model::program::StepTicket::new(step, (), None);
-    unsafe { task.post(&mut [&mut queue]) }.unwrap();
+    task.step.post_ready(&mut [&mut queue]).unwrap();
     task.cancel();
     assert!(unsafe { task.retirement() }.is_none(), "the accepted Op must fence");
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();

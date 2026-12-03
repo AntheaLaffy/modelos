@@ -101,22 +101,6 @@ impl<'a, R> StepTicket<'a, R> {
         unsafe { core::ptr::read(&ticket.step) }.into_storage()
     }
 
-    /// # Safety
-    /// These are the Step's exclusive device adapters in device-index order.
-    pub(crate) unsafe fn post(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
-        match self.step.post_ready(devices) {
-            Err(error) => {
-                self.step.refuse(error);
-                if self.step.has_posted_work() {
-                    Err(error)
-                } else {
-                    Ok(0)
-                }
-            }
-            result => result,
-        }
-    }
-
     /// The busy time this Step's collected completions reported, by Op kind.
     pub(crate) fn busy(&self) -> crate::engine::step::Busy {
         self.step.busy()
@@ -135,7 +119,7 @@ impl<'a, R> StepTicket<'a, R> {
         devices: &mut [&mut dyn Device],
     ) -> Result<()> {
         if !self.step.is_drained() {
-            self.post(devices)?;
+            self.step.post_ready(devices)?;
         }
         if !self.step.is_drained() && self.step.has_posted_work() {
             for (index, device) in devices.iter_mut().enumerate() {
