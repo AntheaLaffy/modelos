@@ -3,7 +3,7 @@ extern crate std;
 use super::*;
 use crate::flash;
 use modelos_core::image::{BankBinding, Part};
-const COPY_KEY: &str = crate::flash::native_qsa::SNAPSHOT_KEY;
+const COPY_KEY: u32 = crate::flash::native_qsa::SNAPSHOT_KEY;
 // The retained reader labels this loaded vector-copy head as scalar copy.
 // Original copy_from_mapped defines its actual 16-byte unit.
 const SOURCE_NORM_LABEL: &str = "17weighted_rms_normILi256EEEvPKfS4_Pfif";
@@ -85,10 +85,10 @@ fn scalar_bytes(name: &str, bytes: &[u8]) -> Vec<u8> {
     let mut out = bytes.to_vec();
     let offsets: &[usize] = if name.contains("bf16_f32_mmvf_multi_kernel") {
         &[0, 16, 24]
-    } else if name.ends_with(CONV_KEY) {
+    } else if name.ends_with(crate::flash::runtime::tests::kernel_name(CONV_KEY)) {
         &[0, 8, 16, 24, 32, 40, 48]
-    } else if name.ends_with(ADVANCE_KEY)
-        || name.ends_with(COPY_KEY)
+    } else if name.ends_with(crate::flash::runtime::tests::kernel_name(ADVANCE_KEY))
+        || name.ends_with(crate::flash::runtime::tests::kernel_name(COPY_KEY))
         || name.ends_with(SOURCE_COPY_LABEL)
     {
         &[0, 8]
@@ -155,7 +155,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                             ADVANCE_KEY,
                             COPY_KEY,
                         ]) {
-                            assert!(name(v).ends_with(key));
+                            assert!(name(v).ends_with(crate::flash::runtime::tests::kernel_name(key)));
                         }
                         let norm0 = unsafe { modelos_core::image::record::<Norm>(&c[0].bytes, 0) }.unwrap();
                         let norm1 = unsafe { modelos_core::image::record::<Norm>(&c[1].bytes, 0) }.unwrap();
@@ -196,7 +196,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                                 c["name"]
                                     .as_str()
                                     .unwrap()
-                                    .ends_with(flash::native_hc::POST_KEY)
+                                    .ends_with(crate::flash::runtime::tests::kernel_name(flash::native_hc::POST_KEY))
                             })
                             .unwrap()["qmd"]
                             .as_u64()
@@ -219,7 +219,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                                     && c["name"]
                                         .as_str()
                                         .unwrap()
-                                        .ends_with(native_mmvf::key(rows).unwrap())
+                                        .ends_with(crate::flash::runtime::tests::kernel_name(native_mmvf::key(rows).unwrap()))
                                     && [2560, 10240].contains(&c["grid"][0].as_u64().unwrap())
                             })
                             .collect();
@@ -228,16 +228,16 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                             c["qmd"].as_u64().unwrap() > first
                                 && c["qmd"].as_u64().unwrap() < end
                                 && [
-                                    NORM_KEY,
-                                    GATE_KEY,
-                                    BROADCAST_KEY,
-                                    CONV_KEY,
-                                    ADVANCE_KEY,
+                                    crate::flash::runtime::tests::kernel_name(NORM_KEY),
+                                    crate::flash::runtime::tests::kernel_name(GATE_KEY),
+                                    crate::flash::runtime::tests::kernel_name(BROADCAST_KEY),
+                                    crate::flash::runtime::tests::kernel_name(CONV_KEY),
+                                    crate::flash::runtime::tests::kernel_name(ADVANCE_KEY),
                                     SOURCE_COPY_LABEL,
                                     SOURCE_NORM_LABEL,
                                 ]
                                 .iter()
-                                .any(|key| c["name"].as_str().unwrap().ends_with(key))
+                                .any(|key| c["name"].as_str().unwrap().ends_with(*key))
                         }));
                         assert_eq!(original.len(), calls.len());
                         for (actual, expected) in calls.iter().zip(original) {

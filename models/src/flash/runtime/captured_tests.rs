@@ -131,7 +131,7 @@ with tempfile.TemporaryDirectory() as d:
         let greedy = (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap()
             .is_some_and(|k| k.name.contains("VerifyTreeGreedyIli"))).unwrap();
         let modules = registry::modules_with(&model, &mut owner, &[greedy,
-            model.prompt().kernel_role(crate::flash::native_commit::COPY_KEY).unwrap().unwrap()]);
+            crate::flash::native_commit::COPY_KEY]);
         let mut templates = modules.templates;
         let (entries, functions) = registry::register(&model, &modules.indices, &modules.modules,
             &modules.code, &mut templates, 0x550000000, &windows);

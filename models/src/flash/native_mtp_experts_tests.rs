@@ -4,7 +4,7 @@ use super::*;
 use std::vec::Vec;
 
 
-fn encoded(key: &str, v: &[u64]) -> Vec<u8> {
+fn encoded(key: u32, v: &[u64]) -> Vec<u8> {
     match key {
         RESIDENT_KEY => Resident {
             ids: v[0],
@@ -97,7 +97,7 @@ fn resident_s2_arguments_match_every_retained_mtp_draft() {
     for c in calls.as_array().unwrap() {
         let index = keys
             .iter()
-            .position(|k| c["name"].as_str().unwrap().ends_with(k))
+            .position(|k| c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(*k)))
             .unwrap();
         let v: Vec<u64> = serde_json::from_value(c["values"].clone()).unwrap();
         let raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();

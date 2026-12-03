@@ -193,7 +193,7 @@ impl<'image> Model<'image> {
         let key_offset = query_positions.bytes();
         let key_positions = p.head_positions.sub(key_offset, capacity * u64::from(g.kv_heads) * 4);
         let index_positions = p.head_positions.sub(key_offset + key_positions.bytes(), capacity * u64::from(g.idx_heads) * 4);
-        let role = |name| self.entry_role(registry, name);
+        let role = |name| self.entry(registry, name);
         let norm = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = role(native_qsa::FWHT_KEY)?;
         self.native_qsa_kv_calls(&native_qsa::KvInput {

@@ -25,7 +25,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                 c["name"]
                     .as_str()
                     .unwrap()
-                    .ends_with(crate::flash::native_hc::POST_KEY)
+                    .ends_with(crate::flash::runtime::tests::kernel_name(crate::flash::native_hc::POST_KEY))
             })
             .unwrap()["qmd"]
             .as_u64()
@@ -50,7 +50,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                 .iter()
                 .map(|v| v.as_u64().unwrap() as u8)
                 .collect();
-            let (index, parameters, layout, grid, block) = if name.ends_with(NORM_KEY)
+            let (index, parameters, layout, grid, block) = if name.ends_with(crate::flash::runtime::tests::kernel_name(NORM_KEY))
                 || name.ends_with("17weighted_rms_normILi256EEEvPKfS4_Pfif")
             {
                 let p: Norm = decode(&raw);
@@ -62,7 +62,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                     4,
                     1024,
                 )
-            } else if name.ends_with(GATE_KEY) {
+            } else if name.ends_with(crate::flash::runtime::tests::kernel_name(GATE_KEY)) {
                 let p: Gate = decode(&raw);
                 (
                     1,
@@ -71,7 +71,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                     4,
                     512,
                 )
-            } else if name.ends_with(BROADCAST_KEY) {
+            } else if name.ends_with(crate::flash::runtime::tests::kernel_name(BROADCAST_KEY)) {
                 let p: Broadcast = decode(&raw);
                 (
                     2,
@@ -80,7 +80,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                     40,
                     256,
                 )
-            } else if name.ends_with(CONV_KEY) {
+            } else if name.ends_with(crate::flash::runtime::tests::kernel_name(CONV_KEY)) {
                 let p: ConvResidual = decode(&raw);
                 assert_eq!(p.hidden, p.result);
                 (
@@ -98,7 +98,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                     40,
                     256,
                 )
-            } else if name.ends_with(ADVANCE_KEY) {
+            } else if name.ends_with(crate::flash::runtime::tests::kernel_name(ADVANCE_KEY)) {
                 let p: Advance = decode(&raw);
                 (
                     4,
@@ -119,17 +119,19 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
     }
     assert_eq!(counts, [54, 18, 18, 18, 18]);
     let prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
-    let aliases: Vec<_> = (0..prompt.kernels())
-        .filter_map(|i| {
-            let e = prompt.kernel(i).unwrap()?;
-            e.name.ends_with(GATE_KEY).then_some((i, e.module, e.name))
-        })
-        .collect();
-    assert!(aliases.len() >= 2);
-    assert!(aliases
-        .iter()
-        .all(|e| (e.1, e.2) == (aliases[0].1, aliases[0].2)));
-    assert_eq!(prompt.kernel_role(GATE_KEY).unwrap(), Some(aliases[0].0));
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = crate::flash::Model::parse(&data).unwrap();
+    let expected = model.kernel_binding(GATE_KEY).unwrap().unwrap();
+    let mut info = [modelos_core::image::modules::upload::ModuleInfo::new(expected, 0)];
+    modelos_core::image::modules::upload::Layout::for_image(&mut info, model.payload().unwrap()).unwrap();
+    let exact = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 1) };
+    info[0].source.offset += 8; // Same original symbol, another module extent.
+    let other = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 0) };
+    let entries = [other, exact];
+    let registry = crate::flash::program::Registry { entries: &entries, functions: &[] };
+    assert_eq!(model.entry(registry, GATE_KEY).unwrap().source(), expected);
+    let absent = crate::flash::program::Registry { entries: &entries[..1], functions: &[] };
+    assert!(matches!(model.entry(absent, GATE_KEY), Err(modelos_core::gpu::Error::Missing)));
     for (key, bytes) in [
         (NORM_KEY, 32),
         (GATE_KEY, 28),
@@ -137,7 +139,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
         (CONV_KEY, 56),
         (ADVANCE_KEY, 16),
     ] {
-        let role = prompt.kernel_role(key).unwrap().unwrap();
+        let role = key;
         let entry = prompt.kernel(role).unwrap().unwrap();
         let cubin = modelos_core::gpu::Cubin::parse(prompt.module(entry.module).unwrap()).unwrap();
         let kernel = cubin.kernel(entry.name).unwrap();

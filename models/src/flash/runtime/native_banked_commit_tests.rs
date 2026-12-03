@@ -185,9 +185,9 @@ pub(super) fn exercise(
         crate::flash::native_gdn::CONV_KEY,
         crate::flash::native_gdn::step_key(true, false),
         qsa::SCORES_KEY, qsa::TOPK_KEY, qsa::chunks_key(1).unwrap(), qsa::MERGE_KEY, qsa::GATE_KEY,
-        "_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj",
+        (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap().is_some_and(|e| e.name == "_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj")).unwrap(),
     ]
-    .map(|name| model.prompt().kernel_role(name).unwrap().unwrap());
+    ;
     let registry::Modules {
         modules,
         code,
@@ -255,7 +255,7 @@ pub(super) fn exercise(
         }
         let arguments = |groups: v::BankGroups<'_, '_>, port| groups.argument(model, port);
         let mut calls = Vec::new();
-        let role = |name| model.entry_role(registry, name).unwrap();
+        let role = |name| model.entry(registry, name).unwrap();
         let mut sink = |call: crate::flash::program::Call<'_>| {
             calls.push(call.parameters.to_vec());
             Ok(())

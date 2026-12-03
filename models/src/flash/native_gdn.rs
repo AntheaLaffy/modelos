@@ -10,7 +10,7 @@ pub const CONV_BYTES: usize = 49;
 pub const AB_BYTES: usize = 68;
 pub const GROUP_BYTES: usize = 200;
 pub const STEP_BYTES: usize = 312;
-pub const CONV_KEY: &str = "24gdn_conv_l2_multi_kernelEPfPKfS4_S2_iifib";
+pub const CONV_KEY: u32 = 101;
 
 /// `gdn_conv_l2_multi_kernel`: `commit` advances history only in the
 /// original one-row self-commit case. Multi-row verification leaves it intact.
@@ -111,27 +111,14 @@ impl Step {
 }
 
 /// The source wrapper's exact 1..6 columns and generic eight-column entry.
-pub fn ab_key(rows: u32) -> Result<&'static str> {
-    Ok(match rows {
-        1 => "19gdn_ab_multi_kernelILi1ELb1EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        2 => "19gdn_ab_multi_kernelILi2ELb1EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        3 => "19gdn_ab_multi_kernelILi3ELb1EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        4 => "19gdn_ab_multi_kernelILi4ELb1EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        5 => "19gdn_ab_multi_kernelILi5ELb1EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        6 => "19gdn_ab_multi_kernelILi6ELb1EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        7 | 8 => "19gdn_ab_multi_kernelILi8ELb0EEEvPKfPKtS6_S4_S4_PfS7_iii",
-        _ => return Err(Error::Invalid),
-    })
+pub fn ab_key(rows: u32) -> Result<u32> {
+    Ok(match rows { 1..=6 => 93 + rows, 7 | 8 => 100, _ => return Err(Error::Invalid) })
 }
+
 /// These template booleans are the original ALL_OUT and Q8-output variants;
 /// `keep` and group state remain device operands, not host accept decisions.
-pub fn step_key(all_output: bool, q8_output: bool) -> &'static str {
-    match (all_output, q8_output) {
-        (false, false) => "26gdn_step_norm_multi_kernelILb0ELb0EEEvPfPKfiS5_S5_S5_S5_fS3_iiiPKiiPNS1_6GdnQ81ENS0_9GdnGroupsE",
-        (true, false) => "26gdn_step_norm_multi_kernelILb1ELb0EEEvPfPKfiS5_S5_S5_S5_fS3_iiiPKiiPNS1_6GdnQ81ENS0_9GdnGroupsE",
-        (false, true) => "26gdn_step_norm_multi_kernelILb0ELb1EEEvPfPKfiS5_S5_S5_S5_fS3_iiiPKiiPNS1_6GdnQ81ENS0_9GdnGroupsE",
-        (true, true) => "26gdn_step_norm_multi_kernelILb1ELb1EEEvPfPKfiS5_S5_S5_S5_fS3_iiiPKiiPNS1_6GdnQ81ENS0_9GdnGroupsE",
-    }
+pub fn step_key(all_output: bool, q8_output: bool) -> u32 {
+    102 + u32::from(all_output) * 2 + u32::from(q8_output)
 }
 
 /// Original GDN suffix over the shared QKV/Z rows and their state-bank groups.

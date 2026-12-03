@@ -38,7 +38,7 @@ print(json.dumps(out))
         )
         .unwrap();
         assert_eq!(s.layout, Layout::Plain);
-        assert!(c["name"].as_str().unwrap().contains(s.symbol.as_str()));
+        assert!(c["name"].as_str().unwrap().contains(crate::flash::runtime::tests::kernel_name(s.kernel)));
         let raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();
         assert_eq!(s.parameters(dot, None).unwrap().bytes(), raw);
         assert_eq!(c["grid"], serde_json::json!(s.grid));

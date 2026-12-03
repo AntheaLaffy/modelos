@@ -6,11 +6,11 @@ mod execute;
 use modelos_core::gpu::program::{Launch, Recipe};
 pub use execute::{Buffers, ScratchLayout};
 
-pub const RESIDENT_KEY: &str = "21group_resident_kernelEPKiiiPKhxPyPiS7_S7_S7_";
-pub const QUANTIZE_KEY: &str = "27quantize_q8_0_scaled_kernelEPKfPhPfx";
-pub const GU_KEY: &str = "19gu_grouped_t_kernelEPKyPKiS5_S5_PKhPKfPfi";
-pub const SWIGLU_KEY: &str = "34swiglu_quantize_q8_0_scaled_kernelEPfxPhS2_";
-pub const DOWN_KEY: &str = "21down_grouped_t_kernelEPKyPKiS5_S5_PKhPKfPf";
+pub const RESIDENT_KEY: u32 = 288;
+pub const QUANTIZE_KEY: u32 = 289;
+pub const GU_KEY: u32 = 290;
+pub const SWIGLU_KEY: u32 = 291;
+pub const DOWN_KEY: u32 = 292;
 
 // Compiled geometry in the unchanged cpu/expert.hpp and grouped kernels.
 pub const EMBEDDING: u32 = 2560;

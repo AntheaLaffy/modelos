@@ -188,21 +188,6 @@ impl<'a> Prompt<'a> {
             name,
         }))
     }
-    /// Find a declared entry by its original encoded identifier/signature.
-    /// The caller supplies the same symbol key as the catalogue producer;
-    /// the anonymous namespace's build identifier is not part of that key.
-    #[cfg(test)]
-    pub fn kernel_role(&self, symbol: &str) -> Result<Option<u32>> {
-        for index in 0..self.kernels() {
-            if self
-                .kernel(index)?
-                .is_some_and(|entry| entry.name.contains(symbol))
-            {
-                return Ok(Some(index));
-            }
-        }
-        Ok(None)
-    }
     pub fn mmq(&self, index: u32) -> Result<PromptMmq> {
         unsafe { read(
             self.data,

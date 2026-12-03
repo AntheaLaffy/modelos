@@ -94,11 +94,11 @@ impl<'image> Model<'image> {
         let parts = p.parts.head(hits * u64::from(EMBEDDING) * 4);
         // Resolve every entry before emitting the first call.
         let roles = [
-            self.entry_role(registry, RESIDENT_KEY)?,
-            self.entry_role(registry, QUANTIZE_KEY)?,
-            self.entry_role(registry, GU_KEY)?,
-            self.entry_role(registry, SWIGLU_KEY)?,
-            self.entry_role(registry, DOWN_KEY)?,
+            self.entry(registry, RESIDENT_KEY)?,
+            self.entry(registry, QUANTIZE_KEY)?,
+            self.entry(registry, GU_KEY)?,
+            self.entry(registry, SWIGLU_KEY)?,
+            self.entry(registry, DOWN_KEY)?,
         ];
         let a = Resident {
             ids: ids.address(),

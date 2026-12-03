@@ -79,7 +79,7 @@ impl DeclaredGroups<'_, '_> {
         let gu = grouped_gu_key(layout.gu_type, work.staged)?;
         let down = grouped_down_key(layout.down_type, work.sub16)?;
         let role = |key| {
-            self.model.entry_role(registry, key)
+            self.model.entry(registry, key)
         };
         let gu_role = role(gu)?;
         let down_role = role(down)?;

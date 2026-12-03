@@ -38,20 +38,20 @@ print(json.dumps(dict(calls=out,names=names)))
         assert_eq!(
             names
                 .iter()
-                .filter(|n| n.ends_with(ab_key(rows).unwrap()))
+                .filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(ab_key(rows).unwrap())))
                 .count(),
             1
         );
     }
     assert!(ab_key(0).is_err());
     assert!(ab_key(9).is_err());
-    assert_eq!(names.iter().filter(|n| n.ends_with(CONV_KEY)).count(), 1);
+    assert_eq!(names.iter().filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(CONV_KEY))).count(), 1);
     for all in [false, true] {
         for q8 in [false, true] {
             assert_eq!(
                 names
                     .iter()
-                    .filter(|n| n.ends_with(step_key(all, q8)))
+                    .filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(step_key(all, q8))))
                     .count(),
                 1
             );
@@ -74,7 +74,7 @@ print(json.dumps(dict(calls=out,names=names)))
             "gdn_ab_multi" => {
                 let p = unsafe { modelos_core::image::record::<Ab>(&padded, 0) }.unwrap();
                 assert_eq!((p.hidden, p.heads, p.rows), (2560, 48, rows));
-                assert!(name.ends_with(ab_key(rows).unwrap()));
+                assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(ab_key(rows).unwrap())));
                 assert_eq!(c["grid"], serde_json::json!([48, 1, 1]));
                 assert_eq!(c["block"], serde_json::json!([64, 1, 1]));
                 p.parameters().bytes().to_vec()
@@ -83,7 +83,7 @@ print(json.dumps(dict(calls=out,names=names)))
                 let p = unsafe { modelos_core::image::record::<Conv>(&padded, 0) }.unwrap();
                 assert_eq!((p.channels, p.qk_heads, p.first), (10240, 32, 0));
                 assert_eq!(p.commit, rows == 1);
-                assert!(name.ends_with(CONV_KEY));
+                assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(CONV_KEY)));
                 assert_eq!(c["grid"], serde_json::json!([80, rows, 1]));
                 assert_eq!(c["block"], serde_json::json!([128, 1, 1]));
                 p.parameters().bytes().to_vec()
@@ -103,7 +103,7 @@ print(json.dumps(dict(calls=out,names=names)))
                 assert_eq!(p.keep != 0, rows == 1);
                 assert_eq!(p.groups.count, 0);
                 assert_eq!(p.q8_output, 0);
-                assert!(name.ends_with(step_key(rows != 1, false)));
+                assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(step_key(rows != 1, false))));
                 assert_eq!(c["grid"], serde_json::json!([48, 1, 1]));
                 assert_eq!(c["block"], serde_json::json!([128, 4, 1]));
                 p.parameters().bytes().to_vec()

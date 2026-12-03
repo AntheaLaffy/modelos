@@ -81,11 +81,11 @@ fn native_commit_arguments_match_original_layers_snapshots_and_keep_pointers() {
     ] {
         let name = names
             .iter()
-            .find(|n| n.as_str().unwrap().ends_with(key))
+            .find(|n| n.as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(key)))
             .unwrap()
             .as_str()
             .unwrap();
-        assert!(prompt.kernel_role(key).is_ok(), "{name}");
+        assert!(prompt.kernel(key).unwrap().is_some(), "{name}");
     }
     for window in s["windows"].as_array().unwrap() {
         let calls = window["calls"].as_array().unwrap();
@@ -103,21 +103,21 @@ fn native_commit_arguments_match_original_layers_snapshots_and_keep_pointers() {
                 .map(|v| v.as_u64().unwrap() as u8)
                 .collect();
             let name = call["name"].as_str().unwrap();
-            let actual = if name.ends_with(CONV_KEY) {
+            let actual = if name.ends_with(crate::flash::runtime::tests::kernel_name(CONV_KEY)) {
                 let p = unsafe { modelos_core::image::record::<ConvLayers>(&raw, 0) }.unwrap();
                 assert_eq!(p.channels, 10240);
                 assert_eq!(call["grid"], serde_json::json!([40, 36, 1]));
                 assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
                 keep = Some(p.keep);
                 p.parameters().bytes().to_vec()
-            } else if name.ends_with(STEP_KEY) {
+            } else if name.ends_with(crate::flash::runtime::tests::kernel_name(STEP_KEY)) {
                 let p = unsafe { modelos_core::image::record::<StepLayers>(&raw, 0) }.unwrap();
                 assert_eq!((p.channels, p.key_heads, p.value_heads), (10240, 16, 48));
                 assert_eq!(Some(p.keep), keep);
                 assert_eq!(call["grid"], serde_json::json!([48, 4, 36]));
                 assert_eq!(call["block"], serde_json::json!([32, 4, 1]));
                 p.parameters().bytes().to_vec()
-            } else if name.ends_with(index_key(true)) {
+            } else if name.ends_with(crate::flash::runtime::tests::kernel_name(index_key(true))) {
                 let p = unsafe { modelos_core::image::record::<IndexAppendLayers>(&raw, 0) }.unwrap();
                 assert_eq!(Some(p.positions - 8), keep);
                 assert_eq!((p.position_stride, p.steps, p.first), (1, 8, 0));
@@ -136,7 +136,7 @@ fn native_commit_arguments_match_original_layers_snapshots_and_keep_pointers() {
                 assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
                 p.parameters().bytes().to_vec()
             } else {
-                assert!(name.ends_with(COPY_KEY));
+                assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(COPY_KEY)));
                 let p = unsafe { modelos_core::image::record::<CopyIndexed>(&raw, 0) }.unwrap();
                 assert_eq!(Some(p.index - 4), keep);
                 assert_eq!(p.elements, p.stride);
@@ -149,7 +149,7 @@ fn native_commit_arguments_match_original_layers_snapshots_and_keep_pointers() {
                 let offset = param[1].as_u64().unwrap() as usize;
                 let mut size = param[2].as_u64().unwrap() as usize;
                 // RopeTab's last four bytes are C++ structure padding.
-                if name.ends_with(index_key(true)) && offset == 848 {
+                if name.ends_with(crate::flash::runtime::tests::kernel_name(index_key(true))) && offset == 848 {
                     size = 20;
                 }
                 assert_eq!(

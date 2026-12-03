@@ -19,7 +19,7 @@ fn build(relative: bool) -> Vec<u8> {
 import json,re,sys
 from pathlib import Path
 from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
-from models.flash.programs import NATIVE_COMMIT_KERNELS,NATIVE_MMVQ_KERNELS,NATIVE_QSA_KERNELS,NATIVE_MOE_KERNELS,NATIVE_HEAD_KERNELS,NATIVE_POST_KERNELS,NATIVE_EXPERT_INPUT_KERNELS,NATIVE_MTP_EXPERT_KERNELS,NATIVE_PLE_KERNELS,NATIVE_MTP_HEAD_KERNELS,functions,modules as source_modules
+from models.flash.programs import STABLE_KERNELS,functions,modules as source_modules
 from tools.paths import paths,build_locks
 from kernels.capture.image.metadata import source_arguments
 from models.flash.state import prepare as prepare_state
@@ -47,33 +47,29 @@ for i in range(h[5]):
 name='_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj'
 if not any(n==name for _,n in entries):
  modules.append((paths['build']/'speculation/greedy.cubin').read_bytes());entries.append((len(modules)-1,name))
-names={n for _,n in entries}
-found=None
-for _,space,ident,targs,source in NATIVE_COMMIT_KERNELS+NATIVE_MMVQ_KERNELS+NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS:
- pattern=re.compile('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E')
- if any(n and pattern.search(n) and source in n for n in names):continue
- if found is None:found=[functions(m) for m in modules]
- matches=[(m,n) for m,fs in enumerate(found) for n in fs if pattern.search(n) and source in n]
+old_entries=entries
+entries=[]
+found=[functions(m) for m in modules]
+for _,space,ident,targs,*source in STABLE_KERNELS:
+ pattern=re.compile(('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E') if space else '^'+re.escape(ident)+'$')
+ matches=[(m,n) for m,fs in enumerate(found) for n in fs if pattern.search(n) and (not source or source[0] in n)]
  if not matches:
-  import json
   recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-live8/flash-parts.json']['offload_data']
-  originals=source_modules(recipe['prefill_executable'])
-  for original in originals:
-   names_in_module=functions(original)
-   hits=[n for n in names_in_module if pattern.search(n) and source in n]
+  for original in source_modules(recipe['prefill_executable']):
+   fs=functions(original)
+   hits=[n for n in fs if pattern.search(n) and (not source or source[0] in n)]
    if hits:
-    assert len(hits)==1
-    modules.append(original);found.append(names_in_module);matches=[(len(modules)-1,hits[0])];break
- assert len(matches)==1,(ident,targs,matches)
- entries.append(matches[0]);names.add(matches[0][1])
-if len(entries)==h[5] and weights==raw[h[18]:h[18]+h[19]]:sys.stdout.buffer.write(raw)
-else:
- mmq=[MMQ.unpack_from(raw,h[10]+i*MMQ.size) for i in range(h[6])]
- quantize=[QUANTIZE.unpack_from(raw,h[11]+i*QUANTIZE.size) for i in range(h[7])]
- count,at,device,_=NATIVE_HEADER.unpack_from(raw,HEADER.size)
- native=dict(device_class=device,rows=[NATIVE_MMVQ.unpack_from(raw,at+i*NATIVE_MMVQ.size) for i in range(count)])
- sys.stdout.buffer.write(encode(modules,entries,mmq,quantize,nv_module=h[14],nv_asm=h[15],chunk=h[16],parallel=h[17],
-     weights=weights,native_mmvq=native))
+    modules.append(original);found.append(fs);matches=[(len(modules)-1,hits[0])];break
+ assert len({n for _,n in matches})<=1,(ident,targs,matches)
+ entries.append(matches[0] if matches else (0xffffffff,None))
+entries.extend(e for e in old_entries if e not in entries)
+remap={i:entries.index(e) for i,e in enumerate(old_entries)}
+mmq=[(*r[:8],remap[r[8]],remap[r[9]]) for i in range(h[6]) for r in [MMQ.unpack_from(raw,h[10]+i*MMQ.size)]]
+quantize=[tuple(remap[k] if k<h[5] else len(entries) for k in QUANTIZE.unpack_from(raw,h[11]+i*QUANTIZE.size)) for i in range(h[7])]
+count,at,device,_=NATIVE_HEADER.unpack_from(raw,HEADER.size)
+native=dict(device_class=device,rows=[NATIVE_MMVQ.unpack_from(raw,at+i*NATIVE_MMVQ.size) for i in range(count)])
+sys.stdout.buffer.write(encode(modules,entries,mmq,quantize,nv_module=h[14],nv_asm=h[15],chunk=h[16],parallel=h[17],
+    weights=weights,native_mmvq=native))
 "#).arg(if relative {"1"} else {"0"}).output().unwrap();
     assert!(
         output.status.success(),

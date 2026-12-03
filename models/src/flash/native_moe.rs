@@ -9,10 +9,10 @@ use modelos_core::{
 };
 mod native_grouped;
 pub use native_grouped::{DeclaredGroups, GroupTables, GroupWork};
-pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
+pub(crate) fn router_key(rows: u32) -> Result<u32> {
     Ok(match rows {
-        1 => "5routeEPKfPiPf",
-        2..=8 => "11route_multiEPKfPiPfi",
+        1 => 263,
+        2..=8 => 264,
         _ => return Err(Error::Invalid),
     })
 }
@@ -36,7 +36,7 @@ impl Route {
 /// group tables (counts, starts, destinations, tokens, pointers) are written
 /// on the device, in the pool's layout and order. Otherwise the plan is left
 /// empty and `plan_err` is set, and the host plans the layer.
-pub const RESIDENT_PLAN_KEY: &str = "20resident_plan_kernelEPKiiiS3_iPKhPKyxPixPjjPVj";
+pub const RESIDENT_PLAN_KEY: u32 = 301;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -81,7 +81,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
-        let role = self.entry_role(registry, key)?;
+        let role = self.entry(registry, key)?;
         let args = Route {
             logits: p.logits.address(),
             ids: p.ids.address(),
@@ -104,7 +104,7 @@ impl super::Model<'_> {
         let g = self.prompt().weights().geometry();
         let live = self.live();
         let entries = p.rows * g.top_k;
-        let role = self.entry_role(registry, RESIDENT_PLAN_KEY)?;
+        let role = self.entry(registry, RESIDENT_PLAN_KEY)?;
         let row = u64::from(g.experts) * 4;
         let args = ResidentPlan {
             ids: p.ids.head(u64::from(entries) * 4).address(),
@@ -127,8 +127,8 @@ impl super::Model<'_> {
 #[path = "native_moe_tests.rs"]
 mod tests;
 
-pub const SWIGLU_KEY: &str = "34native_swiglu_quantize_q8_1_kernelEPKfS3_PNS1_8Q81BlockEi";
-pub(crate) const SCALE_KEY: &str = "30sigmoid_scale_rows_vec4_kernelEP6float4PKfi";
+pub const SWIGLU_KEY: u32 = 265;
+pub(crate) const SCALE_KEY: u32 = 266;
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SwigluQuantize {
@@ -175,7 +175,7 @@ impl super::Model<'_> {
         let g = self.prompt().weights().geometry();
         let elements = p.rows * g.ff;
 
-        let role = self.entry_role(registry, SWIGLU_KEY)?;
+        let role = self.entry(registry, SWIGLU_KEY)?;
         let args = SwigluQuantize {
             gate: p.gate.address(),
             up: p.up.address(),
@@ -195,7 +195,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
 
-        let role = self.entry_role(registry, SCALE_KEY)?;
+        let role = self.entry(registry, SCALE_KEY)?;
         let args = SigmoidScale {
             output: p.output.address(),
             scalar: p.scalar.address(),
@@ -270,24 +270,24 @@ impl Grouped {
 }
 /// These booleans are original entry specializations, supplied as declaration
 /// data. They choose no partition, fill policy or alternative math kernel.
-pub(crate) fn grouped_gu_key(kind: u32, staged: bool) -> Result<&'static str> {
+pub(crate) fn grouped_gu_key(kind: u32, staged: bool) -> Result<u32> {
     Ok(match (kind,staged) {
-        (18,false)=>"23native_gu_swiglu_kernelILi18ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
-        (18,true)=>"23native_gu_swiglu_kernelILi18ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
-        (21,false)=>"23native_gu_swiglu_kernelILi21ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
-        (21,true)=>"23native_gu_swiglu_kernelILi21ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
-        (22,false)=>"23native_gu_swiglu_kernelILi22ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
-        (22,true)=>"23native_gu_swiglu_kernelILi22ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
-        (23,false)=>"23native_gu_swiglu_kernelILi23ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (18,false)=>267,
+        (18,true)=>268,
+        (21,false)=>269,
+        (21,true)=>270,
+        (22,false)=>271,
+        (22,true)=>272,
+        (23,false)=>273,
         _=>return Err(Error::Unsupported),
     })
 }
-pub(crate) fn grouped_down_key(kind: u32, sub16: bool) -> Result<&'static str> {
+pub(crate) fn grouped_down_key(kind: u32, sub16: bool) -> Result<u32> {
     Ok(match (kind,sub16) {
-        (20,false)=>"24native_down_multi_kernelILi20ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
-        (20,true)=>"24native_down_multi_kernelILi20ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
-        (42,false)=>"24native_down_multi_kernelILi42ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
-        (42,true)=>"24native_down_multi_kernelILi42ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
+        (20,false)=>274,
+        (20,true)=>275,
+        (42,false)=>276,
+        (42,true)=>277,
         _=>return Err(Error::Unsupported),
     })
 }
@@ -300,7 +300,7 @@ mod grouped_tests;
 mod combine;
 pub(in crate::flash) use combine::CombineInput;
 
-pub(crate) const EXPERT_QUANTIZE_KEY: &str = "20quantize_q8_1_kernelEPKfP10block_q8_1x";
+pub(crate) const EXPERT_QUANTIZE_KEY: u32 = 287;
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ExpertQuantize {
@@ -325,7 +325,7 @@ impl super::Model<'_> {
         let input = p.input.head(elements * 4);
         let output = p.output.head(bytes);
 
-        let role = self.entry_role(registry, EXPERT_QUANTIZE_KEY)?;
+        let role = self.entry(registry, EXPERT_QUANTIZE_KEY)?;
         let args = ExpertQuantize {
             input: input.address(),
             output: output.address(),

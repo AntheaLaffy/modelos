@@ -177,8 +177,8 @@ fn parameters_accept_one_to_eight_rows_only() {
 #[test]
 fn entry_keys_cover_one_to_eight_rows_and_share_the_eight_row_variant() {
     for rows in 1..=8 {
-        assert!(down_key(rows).unwrap().contains("gr_down_v4_kernel"));
-        assert!(up_key(rows).unwrap().contains("gr_up_v4_kernel"));
+        assert!(crate::flash::runtime::tests::kernel_name(down_key(rows).unwrap()).contains("gr_down_v4_kernel"));
+        assert!(crate::flash::runtime::tests::kernel_name(up_key(rows).unwrap()).contains("gr_up_v4_kernel"));
     }
     assert_ne!(down_key(1).unwrap(), down_key(2).unwrap());
     assert_eq!(down_key(7).unwrap(), down_key(8).unwrap());

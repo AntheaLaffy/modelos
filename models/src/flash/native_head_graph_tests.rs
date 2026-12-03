@@ -66,7 +66,7 @@ impl Slice<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
         let registry = self.registry;
         let range = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
-        let role = |key| self.model.entry_role(registry, key).unwrap();
+        let role = |key| self.model.entry(registry, key).unwrap();
         let mut sink = |c: Call<'_>| {
             self.calls.borrow_mut().push(observe(self.model, c));
             Ok(())

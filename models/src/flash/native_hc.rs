@@ -89,30 +89,11 @@ pub(in crate::flash) struct Tensors {
 }
 /// Ordinary v4 entry, bitwise the same arithmetic as the source's PDL
 /// instantiation; its dispatch needs no programmatic stream attribute.
-pub fn down_key(rows: u32) -> Result<&'static str> {
-    Ok(match rows {
-        1 => "17gr_down_v4_kernelILi1ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        2 => "17gr_down_v4_kernelILi2ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        3 => "17gr_down_v4_kernelILi3ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        4 => "17gr_down_v4_kernelILi4ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        5 => "17gr_down_v4_kernelILi5ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        6 => "17gr_down_v4_kernelILi6ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        7 | 8 => "17gr_down_v4_kernelILi8ELb0ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
-        _ => return Err(Error::Invalid),
-    })
+pub fn down_key(rows: u32) -> Result<u32> {
+    Ok(match rows { 1..=6 => 80 + (rows - 1) * 2, 7 | 8 => 92, _ => return Err(Error::Invalid) })
 }
-pub fn up_key(rows: u32) -> Result<&'static str> {
-    Ok(match rows {
-        1 => "15gr_up_v4_kernelILi1ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
-        2 => "15gr_up_v4_kernelILi2ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
-        3 => "15gr_up_v4_kernelILi3ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
-        4 => "15gr_up_v4_kernelILi4ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
-        5 => "15gr_up_v4_kernelILi5ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
-        6 => "15gr_up_v4_kernelILi6ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
-        7 | 8 => "15gr_up_v4_kernelILi8ELb0ELb0EEEvNS1_7GrMultiEPKfS5_",
-        _ => return Err(Error::Invalid),
-    })
-}
+pub fn up_key(rows: u32) -> Result<u32> { Ok(down_key(rows)? + 1) }
+
 impl Model<'_> {
     pub(in crate::flash) fn native_hc_bound_calls(
         &self,
@@ -202,7 +183,7 @@ impl Model<'_> {
 #[path = "native_hc_tests.rs"]
 mod tests;
 
-pub const POST_KEY: &str = "4postEPKfS3_S3_Pfiif";
+pub const POST_KEY: u32 = 286;
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Post {
@@ -237,7 +218,7 @@ impl Model<'_> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
-        let role = self.entry_role(registry, POST_KEY)?;
+        let role = self.entry(registry, POST_KEY)?;
         let args = Post {
             residual: p.residual.address(),
             value: p.value.address(),

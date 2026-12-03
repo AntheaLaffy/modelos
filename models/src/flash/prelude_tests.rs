@@ -43,7 +43,7 @@ impl Probe<'_, '_> {
                         tokens: range(0),
                         embeddings: range(1),
                     },
-                    self.model.entry_role(registry, NATIVE_EMBEDDING).unwrap(),
+                    self.model.entry(registry, NATIVE_EMBEDDING).unwrap(),
                     self.operands,
                     &mut sink,
                 )
@@ -55,7 +55,7 @@ impl Probe<'_, '_> {
                         embeddings: range(0),
                         residual: range(1),
                     },
-                    self.model.entry_role(registry, BROADCAST_STREAMS).unwrap(),
+                    self.model.entry(registry, BROADCAST_STREAMS).unwrap(),
                     &mut sink,
                 )
                 .map_err(|_| modelos_core::Error::Invalid),
@@ -188,7 +188,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                         assert_eq!(
                             calls[i],
                             (
-                                model.prompt().kernel_role([NATIVE_EMBEDDING, BROADCAST_STREAMS][i]).unwrap().unwrap(),
+                                [NATIVE_EMBEDDING, BROADCAST_STREAMS][i],
                                 expected,
                                 [w[39], w[40] & 65535, w[41] & 65535],
                                 [w[34] & 65535, w[34] >> 16, w[35] & 255],

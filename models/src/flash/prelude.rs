@@ -26,9 +26,9 @@ pub struct Broadcast<'a> {
     pub embeddings: MappedRange<'a>,
     pub residual: MappedRange<'a>,
 }
-/// Original entry keys shared with the Image's kernel catalogue.
-pub const NATIVE_EMBEDDING: &str = "17embed_rows_kernelEiPKhmPKilPf";
-pub const BROADCAST_STREAMS: &str = "24broadcast_streams_kernelEPKfPfli";
+/// Exact ordinals in the Image producer's `STABLE_KERNELS` catalogue.
+pub const NATIVE_EMBEDDING: u32 = 75;
+pub const BROADCAST_STREAMS: u32 = 76;
 impl<'image> Model<'image> {
     pub(super) fn native_embedding_calls(
         &self,

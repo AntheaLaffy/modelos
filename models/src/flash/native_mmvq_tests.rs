@@ -54,11 +54,11 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
                     assert_eq!(
                         names
                             .iter()
-                            .filter(|n| n.ends_with(s.symbol.as_str()))
+                            .filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(s.kernel)))
                             .count(),
                         1,
                         "{}",
-                        s.symbol
+                        s.kernel
                     );
                 }
             }
@@ -77,7 +77,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         let mut padded = raw.clone();
         padded.resize(48, 0);
         let rows = call["rows"].as_u64().unwrap() as u32;
-        let (parameters, grid, block) = if name.contains(QUANTIZE_KEY) {
+        let (parameters, grid, block) = if name.contains(crate::flash::runtime::tests::kernel_name(QUANTIZE_KEY)) {
             let q = unsafe { modelos_core::image::record::<Quantize>(&padded, 0) }.unwrap();
             assert_eq!(q.elements % rows, 0);
             assert_eq!(
@@ -89,7 +89,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
                 [q.elements.div_ceil(256), 1, 1],
                 [256, 1, 1],
             )
-        } else if name.contains(INTERLEAVE_KEY) {
+        } else if name.contains(crate::flash::runtime::tests::kernel_name(INTERLEAVE_KEY)) {
             let i = unsafe { modelos_core::image::record::<Interleave>(&padded, 0) }.unwrap();
             let original = Interleave::new(i.input, i.block_major, i.blocks * 32, rows).unwrap();
             assert_eq!(
@@ -122,9 +122,9 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
             )
             .unwrap();
             assert!(
-                name.ends_with(selection.symbol.as_str()),
+                name.ends_with(crate::flash::runtime::tests::kernel_name(selection.kernel)),
                 "{name} {}",
-                selection.symbol
+                selection.kernel
             );
             // IQ4_XS reads position-major; K-quants read block-major. Reconstruct the
             // original view's base from that pointer; plain input is unused

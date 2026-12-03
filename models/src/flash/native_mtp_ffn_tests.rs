@@ -13,7 +13,7 @@ use modelos_core::{
     model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
 };
 use std::vec::Vec;
-const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
+const COMBINE_KEY: u32 = 279;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
@@ -90,7 +90,7 @@ impl Trace<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
         let registry = self.registry;
         let r = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
-        let role = |key| self.model.entry_role(registry, key).unwrap();
+        let role = |key| self.model.entry(registry, key).unwrap();
         let mut sink = |c: Call<'_>| {
             assert_eq!(c.shared, 0);
             assert!(c.cluster.is_none());
@@ -254,8 +254,8 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
                     let key=match c["kind"].as_str().unwrap() {"q81"=>native_mmvq::QUANTIZE_KEY,"swiglu"=>native_moe::SWIGLU_KEY,"scale"=>native_moe::SCALE_KEY,
                         "scalar"|"router"=>native_mmvf::key(1).unwrap(),"route"=>native_moe::router_key(1).unwrap(),"resident"=>native_mtp_experts::RESIDENT_KEY,
                         "quant"=>native_mtp_experts::QUANTIZE_KEY,"gu"=>native_mtp_experts::GU_KEY,"swiglu0"=>native_mtp_experts::SWIGLU_KEY,"down0"=>native_mtp_experts::DOWN_KEY,
-                        "combine"=>COMBINE_KEY,_=>if c["kind"]=="down" {"24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb1EEEvPKT_PKNS1_8Q81BlockEPfii"} else {"24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb0EEEvPKT_PKNS1_8Q81BlockEPfii"}};
-                    assert!(name.ends_with(key));assert!(c["name"].as_str().unwrap().ends_with(key));
+                        "combine"=>COMBINE_KEY,_=>if c["kind"]=="down" {225} else {224}};
+                    assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(key)));assert!(c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(key)));
                 }groups+=1;
             }
             assert!(groups>0);std::println!("Original complete MTP FFN sequences: {groups}");

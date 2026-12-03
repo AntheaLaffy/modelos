@@ -360,7 +360,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
         let scalar =
             |i| -> gpu::Result<u32> { value(i)?.try_into().map_err(|_| gpu::Error::Bounds) };
-        let role = |symbol| self.model.entry_role(self.registry, symbol);
+        let role = |index| self.model.entry(self.registry, index);
         let exchange = self
             .plans
             .get(layer as usize)
@@ -1078,7 +1078,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_embedding" => {
-                let role = self.model.entry_role(self.registry, prelude::NATIVE_EMBEDDING)?;
+                let role = self.model.entry(self.registry, prelude::NATIVE_EMBEDDING)?;
                 self.model.native_embedding_calls(&NativeEmbedding {
                         rows,
                         tokens: range(0)?,
@@ -1090,7 +1090,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "broadcast_streams" => {
-                let role = self.model.entry_role(self.registry, prelude::BROADCAST_STREAMS)?;
+                let role = self.model.entry(self.registry, prelude::BROADCAST_STREAMS)?;
                 self.model.broadcast_calls(&Broadcast {
                         rows,
                         embeddings: range(0)?,
@@ -1104,7 +1104,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let destination = range(1)?;
                 let source = range(0)?;
 
-                let copy = role("27copy_i32_from_mapped_kernelEPiPVKii")?;
+                let copy = role(71)?;
                 let args = Recipe::arguments::<256>([
                     (8, destination.address()), (8, source.address()),
                     (4, ((destination.bytes() / 4) as u32) as u64),

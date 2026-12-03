@@ -66,7 +66,7 @@ fn emit(registry: Registry<'_>, model: &Model<'_>, phase: u32, p: &ReadBuffers<'
     let base = [W::HC_NORM, W::FFN_NORM, W::MIXER_NORM][phase as usize];
     let tensor = |r| model.prompt().weights().draft_tensor(r).unwrap();
     let roles = [crate::flash::native_hc::down_key(p.rows)?, crate::flash::native_hc::up_key(p.rows)?]
-        .map(|key| model.entry_role(registry, key).unwrap());
+        .map(|key| model.entry(registry, key).unwrap());
     model.native_hc_bound_calls(p, Tensors { norm: tensor(base), down: tensor(base+1), up: tensor(base+2), inject: match phase { 0 => Some(tensor(W::ATTENTION_INJECT)), 1 => Some(tensor(W::FFN_INJECT)), _ => None } }, roles, maps, sink)
 }
 fn calls(registry: Registry<'_>, model: &Model<'_>, phase: u32, p: &ReadBuffers<'_>, maps: &[&Mapping]) -> Vec<Observed> {

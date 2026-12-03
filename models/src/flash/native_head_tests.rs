@@ -40,7 +40,7 @@ print(json.dumps(out))
             c["layout"],
             serde_json::json!([[0, 0, 8], [1, 8, 4], [2, 16, 8]])
         );
-        assert!(c["name"].as_str().unwrap().ends_with(GREEDY_KEY));
+        assert!(c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(GREEDY_KEY)));
         if c["program"].as_str().unwrap().starts_with("window-") {
             assert_eq!(args.vocabulary, 248320);
             full += 1;
@@ -55,7 +55,7 @@ print(json.dumps(out))
     assert!(draft >= 5);
 
     let prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
-    let role = prompt.kernel_role(GREEDY_KEY).unwrap().unwrap();
+    let role = GREEDY_KEY;
     let e = prompt.kernel(role).unwrap().unwrap();
     let cubin = modelos_core::gpu::Cubin::parse(prompt.module(e.module).unwrap()).unwrap();
     let k = cubin.kernel(e.name).unwrap();

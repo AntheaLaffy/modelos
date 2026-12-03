@@ -78,7 +78,7 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
                         .unwrap();
                     assert_eq!(calls.len(), 5);
                     for (c, key) in calls.iter().zip(keys) {
-                        assert_eq!(c.role, model.prompt().kernel_role(key).unwrap().unwrap());
+                        assert_eq!(c.role, key);
                         assert_eq!(c.shared, 0);
                     }
                     assert_eq!(pointer(&calls[0], 16), asset.data);
@@ -127,7 +127,7 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
                         for c in super::tests::source().as_array().unwrap() {
                             let index = keys
                                 .iter()
-                                .position(|k| c["name"].as_str().unwrap().ends_with(k))
+                                .position(|k| c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(*k)))
                                 .unwrap();
                             let mut raw: Vec<u8> =
                                 serde_json::from_value(c["parameters"].clone()).unwrap();

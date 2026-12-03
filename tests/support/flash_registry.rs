@@ -31,7 +31,7 @@ pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) 
         flash::native_qsa::norm_rope_key(true), flash::native_qsa::index_append_key(true),
         flash::native_qsa::kv_append_key(true), flash::native_qsa::SNAPSHOT_KEY,
     ] {
-        indices.push((0..prompt.kernels()).find(|&i| prompt.kernel(i).unwrap().is_some_and(|e| e.name.contains(key))).expect("prompt row-table entry"));
+        indices.push(key);
     }
     let mut types: Vec<_> = (0..model.experts().layers())
         .flat_map(|layer| {
@@ -48,16 +48,7 @@ pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) 
             flash::mtp::ADD_STREAMS,
             flash::mtp::GROUPED_NORM,
         ] {
-            indices.push(
-                (0..prompt.kernels())
-                    .find(|&i| {
-                        prompt
-                            .kernel(i)
-                            .unwrap()
-                            .is_some_and(|e| e.name.ends_with(key))
-                    })
-                    .expect("original E-9 entry"),
-            );
+            indices.push(key);
         }
     }
     for i in 0..prompt.mmq_rows() {

@@ -6,9 +6,11 @@ a named draft input extent and append records. Empty records declare absent oper
 The adapter reads the selected Image's prompt, tensor, Live, routing and state
 records. Weight parsing retains the admitted Geometry for direct reads.
 Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
-and Expert operations into the shared GPU recorder. Builders bind the retained
-Entry directly from the activation Registry by its complete encoded signature;
-recording launches that Entry directly. H/X dependencies and the
+and Expert operations into the shared GPU recorder. Builders resolve Image kernel
+ordinals to full Program sources, including the module extent and original symbol,
+then match the activation Registry exactly. `models/flash/programs.py` fixes
+vocabulary ordinals before variable MMQ rows. Recording launches that Entry directly.
+H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image

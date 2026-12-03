@@ -30,7 +30,7 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
         assert!(call["name"]
             .as_str()
             .unwrap()
-            .ends_with(EXPERT_QUANTIZE_KEY));
+            .ends_with(crate::flash::runtime::tests::kernel_name(EXPERT_QUANTIZE_KEY)));
         assert_eq!(
             call["grid"],
             serde_json::json!([args.elements.div_ceil(256), 1, 1])
@@ -65,11 +65,7 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                             assert_eq!(c.block, [256, 1, 1]);
                             assert_eq!(
                                 crate::flash::runtime::tests::call_index(&model, &c),
-                                model
-                                    .prompt()
-                                    .kernel_role(EXPERT_QUANTIZE_KEY)
-                                    .unwrap()
-                                    .unwrap()
+                                EXPERT_QUANTIZE_KEY
                             );
                             count += 1;
                             Ok(())

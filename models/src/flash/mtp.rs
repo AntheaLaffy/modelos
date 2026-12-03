@@ -58,9 +58,9 @@ pub struct Options {
     pub rotate_cache: bool,
 }
 
-pub const IOTA: &str = "11iota_kernelEPil";
-pub const ADD_STREAMS: &str = "28add_streams_broadcast_kernelEPKfS3_Pfli";
-pub const GROUPED_NORM: &str = "12norm_groupedILi1024EEEvPKfS4_Pfiif";
+pub const IOTA: u32 = 77;
+pub const ADD_STREAMS: u32 = 78;
+pub const GROUPED_NORM: u32 = 79;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Batch {

@@ -43,7 +43,7 @@ fn native_boundary_write_matches_original_post_at_both_boundaries() {
             (args.width, args.streams, args.scale),
             (2560, 4, 0.25f32.to_bits())
         );
-        assert!(call["name"].as_str().unwrap().ends_with(POST_KEY));
+        assert!(call["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(POST_KEY)));
         assert_eq!(call["grid"], serde_json::json!([40, call["rows"], 1]));
         assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
         for (i, p) in call["layout"].as_array().unwrap().iter().enumerate() {

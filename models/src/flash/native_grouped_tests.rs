@@ -60,7 +60,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
             assert_eq!(
                 registered
                     .iter()
-                    .filter(|v| v.as_str().unwrap().ends_with(key))
+                    .filter(|v| v.as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(key)))
                     .count(),
                 1
             );
@@ -72,7 +72,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
             .filter(|v| v
                 .as_str()
                 .unwrap()
-                .ends_with(grouped_gu_key(23, false).unwrap()))
+                .ends_with(crate::flash::runtime::tests::kernel_name(grouped_gu_key(23, false).unwrap())))
             .count(),
         1
     );
@@ -82,7 +82,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
             assert_eq!(
                 registered
                     .iter()
-                    .filter(|v| v.as_str().unwrap().ends_with(key))
+                    .filter(|v| v.as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(key)))
                     .count(),
                 1
             );
@@ -115,7 +115,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
         } else {
             grouped_down_key(args.layout.down_type, flag).unwrap()
         };
-        assert!(name.ends_with(key), "{name} != {key}");
+        assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(key)), "{name} != {key}");
         assert_eq!(
             call["block"],
             serde_json::json!([if call["phase"] == "gu" { 512 } else { 256 }, 1, 1])

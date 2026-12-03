@@ -6,21 +6,17 @@ use crate::flash::program::Call;
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::native_qsa::{RopeTable, Scaling};
 
-pub const CONV_KEY: &str = "29gdn_conv_commit_layers_kernelEPfxPKfxiPKi";
-pub const STEP_KEY: &str = "29gdn_step_commit_layers_kernelEPfxPKfxiS4_S4_xiiPKi";
-pub const COPY_KEY: &str = "19copy_indexed_kernelEPfPKflPKil";
+pub const CONV_KEY: u32 = 280;
+pub const STEP_KEY: u32 = 281;
+pub const COPY_KEY: u32 = 282;
 pub const CONV_BYTES: usize = 48;
 pub const STEP_BYTES: usize = 80;
 pub const INDEX_BYTES: usize = 872;
 pub const COPY_BYTES: usize = 40;
 pub const MAX_INDEX_LAYERS: usize = 16;
 
-pub fn index_key(table: bool) -> &'static str {
-    if table {
-        "13append_layersILb1EEEvPKfxPKiiiifNS0_16QsaIndexerLayersEiffffffS6_NS0_7RopeTabE"
-    } else {
-        "13append_layersILb0EEEvPKfxPKiiiifNS0_16QsaIndexerLayersEiffffffS6_NS0_7RopeTabE"
-    }
+pub fn index_key(table: bool) -> u32 {
+    283 + u32::from(table)
 }
 use crate::flash::{
     program,

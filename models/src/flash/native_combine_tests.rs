@@ -37,7 +37,7 @@ fn native_combine_argument_data_keeps_the_original_vector_sum() {
         let args = unsafe { modelos_core::image::record::<Combine>(&raw, 0) }.unwrap();
         assert_eq!(args.parameters().bytes(), &raw[..original]);
         assert_eq!(args.vectors, 640);
-        assert!(call["name"].as_str().unwrap().ends_with(COMBINE_KEY));
+        assert!(call["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(COMBINE_KEY)));
         assert_eq!(call["grid"], serde_json::json!([5, call["rows"], 1]));
         assert_eq!(call["block"], serde_json::json!([128, 1, 1]));
         for (i, field) in call["layout"].as_array().unwrap().iter().enumerate() {

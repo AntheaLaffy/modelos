@@ -222,8 +222,8 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                             .unwrap()
                             .unwrap()
                             .name
-                            .ends_with(keys[i]));
-                        assert!(c["name"].as_str().unwrap().ends_with(keys[i]));
+                            .ends_with(crate::flash::runtime::tests::kernel_name(keys[i])));
+                        assert!(c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(keys[i])));
                     }
                     groups += 1;
                 }

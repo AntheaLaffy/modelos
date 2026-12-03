@@ -3,7 +3,7 @@
 use crate::flash::program::Call;
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::*;
-pub const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
+pub const COMBINE_KEY: u32 = 279;
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Combine {
@@ -40,10 +40,7 @@ impl super::super::Model<'_> {
         if (g.n, g.top_k) != (2560, 10) {
             return Err(Error::Unsupported);
         }
-        let role = |key| {
-            self.entry_role(registry, key)
-        };
-        let combine_role = role(COMBINE_KEY)?;
+        let combine_role = self.entry(registry, COMBINE_KEY)?;
         let args = Combine {
             parts: p.parts.address(),
             weights: p.weights.address(),

@@ -3,11 +3,11 @@
 //! per-row history snapshots and state Commit remain with the round owner.
 //! The per-row history chain runs over caller-retained mapped operands.
 
-pub const NORM_KEY: &str = "17weighted_rms_normILi1024EEEvPKfS4_Pfif";
-pub const GATE_KEY: &str = "11gate_kernelEPKfS3_Pff";
-pub const BROADCAST_KEY: &str = "16broadcast_kernelEPKfS3_Pf";
-pub const CONV_KEY: &str = "20conv_residual_kernelEPKfS3_PKtS3_S3_PfS6_";
-pub const ADVANCE_KEY: &str = "22history_advance_kernelEPfPKf";
+pub const NORM_KEY: u32 = 293;
+pub const GATE_KEY: u32 = 294;
+pub const BROADCAST_KEY: u32 = 295;
+pub const CONV_KEY: u32 = 296;
+pub const ADVANCE_KEY: u32 = 297;
 use modelos_core::gpu::program::{Launch, Recipe};
 use crate::flash::{
     linear::WeightId,
@@ -143,7 +143,7 @@ impl<'image> Model<'image> {
         )?;
         let (canonical, history_bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
         let role = |key| {
-            self.entry_role(registry, key)
+            self.entry(registry, key)
         };
         let roles = [
             role(NORM_KEY)?,

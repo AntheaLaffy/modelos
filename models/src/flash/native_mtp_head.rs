@@ -11,9 +11,9 @@ use modelos_core::{
     memory::state::transfer::MappedRange,
 };
 
-pub const PROBABILITY_KEY: &str = "25row_top_prob_split_kernelEPKfiPKiPfPNS1_6TopRowE";
-pub const MAP_KEY: &str = "14map_ids_kernelEPiPKii";
-pub const SELECT_KEY: &str = "17mtp_select_kernelEPKflPKiS5_PfPiS7_iS3_S6_";
+pub const PROBABILITY_KEY: u32 = 298;
+pub const MAP_KEY: u32 = 299;
+pub const SELECT_KEY: u32 = 300;
 
 // verify_kernels.cu::TopRow. The original arena is zeroed before its first
 // reader. Its kernel resets counter after every completed row.
@@ -116,9 +116,9 @@ impl<'image> Model<'image> {
         let stride = u64::from(g.n) * u64::from(g.hc);
 
         let roles = [
-            self.entry_role(registry, PROBABILITY_KEY)?,
-            self.entry_role(registry, MAP_KEY)?,
-            self.entry_role(registry, SELECT_KEY)?,
+            self.entry(registry, PROBABILITY_KEY)?,
+            self.entry(registry, MAP_KEY)?,
+            self.entry(registry, SELECT_KEY)?,
         ];
         let probability = TopProbability {
             logits: p.logits.address(),

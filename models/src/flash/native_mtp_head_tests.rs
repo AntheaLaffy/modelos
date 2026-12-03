@@ -70,7 +70,7 @@ fn padding(index: usize, raw: &mut [u8]) {
         _ => {}
     }
 }
-const KEYS: [&str; 3] = [PROBABILITY_KEY, MAP_KEY, SELECT_KEY];
+const KEYS: [u32; 3] = [PROBABILITY_KEY, MAP_KEY, SELECT_KEY];
 
 #[test]
 fn original_mtp_head_tail_arguments_and_registered_layouts() {
@@ -93,7 +93,7 @@ fn original_mtp_head_tail_arguments_and_registered_layouts() {
         ],
     ];
     for (key, layout) in KEYS.into_iter().zip(layouts) {
-        let role = p.kernel_role(key).unwrap().unwrap();
+        let role = key;
         let e = p.kernel(role).unwrap().unwrap();
         let c = modelos_core::gpu::Cubin::parse(p.module(e.module).unwrap()).unwrap();
         let k = c.kernel(e.name).unwrap();
@@ -112,7 +112,7 @@ fn original_mtp_head_tail_arguments_and_registered_layouts() {
         let group = group.as_array().unwrap();
         assert_eq!(group.len(), 3);
         for (i, c) in group.iter().enumerate() {
-            assert!(c["name"].as_str().unwrap().ends_with(KEYS[i]));
+            assert!(c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(KEYS[i])));
             let v: Vec<u64> = serde_json::from_value(c["values"].clone()).unwrap();
             let mut raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();
             padding(i, &mut raw);

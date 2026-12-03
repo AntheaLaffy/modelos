@@ -11,7 +11,7 @@ use modelos_core::{
     memory::state::transfer::MappedRange,
 };
 
-pub const GREEDY_KEY: &str = "29sampler_greedy_cluster_kernelEPKfiPi";
+pub const GREEDY_KEY: u32 = 285;
 
 /// Optional views appended after the original globals and E-9 tensors.
 #[repr(u32)]
@@ -88,7 +88,7 @@ impl<'image> Model<'image> {
         let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4);
 
         let role = |key| {
-            self.entry_role(registry, key)
+            self.entry(registry, key)
         };
         let roles = [role(keys[0])?, role(keys[1])?];
         let mut args = [Row::default(); MAX_ROWS];
@@ -142,7 +142,7 @@ impl<'image> Model<'image> {
             .head(u64::from(p.rows) * u64::from(p.vocabulary) * 4);
         let ids = p.ids.head(u64::from(p.rows) * 4);
 
-        let role = self.entry_role(registry, GREEDY_KEY)?;
+        let role = self.entry(registry, GREEDY_KEY)?;
         let args = Greedy {
             logits: logits.address(),
             vocabulary: p.vocabulary,

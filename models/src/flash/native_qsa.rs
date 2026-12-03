@@ -5,39 +5,27 @@ use crate::flash::program::Call;
 use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::gpu::{Error, Result};
 
-pub const FWHT_KEY: &str = "14fwht256_kernelEPKfPflf";
-pub const SCORES_KEY: &str = "25block_scores_multi_kernelEPKfS3_S3_PKiilPfbNS0_12QsaScoreRowsE";
-pub const TOPK_KEY: &str = "25block_topk_cluster_kernelEPKfPKillPi";
-pub const MERGE_KEY: &str = "20attn_merge_v2_kernelILi16EEEvPKfS4_S4_iPKiPfx";
-pub const GATE_KEY: &str = "4gateEPKfS3_Pfii";
-pub const SNAPSHOT_KEY: &str = "23copy_from_mapped_kernelEP6float4PVKS1_l";
-pub fn norm_rope_key(table: bool) -> &'static str {
-    if table {
-        "16norm_rope_kernelILb1EEEvPKfiS4_PfiifffffffPKiS7_NS0_7RopeTabE"
-    } else {
-        "16norm_rope_kernelILb0EEEvPKfiS4_PfiifffffffPKiS7_NS0_7RopeTabE"
-    }
+pub const FWHT_KEY: u32 = 31;
+pub const SCORES_KEY: u32 = 253;
+pub const TOPK_KEY: u32 = 254;
+pub const MERGE_KEY: u32 = 252;
+pub const GATE_KEY: u32 = 255;
+pub const SNAPSHOT_KEY: u32 = 256;
+pub fn norm_rope_key(table: bool) -> u32 {
+    242 + u32::from(table)
 }
-pub fn index_append_key(table: bool) -> &'static str {
-    if table {
-        "6appendILb1EEEvPKfPKiiiiS4_fPfS7_S7_PiiffffffS6_NS0_7RopeTabE"
-    } else {
-        "6appendILb0EEEvPKfPKiiiiS4_fPfS7_S7_PiiffffffS6_NS0_7RopeTabE"
-    }
+pub fn index_append_key(table: bool) -> u32 {
+    244 + u32::from(table)
 }
-pub fn kv_append_key(multiple: bool) -> &'static str {
-    if multiple {
-        "19kv_append_q8_kernelILb1EEEvPaS3_PtS4_PKiS6_PKfS8_iiiNS0_11KvHostPoolsEii"
-    } else {
-        "19kv_append_q8_kernelILb0EEEvPaS3_PtS4_PKiS6_PKfS8_iiiNS0_11KvHostPoolsEii"
-    }
+pub fn kv_append_key(multiple: bool) -> u32 {
+    246 + u32::from(multiple)
 }
-pub fn chunks_key(mode: u32) -> Result<&'static str> {
+pub fn chunks_key(mode: u32) -> Result<u32> {
     Ok(match mode {
-        0 => "23attn_chunk_kernel_pre75ILi0ELi2ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfS8_S8_iix",
-        1 => "23attn_chunk_kernel_pre75ILi1ELi2ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfS8_S8_iix",
-        2 => "23attn_chunk_kernel_pre75ILi2ELi2ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfS8_S8_iix",
-        3 => "23attn_chunk_kernel_pre75ILi3ELi2ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfS8_S8_iix",
+        0 => 248,
+        1 => 249,
+        2 => 250,
+        3 => 251,
         _ => return Err(Error::Unsupported),
     })
 }

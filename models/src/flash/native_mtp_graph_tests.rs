@@ -228,7 +228,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 native_moe::router_key(1).unwrap(),
                 native_moe::SWIGLU_KEY,
                 native_moe::SCALE_KEY,
-                "16combine_k10_vec4EPK6float4PKfS4_PS2_l",
+                279,
                 native_mtp_experts::RESIDENT_KEY,
                 native_mtp_experts::QUANTIZE_KEY,
                 native_mtp_experts::GU_KEY,
@@ -239,13 +239,10 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 native_mtp_head::MAP_KEY,
                 native_mtp_head::SELECT_KEY,
                 flash::native_commit::COPY_KEY,
-                "27copy_i32_from_mapped_kernelE",
+                71,
             ];
             let w = model.prompt().weights();
-            let mut extra: Vec<_> = keys
-                .iter()
-                .map(|k| model.prompt().kernel_role(k).unwrap().unwrap_or_else(|| panic!("missing original role {k}")))
-                .collect();
+            let mut extra = keys.to_vec();
             for weight in [
                 W::KEY,
                 W::VALUE,
@@ -278,7 +275,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     weight.ne0,
                 )
                 .unwrap();
-                extra.push(model.prompt().kernel_role(&s.symbol).unwrap().unwrap());
+                extra.push(s.kernel);
             }
             let flash_registry::Modules {
                 modules,

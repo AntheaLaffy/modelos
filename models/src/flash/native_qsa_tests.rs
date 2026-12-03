@@ -127,7 +127,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
             kv_append_key(tab),
         ] {
             assert_eq!(
-                registered.iter().filter(|n| n.ends_with(key)).count(),
+                registered.iter().filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(key))).count(),
                 1,
                 "{key}"
             );
@@ -137,7 +137,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         assert_eq!(
             registered
                 .iter()
-                .filter(|n| n.ends_with(chunks_key(mode).unwrap()))
+                .filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(chunks_key(mode).unwrap())))
                 .count(),
             1
         );
@@ -145,7 +145,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
     assert!(chunks_key(4).is_err());
     for key in [MERGE_KEY, SCORES_KEY, TOPK_KEY, GATE_KEY, SNAPSHOT_KEY] {
         assert_eq!(
-            registered.iter().filter(|n| n.ends_with(key)).count(),
+            registered.iter().filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(key))).count(),
             1,
             "{key}"
         );
@@ -154,7 +154,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         assert_eq!(
             registered
                 .iter()
-                .filter(|n| n.ends_with(crate::flash::native_mmvf::key(rows).unwrap()))
+                .filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(crate::flash::native_mmvf::key(rows).unwrap())))
                 .count(),
             1
         );
@@ -234,7 +234,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
             ),
             _ => unreachable!(),
         };
-        assert!(name.ends_with(key), "{name} != {key}");
+        assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(key)), "{name} != {key}");
         assert_eq!(raw.len(), encoded.bytes().len(), "{name}");
         for field in call["layout"].as_array().unwrap() {
             let offset = field[1].as_u64().unwrap() as usize;

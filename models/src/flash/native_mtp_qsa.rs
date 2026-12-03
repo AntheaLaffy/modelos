@@ -77,7 +77,7 @@ impl<'image> Model<'image> {
         let key_scale = p.bank.range(pool.key_scale, bytes / 32).map_err(|_| Error::Invalid)?;
         let value_scale = p.bank.range(pool.value_scale, bytes / 32).map_err(|_| Error::Invalid)?;
         let pages = p.bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4).map_err(|_| Error::Invalid)?;
-        let role = |key| self.entry_role(registry, key);
+        let role = |key| self.entry(registry, key);
         let norm_role = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = if options.rotate_cache { Some(role(native_qsa::FWHT_KEY)?) } else { None };
         let append_role = role(native_qsa::kv_append_key(true))?;
@@ -135,7 +135,7 @@ impl<'image> Model<'image> {
         let output = p.output.head(n);
 
         let role = |k| {
-            self.entry_role(registry, k)
+            self.entry(registry, k)
         };
         // Every entry is resolved before any descriptor is emitted.
         let norm_role = role(native_qsa::norm_rope_key(true))?;

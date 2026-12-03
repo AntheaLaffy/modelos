@@ -5,7 +5,7 @@ from the same Strata executable whose Programs the Image already holds, as its
 fatbin carries them for this device: nothing is recompiled or generated. A
 kernel is named by its namespace and by the identifier and template arguments
 in its mangled name; the anonymous-namespace part that differs per build is
-not part of the key. The runtime refers to a kernel by its row in KERNELS.
+not part of the key. The runtime refers to a kernel by its row in STABLE_KERNELS.
 
 The dense products Strata hands to cuBLAS come from cuBLASLt's own device
 modules (the CUPTI capture of Strata's prefill saved them); an empty namespace
@@ -285,6 +285,13 @@ NATIVE_MTP_HEAD_KERNELS = [
 ]
 
 
+# Image ordinals shared with the Flash vocabulary; optional entries keep their slots.
+STABLE_KERNELS = (KERNELS+PARALLEL_KERNELS+DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS
+                  +NATIVE_MMVQ_KERNELS+NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_COMMIT_KERNELS
+                  +NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS
+                  +NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS+NATIVE_PLAN_KERNELS)
+
+
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
         raise ValueError('Fatbin entry is not a 64-bit ELF module')
@@ -393,11 +400,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     # Stable operation roles precede variable MMQ/quantize entries. Optional
     # roles keep their slot when this Image has no parallel GEMM modules.
     by_role = {role:(module,name) for role,module,name in entries}
-    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS if kernel_modules else [])]
-    if native_mmvq:
-        stable += [row[0] for row in NATIVE_MMVQ_KERNELS]
-    if kernel_modules:
-        stable += [row[0] for row in NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_COMMIT_KERNELS]
+    stable = [row[0] for row in STABLE_KERNELS]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}

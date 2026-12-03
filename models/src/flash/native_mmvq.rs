@@ -7,15 +7,13 @@ use super::{
     program::Call,
     Model, PromptNativeMmvq,
 };
-use core::fmt::Write;
-use heapless::String;
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
 };
 
-pub const QUANTIZE_KEY: &str = "27native_quantize_q8_1_kernelEPKfPNS1_8Q81BlockEi";
-pub const INTERLEAVE_KEY: &str = "29native_q8_1_interleave_kernelEPKNS1_8Q81BlockEPiS5_Pfiii";
+pub const QUANTIZE_KEY: u32 = 106;
+pub const INTERLEAVE_KEY: u32 = 107;
 
 fn shape(inputs: u32, columns: u32) -> Result<u32> {
     inputs
@@ -104,7 +102,7 @@ pub enum Layout {
     Interleaved,
 }
 pub struct Selection {
-    pub symbol: String<192>,
+    pub kernel: u32,
     pub layout: Layout,
     pub grid: [u32; 3],
     pub block: [u32; 3],
@@ -123,32 +121,19 @@ impl Selection {
             if inputs != 640 && !(binding.kind == 8 && binding.columns == 1) {
                 return Err(Error::Unsupported);
             }
-            let (block_name, qi) = if binding.kind == 8 {
-                ("Q80Block", 8)
-            } else {
-                ("IQ4NLBlock", 4)
-            };
-            let mut symbol = String::new();
+            let kind = u32::from(binding.kind == 20);
+            let kernel;
             let (layout, blocks) = if binding.columns == 1 {
+                let qi = if kind == 0 { 8 } else { 4 };
                 let small = inputs / 32 < 2 * 4 * 32 / qi;
-                write!(
-                    symbol,
-                    "24native_small_mmvq_kernelINS1_{}{block_name}ELi{qi}ELb{}EEEvPKT_PKNS1_8Q81BlockEPfii",
-                    block_name.len(),
-                    u8::from(small)
-                )
-                .map_err(|_| Error::Bounds)?;
-                (
-                    Layout::Plain,
-                    binding.outputs.div_ceil(if small { 4 } else { 1 }),
-                )
+                kernel = 224 + kind * 2 + u32::from(small);
+                (Layout::Plain, binding.outputs.div_ceil(if small { 4 } else { 1 }))
             } else {
-                write!(symbol,"24native_mmvq_multi_kernelINS1_11SmallTraitsINS1_{}{block_name}ELi{qi}EEELi{}ELi4ELi2ELb0ELb0EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfiiS9_SD_",block_name.len(),binding.columns)
-                    .map_err(|_|Error::Bounds)?;
+                kernel = 228 + kind * 7 + binding.columns - 2;
                 (Layout::Multiple, binding.outputs.div_ceil(2))
             };
             return Ok(Self {
-                symbol,
+                kernel,
                 layout,
                 grid: [blocks, 1, 1],
                 block: [32, 4, 1],
@@ -158,26 +143,20 @@ impl Selection {
         if inputs % 256 != 0 {
             return Err(Error::Invalid);
         }
-        let (kind, il, small_blocks) = match binding.kind {
-            12 => ("q4_k", "Q4K", 8),
-            13 => ("q5_k", "Q5K", 8),
-            14 => ("q6_k", "Q6K", 4),
-            23 => ("iq4_xs", "IQ4XS", 16),
+        let (kind, small_blocks) = match binding.kind {
+            12 => (0, 8),
+            14 => (1, 4),
+            13 => (2, 8),
+            23 => (3, 16),
             _ => return Err(Error::Unsupported),
         };
-        let mut symbol = String::new();
+        let kernel;
         let columns = binding.columns;
         let (layout, blocks, block) = match binding.warp_rows {
             0 if columns == 1 => {
                 // The unchanged format-specific single-column wrappers.
                 let small = inputs / 256 < small_blocks;
-                write!(
-                    symbol,
-                    "{}native_{kind}_mmvq_kernelILb{}EEEvPKNS1_{}{il}BlockEPKNS1_8Q81BlockEPfii",
-                    kind.len() + 19,
-                    u8::from(small), il.len() + 5,
-                )
-                .map_err(|_| Error::Bounds)?;
+                kernel = 108 + kind * 2 + u32::from(small);
                 (
                     Layout::Plain,
                     binding.outputs.div_ceil(if small { 4 } else { 1 }),
@@ -185,12 +164,7 @@ impl Selection {
                 )
             }
             0 => {
-                write!(
-                    symbol,
-                    "24native_mmvq_multi_kernelINS1_{}{il}TraitsELi{columns}ELi4ELi2ELb0ELb0EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfiiS7_SB_",
-                    il.len() + 6,
-                )
-                .map_err(|_| Error::Bounds)?;
+                kernel = 116 + kind * 7 + columns - 2;
                 (Layout::Multiple, binding.outputs.div_ceil(2), [32, 4, 1])
             }
             1 | 2 | 4 => {
@@ -200,12 +174,8 @@ impl Selection {
                 } else {
                     binding.warp_rows
                 };
-                write!(
-                    symbol,
-                    "21native_mmvq_il_kernelINS1_{}Il{il}ELi{columns}ELi{rows}EEEvPKNT_1F5BlockEPKiPKfPfii",
-                    il.len() + 2,
-                )
-                .map_err(|_| Error::Bounds)?;
+                let column = if columns <= 4 { (columns - 1) * 3 } else { 12 + (columns - 5) * 2 };
+                kernel = 144 + kind * 20 + column + rows.trailing_zeros();
                 (
                     Layout::Interleaved,
                     binding.outputs.div_ceil(rows).div_ceil(4),
@@ -215,7 +185,7 @@ impl Selection {
             _ => return Err(Error::Invalid),
         };
         Ok(Self {
-            symbol,
+            kernel,
             layout,
             grid: [blocks, 1, 1],
             block,
@@ -311,7 +281,7 @@ impl Model<'_> {
             },
             w.ne0,
         )?;
-        let role = self.entry_role(registry, &selection.symbol)?;
+        let role = self.entry(registry, selection.kernel)?;
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
             .find_map(|b| b.ok().filter(|b| b.kind == w.kind))

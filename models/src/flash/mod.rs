@@ -121,7 +121,7 @@ impl<'a> Model<'a> {
             .chain(core::iter::once(self.prompt.chunk()))
             .max().unwrap_or(0)
     }
-    /// Prompt kernel `index` as the OS binds it: its module's own ELF body
+    /// Image kernel ordinal `index` as the OS binds it: its module's own ELF body
     /// inside this Image's bytes and its original symbol, or `None` for a
     /// slot the prompt leaves empty. Activation and ordinal-bearing Image
     /// tables name their exact original source through this.

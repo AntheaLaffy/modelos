@@ -54,7 +54,7 @@ fn native_router_keeps_original_single_and_multi_arguments() {
         assert!(c["name"]
             .as_str()
             .unwrap()
-            .ends_with(router_key(rows).unwrap()));
+            .ends_with(crate::flash::runtime::tests::kernel_name(router_key(rows).unwrap())));
         assert_eq!(c["grid"], serde_json::json!([1, 1, 1]));
         assert_eq!(c["block"], serde_json::json!([32, 8, 1]));
     }

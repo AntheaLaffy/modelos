@@ -269,7 +269,7 @@ impl<'a> NativeWindowFrame<'a> {
     pub(crate) fn record_acceptance(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
         let declaration = unsafe { &*self.acceptance };
-        let indexed = model.entry_role(registry, native_commit::COPY_KEY)?;
+        let indexed = model.entry(registry, native_commit::COPY_KEY)?;
         if declaration.known == Some(false) && !self.self_commit {
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
             let data = self.acceptance_host.sub(core::mem::size_of::<Acceptance<'_>>() as u64,

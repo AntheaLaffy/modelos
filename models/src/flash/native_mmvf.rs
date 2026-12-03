@@ -11,18 +11,10 @@ use modelos_core::{
 
 /// The original N2560 index products use the 256-thread MMVF entry. The
 /// single-row ABI differs; 2..6 are exact columns, 7/8 use the generic entry.
-pub fn key(rows: u32) -> Result<&'static str> {
-    Ok(match rows {
-        1 => "20bf16_f32_mmvf_kernelILi256EEEvPKfPKtPfi",
-        2 => "26bf16_f32_mmvf_multi_kernelILi256ELi2ELb1EEEvPKflPKtPflii",
-        3 => "26bf16_f32_mmvf_multi_kernelILi256ELi3ELb1EEEvPKflPKtPflii",
-        4 => "26bf16_f32_mmvf_multi_kernelILi256ELi4ELb1EEEvPKflPKtPflii",
-        5 => "26bf16_f32_mmvf_multi_kernelILi256ELi5ELb1EEEvPKflPKtPflii",
-        6 => "26bf16_f32_mmvf_multi_kernelILi256ELi6ELb1EEEvPKflPKtPflii",
-        7 | 8 => "26bf16_f32_mmvf_multi_kernelILi256ELi8ELb0EEEvPKflPKtPflii",
-        _ => return Err(Error::Invalid),
-    })
+pub fn key(rows: u32) -> Result<u32> {
+    Ok(match rows { 1..=6 => 256 + rows, 7 | 8 => 57, _ => return Err(Error::Invalid) })
 }
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Projection {
@@ -78,7 +70,7 @@ impl super::Model<'_> {
         let input = p.input.head(u64::from(p.rows) * u64::from(w.ne0) * 4);
         let output = p.output.head(u64::from(p.rows) * u64::from(outputs) * 4);
 
-        let role = self.entry_role(registry, key)?;
+        let role = self.entry(registry, key)?;
         let args = Projection {
             input: input.address(),
             input_stride: u64::from(w.ne0),
@@ -115,14 +107,14 @@ mod tests {
     }
     #[test]
     fn rows_pick_single_multi_or_generic_entry_and_reject_the_rest() {
-        assert!(key(1).unwrap().contains("mmvf_kernel"));
-        assert!(!key(1).unwrap().contains("multi"));
+        assert!(crate::flash::runtime::tests::kernel_name(key(1).unwrap()).contains("mmvf_kernel"));
+        assert!(!crate::flash::runtime::tests::kernel_name(key(1).unwrap()).contains("multi"));
         for rows in 2..=6 {
-            let name = key(rows).unwrap();
+            let name = crate::flash::runtime::tests::kernel_name(key(rows).unwrap());
             assert!(name.contains(&std::format!("ILi256ELi{rows}ELb1E")));
         }
         assert_eq!(key(7).unwrap(), key(8).unwrap());
-        assert!(key(7).unwrap().contains("ELi8ELb0E"));
+        assert!(crate::flash::runtime::tests::kernel_name(key(7).unwrap()).contains("ELi8ELb0E"));
         assert!(matches!(key(0), Err(Error::Invalid)));
         assert!(matches!(key(9), Err(Error::Invalid)));
     }

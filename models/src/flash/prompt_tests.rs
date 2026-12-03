@@ -55,7 +55,7 @@ fn module_rows_resolve_inside_the_part() {
 }
 
 #[test]
-fn kernel_names_resolve_to_one_declared_entry() {
+fn kernel_ordinals_retain_their_declared_module_and_name() {
     with_prompt(|prompt| {
         let mut named = 0;
         for index in 0..prompt.kernels() {
@@ -64,16 +64,11 @@ fn kernel_names_resolve_to_one_declared_entry() {
             };
             assert!(entry.module < prompt.modules());
             named += 1;
-            // A declared name finds a kernel with the same module and name.
-            let found = prompt.kernel_role(entry.name).unwrap().unwrap();
-            let same = prompt.kernel(found).unwrap().unwrap();
-            assert_eq!((same.module, same.name), (entry.module, entry.name));
+            let module = modelos_core::gpu::Cubin::parse(prompt.module(entry.module).unwrap()).unwrap();
+            assert!(module.kernel(entry.name).is_ok());
         }
         assert!(named > 0);
-        assert_eq!(
-            prompt.kernel_role("no such kernel symbol in the part").unwrap(),
-            None
-        );
+        assert!(prompt.kernel(u32::MAX).is_err());
     });
 }
 

@@ -164,6 +164,7 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
     file.seek(SeekFrom::Start(directory)).ok()?;
     file.read_exact(&mut input).ok()?;
     architecture::declare(&mut input, path);
+    catalogue::attach(&mut input);
     Some(input)
 }
 
@@ -378,7 +379,13 @@ use entry_support::Owner;
 mod entry_registry;
 pub(crate) use entry_registry::with_all as with_entries;
 pub(crate) fn call_index(model: &Model<'_>, call: &crate::flash::program::Call<'_>) -> u32 {
-    model.prompt().kernel_role(core::str::from_utf8(call.entry.source().entry).unwrap()).unwrap().unwrap()
+    (0..model.prompt().kernels()).find(|&i| model.kernel_binding(i).unwrap() == Some(call.entry.source())).unwrap()
+}
+
+#[path = "../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
+pub(crate) fn kernel_name(index: u32) -> &'static str {
+    crate::flash::Prompt::parse(catalogue::load()).unwrap().kernel(index).unwrap().unwrap().name
 }
 
 pub(crate) struct ObservedCall {
