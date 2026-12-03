@@ -222,8 +222,6 @@ def prepare(item, out, real_traffic=False):
         cfg.setdefault("artifacts", []).append(dict(path=str(target), immutable=True))
         windows.append(dict(label=name, corpus=str(target), slo=mode.get("slo"),
                             timeout_ms=point.get('request_timeout_ms', 120000)))
-        if real_traffic and name.startswith("rq3-"):
-            windows[-1]["window_s"] = item["window_s"]
         if len(names) > 1:
             windows[-1]['instances'] = {key: point['scene'].get(key) or {} for key in
                 ('model_names', 'model_instances', 'source_copies', 'instance_classes', 'vram_shares')}

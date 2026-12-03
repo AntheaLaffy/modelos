@@ -108,20 +108,20 @@ restore backs the declared destination regions before its ordinary COPY. The
 `rq3-faults-flash-{off,on}-sample20` pair changes only demand paging. Hardware
 TLB miss collection still requires the device observer described above.
 
-The hourly RQ3 batch uses a two-second source-arrival prefix and a two-second
-client observation timer, with one repeat and unchanged input/output lengths,
-request timeouts and builder switches. All five AgentX sample rows arrive at
-zero, so an arrival prefix alone does not bound the closed-client replay.
-The timer retains interrupted snapshots; these remain partial and keep the
-original completion verdict. Each point still has its own fresh guest.
+The hourly RQ3 batch uses a two-second source-arrival prefix, with one repeat
+and unchanged input/output lengths, request timeouts and builder switches.
+All five AgentX sample rows arrive at zero; their responses drain through the
+ordinary closed-client path within the existing per-point end-to-end cap.
+The source-arrival prefix does not terminate an in-flight response. Each point
+still has its own fresh guest; an external interruption remains partial.
 
 The runner allocates the 840-second point budget after filtering unavailable
 runner inputs: g485 retains all twenty-two points at 38 seconds each (836
 seconds); lab retains its eight single-model 27B points at 105 seconds each
 (840 seconds). Both batches keep the original 900-second hard bound. TERM is
 sent ten seconds before each cap, so execution gets 28 and 95 seconds,
-respectively, with the remainder reserved for cleanup. The two-second traffic
-window is independent of this allocation and is never expanded on lab.
+respectively, with the remainder reserved for cleanup. The two-second source
+arrival prefix is independent of this allocation and is identical on both runners.
 Single-model points run together by boot input and switch; four consecutive
 default arms can reuse one canonical build. Flash chat follows Flash hardware
 with the same boot inputs, then the 27B/Flash mixed-chat group runs last.

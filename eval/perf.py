@@ -555,10 +555,8 @@ def scene(job, inputs, cfg):
                         raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
                     return json.loads(data)
                 except OSError as error:
-                    # The owner answers every control request from its one loop, so a
-                    # silent owner is a stopped loop: three CPU states a second apart
-                    # show where every vCPU is (RQ1 count-16 window300 stopped in setup
-                    # twice, bench-rq1-count-16-modelos-window300-1795903065024024479).
+                    # Retain each failed attempt and three CPU snapshots. Startup
+                    # callers may retry within their existing readiness deadline.
                     states = []
                     for _ in range(3):
                         try:
@@ -566,16 +564,18 @@ def scene(job, inputs, cfg):
                         except Exception as qmp_error:
                             states.append({'qmp_error': repr(qmp_error)})
                         time.sleep(1)
-                    (vm.run_dir / 'control-timeout-registers.json').write_text(json.dumps(states))
+                    save(vm.run_dir / ('control-timeout-%d.json' % time.time_ns()), dict(method=method, path=path, error=repr(error), registers=states))
                     raise RuntimeError('Scene control %s %s failed: %r' % (method, path, error)) from error
 
             deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
-            while 'SERVE_READY port=8000' not in (vm.run_dir/'eval-boot.log').read_text(errors='replace'):
-                if vm.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError('Scene owner did not become ready; see guest/eval-boot.log')
-                time.sleep(.1)
+            while True:
+                try: before = control('GET', '/modelos/control/stats'); break
+                except RuntimeError as error:
+                    if not isinstance(error.__cause__, OSError) or vm.poll() is not None or time.monotonic() >= deadline:
+                        raise
+                    connection.close()
+                    time.sleep(.1)
             from urllib.parse import quote
-            before = control('GET', '/modelos/control/stats')
             for identity in cfg['scene'].get('unload_models', []):
                 # HTTP readiness precedes activation. Unload is legal only once
                 # this named Instance has actually bound its model; a refused
