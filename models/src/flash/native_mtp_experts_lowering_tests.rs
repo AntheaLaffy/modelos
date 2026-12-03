@@ -55,6 +55,21 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
             let data = flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = flash::Prompt::parse(catalogue::load()).unwrap();
+            let source = crate::flash::runtime::tests::original_capture(r#"
+keys=('group_resident_kernel','quantize_q8_0_scaled_kernel','gu_grouped_t_kernel',
+      'swiglu_quantize_q8_0_scaled_kernel','down_grouped_t_kernel')
+out=[]
+for p in a.programs['programs']:
+ if not p['name'].startswith('mtp-draft-'):continue
+ for c in a.invocations(p['name'],tolerate_missing=True):
+  if c['values'] is None or not any(k in c['name'] for k in keys):continue
+  pub=next(v for v in p['publications'] if v['seq']==c['publication'])
+  size=max(off+n for _,off,n in c['layout'])
+  raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
+  out.append(dict(program=p['name'],name=c['name'],values=c['values'],parameters=list(raw),
+   layout=c['layout'],grid=c['grid'],block=c['block']))
+print(json.dumps(out))
+"#);
             crate::flash::runtime::tests::with_entries(&model, |registry| {
                 let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
                 let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
@@ -124,11 +139,13 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
                         ]
                     );
                     if rows == 1 {
-                        for c in super::tests::source().as_array().unwrap() {
+                        let mut counts = [0; 5];
+                        for c in source.as_array().unwrap() {
                             let index = keys
                                 .iter()
                                 .position(|k| c["name"].as_str().unwrap().ends_with(crate::flash::runtime::tests::kernel_name(*k)))
                                 .unwrap();
+                            counts[index] += 1;
                             let mut raw: Vec<u8> =
                                 serde_json::from_value(c["parameters"].clone()).unwrap();
                             let pointers: &[usize] = match index {
@@ -150,6 +167,7 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
                             assert_eq!(c["grid"], serde_json::json!(calls[index].grid));
                             assert_eq!(c["block"], serde_json::json!(calls[index].block));
                         }
+                        assert_eq!(counts, [18; 5]);
                     }
                     for q in [
                         Buffers { rows: 0, ..p },

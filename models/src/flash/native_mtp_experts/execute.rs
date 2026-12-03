@@ -8,7 +8,7 @@ use crate::flash::{
 };
 use core::alloc::Layout;
 use modelos_core::{
-    gpu::{page_tables::Mapping, Error, Result},
+    gpu::{page_tables::Mapping, program::Recipe, Error, Result},
     memory::state::transfer::MappedRange,
 };
 
@@ -100,65 +100,39 @@ impl<'image> Model<'image> {
             self.entry(registry, SWIGLU_KEY)?,
             self.entry(registry, DOWN_KEY)?,
         ];
-        let a = Resident {
-            ids: ids.address(),
-            hits: layout.hits,
-            top_k: 10,
-            pool: pool.address(),
-            blob_bytes: BLOB_BYTES,
-            pointers: t.pointers.address(),
-            starts: t.starts.address(),
-            counts: t.counts.address(),
-            destinations: t.destinations.address(),
-            tokens: t.tokens.address(),
-        }
-        .parameters();
+        let a = Recipe::arguments::<72>([
+            (8, ids.address()), (4, u64::from(layout.hits)), (4, 10), (8, pool.address()),
+            (8, BLOB_BYTES), (8, t.pointers.address()), (8, t.starts.address()),
+            (8, t.counts.address()), (8, t.destinations.address()), (8, t.tokens.address()),
+        ]);
         sink(Call::with(&a, roles[0], [1, 1, 1], [128, 1, 1], 0))?;
-        let a = QuantizeScaled {
-            input: mixed.address(),
-            blocks_out: input.address(),
-            scales: scales.address(),
-            blocks,
-        }
-        .parameters();
+        // The original quantizer takes Q8_0 block count and a separate FP32 scale plane.
+        let a = Recipe::arguments::<32>([
+            (8, mixed.address()), (8, input.address()), (8, scales.address()), (8, blocks),
+        ]);
         sink(Call::with(&a, roles[1], [blocks.div_ceil(4) as u32, 1, 1], [128, 1, 1], 0))?;
-        let a = GateUp {
-            pointers: t.pointers.address(),
-            starts: t.starts.address(),
-            counts: t.counts.address(),
-            tokens: t.tokens.address(),
-            input: input.address(),
-            scales: scales.address(),
-            output: scratch.address(),
-            capacity: layout.hits,
-        }
-        .parameters();
+        let a = Recipe::arguments::<60>([
+            (8, t.pointers.address()), (8, t.starts.address()), (8, t.counts.address()),
+            (8, t.tokens.address()), (8, input.address()), (8, scales.address()),
+            (8, scratch.address()), (4, u64::from(layout.hits)),
+        ]);
         sink(Call::with(&a, roles[2], [2 * FF / 32, layout.hits, 1], [256, 1, 1], 0))?;
         let hidden = scratch.address() + layout.hidden_offset;
         let hidden_scales = scratch.address() + layout.scales_offset;
-        let a = SwiGluScaled {
-            gate_up: scratch.address(),
-            pairs: hits * u64::from(FF),
-            blocks_out: hidden,
-            scales: hidden_scales,
-        }
-        .parameters();
+        // The fused kernel also writes activated gate values back to the scratch plane.
+        let a = Recipe::arguments::<32>([
+            (8, scratch.address()), (8, hits * u64::from(FF)), (8, hidden), (8, hidden_scales),
+        ]);
         sink(Call::with(&a,
             roles[3],
             [(hits * u64::from(FF / 32)).div_ceil(8) as u32, 1, 1],
             [256, 1, 1],
             0,
         ))?;
-        let a = Down {
-            pointers: t.pointers.address(),
-            starts: t.starts.address(),
-            counts: t.counts.address(),
-            destinations: t.destinations.address(),
-            input: hidden,
-            scales: hidden_scales,
-            output: parts.address(),
-        }
-        .parameters();
+        let a = Recipe::arguments::<56>([
+            (8, t.pointers.address()), (8, t.starts.address()), (8, t.counts.address()),
+            (8, t.destinations.address()), (8, hidden), (8, hidden_scales), (8, parts.address()),
+        ]);
         sink(Call::with(&a, roles[4], [EMBEDDING / 64, layout.hits, 1], [256, 1, 1], 0))?;
         Ok(())
     }
