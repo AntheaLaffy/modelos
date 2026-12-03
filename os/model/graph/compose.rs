@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Walk the architecture graph over an Instance's bound operands.
 
-use super::schema::{Graph, Operand, StageSpec, MAX_BUFFERS, OPERANDS};
+use super::schema::{Graph, Operand, MAX_BUFFERS, OPERANDS};
 use crate::{Error, Result};
 
 /// An operand as the composer resolved it for one layer.
@@ -59,42 +59,31 @@ pub fn compose<E>(
         })
         .map_err(&graph_error)?;
     let mut resolved = [Resolved::default(); OPERANDS];
-    visit(graph, layers, segments, &graph_error, |op, layer, s| {
-        let resolved = &mut resolved[..s.count as usize];
-        for (r, o) in resolved.iter_mut().zip(&s.operands) {
-            let (value, bytes) = match o.kind {
-                Operand::BUFFER => buffers[o.index as usize],
-                Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
-                Operand::STATE => places.state(o.index).map_err(&graph_error)?,
-                Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
-                Operand::CONSTANT => (u64::from(o.index), 0),
-                _ => (u64::from(graph.fact_value(o.index)), 0),
-            };
-            *r = Resolved {
-                kind: o.kind,
-                value,
-                bytes,
-            };
-        }
-        emit(op, layer, rows, resolved)
-    })
-}
-
-/// Visit the selected operations in their declared layer and segment order.
-pub fn visit<E>(
-    graph: &Graph<'_>,
-    layers: core::ops::Range<u32>,
-    segments: u32,
-    graph_error: impl Fn(Error) -> E,
-    mut emit: impl FnMut(&str, u32, &StageSpec) -> core::result::Result<(), E>,
-) -> core::result::Result<usize, E> {
     let mut selected = 0;
     for layer in layers {
-        for stage in graph.stage_records() {
-            if stage.applies(layer) && (segments >> stage.segment) & 1 != 0 {
-                emit(graph.name(stage.op).map_err(&graph_error)?, layer, &stage)?;
-                selected += 1;
+        for s in graph.stage_records() {
+            if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
+                continue;
             }
+            let op = graph.name(s.op).map_err(&graph_error)?;
+            let resolved = &mut resolved[..s.count as usize];
+            for (r, o) in resolved.iter_mut().zip(&s.operands) {
+                let (value, bytes) = match o.kind {
+                    Operand::BUFFER => buffers[o.index as usize],
+                    Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
+                    Operand::STATE => places.state(o.index).map_err(&graph_error)?,
+                    Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
+                    Operand::CONSTANT => (u64::from(o.index), 0),
+                    _ => (u64::from(graph.fact_value(o.index)), 0),
+                };
+                *r = Resolved {
+                    kind: o.kind,
+                    value,
+                    bytes,
+                };
+            }
+            emit(op, layer, rows, resolved)?;
+            selected += 1;
         }
     }
     Ok(selected)

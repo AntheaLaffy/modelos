@@ -8,13 +8,12 @@
 //! operands it reads and writes. The OS knows no model: `compose` walks the
 //! stages for every layer they apply to, resolves each operand to an address,
 //! and passes the resolved operands to the operation emitter.
-//! Lowerers that already retain native operands share the same walker through visit.
 //! Shapes declare the geometry for each pass over registered operations.
 
 mod compose;
 mod schema;
 
-pub use compose::{compose, compose_program, visit, Fragment, Places, Resolved};
+pub use compose::{compose, compose_program, Fragment, Places, Resolved};
 pub use schema::{
     place, BufferSpec, Graph, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
     TemplateKey, Term, Writer, MAX_BUFFERS, OPERANDS,
