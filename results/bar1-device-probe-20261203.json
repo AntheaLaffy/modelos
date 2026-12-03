@@ -1,0 +1,854 @@
+{
+  "date": "2026-12-03",
+  "source_commit": "4108898a602f05ab388937aa23dc741883276ba0",
+  "purpose": "Disposable BAR1/GSP device probes, using the unchanged short-requests-modelos boot configuration before serving starts.",
+  "platform": {
+    "host": "g485",
+    "gpu_host_bdf": "0000:02:00.0",
+    "firmware": "615.78.08",
+    "native_boot": "native-capacity-boot-r3",
+    "bar1_base": "0x380000000000",
+    "bar1_bytes": 34359738368,
+    "owner_vram_start": "0xa00000",
+    "owner_vram_bytes": 33755758592,
+    "owner_vram_end": "0x7dca00000",
+    "bootstrap_declared_vram_bytes": 34359738368,
+    "vram_capacity_source": "Program::hardware().vram_bytes (retained op33 declaration); not a fresh memory-controller capacity query"
+  },
+  "observations": [
+    "FB descriptor registration (RPC 4), GPU_HOST VAS allocation (class 0x90f1, index 1), and virtual-range allocation (class 0x70) returned success.",
+    "MAP_MEMORY_DMA (RPC 14) returned rpc_result 0x2a (NV_ERR_INVALID_FUNCTION), rpc_result_private 0xffffffff, for automatic 2 MiB and owner-size mappings, a fixed 2 MiB mapping with SHARED_MANAGEMENT, and the expanded-allocation-length variant. The zero per-body status is recorded separately and does not override rpc_result.",
+    "GSP control 0x20801354 returned success with enabled=0, offset=0, size=0. This is the GSP reply; no CPU-RM allocator ledger was obtained.",
+    "The six retained VER3 table records covered 128 KiB of valid mappings. All their words matched after the GSP experiments.",
+    "A temporary shared-root 2 MiB leaf at BAR1 offset 0x7ffc00000 mapped owner VRAM 0xa00000. All 32 sampled bytes matched. Other words in the visited tables matched; original visited table bytes matched after restoration.",
+    "The full-window preflight observed two retained 64 KiB leaves: VA 0x80000 -> PA 0x7dca50000, and VA 0x90000 -> PA 0x7e6710000. A single linear mapping of physical [0,32 GiB) into the equal-size aperture has only offset zero and conflicts with those translations. The probe refused that linear request before writing PTEs; this is a probe preflight result, not a firmware rejection of every possible layout.",
+    "The owner extent [0xa00000,0x7dca00000) is smaller than physical VRAM; no whole-owner mapping, nonlinear full-VRAM mapping, NVMe transaction, or GPU-consumer cache-visibility test was performed.",
+    "Both QEMU boot logs report vfio_container_dma_map of the GPU BAR1 returning -22 and PCI peer-to-peer transactions on BARs not supported. The attached NVMe is file-backed. No qualified physical NVMe-domain peer route is supplied by these probes."
+  ],
+  "delivery": {
+    "probe_source_published": false,
+    "production_rust_delta": 0,
+    "test_line_delta": 0,
+    "production_mapping_connected": false,
+    "remaining": "Establish a complete retained-mapping layout and qualified NVMe-domain route/cache visibility before replacing the RAM DMA production queue."
+  },
+  "measurement_boundary": "Each job was terminated after BAR1_PROBE_END, before serving; the harness receipts retain signal-15 errors and no completed serving segment. No performance or hardware-benefit number is reported.",
+  "rounds": [
+    {
+      "number": 1,
+      "job": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796268163541735493",
+      "raw_guest_log": "results/bar1-device-probe-20261203-rpc-guest.log.gz",
+      "raw_bytes": 39777,
+      "compressed_bytes": 2565,
+      "source_commit": "4108898a602f05ab388937aa23dc741883276ba0",
+      "temporary_patch": "/workspaces/.agent-state/coordinator/pod-agents/t-0238-bar1-device-probe/round1/probe.patch",
+      "launch": {
+        "time": "2026-12-03T03:22:43.312381+00:00",
+        "quiet": false,
+        "minute": 22,
+        "source_commit": "4108898a602f05ab388937aa23dc741883276ba0",
+        "scene": "short-requests-modelos",
+        "limit_seconds": 180,
+        "reason": "Temporary BAR1 guest experiment; no serving or hardware-benefit measurement",
+        "termination": {
+          "reason": "BAR1_PROBE_END observed",
+          "pid": 2247305,
+          "time": "2026-12-03T03:22:59.324839+00:00"
+        },
+        "job": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796268163541735493",
+        "run20_returncode": 0,
+        "end": "2026-12-03T03:23:05.326255+00:00"
+      },
+      "harness": {
+        "suite": "perf",
+        "pass_": false,
+        "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+        "start": 1796268164.2844837,
+        "end": 1796268182.5382924,
+        "bench_exit_code": 1
+      },
+      "events": [
+        {
+          "tag": "BAR1_PROBE_START",
+          "client": 3251634188,
+          "device": 3404726272,
+          "subdevice": 3404726273,
+          "physical": 3404726310,
+          "vram_start": 10485760,
+          "vram_bytes": 33755758592,
+          "physical_vram": 34359738368,
+          "_base": 61572651155456,
+          "_bytes": 34359738368
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 12062560,
+          "value": 3921412608
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 12062564,
+          "value": 7
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 5892,
+          "value": 3135197248
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 12071088,
+          "value": 65541
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 0,
+          "word": 3919259648
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 4,
+          "word": 7
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 8,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 12,
+          "word": 3405695505
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 16,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 20,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 24,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 28,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ROOT",
+          "pdb": 33984028672,
+          "index": 0,
+          "entry": 33935486994
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 5,
+          "address": 33934978816,
+          "nonzero_entries": 32
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 4,
+          "address": 33934979072,
+          "nonzero_entries": 256
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 3,
+          "address": 33935478784,
+          "nonzero_entries": 64
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 2,
+          "address": 33935482880,
+          "nonzero_entries": 1
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 1,
+          "address": 33935486976,
+          "nonzero_entries": 1
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 0,
+          "address": 33984028672,
+          "nonzero_entries": 1
+        },
+        {
+          "tag": "BAR1_PROBE_RETAINED_SNAPSHOT",
+          "pages": 6,
+          "mapped_bytes": 131072,
+          "code": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 96
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 76,
+          "sequence": 224,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_STATIC_QUERY",
+          "rpc": 0,
+          "status": 0,
+          "enabled": 0,
+          "offset": 0,
+          "bytes": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 32
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 4,
+          "sequence": 225,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_FB_REGISTER",
+          "replied": 1,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 64
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 103,
+          "sequence": 226,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ALLOC",
+          "object": 4207804673,
+          "class": 37105,
+          "replied": 1,
+          "status": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 64
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 103,
+          "sequence": 227,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ALLOC",
+          "object": 4207804674,
+          "class": 112,
+          "replied": 1,
+          "status": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 32
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 14,
+          "sequence": 228,
+          "result": 42,
+          "private": 4294967295
+        },
+        {
+          "tag": "BAR1_PROBE_MAP",
+          "length": 2097152,
+          "fixed": 0,
+          "offset": 0,
+          "replied": 1,
+          "status": 0,
+          "result": 42
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 32
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 14,
+          "sequence": 229,
+          "result": 42,
+          "private": 4294967295
+        },
+        {
+          "tag": "BAR1_PROBE_MAP",
+          "length": 33755758592,
+          "fixed": 0,
+          "offset": 0,
+          "replied": 1,
+          "status": 0,
+          "result": 42
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 64
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 103,
+          "sequence": 230,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ALLOC",
+          "object": 4207804929,
+          "class": 37105,
+          "replied": 1,
+          "status": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 64
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 103,
+          "sequence": 231,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ALLOC",
+          "object": 4207804930,
+          "class": 112,
+          "replied": 1,
+          "status": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 32
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 14,
+          "sequence": 232,
+          "result": 42,
+          "private": 4294967295
+        },
+        {
+          "tag": "BAR1_PROBE_MAP",
+          "length": 2097152,
+          "fixed": 1,
+          "offset": 34357641216,
+          "replied": 1,
+          "status": 0,
+          "result": 42
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 120
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 103,
+          "sequence": 233,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ALLOC",
+          "object": 4207805185,
+          "class": 37105,
+          "replied": 1,
+          "status": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 88
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 103,
+          "sequence": 234,
+          "result": 0,
+          "private": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ALLOC",
+          "object": 4207805186,
+          "class": 112,
+          "replied": 1,
+          "status": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 32
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 14,
+          "sequence": 235,
+          "result": 42,
+          "private": 4294967295
+        },
+        {
+          "tag": "BAR1_PROBE_MAP",
+          "length": 2097152,
+          "fixed": 0,
+          "offset": 0,
+          "replied": 1,
+          "status": 0,
+          "result": 42
+        },
+        {
+          "tag": "BAR1_PROBE_RX",
+          "kind": 37,
+          "bytes": 32
+        },
+        {
+          "tag": "BAR1_PROBE_RPC_RESULT",
+          "function": 14,
+          "sequence": 236,
+          "result": 42,
+          "private": 4294967295
+        },
+        {
+          "tag": "BAR1_PROBE_MAP",
+          "length": 33755758592,
+          "fixed": 0,
+          "offset": 0,
+          "replied": 1,
+          "status": 0,
+          "result": 42
+        },
+        {
+          "tag": "BAR1_PROBE_GSP_PRESERVATION",
+          "changed_words": 0
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_BEGIN",
+          "root": 33984028672,
+          "flags": 3919259648
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_WALK",
+          "depth": 0,
+          "table": 33984028672,
+          "slot": 33984028672,
+          "entry": 33935486994
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_WALK",
+          "depth": 1,
+          "table": 33935486976,
+          "slot": 33935486976,
+          "entry": 33935482898
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_WALK",
+          "depth": 2,
+          "table": 33935482880,
+          "slot": 33935482880,
+          "entry": 33935478802
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_WALK",
+          "depth": 3,
+          "table": 33935478784,
+          "slot": 33935479288,
+          "entry": 8
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_WALK",
+          "depth": 4,
+          "table": 12582912,
+          "slot": 12586976,
+          "entry": 0
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_READBACK",
+          "va": 34355544064,
+          "physical": 10485760,
+          "bytes": 2097152,
+          "leaf": 12586976,
+          "equal": 1,
+          "other_changed_words": 0
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_RESTORED",
+          "different_bytes": 0,
+          "result": 0
+        },
+        {
+          "tag": "BAR1_PROBE_DIRECT_RESULT",
+          "code": 0
+        },
+        {
+          "tag": "BAR1_PROBE_END"
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "job": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796268559175324789",
+      "raw_guest_log": "results/bar1-device-probe-20261203-full-window-guest.log.gz",
+      "raw_bytes": 4078,
+      "compressed_bytes": 1198,
+      "source_commit": "4108898a602f05ab388937aa23dc741883276ba0",
+      "temporary_patch": "/workspaces/.agent-state/coordinator/pod-agents/t-0238-bar1-device-probe/round2/probe.patch",
+      "launch": {
+        "time": "2026-12-03T03:29:18.970192+00:00",
+        "quiet": false,
+        "minute": 29,
+        "source_commit": "4108898a602f05ab388937aa23dc741883276ba0",
+        "scene": "short-requests-modelos",
+        "limit_seconds": 180,
+        "reason": "Temporary BAR1 guest experiment; no serving or hardware-benefit measurement",
+        "termination": {
+          "reason": "BAR1_PROBE_END observed",
+          "pid": 2318469,
+          "time": "2026-12-03T03:29:32.982841+00:00"
+        },
+        "job": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796268559175324789",
+        "run20_returncode": 0,
+        "end": "2026-12-03T03:29:40.984603+00:00"
+      },
+      "harness": {
+        "suite": "perf",
+        "pass_": false,
+        "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+        "start": 1796268559.8552082,
+        "end": 1796268576.2622128,
+        "bench_exit_code": 1
+      },
+      "events": [
+        {
+          "tag": "BAR1_PROBE_START",
+          "client": 3251634188,
+          "device": 3404726272,
+          "subdevice": 3404726273,
+          "physical": 3404726310,
+          "vram_start": 10485760,
+          "vram_bytes": 33755758592,
+          "physical_vram": 34359738368,
+          "_base": 61572651155456,
+          "_bytes": 34359738368
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 12062560,
+          "value": 3921412608
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 12062564,
+          "value": 7
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 5892,
+          "value": 3135197248
+        },
+        {
+          "tag": "BAR1_PROBE_REGISTER",
+          "offset": 12071088,
+          "value": 65541
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 0,
+          "word": 3919259648
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 4,
+          "word": 7
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 8,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 12,
+          "word": 3405695505
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 16,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 20,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 24,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_INSTANCE",
+          "byte": 28,
+          "word": 0
+        },
+        {
+          "tag": "BAR1_PROBE_ROOT",
+          "pdb": 33984028672,
+          "index": 0,
+          "entry": 33935486994
+        },
+        {
+          "tag": "BAR1_PROBE_FULL_REQUEST",
+          "physical": 0,
+          "bytes": 34359738368,
+          "aperture": 34359738368,
+          "only_offset": 0
+        },
+        {
+          "tag": "BAR1_PROBE_FULL_CONFLICT",
+          "va": 524288,
+          "physical": 33766572032,
+          "desired": 524288,
+          "shift": 16,
+          "pte": 33766573697
+        },
+        {
+          "tag": "BAR1_PROBE_RETAINED_LEAF",
+          "va": 524288,
+          "shift": 16,
+          "pte": 33766573697
+        },
+        {
+          "tag": "BAR1_PROBE_FULL_CONFLICT",
+          "va": 589824,
+          "physical": 33930936320,
+          "desired": 589824,
+          "shift": 16,
+          "pte": 33930937985
+        },
+        {
+          "tag": "BAR1_PROBE_RETAINED_LEAF",
+          "va": 589824,
+          "shift": 16,
+          "pte": 33930937985
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 5,
+          "address": 33934978816,
+          "nonzero_entries": 32
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 4,
+          "address": 33934979072,
+          "nonzero_entries": 256
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 3,
+          "address": 33935478784,
+          "nonzero_entries": 64
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 2,
+          "address": 33935482880,
+          "nonzero_entries": 1
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 1,
+          "address": 33935486976,
+          "nonzero_entries": 1
+        },
+        {
+          "tag": "BAR1_PROBE_TABLE",
+          "depth": 0,
+          "address": 33984028672,
+          "nonzero_entries": 1
+        },
+        {
+          "tag": "BAR1_PROBE_RETAINED_SNAPSHOT",
+          "pages": 6,
+          "mapped_bytes": 131072,
+          "code": 0
+        },
+        {
+          "tag": "BAR1_PROBE_FULL_PRESERVE_REFUSED",
+          "conflicting_retained_leaves": 2,
+          "preserve_bytes": 131072,
+          "blocked": 1
+        },
+        {
+          "tag": "BAR1_PROBE_END"
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "source_base": "1e132a6d40d40727827e049d3ddaed0d22d0d3dc",
+    "builds": [
+      {
+        "name": "os-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "seconds": 46.5
+      },
+      {
+        "name": "os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "returncode": 0,
+        "seconds": 12.67
+      },
+      {
+        "name": "models-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "seconds": 15.54
+      },
+      {
+        "name": "models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "returncode": 0,
+        "seconds": 15.71
+      },
+      {
+        "name": "role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/kernel/role/Cargo.toml"
+        ],
+        "returncode": 0,
+        "seconds": 16.77
+      }
+    ],
+    "normal_runtime_restore": {
+      "pass_": true,
+      "compiled_commit": "1e132a6d40d40727827e049d3ddaed0d22d0d3dc",
+      "probe_symbol_present": false,
+      "kernel": "/workspaces/core/mtp-build/arch/x86/boot/bzImage",
+      "image": "/local-nvme/images/image-wd4cx76y.raw",
+      "images": [
+        "/local-nvme/images/image-wd4cx76y.raw"
+      ],
+      "verification_base": "1e132a6d40d40727827e049d3ddaed0d22d0d3dc"
+    },
+    "focused": [
+      {
+        "name": "focus-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/os/Cargo.toml",
+          "--test",
+          "gpu_bar",
+          "--test",
+          "gpu_gsp"
+        ],
+        "returncode": 0,
+        "seconds": 3.41
+      },
+      {
+        "name": "focus-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "/workspaces/worktrees/sub-t-0238-bar1-device-probe/os/Cargo.toml",
+          "--test",
+          "gpu_bar",
+          "--test",
+          "gpu_gsp",
+          "--features",
+          "kernel"
+        ],
+        "returncode": 0,
+        "seconds": 10.03
+      }
+    ],
+    "focused_results": {
+      "ordinary_passed": 4,
+      "kernel_passed": 4,
+      "failed": 0,
+      "added_test_lines": 0,
+      "comparison": "No Rust or test source differs from origin/main; both focused configurations pass."
+    }
+  }
+}

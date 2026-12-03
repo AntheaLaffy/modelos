@@ -90,7 +90,7 @@ new measurements.
 | Direct channels, GPFIFO, semaphores | `os/gpu/channel.rs`, execution/device ports and Step tickets are in all successful model runs. | Current sealed Steps still need per-shape device submission counts; the historical staged counts are recorded below. A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live `flag`, `flag_a`, `flag_b`) are device semaphore acquires (`Sequence::wait_external`) imported by `runtime/captured.rs::Model::record_captured` through `Sequence::import_captured`, using the captured launch declarations; the unused `gpu/waits.rs` cut-list patcher is deleted. Gaps: a window with a host rendezvous keeps its waits, and a prefill publication's own waits are still the captured ones. Device check requested in `test-requests.md`. |
 | Multiple copy engines | `gpu/device/channels.rs::take_copy`, activation `owner/copies.rs`, prefix movement and Flash copy pool retain original COPY4/COPY5 contexts; `Pass::free_copy` now feeds `copy_table.preferred`. | A CPU worker holds a lent COPY context for its Step (`gpu::copy::Lease`: Qwen's MTP worker, Flash's prompt worker for its PCIe share) and posts beside compute; the Device's separate prepared-COPY slot and its `ROLE_COPY_OVERLAP` receipt are gone. Earlier receipts showed submission overlap only, not whole-round fill/compute overlap. |
 | Runlist priority and CTA preemption | `policy/schedule.rs`, `owner_loop::schedule_plan`, bootstrap execution/preemption and acknowledged schedules are connected. Cargo ablations select their recorded tables. | RQ3 default/off receipts below do not establish two concurrent business contenders; no hardware scheduling gain can be attributed from those points. |
-| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | Missing: a full-VRAM BAR1 range coordinated with retained CPU-RM/GSP mappings (or the exclusive instance/PDB required by the current mapper), an NVMe-domain peer route and GPU cache visibility. NVIDIA 615.78.08 `kern_bus_tu102.c:550–585` creates the static window on CPU; `vaspace_api.c:265–322` exposes a BAR1 VAS reference, not the CPU allocation ledger; `kern_bus.c:797–814` shares root backing, not that ledger. See the retained-GSP route below. Read-only pod inventories on 2026-12-02 see only in-use host-storage NVMe: one controller on g485 (23:28 UTC), two on lab (23:39 UTC); no unused passthrough candidate is visible. The recorded guest uses file-backed disks and its GPU BAR DMA mapping returns `-22`. Commands, ownership limits and evidence are recorded below. |
+| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and System NVMe are connected; the production peer Window/PeerDma has host coverage only. Disposable device probe `4108898a6` read a temporary 2 MiB BAR1 alias successfully: `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268163541735493`. | PCI-sized BAR1 is 32 GiB; the retained bootstrap declares 32 GiB physical VRAM. GSP VAS/FB allocation succeeded, but RPC 14 returned `0x2a`; the current linear full-VRAM layout conflicts with two retained 64 KiB translations. Full-window preflight job `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268559175324789` wrote no PTEs. Complete retained-mapping layout, NVMe-domain peer route and GPU cache visibility remain open; both boot logs record BAR DMA mapping `-22`. Raw logs and conditions: `results/bar1-device-probe-20261203.json`; details below. |
 | Replayable GPU faults | `gpu/device/events.rs` drains the ring; `image/activation/resources.rs` lays out an optional declared tail; owner/lifecycle route and replay it on every run (the `demand-faults` feature is gone). | Hybrid recurrent-prefix layouts fall back to fully backed state (`Layout::within`); the existence of a tail test is not full-context hybrid first-touch qualification. |
 | Access counters / KV heat | GPU event drain feeds `memory/access.rs` and `policy/kv.rs`; cold-idle park selection reads the heat table. | Heat currently ranks whole idle Instances rather than producing a per-KV-block tier migration table. No selected receipt here establishes a real nonzero notification-to-useful-eviction benefit. Do not label that absence “the ring is unwired”; item 7 needs a bounded batch checkpoint if still material. |
 | CPU workers and waits | Implementation: bounded `UMONITOR`/`UMWAIT`, with a pause fallback when WAITPKG is absent. Production: `dispatch::poll` visits all shared AP registrations, then waits on a descriptor state word only when all rings are idle; unassigned APs wait on the cache/TLB request word. Shared AP registrations were fixed in `75186fe94`. | Host tests cover descriptor dispatch, idle/pending decisions, shared rings, stop acknowledgement and the wait's monitor/recheck race. Device coverage for this address-wait wiring is requested for 0.6B short requests and 27B; no hardware benefit is recorded yet. The prior count-4 bindings crossed the second-Instance State refusal, without proving all long-request deadlines. |
@@ -342,6 +342,55 @@ the current exclusive mapper would then need to use that established mapping
 contract. Full-VRAM production wiring remains unimplemented. A 27B observation
 request records the missing inputs; no new device result or hardware benefit
 is claimed. NVMe routing and cache visibility remain separate prerequisites.
+
+### Device BAR1 probes, 2026-12-03
+
+Two disposable guests ran on g485's GPU `0000:02:00.0`, from `4108898a6`
+plus a recorded, unpublished probe patch, using the retained 615.78.08 GSP
+and unchanged `short-requests-modelos` boot configuration. They started at
+03:22:43 and 03:29:18 UTC, outside the hourly reserved interval, with no
+`device-quiet` marker. Both stopped after `BAR1_PROBE_END`, before serving.
+Their receipts retain signal-15 errors and no finished serving segment;
+these are device observations, with no performance or hardware-benefit number.
+
+- RPC/readback job: `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268163541735493`.
+  PCI-sized BAR1 is `[0x380000000000, +0x800000000)` (32 GiB); the
+  retained bootstrap declares the same physical VRAM capacity. No new memory-
+  controller capacity query was made. The owner has `[0xa00000, 0x7dca00000)`.
+  BAR1 bind registers were `0xe9bc0200`/`0x7`; the instance's actual PDB was
+  `0x7e99b2000`, distinct from the private compute PDB.
+- FB registration (RPC 4), `FERMI_VASPACE_A(index=GPU_HOST)` and
+  `NV01_MEMORY_VIRTUAL` returned success. `MAP_MEMORY_DMA` (RPC 14) returned
+  `rpc_result=0x2a` (`NV_ERR_INVALID_FUNCTION`), private result `0xffffffff`,
+  for automatic 2 MiB/owner-size, shared-management fixed 2 MiB, and
+  expanded-allocation-length requests. Its separate body-status word stayed
+  zero. The control `0x20801354` returned success with enabled/offset/size
+  all zero; this GSP reply does not import CPU-RM's allocation ledger.
+- Six retained VER3 table records covered 128 KiB of valid mappings and
+  matched word for word after the RPCs. Adding a temporary 2 MiB leaf at BAR1
+  offset `0x7ffc00000` to owner VRAM `0xa00000` gave an exact 32-byte sample
+  readback. Other words in the visited tables matched; restoration left
+  the original visited table bytes unchanged. This tests the shared-root
+  small mapping, not the production `map_bar`/`PeerDma` or a whole-VRAM window.
+- Full-window preflight job: `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268559175324789`.
+  The existing 64 KiB leaves were `VA 0x80000 -> PA 0x7dca50000`
+  (`PTE 0x7dca50681`) and `VA 0x90000 -> PA 0x7e6710000`
+  (`PTE 0x7e6710681`). A single linear physical `[0,32 GiB)` mapping in
+  this equal-size BAR1 aperture has only offset zero, which conflicts with
+  these preserved translations. The probe refused that layout before PTE
+  writes. This is its preflight result, not a firmware refusal of every
+  possible BAR1 layout. A complete owner-only or nonlinear mapping was not
+  attempted; the smaller owner extent is not all installed VRAM.
+
+Both boot logs record `vfio_container_dma_map(... BAR1 ...) = -22` and
+`PCI peer-to-peer transactions on BARs are not supported`; the NVMe remains
+file-backed. These runs supply no qualified physical NVMe-domain peer route
+or GPU-consumer cache-visibility fence. Full production wiring remains open:
+`bar.rs::Resource`/`Window` assumes a linear physical offset, and
+`nvme_device.rs::Startup::poll` still constructs the RAM DMA queue. No probe
+source, replacement mapper, unused production interface or hardware mechanism
+deletion is published. Complete conditions, per-step returns and losslessly
+compressed original serial logs are in `results/bar1-device-probe-20261203.json`.
 
 ## 2. Execution structure and avoidable complexity
 
