@@ -64,7 +64,7 @@ impl<'a> Rounds<'a> {
         draft: Option<(&[u32], u32)>,
         cpu: &'a [core::cell::UnsafeCell<u8>],
         scratch_layout: impl FnOnce(u32, Option<(u32, u32)>) -> Result<workspace::Layout>,
-    ) -> Result<Wave<'a, 'a>> {
+    ) -> Result<(Wave<'a, 'a>, super::metadata::Written)> {
         let f = self.model.schema().facts();
         let common = Metadata {
             work,
@@ -114,13 +114,12 @@ impl<'a> Rounds<'a> {
                 (workspace::padded_rows(rows)?, None)
             }
         } else {
-            (b.physical_rows, b.prompt.as_ref().map(|p| (p.plan.shape().sequences, p.plan.shape().chunks)))
+            (b.written.physical_rows, b.prompt.as_ref().map(|(p, _)| (p.shape().sequences, p.shape().chunks)))
         };
-        let scratch = Scratch::bind(scratch_layout(rows, prompt)?, self.workspace)
-            .with_auxiliary(b.zeros, output);
+        let scratch = Scratch::bind(scratch_layout(rows, prompt)?, self.workspace, self.metadata.zeros, output);
         let round = match (draft, b.prompt) {
             (Some(_), _) => Round::Draft { ids: b.draft_ids, hidden: scratch.get(workspace::Buffer::Hidden) },
-            (_, Some(p)) => Round::Prompt(p.plan, p.tables),
+            (_, Some((plan, tables))) => Round::Prompt(plan, tables),
             _ => Round::Decode,
         };
         let mut wave = Wave {
@@ -151,6 +150,6 @@ impl<'a> Rounds<'a> {
             wave.inputs.summary.partial_rows = partials;
             wave.inputs.summary.blocks = blocks;
         }
-        Ok(wave)
+        Ok((wave, b.written))
     }
 }

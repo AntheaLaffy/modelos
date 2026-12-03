@@ -23,15 +23,17 @@ fn whole(
 ) -> modelos_core::memory::state::transfer::MappedRange<'_> {
     modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes())
 }
-fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let p = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image metadata"),
-    );
-    (
-        std::fs::read(p.join("header.bin")).unwrap(),
-        std::fs::read(p.join("directory.bin")).unwrap(),
-        std::fs::read(p.join("schema.bin")).unwrap(),
-    )
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
+use hybrid_input::input;
+fn upload(layout: &Layout, written: modelos_models::qwen3_5::metadata::Written, out: &[u8]) -> Vec<u8> {
+    let mut published = vec![0xa5; out.len()];
+    for copy in written.uploads(layout, 0, 0) {
+        let at = copy.destination as usize;
+        let end = at + copy.bytes as usize;
+        published[at..end].copy_from_slice(&out[at..end]);
+    }
+    published
 }
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW"]
@@ -119,15 +121,16 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         (16, 16, 16, 16)
     );
     let dest = MappedRange::new(&destination, 0, layout.bytes());
+    let published = upload(&layout, written, &out);
     let bound = unsafe { written.bind(&layout, &out, dest) };
     assert_eq!(bound.initial_slots, (0..16).collect::<Vec<_>>());
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
-        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
     };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
-        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+        u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
     };
     for i in 0..16 {
         assert_eq!(wide(bound.inputs.ids, i), 101 + i as u64);
@@ -139,8 +142,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         assert_eq!(word(bound.inputs.tables.indices, i), slots[i][0]);
     }
     assert_eq!(word(bound.inputs.expert_mask, 0), 128);
-    let zero = (bound.zeros.address() - dest.address()) as usize;
-    assert!(out[zero..zero + 4096].iter().all(|b| *b == 0));
     drop(bound);
     // Explicit EMULATED first-two-token data fences, canonical Memory Commit.
     let mut warm = work.clone();
@@ -160,10 +161,11 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         ),
         (48, 16, 16, 0)
     );
+    let published = upload(&layout, written, &out);
     let bound = unsafe { written.bind(&layout, &out, dest) };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
-        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+        u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
     };
     for i in 0..16 {
         assert_eq!(
@@ -185,7 +187,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let cells: Vec<_> = (0..layout.bytes())
         .map(|_| std::cell::UnsafeCell::new(0u8))
         .collect();
-    let port = modelos_models::qwen3_5::metadata::Port::new(layout, dest, whole(&map));
+    let port = modelos_models::qwen3_5::metadata::Port::new(layout, dest, whole(&map), whole(&source).sub(0, 4096));
     let bound = unsafe { port.prepare(&cells, round(&work, 8).common, None, None, None) }.unwrap();
     assert!(bound.initial_slots.is_empty());
     assert_eq!(
@@ -284,15 +286,16 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         (2, 2, 2, 2)
     );
     assert_eq!(written.physical_rows, 128);
+    let published = upload(&layout, written, &out);
     let bound = unsafe { written.bind(&layout, &out, dest) };
     assert_eq!(bound.initial_slots, &[2, 15]);
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
-        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
     };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
-        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+        u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
     };
     for i in 0..128 {
         assert_eq!(
@@ -307,11 +310,11 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             assert_eq!(wide(bound.inputs.positions, axis * 128 + i), 0);
         }
     }
-    let prompt = bound.prompt.as_ref().unwrap();
-    assert_eq!(prompt.plan.shape().sequences, 2);
+    let (plan, tables) = bound.prompt.as_ref().unwrap();
+    assert_eq!(plan.shape().sequences, 2);
     for i in 0..2 {
         assert_eq!(
-            word(prompt.tables.indices, i),
+            word(tables.indices, i),
             work[i].handle.slot + u32::from(geometry.has_mtp())
         );
         assert_eq!(word(bound.inputs.tables.indices, i), slots[i][0]);
@@ -346,15 +349,16 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     assert_eq!(written.physical_rows, 16);
     assert_eq!(written.summary.rows, 16);
     assert_eq!(written.initial_count, 0);
+    let published = upload(&layout, written, &out);
     let bound = unsafe { written.bind(&layout, &out, dest) };
     assert!(bound.prompt.is_none());
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
-        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
     };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
-        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+        u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
     };
     for i in 0..16 {
         assert_eq!(
@@ -504,21 +508,22 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         }
         .write(&layout, &mut out, None, None)
         .unwrap();
+        let published = upload(&layout, written, &out);
         let bound = unsafe { written.bind(&layout, &out, dest) };
-        let prompt = bound.prompt.as_ref().unwrap();
+        let (plan, tables) = bound.prompt.as_ref().unwrap();
         let tokens = work.iter().map(|w| w.count).sum::<u32>();
         assert_eq!(written.physical_rows, 2048);
         assert_eq!(
             (
                 written.summary.rows,
-                prompt.plan.shape().tokens,
-                prompt.plan.shape().sequences
+                plan.shape().tokens,
+                plan.shape().sequences
             ),
             (tokens, tokens, work.len() as u32)
         );
         assert_eq!(written.summary.blocks, if full { 192 } else { 20 });
         assert!(!written.summary.partition);
-        assert_eq!(prompt.plan.shape().chunks, if full { 32 } else { 5 });
+        assert_eq!(plan.shape().chunks, if full { 32 } else { 5 });
         assert_eq!(
             bound.initial_slots,
             work.iter()
@@ -528,28 +533,28 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         );
         let wide = |r: MappedRange<'_>, i: usize| {
             let at = (r.address() - dest.address()) as usize + i * 8;
-            u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+            u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
         };
         let word = |r: MappedRange<'_>, i: usize| {
             let at = (r.address() - dest.address()) as usize + i * 4;
-            u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+            u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
         };
         let mut row = 0;
         let mut chunks = 0;
         let mut page = 0;
         for (i, w) in work.iter().enumerate() {
             assert_eq!(
-                word(prompt.tables.indices, i),
+                word(tables.indices, i),
                 w.handle.slot + 1
             );
-            let at = (prompt.tables.has_initial.address() - dest.address()) as usize + i;
-            assert_eq!(out[at], u8::from(w.position != 0));
-            assert_eq!(word(prompt.tables.indptr, i), row);
+            let at = (tables.has_initial.address() - dest.address()) as usize + i;
+            assert_eq!(published[at], u8::from(w.position != 0));
+            assert_eq!(word(tables.indptr, i), row);
             assert_eq!(word(bound.inputs.tables.query_indptr, i), row);
-            assert_eq!(wide(prompt.tables.chunk_offsets, i), chunks as u64);
+            assert_eq!(wide(tables.chunk_offsets, i), chunks as u64);
             for j in 0..w.count.div_ceil(64) {
-                assert_eq!(word(prompt.tables.chunk_indices, chunks * 2), i as u32);
-                assert_eq!(word(prompt.tables.chunk_indices, chunks * 2 + 1), j);
+                assert_eq!(word(tables.chunk_indices, chunks * 2), i as u32);
+                assert_eq!(word(tables.chunk_indices, chunks * 2 + 1), j);
                 chunks += 1;
             }
             for p in w.position..w.position + w.count {
@@ -573,14 +578,14 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 }
                 row += 1;
             }
-            assert_eq!(prompt.plan.last_row(i as u32), row - 1);
+            assert_eq!(plan.last_row(i as u32), row - 1);
             for &slot in &slots[i][..(w.position + w.count) as usize] {
                 assert_eq!(word(bound.inputs.tables.indices, page), slot);
                 page += 1;
             }
         }
-        assert_eq!(word(prompt.tables.indptr, work.len()), tokens);
-        assert_eq!(wide(prompt.tables.chunk_offsets, work.len()), chunks as u64);
+        assert_eq!(word(tables.indptr, work.len()), tokens);
+        assert_eq!(wide(tables.chunk_offsets, work.len()), chunks as u64);
         assert_eq!(written.summary.indices, page as u32);
         for row in tokens as usize..2048 {
             assert_eq!(wide(bound.inputs.ids, row), 0);
@@ -673,6 +678,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         }
         .write(&layout, &mut out, None, None)
         .unwrap();
+        let published = upload(&layout, written, &out);
         let bound = unsafe { written.bind(&layout, &out, dest) };
         assert_eq!(
             bound.prompt.is_some(),
@@ -684,24 +690,24 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         assert_eq!(written.summary.rows, 1);
         let at = (bound.inputs.ids.address() - dest.address()) as usize;
         assert_eq!(
-            u64::from_le_bytes(out[at..at + 8].try_into().unwrap()),
+            u64::from_le_bytes(published[at..at + 8].try_into().unwrap()),
             u64::from(if decode {
                 901
             } else {
                 words[2 * stride + position as usize]
             })
         );
-        if let Some(prompt) = bound.prompt.as_ref() {
+        if let Some((plan, tables)) = bound.prompt.as_ref() {
             assert_eq!(
                 (
-                    prompt.plan.shape().tokens,
-                    prompt.plan.shape().sequences,
-                    prompt.plan.shape().chunks
+                    plan.shape().tokens,
+                    plan.shape().sequences,
+                    plan.shape().chunks
                 ),
                 (1, 1, 1)
             );
-            let at = (prompt.tables.has_initial.address() - dest.address()) as usize;
-            assert_eq!(out[at], u8::from(position != 0));
+            let at = (tables.has_initial.address() - dest.address()) as usize;
+            assert_eq!(published[at], u8::from(position != 0));
         }
         assert_eq!(reservation.version().position, u64::from(position));
         assert!(reservation.writer().is_none());
@@ -801,17 +807,18 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             None,
         )
         .unwrap();
+    let published = upload(&layout, written, &out);
     let bound = unsafe { written.bind(&layout, &out, dest) };
     assert!(bound.prompt.is_none());
     assert_eq!((written.physical_rows, written.summary.rows), (16, 5));
     assert!(!written.summary.partition);
     let read32 = |v: MappedRange<'_>, n: usize| {
         let at = (v.address() - dest.address()) as usize + n * 4;
-        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
     };
     let read64 = |v: MappedRange<'_>, n: usize| {
         let at = (v.address() - dest.address()) as usize + n * 8;
-        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+        u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
     };
     for (row, &token) in candidates.iter().enumerate() {
         assert_eq!(read64(bound.inputs.ids, row), u64::from(token));
@@ -883,10 +890,11 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     round.chunk = None;
     assert!(split.summary.partition);
     assert!(split.summary.partial_rows > split.summary.rows);
+    let published = upload(&layout, split, &out);
     let bound = unsafe { split.bind(&layout, &out, dest) };
     let read = |v: MappedRange<'_>, n: usize| {
         let at = (v.address() - dest.address()) as usize + n * 4;
-        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
     };
     assert!(bound.inputs.causal);
     assert_eq!(read(bound.inputs.tables.chunk_size, 0), 2);
@@ -1116,14 +1124,15 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         .unwrap();
     assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
     assert_eq!(written.summary.indices, 262144);
+    let published = upload(&layout, written, &out);
     let bound = unsafe { written.bind(&layout, &out, dest) };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
-        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+        u64::from_le_bytes(published[at..at + 8].try_into().unwrap())
     };
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
-        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(published[at..at + 4].try_into().unwrap())
     };
     assert!(bound.inputs.causal);
     for row in 0..3 {

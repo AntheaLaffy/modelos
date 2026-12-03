@@ -464,7 +464,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             .map(|_| std::cell::UnsafeCell::new(0u8))
             .collect();
         let dest = MappedRange::new(&destination, 0, layout.bytes());
-        let port = hybrid::Port::new(layout, dest, kv);
+        let port = hybrid::Port::new(layout, dest, kv, MappedRange::new(&source, 0, 4096));
         let work = [Work {
             handle,
             request: 7,

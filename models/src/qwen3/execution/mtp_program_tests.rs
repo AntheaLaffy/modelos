@@ -100,7 +100,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let state = owner.map_object(pool.object(), 0x2000000000);
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 64).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
-    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
@@ -172,6 +172,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).bytes).cast::<CopyOperands>(),
             Flight::copy_ports(&geometry, batch.len())) };
+        let uploads: Vec<_> = copies.iter().filter(|c| c.source >= areas.rows.address() && c.source - areas.rows.address() < areas.rows.bytes()).collect();
+        assert_eq!(uploads.len(), 20);
+        assert_eq!(uploads[8].bytes, (work.position + target_rows) * 4);
+        assert!(uploads.iter().map(|c| u64::from(c.bytes)).sum::<u64>() < metadata_layout.bytes());
+        std::println!("target_rows={target_rows} metadata_before={} metadata_after={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>());
         let index_offset = METADATA * 8 + 2 * ROWS * metadata_layout.draft_bytes();
         let index_source = areas.readback.address() + index_offset as u64;
         let pages = copies.iter().find(|c| c.source == index_source).unwrap();
@@ -279,9 +284,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
             areas.push.bytes() as usize / 4) };
         let slots = batch.map(|w| w.handle.slot);
-        let extra = (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8;
-        let zero_source = unsafe { (*extra.add(Flight::layout(true).bytes).cast::<gpu::program::CopyOperands>().add(1)).source };
-        let zeros = whole(&metadata_map).sub(zero_source - metadata_map.virtual_address(), 4096);
+        let zeros = metadata.zeros;
         let mut cleared = 0;
         geometry.initialize_rows(model.schema(), &slots, true, whole(&state), zeros, |command| {
             let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
@@ -506,7 +509,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let state = owner.map_object(pool.object(), 0x2000000000);
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 256).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
-    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,

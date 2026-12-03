@@ -51,7 +51,7 @@ impl Model<'_, Hybrid<'_>> {
             + tails)
             + f.batch as usize)
             + clear_copies(f.batch as u64 * f.hidden as u64 * 2)?)
-            + 2
+            + 24
             + f.batch as usize);
         StagingLayout::for_launches(bank, kernels, kernels, copies)
     }
@@ -103,20 +103,20 @@ impl<'image> Model<'image, Hybrid<'image>> {
         sequence: &mut Sequence<'s>,
         work: &[Work],
         sample: bool,
-        upload: Option<CopyOperands>,
+        uploads: &[CopyOperands],
         readback: modelos_core::memory::state::transfer::MappedRange<'a>,
         copies: &mut [MaybeUninit<CopySlot>],
         mut ports: CopyPorts<'_>,
     ) -> Result<()> {
-        let copy_count = usize::from(upload.is_some());
-        if let Some(data) = upload {
+        let copy_count = uploads.len();
+        for (index, data) in uploads.iter().enumerate() {
             let copy = sequence.copy(
                 data.source,
                 data.destination,
                 data.bytes,
                 None,
             )?;
-            copies[0].write(copy);
+            copies[index].write(copy);
         }
         let mut convolution = 0;
         let history_count: usize = work.iter().map(|w| w.count as usize).sum();

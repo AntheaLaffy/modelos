@@ -212,9 +212,12 @@ clears only newly admitted GDN rows, doubling the first fresh row's zero prefix
 and copying it to the other fresh rows with the common CE recorder. COPY ports
 bind these addresses, so adjacent and separated leases reuse one shape. The wave
 stages this before its first state reader; it does not publish a Version.
-`Scratch::with_auxiliary` borrows the published zero source and the owner's
-coherent sampled-output range. Neither constructor establishes initialization
-or device readiness. The shared activation/runtime binding is described below.
+`Scratch::bind` borrows the activation owner's immutable zero source and
+coherent sampled-output range; neither has a second workspace allocation.
+Target publication patches COPY ports for each kernel-read table span, including
+physical input padding, MRope planes, GDN chunk tables and the full launched
+attention validity mask. KV indices copy only the used list; draft variants
+share each Request's published list. Constructors establish no device readiness. The shared activation/runtime binding is described below.
 
 `Model::bind_inline` reads the explicit CPU-readable RAW view inside the
 retained native directory. It never derives a CPU pointer from a GPU tensor

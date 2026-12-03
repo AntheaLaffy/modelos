@@ -321,10 +321,6 @@ impl Layout {
             }
         }
         take(Buffer::Semaphores, semaphore_bytes, 1)?;
-        take(Buffer::Tokens, sampled, 8)?;
-        // The owner initializes this separate immutable source once, before
-        // any accepted Step: original XMMA resets and sampler semaphores.
-        take(Buffer::Zeros, 4096, 1)?;
         if prompt {
             let chunk = schema.compiled().unique(super::Op::PrefillKkt)?.constants()[3] as u64;
             for (b, columns, width) in [

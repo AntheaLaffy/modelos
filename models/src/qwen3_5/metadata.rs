@@ -27,7 +27,6 @@ enum Field {
     Valid,
     Chunk,
     Total,
-    Zeros,
     HasInitial,
     GdnIndptr,
     ChunkIndices,
@@ -47,10 +46,8 @@ struct Span {
 pub struct Layout {
     bytes: u64,
     spans: [Span; FIELDS],
-    rows: u32,
     pub(crate) gdn_chunk: u32,
     pub(crate) conv_tokens: u32,
-    slot_bias: u32,
     heads: u32,
     kv_heads: u32,
     splits: u32,
@@ -89,10 +86,8 @@ impl Layout {
         let mut result = Self {
             bytes: 0,
             spans: [Span::default(); FIELDS],
-            rows: f.batch,
             gdn_chunk: chunk,
             conv_tokens,
-            slot_bias: u32::from(state.has_mtp()),
             heads: f.query_heads,
             kv_heads: f.kv_heads,
             splits: f.attention_maximum,
@@ -133,7 +128,6 @@ impl Layout {
                 f.batch as u64,
                 core::mem::size_of::<forward::Request>() as u64,
             ),
-            (Field::Zeros, 4096, 1),
             (Field::Indices, tokens as u64 + f.batch as u64 - 1, 4),
         ] {
             let offset = result.bytes.next_multiple_of(16);
@@ -146,13 +140,9 @@ impl Layout {
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
-    /// Draft variants share the zero page and reserved KV indices after this prefix.
+    /// Draft variants share the reserved KV indices after this prefix.
     pub(crate) fn draft_bytes(&self) -> usize {
-        self.spans[Field::Zeros as usize].offset as usize
-    }
-    fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> MappedRange<'a> {
-        let s = self.spans[field as usize];
-        range.sub(s.offset, s.bytes)
+        self.spans[Field::Indices as usize].offset as usize
     }
 }
 pub struct Round<'a> {
@@ -170,6 +160,8 @@ pub struct Written {
     pub initial_count: u32,
     verification: bool,
     requests: u32,
+    sequences: u32,
+    valid: u32,
     causal: bool,
 }
 /// Actual input token followed by its drafts, packed in Work order. Previous
@@ -190,8 +182,8 @@ unsafe fn words<'a>(out: *mut u8, span: Span) -> &'a mut [u32] {
 }
 impl Round<'_> {
     /// Write kernel inputs without publishing or claiming a writer. A draft
-    /// prefix may omit the invariant zero page and KV indices, retained and
-    /// published once by the enclosing Step before selecting its variant.
+    /// prefix may omit KV indices, published once by the enclosing Step
+    /// before selecting its variant. The activation owns the immutable zeros.
     pub fn write(
         &self,
         l: &Layout,
@@ -230,7 +222,7 @@ impl Round<'_> {
                 last_page: 1,
             });
             requests[i] = prompt_tables::Request {
-                slot: w.handle.slot + l.slot_bias,
+                slot: w.handle.slot + u32::from(l.state.has_mtp()),
                 tokens: w.count,
                 has_initial: w.position != 0,
             };
@@ -260,15 +252,12 @@ impl Round<'_> {
         let sequences =
             unsafe { slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(), sequences) };
         let span = |f: Field| l.spans[f as usize];
-        // Only physical input padding and the shared zero source are read
-        // without a preceding table write. Unused capacity is never consumed.
+        // Only physical input padding is read without a preceding table write.
         for (field, bytes) in [(Field::Ids, rows * 8), (Field::DraftIds, rows * 4),
             (Field::Store, rows * 8), (Field::Positions, rows * 24)] {
             let at = span(field).offset as usize;
             out[at..at + bytes].fill(0);
         }
-        let zeros = span(Field::Zeros).offset as usize;
-        if let Some(zeros) = out.get_mut(zeros..zeros + 4096) { zeros.fill(0); }
         let ptr = out.as_mut_ptr();
         let indices = span(Field::Indices);
         let indices = out.get_mut(indices.offset as usize..(indices.offset + indices.bytes) as usize)
@@ -331,7 +320,7 @@ impl Round<'_> {
                     .cast::<forward::Request>()
                     .add(i)
                     .write(forward::Request {
-                        slot: w.handle.slot + l.slot_bias,
+                        slot: w.handle.slot + u32::from(l.state.has_mtp()),
                         tokens: w.count,
                         previous: verification
                             .as_ref()
@@ -357,7 +346,7 @@ impl Round<'_> {
                 }
                 row += 1;
             }
-            put(out, span(Field::Gdn), i, w.handle.slot + l.slot_bias);
+            put(out, span(Field::Gdn), i, w.handle.slot + u32::from(l.state.has_mtp()));
             if w.position == 0 && !drafting {
                 put(
                     out,
@@ -373,15 +362,15 @@ impl Round<'_> {
                 p.write(prompt_tables::Tables {
                     indices: slice::from_raw_parts_mut(
                         ptr.add(span(Field::Gdn).offset as usize).cast(),
-                        l.rows as usize,
+                        live,
                     ),
                     has_initial: slice::from_raw_parts_mut(
                         ptr.add(span(Field::HasInitial).offset as usize),
-                        l.rows as usize,
+                        live,
                     ),
                     indptr: slice::from_raw_parts_mut(
                         ptr.add(span(Field::GdnIndptr).offset as usize).cast(),
-                        l.rows as usize + 1,
+                        live + 1,
                     ),
                     chunk_indices: slice::from_raw_parts_mut(
                         ptr.add(span(Field::ChunkIndices).offset as usize).cast(),
@@ -389,7 +378,7 @@ impl Round<'_> {
                     ),
                     chunk_offsets: slice::from_raw_parts_mut(
                         ptr.add(span(Field::ChunkOffsets).offset as usize).cast(),
-                        l.rows as usize + 1,
+                        live + 1,
                     ),
                 });
             }
@@ -402,23 +391,44 @@ impl Round<'_> {
             initial_count,
             verification: verifying,
             requests: live as u32,
+            sequences: sequences.len() as u32,
+            valid,
             causal: parallel || verifying || drafting,
         })
     }
 }
-pub struct Prompt<'a> {
-    pub plan: prompt_tables::Plan,
-    pub tables: prompt::Tables<'a>,
-}
 pub struct Bound<'a> {
     pub inputs: forward::Inputs<'a>,
-    pub physical_rows: u32,
-    pub prompt: Option<Prompt<'a>>,
+    pub prompt: Option<(prompt_tables::Plan, prompt::Tables<'a>)>,
     pub initial_slots: &'a [u32],
-    pub zeros: MappedRange<'a>,
+    pub(crate) written: Written,
     pub draft_ids: MappedRange<'a>,
 }
 impl Written {
+    /// Fixed field offsets follow the original kernels, including padded input
+    /// rows and the entire launched validity mask, rather than a live prefix.
+    pub fn uploads<'l>(&self, l: &'l Layout, source: u64, destination: u64) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 'l {
+        let (r, n, b) = (self.physical_rows, self.sequences, self.summary.blocks);
+        let p = self.prompt.map(|p| p.shape());
+        [
+            (Field::Ids, r * 8), (Field::Store, r * 8), (Field::Positions, r * 24),
+            (Field::Gdn, n * 4), (Field::Expert, 4),
+            (Field::QueryIndptr, (n + 1) * 4), (Field::KvIndptr, (n + 1) * 4),
+            (Field::LastPage, n * 4), (Field::Indices, self.summary.indices * 4),
+            (Field::Requests, b * 4), (Field::QueryTiles, b * 4), (Field::KvTiles, b * 4),
+            (Field::OutputIndptr, (n + 1) * 4), (Field::MergeIndptr, (self.summary.rows + 1) * 4),
+            (Field::Valid, self.valid), (Field::Chunk, 4), (Field::Total, 4),
+            (Field::HasInitial, p.map_or(0, |s| s.sequences)),
+            (Field::GdnIndptr, if p.is_some() || self.verification { (n + 1) * 4 } else { 0 }),
+            (Field::ChunkIndices, p.map_or(0, |s| s.chunks * 8)),
+            (Field::ChunkOffsets, p.map_or(0, |s| (s.sequences + 1) * 8)),
+            (Field::SpecIndices, if self.verification { n * l.state.mtp_columns() * 4 } else { 0 }),
+            (Field::Accepted, if self.verification { n * 4 } else { 0 }),
+        ].into_iter().filter(|(_, bytes)| *bytes != 0).map(move |(field, bytes)| {
+            let offset = l.spans[field as usize].offset;
+            modelos_core::gpu::program::CopyOperands { source: source + offset, destination: destination + offset, bytes }
+        })
+    }
     /// # Safety
     /// `cpu` is the exact initialized CPU alias written above, excluded from
     /// other writers until every accepted Step drains. `range` is its retained
@@ -430,7 +440,7 @@ impl Written {
         cpu: &'a [u8],
         range: MappedRange<'a>,
     ) -> Bound<'a> {
-        let view = |f| l.view(range, f);
+        let view = |f: Field| { let s = l.spans[f as usize]; range.sub(s.offset, s.bytes) };
         let requests = slice::from_raw_parts(
             cpu.as_ptr()
                 .add(l.spans[Field::StateRequests as usize].offset as usize)
@@ -475,26 +485,18 @@ impl Written {
             cpu.as_ptr().add(initial.offset as usize).cast(),
             self.initial_count as usize,
         );
-        let prompt = if let Some(plan) = self.prompt {
-            Some(Prompt {
-                plan,
-                tables: prompt::Tables {
-                    indices: view(Field::Gdn),
-                    has_initial: view(Field::HasInitial),
-                    indptr: view(Field::GdnIndptr),
-                    chunk_indices: view(Field::ChunkIndices),
-                    chunk_offsets: view(Field::ChunkOffsets),
-                },
-            })
-        } else {
-            None
-        };
+        let prompt = self.prompt.map(|plan| (plan, prompt::Tables {
+            indices: view(Field::Gdn),
+            has_initial: view(Field::HasInitial),
+            indptr: view(Field::GdnIndptr),
+            chunk_indices: view(Field::ChunkIndices),
+            chunk_offsets: view(Field::ChunkOffsets),
+        }));
         Bound {
             inputs,
-            physical_rows: self.physical_rows,
             prompt,
             initial_slots,
-            zeros: view(Field::Zeros),
+            written: *self,
             draft_ids: view(Field::DraftIds),
         }
     }
@@ -504,11 +506,12 @@ pub struct Port<'a> {
     pub(crate) layout: Layout,
     pub(crate) destination: MappedRange<'a>,
     pub(crate) kv: MappedRange<'a>,
+    pub(crate) zeros: MappedRange<'a>,
 }
 impl<'a> Port<'a> {
-    /// Retain the destination and KV mappings; each Step supplies its own CPU rows.
-    pub fn new(layout: Layout, destination: MappedRange<'a>, kv: MappedRange<'a>) -> Self {
-        Self { layout, destination, kv }
+    /// Retain destination, KV and the owner's immutable zero mapping; Steps supply rows.
+    pub fn new(layout: Layout, destination: MappedRange<'a>, kv: MappedRange<'a>, zeros: MappedRange<'a>) -> Self {
+        Self { layout, destination, kv, zeros }
     }
     /// # Safety
     /// `cpu` is this Step's charged, aligned, exclusive metadata source alias.
@@ -526,14 +529,12 @@ impl<'a> Port<'a> {
     ) -> Result<Bound<'a>> {
         let out =
             slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len());
-        let round = Round {
+        let written = Round {
             common,
             kv: self.kv,
             chunk,
-        };
-        let written = round.write(&self.layout, out, verification, draft)?;
-        let bound = written.bind(&self.layout, out, self.destination);
+        }.write(&self.layout, out, verification, draft)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok(bound)
+        Ok(written.bind(&self.layout, out, self.destination))
     }
 }

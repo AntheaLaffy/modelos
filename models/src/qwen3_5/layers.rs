@@ -7,12 +7,12 @@ use modelos_core::memory::state::transfer::MappedRange;
 pub struct Scratch<'a> {
     layout: Layout,
     range: MappedRange<'a>,
-    zeros: Option<MappedRange<'a>>,
-    tokens: Option<MappedRange<'a>>,
+    zeros: MappedRange<'a>,
+    tokens: MappedRange<'a>,
 }
 impl<'a> Scratch<'a> {
-    pub fn bind(layout: Layout, range: MappedRange<'a>) -> Self {
-        Self { layout, range, zeros: None, tokens: None }
+    pub fn bind(layout: Layout, range: MappedRange<'a>, zeros: MappedRange<'a>, tokens: MappedRange<'a>) -> Self {
+        Self { layout, range, zeros, tokens }
     }
     pub fn rows(&self) -> u32 {
         self.layout.rows()
@@ -28,23 +28,12 @@ impl<'a> Scratch<'a> {
     }
     pub fn get(&self, b: B) -> MappedRange<'a> {
         match b {
-            B::Zeros if self.zeros.is_some() => self.zeros.unwrap(),
-            B::Tokens if self.tokens.is_some() => self.tokens.unwrap(),
+            B::Zeros => self.zeros,
+            B::Tokens => self.tokens,
             _ => self.layout.view(self.range, b),
         }
     }
 
-    /// Bind the same Program's published metadata zero source and the owner's
-    /// coherent sampled-output cells, without allocating or granting readiness.
-    pub(crate) fn with_auxiliary(
-        mut self,
-        zeros: MappedRange<'a>,
-        tokens: MappedRange<'a>,
-    ) -> Self {
-        self.zeros = Some(zeros);
-        self.tokens = Some(tokens);
-        self
-    }
     pub fn layout(&self) -> Layout {
         self.layout
     }

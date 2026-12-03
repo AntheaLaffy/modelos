@@ -52,9 +52,9 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 512).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x5000000000, metadata_layout.bytes());
     let cpu: Vec<_> = (0..metadata_layout.bytes() + 64).map(|_| UnsafeCell::new(0xa5u8)).collect();
-    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
-    let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let output = owner.map_in(Tier::Ram, 0x7000000000, u64::from(Flight::readback_cells(metadata_layout.bytes()).unwrap()) * 8);
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
+    let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let rounds = unsafe { Rounds::after_mapping(
         &model, &layers, whole(&workspace), whole(&state), &metadata, 513,
         qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 },
@@ -99,8 +99,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         assert_eq!((input.position, input.count), (4, keep));
         assert_eq!(draft.scratch.rows(), 16);
         assert_eq!(draft.inputs.summary.rows, 16);
-        let zero = draft.scratch.get(Buffer::Zeros);
-        assert!((0..4096).all(|i| word(zero, i, 1) == 0));
+        assert_eq!(draft.scratch.get(Buffer::Zeros).address(), metadata.zeros.address());
         assert!(cpu[metadata_layout.bytes() as usize..].iter()
             .all(|cell| unsafe { *cell.get() == 0xa5 }));
         assert_eq!(word(draft.inputs.tables.query_indptr, 1, 4), u64::from(keep));
@@ -145,7 +144,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     drop(draft);
     // Drive the actual Step payload's metadata/index selection. No device
     // completion is synthesized.
-    let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
+    let (target, _) = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
     assert_ne!(target.scratch.get(Buffer::MtpTarget).address(), target.scratch.get(Buffer::Hidden).address());
     drop(target);
     let output_cells: Vec<_> = (0..Flight::readback_cells(metadata_layout.bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();

@@ -143,7 +143,7 @@ impl<'a> MtpRound<'a> {
             (bank * ROWS * 8) as u64,
             (ROWS * 8) as u64,
         );
-        let draft = rounds.prepare(
+        let (draft, _) = rounds.prepare(
             core::slice::from_ref(&input),
             &[],
             &self.assignments[i..i + 1],
@@ -226,12 +226,12 @@ impl<'a> Flight<'a> {
 /// The Step slot retains the whole flight until the one GPU fence.
 impl Flight<'_> {
     pub(crate) fn copy_ports(geometry: &qwen3_5::state::Layout, batch: usize) -> usize {
-        // Metadata publishes a 4 KiB zero source; each cell doubles that prefix.
+        // The activation retains a 4 KiB zero source; each cell doubles it.
         let clears: usize = geometry.cell_bytes().into_iter()
             .map(|bytes| 1 + bytes.div_ceil(4096).next_power_of_two().ilog2() as usize).sum();
         // The full target-hidden save and the head's zero-padding copies are ports too.
         let padding = 1 + (ROWS as u64 * geometry.hidden_row_bytes()).div_ceil(4096).next_power_of_two().ilog2() as usize;
-        2 + padding + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
+        24 + padding + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
             + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {
@@ -349,7 +349,7 @@ impl<'a> Binding<'a> {
                 layouts.push(layout);
                 Ok(layout)
             };
-            let target = rounds
+            let (target, written) = rounds
                 .prepare(
                     &round.work[..batch.len()],
                     self.compiler.inputs.words(),
@@ -366,18 +366,20 @@ impl<'a> Binding<'a> {
                 )
                 .map_err(invalid)?;
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
-            let metadata_bytes = u32::try_from(rounds.metadata.layout.bytes()).map_err(|_| Error::Capacity)?;
-            let upload = CopyOperands { source: source.address(), destination: rounds.metadata.destination.address(), bytes: metadata_bytes };
-            let drafts = round.passes != 0;
             let layout = Flight::layout(mtp);
             let (_, extra_cpu) = preparation.step_storage(&slot)?;
             let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
             let capacity = Flight::copy_ports(&rounds.geometry(), batch.len());
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
-            copy_cpu.write(upload);
+            let mut count = 0;
+            for upload in written.uploads(&rounds.metadata.layout, source.address(), rounds.metadata.destination.address()) {
+                copy_cpu.add(count).write(upload);
+                count += 1;
+            }
+            let uploads = core::slice::from_raw_parts(copy_cpu, count);
             let target_ports = target.copy_ports(round.sampled,
-                core::slice::from_raw_parts_mut(copy_cpu.add(1).cast::<MaybeUninit<CopyOperands>>(), capacity - 1)).map_err(invalid)?;
-            let mut count = 1 + target_ports.operands.len();
+                core::slice::from_raw_parts_mut(copy_cpu.add(count).cast::<MaybeUninit<CopyOperands>>(), capacity - count)).map_err(invalid)?;
+            count += target_ports.operands.len();
             let arguments = core::slice::from_raw_parts_mut(
                 extra_cpu.add(layout.bytes + capacity * (core::mem::size_of::<CopyOperands>() + core::mem::size_of::<CopySlot>())).cast::<u64>(),
                 if mtp { ARGUMENTS * batch.len() + rows } else { 0 },
@@ -425,7 +427,7 @@ impl<'a> Binding<'a> {
             if let Some(sequence) = sequence.as_mut() {
                 rounds.model.append_recipe(&target, self.compiler.registry, sequence,
                     &round.work[..batch.len()], round.sampled,
-                    Some(upload),
+                    uploads,
                     readback, ports, target_ports).map_err(invalid)?;
             }
             if mtp {
@@ -593,7 +595,7 @@ impl<'a> Binding<'a> {
                         }
                         previous_hidden = Some(hidden);
                         rounds.model.append_recipe(&draft, self.compiler.registry, sequence,
-                            core::slice::from_ref(&input), round.prime_sample(i), None, readback,
+                            core::slice::from_ref(&input), round.prime_sample(i), &[], readback,
                             &mut ports[count + usize::from(prime)..count + usize::from(prime) + head], draft_ports).map_err(invalid)?;
                     }
                     count += usize::from(prime) + head;

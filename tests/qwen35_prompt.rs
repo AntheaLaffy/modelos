@@ -307,7 +307,7 @@ fn exercise(record: bool, whole: bool) {
         });
         let rows = prompt_rows(tokens).unwrap();
         let layout = Layout::for_shape(model.schema(), rows, Some((requests, shape.chunks))).unwrap();
-        let scratch = Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()));
+        let scratch = Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()), at(0, 4096), at(261120, 128));
         let head = scratch.sample();
         assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
         assert_eq!(
@@ -426,7 +426,7 @@ fn exercise(record: bool, whole: bool) {
         let full = forward::Wave {
             model: &model,
             layers: &layers,
-            scratch: Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes())),
+            scratch: Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()), at(0, 4096), at(261120, 128)),
             state_layout,
             state: MappedRange::new(&state, 0, state_layout.bytes()),
             inputs,
@@ -444,7 +444,7 @@ fn exercise(record: bool, whole: bool) {
                 })
                 .collect();
             let plan = Plan::new(&mixed, 64);
-            let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()));
+            let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
             verify_kkt_reset(
                 &Wave {
                     scratch: mixed_scratch,
@@ -648,7 +648,7 @@ fn exercise(record: bool, whole: bool) {
             // MTP priming samples the last live hidden row, even when its
             // matrix has padded rows. It uses the same one-row head storage.
             let draft = forward::Wave {
-                scratch: Scratch::bind(Layout::for_shape(model.schema(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes())),
+                scratch: Scratch::bind(Layout::for_shape(model.schema(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
                 round: forward::Round::Draft {
                     ids: inputs.ids,
                     hidden: full.scratch.get(B::MtpTarget),
@@ -700,7 +700,7 @@ fn exercise(record: bool, whole: bool) {
         },
     ];
     let plan = Plan::new(&req, 64);
-    let scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()));
+    let scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
     let head = scratch.sample();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();

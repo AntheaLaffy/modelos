@@ -254,8 +254,9 @@ pub trait Model<'a> {
     }
     /// # Safety
     /// A declared coherent publisher supplies its fenced Mapping and CPU alias;
-    /// otherwise the preparation slots own the publisher. `kv` is the one VA
-    /// range over every extent. Retain all supplied views through drainage.
+    /// otherwise preparation slots publish tables and `source` borrows the
+    /// activation owner's immutable zero page. `kv` is the one VA range over
+    /// every extent. Retain all supplied views through drainage.
     /// The same Program publishes
     /// current metadata to the destination before its GPU reader; mapping
     /// alone initializes no data.

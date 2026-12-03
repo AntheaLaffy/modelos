@@ -1692,7 +1692,10 @@ impl<'c> Resources<'c> {
                         self.native_source_bytes as usize,
                     ),
                 ))
-            }).transpose()?;
+            }).transpose()?.or_else(|| Some((
+                MappedRange::new(self.mapping(2).unwrap(), 0, 4096),
+                core::slice::from_raw_parts(self.zero.as_ref().unwrap().pointer().cast(), 4096),
+            )));
             self.model.initialize_metadata(
                 source,
                 MappedRange::new(self.mapping(7)?, 0, self.native_bytes),
