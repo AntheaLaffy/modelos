@@ -246,7 +246,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     };
     #[cfg(all(feature = "kernel", not(test)))]
     let drained = crate::server::serve::drain(
-        &mut crate::net::Net { now }, &mut live.connections, events, &mut live.output,
+        now, &mut live.connections, events, &mut live.output,
         |instance, event| {
             if event.cancelled { Ok(()) }
             else { unsafe { crate::engine::owner::registry::get(instance)?.acknowledge(event.session, event.handle, now) } }
@@ -332,25 +332,24 @@ fn serve(live: &mut Live, now: u64) -> bool {
             *core::ptr::addr_of_mut!(READY) = true;
         }
     }
-    let mut net = crate::net::Net { now };
     // Poll is a status-only operation. A successful zero must reach accept
     // even when no connection has ever been admitted.
-    if net.flush().is_err() {
+    if unsafe { crate::net::stack::poll(now) }.is_err() {
         return false;
     }
     let mut moved = 0;
-    let accepted = crate::server::serve::accept(&mut net, connections, *session);
+    let accepted = crate::server::serve::accept(connections, *session);
     *session = session.wrapping_add(accepted as u64);
     moved += accepted;
-    if let Ok(read) = crate::server::serve::read(&mut net, connections, now) {
+    if let Ok(read) = crate::server::serve::read(connections, now) {
         moved += read;
     }
     // A client that went away stops its Requests, as vLLM and SGLang abort
     // on a disconnect, so a turn nobody reads frees its slot.
-    moved += crate::server::serve::cancel_gone(&mut net, connections, |instance, session| unsafe {
+    moved += crate::server::serve::cancel_gone(connections, |instance, session| unsafe {
         crate::engine::owner::registry::get(instance)?.cancel_session(session)
     });
-    moved += crate::server::serve::reply(&mut net, connections, output).unwrap_or(0);
+    moved += crate::server::serve::reply(connections, output).unwrap_or(0);
     moved += admit_ready(connections, words, now);
     moved += crate::server::serve::retire_connections(
         connections,

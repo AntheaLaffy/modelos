@@ -107,7 +107,7 @@ pub(crate) fn exclusive(slots: usize) -> std::sync::MutexGuard<'static, ()> {
     guard
 }
 
-/// A client over the frame link, for tests that serve through `Net`: it
+/// A client over the frame link, for serving tests: it
 /// holds the stack, connects sockets to it and moves bytes both ways.
 pub(crate) struct Peer {
     _stack: std::sync::MutexGuard<'static, ()>,
@@ -116,7 +116,7 @@ pub(crate) struct Peer {
     sockets: SocketSet<'static>,
     handles: Vec<SocketHandle>,
     received: Vec<Vec<u8>>,
-    now: u64,
+    pub(crate) now: u64,
 }
 impl Peer {
     pub(crate) fn new(slots: usize) -> Self {
@@ -140,11 +140,6 @@ impl Peer {
             received: Vec::new(),
             now: 0,
         }
-    }
-    /// The server's side at the peer's clock; a `Net` at an earlier instant
-    /// fails its flush, as a stack that cannot advance does.
-    pub(crate) fn net(&self) -> Net {
-        Net { now: self.now }
     }
     pub(crate) fn polls(&self) -> usize {
         POLLS.load(Ordering::Relaxed)
@@ -193,7 +188,7 @@ impl Peer {
     /// A dialed client the server has accepted, with its server-side index.
     pub(crate) fn connect(&mut self) -> (usize, u32) {
         let client = self.dial();
-        (client, self.net().accept().expect("the server accepts"))
+        (client, unsafe { accept() }.expect("the server accepts"))
     }
     pub(crate) fn send(&mut self, client: usize, bytes: &[u8]) {
         let socket = self.sockets.get_mut::<tcp::Socket>(self.handles[client]);
@@ -206,7 +201,7 @@ impl Peer {
     pub(crate) fn fill(&mut self, index: u32, room: usize) -> usize {
         self.pump();
         let filler = vec![b'x'; TX - room];
-        assert_eq!(self.net().write(index, &filler), Ok(filler.len()));
+        assert_eq!(unsafe { write(index, &filler) }, Ok(filler.len()));
         filler.len()
     }
     /// Everything the client has received since it last asked.
@@ -496,8 +491,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             sockets.get::<tcp::Socket>(h).state(),
             tcp::State::Established
         );
-        let mut net = crate::net::Net { now };
-        let index = net.accept().unwrap();
+        let index = unsafe { accept() }.unwrap();
         sockets
             .get_mut::<tcp::Socket>(h)
             .send_slice(b"GET /server_info HTTP/1.1
@@ -508,10 +502,10 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
         let mut request = [0u8; 64];
-        assert!(net.read(index, &mut request).unwrap() > 0);
-        assert!(net.write(index, b"HTTP/1.1 200 OK
+        assert!(unsafe { super::read(index, &mut request) }.unwrap() > 0);
+        assert!(unsafe { write(index, b"HTTP/1.1 200 OK
 
-").unwrap() > 0);
+") }.unwrap() > 0);
         for _ in 0..30 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
@@ -527,7 +521,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         for _ in 0..10 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
-        assert_eq!(net.read(index, &mut request), Ok(0));
+        assert_eq!(unsafe { super::read(index, &mut request) }, Ok(0));
         if sequence < 17 {
             continue;
         }

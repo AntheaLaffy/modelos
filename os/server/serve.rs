@@ -7,7 +7,7 @@
 //! set of connections and buffers is the only one there is.
 
 use crate::engine::{EngineEvent as Event, PortInstance as Instance};
-use crate::net::Net;
+use crate::net::stack;
 use crate::server::body::{self, Request};
 use crate::server::http::{self, Progress};
 use crate::server::stage::{Connection, Phase, Refusal};
@@ -30,7 +30,7 @@ fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
 
 /// Read into each connection's own buffer and parse a complete head.
 /// Returns the number of connections that changed phase.
-pub fn read(t: &mut Net, connections: &mut [Connection], now: u64) -> Result<usize> {
+pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
     use crate::server::stage::INPUT_BYTES;
     let mut moved = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
@@ -54,7 +54,7 @@ pub fn read(t: &mut Net, connections: &mut [Connection], now: u64) -> Result<usi
         }
         // A complete body needs no further read (an empty slice is not EOF).
         if connection.have < own.len() {
-            match t.read(index as u32, &mut own[connection.have..]) {
+            match unsafe { stack::read(index as u32, &mut own[connection.have..]) } {
                 Ok(0) => {
                     connection.read_eof = true;
                     if connection.have == 0 {
@@ -114,9 +114,8 @@ pub fn read(t: &mut Net, connections: &mut [Connection], now: u64) -> Result<usi
 }
 
 /// Cancel the Requests of every streaming connection whose peer is gone: it finished or reset
-/// the connection (`Net::eof`), or a write to it failed.
+/// the connection (`stack::eof`), or a write to it failed.
 pub fn cancel_gone(
-    t: &mut Net,
     connections: &mut [Connection],
     mut cancel: impl FnMut(u64, u64) -> Result<usize>,
 ) -> usize {
@@ -125,7 +124,7 @@ pub fn cancel_gone(
         if !c.used || c.phase != Phase::Stream || c.live == 0 || c.cancelled {
             continue;
         }
-        if !c.gone && !t.eof(index as u32) {
+        if !c.gone && !unsafe { stack::eof(index as u32) } {
             continue;
         }
         c.gone = true;
@@ -356,13 +355,9 @@ fn lose_reply(connection: &mut Connection) {
 }
 
 /// Accept every connection the transport has, each with a fresh session.
-pub fn accept(
-    t: &mut Net,
-    connections: &mut [Connection],
-    session: u64,
-) -> usize {
+pub fn accept(connections: &mut [Connection], session: u64) -> usize {
     let mut accepted = 0;
-    while let Some(index) = t.accept() {
+    while let Some(index) = unsafe { stack::accept() } {
         // The transport index names the socket used by read/write. Accept
         // order may differ from slot order, including after a socket closes.
         let Some(conn) = connections.get_mut(index as usize) else {
@@ -413,14 +408,14 @@ fn decode_frame(
 pub const UNSENT_BYTES: usize = crate::server::http::BODY_BYTES;
 
 /// Hand `bytes` to the transport behind whatever this connection still owes it (`owed`).
-fn send(t: &mut Net, index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
+fn send(index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         return 0;
     }
     let mut taken = 0;
     if owed.is_empty() {
-        match t.write(index as u32, bytes) {
+        match unsafe { stack::write(index as u32, bytes) } {
             Ok(n) => taken = n.min(bytes.len()),
             // The peer is gone: `cancel_gone` stops its Requests, and the
             // other connections still stream.
@@ -446,7 +441,7 @@ fn send(t: &mut Net, index: usize, connection: &mut Connection, bytes: &[u8]) ->
 
 /// Send what this connection still owes from earlier passes, oldest byte
 /// first, as far as the transport takes it. A gone peer's bytes are dropped.
-fn send_owed(t: &mut Net, index: usize, connection: &mut Connection) -> usize {
+fn send_owed(index: usize, connection: &mut Connection) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         owed.clear();
@@ -454,7 +449,7 @@ fn send_owed(t: &mut Net, index: usize, connection: &mut Connection) -> usize {
     }
     let mut taken = 0;
     while taken < owed.len() {
-        match t.write(index as u32, &owed[taken..]) {
+        match unsafe { stack::write(index as u32, &owed[taken..]) } {
             Ok(0) => break,
             Ok(n) => taken += n.min(owed.len() - taken),
             Err(_) => {
@@ -509,7 +504,7 @@ fn frame_event(
 }
 
 pub fn drain(
-    t: &mut Net,
+    now: u64,
     connections: &mut [Connection],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
@@ -522,12 +517,12 @@ pub fn drain(
         if !connection.used || !matches!(connection.phase, Phase::Stream | Phase::Response) {
             continue;
         }
-        written += send_owed(&mut *t, index, connection);
+        written += send_owed(index, connection);
         if connection.phase != Phase::Stream {
             continue;
         }
         if !connection.head_sent {
-            written += send(&mut *t, index, connection, http::SSE_HEAD);
+            written += send(index, connection, http::SSE_HEAD);
             connection.head_sent = true;
         }
         // The token's text and the whole frame are separate regions of the
@@ -552,7 +547,7 @@ pub fn drain(
                 ) {
                     Ok(Some(bytes)) => {
                         let at = output.len() / 2;
-                        written += send(&mut *t, index, connection, &output[at..at + bytes]);
+                        written += send(index, connection, &output[at..at + bytes]);
                     }
                     Ok(None) => {}
                     Err(_) => {
@@ -576,7 +571,7 @@ pub fn drain(
         return Ok(0);
     }
     let framed_ns = crate::platform::envelope::now_ns();
-    t.flush()?;
+    unsafe { stack::poll(now) }?;
     let flushed_ns = crate::platform::envelope::now_ns();
     // The owner already acknowledged the token publication.
     for connection in connections.iter_mut() {
@@ -862,11 +857,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
 }
 
 /// Frame and send one control or refusal response per connection.
-pub fn reply(
-    t: &mut Net,
-    connections: &mut [Connection],
-    out: &mut [u8],
-) -> Result<usize> {
+pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
     let mut moved = 0;
     for (index, c) in connections.iter_mut().enumerate() {
         let control = c.phase == Phase::Body
@@ -908,7 +899,7 @@ pub fn reply(
             c.unsent.extend_from_slice(&head[..count]);
             c.unsent.extend_from_slice(&json.bytes[..json.used]);
         }
-        let count = match t.write(index as u32, &c.unsent) {
+        let count = match unsafe { stack::write(index as u32, &c.unsent) } {
                 Ok(n) if n <= c.unsent.len() => n,
                 _ => {
                     lose_reply(c);

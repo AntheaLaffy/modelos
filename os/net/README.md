@@ -10,9 +10,9 @@ build without `nic` has no device: a test defines the `mos_nic_*` calls.
 
 ## Public interface
 
-`Net`, the one transport `server::serve` takes: `accept`, `read`, `write`,
-`eof`, `flush` (advances the stack once, sending what it has queued), and
-`close` / `abort` to release a slot.
+`server::serve` calls `stack::{accept, read, write, eof}` directly.
+The serialized owner passes its round time to `stack::poll` to advance TCP
+and send queued bytes; `close` / `abort` release a slot.
 
 ## Depends on
 

@@ -3,7 +3,8 @@
 //! role's existing ObjectMemory-backed allocator, also used by text.
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
-//! the TCP state, and asks the driver for frames.
+//! the TCP state, and asks the driver for frames. The serving owner serializes
+//! every operation on this global stack.
 use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::{
@@ -364,7 +365,7 @@ unsafe fn ensure_listener(s: &mut Stack) {
     s.phase[i] = 0;
     s.listener = Some(i);
 }
-unsafe fn poll(now: u64) -> Result<()> {
+pub unsafe fn poll(now: u64) -> Result<()> {
     if !*addr_of!(READY) {
         return Err(Error::Engine);
     }
@@ -413,7 +414,7 @@ unsafe fn poll(now: u64) -> Result<()> {
     ensure_listener(s);
     Ok(())
 }
-unsafe fn accept() -> Option<u32> {
+pub unsafe fn accept() -> Option<u32> {
     if !*addr_of!(READY) {
         return None;
     }
@@ -449,7 +450,7 @@ unsafe fn owned(index: u32) -> Option<&'static mut tcp::Socket<'static>> {
     }
     Some(s.sockets.get_mut::<tcp::Socket>(s.handles[i]?))
 }
-unsafe fn read(index: u32, out: &mut [u8]) -> Result<usize> {
+pub unsafe fn read(index: u32, out: &mut [u8]) -> Result<usize> {
     let socket = owned(index).ok_or(Error::Engine)?;
     if out.is_empty() {
         return Ok(0);
@@ -469,11 +470,11 @@ unsafe fn read(index: u32, out: &mut [u8]) -> Result<usize> {
     }
 }
 
-unsafe fn eof(index: u32) -> bool {
+pub unsafe fn eof(index: u32) -> bool {
     owned(index).is_none_or(|socket| !socket.can_recv() && !socket.may_recv())
 }
 
-unsafe fn write(index: u32, bytes: &[u8]) -> Result<usize> {
+pub unsafe fn write(index: u32, bytes: &[u8]) -> Result<usize> {
     let socket = owned(index).ok_or(Error::Engine)?;
     if bytes.is_empty() {
         return Ok(0);
@@ -545,36 +546,6 @@ pub fn close(index: u32) -> Result<()> {
 }
 pub fn abort(index: u32) -> Result<()> {
     unsafe { release(index, true) }
-}
-
-/// The production transport uses one poll instant for the entire pass.
-pub struct Net {
-    pub now: u64,
-}
-
-impl Net {
-    /// Next accepted socket index, also used by read/write/eof. It may be
-    /// reissued after the old socket closes, but never while that socket lives.
-    pub fn accept(&mut self) -> Option<u32> {
-        unsafe { accept() }
-    }
-    /// Bytes readable on a connection, into `out`. `Ok(0)` is the peer's EOF,
-    /// `Err(State)` is nothing yet.
-    pub fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
-        unsafe { read(index, out) }
-    }
-    /// Write `bytes` to a connection; `Ok(0)` is a full send buffer.
-    pub fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
-        unsafe { write(index, bytes) }
-    }
-    /// Whether nothing more will arrive on this connection.
-    pub fn eof(&mut self, index: u32) -> bool {
-        unsafe { eof(index) }
-    }
-    /// Advance the stack once, which sends everything queued.
-    pub fn flush(&mut self) -> Result<()> {
-        unsafe { poll(self.now) }
-    }
 }
 
 #[cfg(test)]

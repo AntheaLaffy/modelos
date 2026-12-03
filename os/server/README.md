@@ -12,9 +12,9 @@ decoder, and the serving functions the owner calls to accept, read, admit
 and drain connections. The head parser reads framing, the model name and the
 optional scheduling headers in one pass.
 
-- `net::Net` is the one transport. Its device is the NIC ABI, which a test
-  supplies as a fake NIC under a real client, so the serving tests run the
-  same admission over real TCP.
+- Serving calls the one `net::stack` directly, polling with the owner's
+  round time. Tests supply the NIC ABI under a real client, so they run
+  the same admission over real TCP.
 - The kernel prepares/adopts JSON through the original text component before
   Core decodes that exact wire and owns its prompts. An explicit generate
   ordinal selects that Instance, not the next registry entry. Admission pairs

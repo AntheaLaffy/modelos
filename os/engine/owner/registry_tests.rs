@@ -490,7 +490,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         fn finish(p: &mut crate::net::stack::tests::Peer, client: usize, c: &mut [Connection]) -> std::string::String {
             let mut out = [0; 512];
             for _ in 0..200 {
-                crate::server::serve::reply(&mut p.net(), c, &mut out).unwrap();
+                crate::server::serve::reply(c, &mut out).unwrap();
                 if c[0].phase == Phase::Head {
                     break;
                 }
@@ -507,13 +507,13 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         let mut out = [0; 512];
         let filler = p.fill(index, 0);
         assert_eq!(
-            crate::server::serve::reply(&mut p.net(), &mut c, &mut out),
+            crate::server::serve::reply(&mut c, &mut out),
             Ok(0)
         );
         assert_eq!(p.received(client).len(), filler);
         let mut events_output = std::vec![0; 512];
         crate::server::serve::drain(
-            &mut p.net(), &mut c, &[], &mut events_output, |_, _| Ok(()),
+            p.now, &mut c, &[], &mut events_output, |_, _| Ok(()),
             |_, _, _, _, _| Ok(None),
             |_| {},
         ).unwrap();
@@ -550,7 +550,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         );
         let filler = p.fill(index, 0);
         assert_eq!(
-            crate::server::serve::reply(&mut p.net(), &mut c, &mut out),
+            crate::server::serve::reply(&mut c, &mut out),
             Ok(0)
         );
         assert_eq!(p.received(client).len(), filler);

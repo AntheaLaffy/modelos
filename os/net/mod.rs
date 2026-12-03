@@ -4,4 +4,4 @@
 pub mod stack;
 
 pub use stack::bring_up;
-pub use stack::{abort, close, grow, reclaim_idle, take_deferred_syns, Net};
+pub use stack::{abort, close, grow, reclaim_idle, take_deferred_syns};
