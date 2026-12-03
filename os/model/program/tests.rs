@@ -324,15 +324,19 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         signal_cpu: &successor_signal, value: 91, windows, local, initialize_context: false,
     });
     let mut leases = [Some(first), Some(second)];
+    let mut prepared_successor: Option<BoundProgram<'_, '_, '_>> = None;
     for (index, mapping) in [&a, &b].into_iter().enumerate() {
-        let slot = leases[index].take().unwrap();
+        let (slot, prepared_storage) = match prepared_successor.take() {
+            Some(BoundProgram { slot, storage, .. }) => (slot, Some(storage)),
+            None => (leases[index].take().unwrap(), None),
+        };
         let index = slot.index();
         let areas = slot.storage();
         let mut descriptors = Descriptors([0; 8192]);
         let mut push_words = [0; 256];
         let signal = UnsafeCell::new(0);
         let signal = if index == 1 { &successor_signal } else { &signal };
-        let storage = if index == 1 { successor_storage.take().unwrap() } else { Storage {
+        let storage = if index == 1 { prepared_storage.unwrap() } else { Storage {
             timing: None,
             descriptors: areas.descriptors,
             descriptor_source: None,
@@ -415,18 +419,16 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         assert!(unsafe { flight.retirement() }.is_none());
         if index == 0 {
             assert!(slots.reserve().is_none());
-            let next = leases[1].as_ref().unwrap();
-            let next_storage = successor_storage.as_mut().unwrap();
-            unsafe { next.prepare_commands(next_storage, &program) };
-            assert_eq!(&next_storage.descriptor_bytes[0x380..0x388],
-                &original.readback.address().to_le_bytes(), "slot relocation waits for the selected shape");
-            assert_eq!(&next_storage.descriptor_bytes[0x388..0x390],
-                &(original.rows.address() + 16).to_le_bytes(),
-                "the next row's dynamic argument waits for sealing");
-            next_storage.descriptor_bytes[0x3f0] = 0x73;
-            unsafe { next.prepare_commands(next_storage, &program) };
-            assert_eq!(next_storage.descriptor_bytes[0x3f0], 0x73,
-                "preparing the same source preserves its staged commands");
+            let next = leases[1].take().unwrap();
+            let next_storage = successor_storage.take().unwrap();
+            let next = unsafe { bind(&program, next, next_storage,
+                (&[], &|port| [successor_areas.rows.address()][port]), &[]) }.unwrap();
+            assert_eq!(&next.storage.descriptor_bytes[0x380..0x388],
+                &successor_areas.readback.address().to_le_bytes());
+            assert_eq!(&next.storage.descriptor_bytes[0x388..0x390],
+                &(successor_areas.rows.address() + 16).to_le_bytes());
+            next.storage.descriptor_bytes[0x3f0] = 0x73;
+            prepared_successor = Some(next);
             assert_eq!(gpu.in_flight(), 1);
             assert!(gpu.prepared().unwrap().requires_compute());
             assert!(unsafe { flight.retirement() }.is_none());

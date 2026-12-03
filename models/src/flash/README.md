@@ -309,10 +309,10 @@ Directory once when binding the model. Immutable
 initializer and module reads use its original file offsets over retained data;
 Flash's tables and Request reset payloads remain resident under `keep_staging`.
 
-The shared preparation port stages the retained command arena in the owner's
-next binding slot while the current Step runs. Shape selection and all
-dynamic worker, COPY and state ports remain in seal. Templates use disjoint
-offsets inside the same charged command capacity.
+While the current Step runs, the owner prepares successor candidate identities
+and row capacities and reserves its next binding slot. Shape selection and
+dynamic worker, COPY and state ports remain in seal. Binding copies only the
+selected template, reusing commands already materialized in that slot.
 
 Flash declares its immutable Program templates and one writable command slot
 through the shared preparation layout. C7 allocates, maps and retains those
@@ -327,8 +327,8 @@ Selected state banks use explicit kernel argument ports; Commit records use grou
 order, so bank reassignment reuses the same template. Group widths still select
 original kernel specializations; their prefix offsets are derived, not key fields.
 COPY source offsets, tokens, positions and worker flags stay in binding data.
-Appending a template preserves each slot's prepared prefix and copies only the new
-suffix. Reclaiming the full arena clears those prefixes.
+Retaining another shape preserves each slot's existing materialized commands;
+only selecting a different source or recording into that slot replaces them.
 
 Flash weight and prompt catalogues use v6 only. Both capture and composition
 encode weight operands as Tensor tags and offsets; activation retains the

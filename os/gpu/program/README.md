@@ -44,18 +44,19 @@ Dependent-QMD run state and invocation encoding are private parts of that
 recorder, not a second `List`/`Append` construction interface. Existing entry,
 root, acquire and CAB5 encoders remain the hardware mechanisms it uses.
 
-Each retained command range records CPU relocation and successful device
-upload separately for each charged slot. Switching A→B→A keeps both fenced
-ranges: only declared argument and worker patches are uploaded again. With no
+Each charged slot records CPU relocation and successful device upload for
+its materialized source. Rebinding that source uploads only declared argument
+and worker patches. Selecting another source copies its commands once. With no
 descriptor patches, replay submits past the initial COPY/acquire; input copies,
 worker dependencies, timing and final release remain in the submitted suffix.
 First use of a range or slot uploads the complete selected descriptor range.
 
-Immutable template copying runs while the predecessor executes. Fixed slot
-relocation follows shape selection, before dynamic port binding.
-Sealing patches COPY, argument and worker ports without copying that template
-again. CPU preparation records no device completion; descriptor upload reuse
-still requires the slot's actual completed Step.
+While the predecessor executes, the owner reserves the successor slot and
+prepares candidate identities and row capacities. Its shape is selected at seal;
+binding copies that template only if the slot does not already hold its
+materialized commands, then relocates and patches COPY, argument and worker
+ports. Reservation and binding record no device completion; descriptor upload
+reuse still requires the slot's actual completed Step.
 
 Optional `Timing` borrows two16-byte reports in the same charged coherent RAM.
 `Sequence::time_interval` records the original CAB5 report after initial producers,
@@ -75,11 +76,9 @@ and 15,250,336 ns. Teardown truncates the deferred serial records after the
 first fence; these qualify the physical report layout, not decode statistics.
 CPU fixtures separately exercise missing/regressing reports and exact fences.
 
-The binding may receive a pre-copied immutable command arena. Shape selection
-then relocates only that template's window and fills its dynamic ports; it does
-not recopy the selected template. Each materialized range retains its static
-relocations. Recording and suffix staging discard affected CPU relocations;
-separate device storage keeps its fenced immutable ranges. Dynamic descriptor
+Each slot retains the selected source and its static relocations. Reserving
+it for an unknown successor shape preserves those bytes. Recording discards
+its CPU relocations; separate device storage keeps its fenced commands. Dynamic descriptor
 ports are written and uploaded even after CPU staging was restored. Binding,
 preparation and post publish no fence; successful Step retirement publishes
 only that range in its slot. Cancellation or failure requires a fresh upload.

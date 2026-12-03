@@ -641,9 +641,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         Some(self.native_execution.preparation().slots())
     }
-    fn prepare_program_step(&self, slot: &os_model::program::SlotLease<'a, 'a>) -> Result<()> {
-        unsafe { self.native_execution.preparation().prepare_program_step(slot, self.windows, self.local) }
-    }
     fn seal_program_step(
         &mut self,
         _phase: Phase,

@@ -164,7 +164,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         native.compiler.inputs.set_speculation(work, speculation);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
-        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
         assert_eq!(slot.index(), requested_slot);
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
@@ -272,7 +271,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let demands = demands(&ready);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
-        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
@@ -316,7 +314,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let demands = ready.map(|r| PassDemand { request: r.key, pass: 0, target_rows: 4, target_query_work: 4 });
     let target_only = &demands;
     let slot = preparation.slots().reserve().unwrap();
-        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
     let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
         TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
     let mut step = native.prepare_hybrid_program(rounds, Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
@@ -542,7 +539,6 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
             PassDemand { request: r.key, pass, target_rows: if pass == 2 { 1 } else { count }, target_query_work: u64::from(count) })).collect::<Vec<_>>();
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
-        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 16 }).unwrap();

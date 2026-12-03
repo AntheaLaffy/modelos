@@ -59,12 +59,10 @@ After batch planning and before Step preparation, the loaded policy publishes
 one dictionary split using that Program's PCIe and staging limits. Each Step's
 workers borrow the validated Target cells directly; there is no compiled fallback publisher.
 
-The owner reserves the actual charged slot and the Runtime preparation port
-stages its retained immutable commands there. The owner keeps the lease while
-the preceding Step runs and gives it to seal after Commit. Template offsets share the original
-slot capacity; selecting a different retained shape does not recopy commands.
-Recorders discard CPU relocations before overwriting commands. Arena reclamation
-drops the retained ranges and clears both CPU preparation prefixes. Every range
-tracks its two slots separately, so returning to another fenced shape only
-uploads dynamic patches. Successful Step retirement publishes the selected
-range; CPU preparation and device post do not.
+The owner reserves the charged successor slot while the preceding Step runs
+and gives that lease to seal after Commit. Candidate identities and capacities
+are prepared independently of the predecessor's scratch and writers. Binding
+uses the actual selected template, preserving its materialized bytes when the
+slot already holds that source. Recorders discard CPU relocations before
+writing. Successful Step retirement publishes the slot's device upload;
+reservation, binding and post publish no fence.

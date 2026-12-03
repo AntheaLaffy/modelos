@@ -6,7 +6,7 @@
 //! moving this adapter does not create a self-reference.
 extern crate alloc;
 use alloc::vec::Vec;
-use core::{alloc::Layout, cell::{Cell, UnsafeCell}};
+use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
@@ -78,7 +78,6 @@ pub struct Preparation<'a> {
     aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
     // C7 retains each shape's sources; a binding slot holds only its selected source.
     pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>)>>,
-    selected: Cell<usize>,
     // One layout per shape for this model, retained with its command source.
     pub(crate) hybrid_layouts: UnsafeCell<Vec<crate::qwen3_5::workspace::Layout>>,
 }
@@ -120,7 +119,6 @@ impl<'a> Preparation<'a> {
             slots: BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]),
             aliases: slots.map(UnsafeCell::new),
             cache: UnsafeCell::new(Vec::new()),
-            selected: Cell::new(0),
             hybrid_layouts: UnsafeCell::new(Vec::new()),
         })
     }
@@ -133,23 +131,7 @@ impl<'a> Preparation<'a> {
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
         let cache = &*self.cache.get();
-        let index = cache.iter().position(|(shape, _)| shape == key)?;
-        self.selected.set(index);
-        Some(&cache[index].1)
-    }
-
-    /// Stage the previous shape as the next candidate in an independent slot.
-    /// Final shape selection and dynamic ports wait for predecessor Commit.
-    /// # Safety
-    /// The owner holds this idle slot; accepted work uses the other slot.
-    pub(crate) unsafe fn prepare_program_step(
-        &self, slot: &SlotLease<'_, 'a>, windows: DriverWindows, local: LocalStorage,
-    ) -> Result<()> {
-        if let Some((_, program)) = (&*self.cache.get()).get(self.selected.get()) {
-            let (mut storage, _) = self.slot_recording_storage(slot, windows, local);
-            slot.prepare_commands(&mut storage, program);
-        }
-        Ok(())
+        cache.iter().find(|(shape, _)| shape == key).map(|(_, program)| program)
     }
 
     /// Borrow one slot's stable CPU aliases while its matching lease is held.
@@ -228,7 +210,6 @@ impl<'a> Preparation<'a> {
         let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
         let installed = install(recorded, copy_slots, storage);
         cache.push((key, installed));
-        self.selected.set(cache.len() - 1);
         Ok(&cache.last().unwrap().1)
     }
 }

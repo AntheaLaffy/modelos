@@ -34,14 +34,12 @@ poll time, so HTTP completion work is not mistaken for time inside that interval
 While a Step runs, its accepted Work retains the exact useful row counts.
 The owner reuses the charged ready table for candidate Request identities and
 row capacity upper bounds. While the predecessor runs, the owner reserves the
-other binding slot and the model copies its retained command arena there.
-Templates have disjoint offsets within the existing charged capacity. No shape
-is guessed from the predecessor, and no token, scratch or writer is borrowed.
-After Commit and acknowledgement the planner selects the actual Program;
-sealing relocates that template in place, fills dynamic ports and claims writers.
-A known template is not copied again. A newly recorded shape invalidates the
-idle snapshots, which are refreshed by the same preparation path. One admitted
-slot runs serially. Admission, cancellation, policy changes and retirement drop
+other binding slot, preserving its existing command source until shape selection.
+No token, scratch or writer is borrowed. After Commit and acknowledgement the
+planner selects the actual Program; binding copies that source only when it
+is not already materialized in the slot, then relocates and patches its ports.
+One admitted slot runs serially. Admission, cancellation, policy changes and
+retirement drop
 the unsubmitted lease; accepted work retains its slot through the actual fence.
 
 Mixed Steps place decode Requests before prompt Requests within one Image

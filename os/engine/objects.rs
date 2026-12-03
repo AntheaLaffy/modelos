@@ -1468,7 +1468,7 @@ impl<'a> Instance<'a> {
     }
     /// Prepare candidate identities and capacities in the unused charged slot.
     /// No token, scratch, writer or submission is taken from N. Until the
-    /// successor's shape is known, immutable templates occupy disjoint regions.
+    /// successor's shape is known, its slot keeps its existing command source.
     /// The accepted Work already holds N's useful counts, freeing this table.
     pub(crate) fn prepare_step(&mut self) -> Result<()> {
         if self.engine.planned_slot.is_some() { return Ok(()); }
@@ -1485,9 +1485,6 @@ impl<'a> Instance<'a> {
                     ready_tokens: r.prompt.saturating_sub(r.position).max(1),
                     proposals: 0,
                 }).unwrap_or_default();
-        }
-        if let Some(slot) = slot.as_ref() {
-            self.engine.native.as_ref().unwrap().prepare_program_step(slot)?;
         }
         self.engine.planned_slot = slot;
         Ok(())

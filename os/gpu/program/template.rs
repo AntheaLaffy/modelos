@@ -25,12 +25,6 @@ pub struct ProgramTemplate<'a> {
 }
 
 impl<'a> ProgramTemplate<'a> {
-    /// Copy this immutable source into one leased slot without resolving its ports.
-    pub fn stage(&self, storage: &mut Storage<'_>) {
-        storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
-        storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
-    }
-
     /// Retain sealed commands and their declared patch sites.
     /// Ordinary and worker COPY slots share the operand order given by copy_slots.
     pub fn retain(
@@ -55,7 +49,7 @@ impl<'a> ProgramTemplate<'a> {
         }
     }
 
-    /// Bind the prepared recording's declared COPY and argument ports.
+    /// Bind the retained recording's declared COPY and argument ports.
     /// The slot counts as relocated when its addresses differ from the recorded ones.
     /// Fenced ranges need only dynamic uploads; materialized CPU ranges keep
     /// their slot relocation even when the preceding Step did not complete.
@@ -65,16 +59,14 @@ impl<'a> ProgramTemplate<'a> {
         patches: (&[CopyOperands], &impl Fn(usize) -> u64),
         uploaded: bool,
         materialized: bool,
-        prepared: bool,
         workers: &[&CoherentFlag<'_>],
         readback: Option<MappedRange<'_>>,
     ) -> Result<Recording> {
         let readback = readback.map(|target| target.address());
-        if !prepared {
-            self.stage(storage);
-        }
         let addresses = relocation::SlotAddresses::for_storage(storage);
         if !materialized {
+            storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
+            storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
             relocation::apply(
                 &self.original, storage, addresses, (&[], &|port| [][port]),
                 &self.original.relocations[self.patch_end..], &[],

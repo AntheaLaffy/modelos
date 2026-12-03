@@ -16,16 +16,13 @@ Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
 
-While a Step runs, the owner calls the production preparation port, which
-stages the retained command arena in the owner's other charged slot. Each
-cached shape records its command ranges within both slots without enlarging the
-charged command buffers. The actual shape is selected after predecessor Commit,
-then relocated and patched in place without another template copy. Hybrid
-workspace layouts are retained once per `(rows, prompt)` in the model
-preparation, shared by all Programs and kept across command arena reclamation.
-Unknown shapes are recorded once at seal; they invalidate the old command snapshots.
-Tokens, state writers and device submission remain in seal. One admitted slot
-uses the same path after its predecessor drains.
+While a Step runs, the owner prepares successor candidate identities and row
+capacities and holds the other charged slot. The actual shape is selected after
+predecessor Commit. Binding preserves that slot's matching commands or copies
+the selected template once before relocation and dynamic patching. Hybrid
+workspace layouts are retained once per `(rows, prompt)` in the preparation.
+New shapes record once at seal. Tokens, state writers and submission remain
+in seal; one admitted slot uses the same path after its predecessor drains.
 
 After the device fence, sampled tokens are read and validated once into the
 caller's output scratch. The entire batch must pass before Commit; the owner

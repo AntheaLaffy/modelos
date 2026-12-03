@@ -34,7 +34,7 @@ pub(super) struct SlotCell<'a> {
     held: Cell<bool>,
     /// Retained CPU source selected in this slot, independently of its device ranges.
     source: Cell<Option<(usize, usize)>>,
-    /// CPU relocation (1), successful device fence (2), unrelocated source (4).
+    /// CPU relocation (1), successful device fence (2).
     pub(super) image: Cell<u8>,
 }
 
@@ -94,20 +94,6 @@ impl<'a> SlotLease<'_, 'a> {
 
     pub fn storage(&self) -> SlotStorage<'a> {
         self.slot.storage
-    }
-
-    /// Stage the selected source at the start of this slot while its predecessor runs.
-    /// # Safety
-    /// These are this lease's exclusive CPU aliases and retained immutable bytes.
-    pub unsafe fn prepare_commands(&self, storage: &mut Storage<'_>, program: &InstalledProgram<'a>) {
-        let source = Some((program.commands.0.start, program.commands.1.start));
-        if self.slot.source.replace(source) != source {
-            self.slot.image.set(0);
-        }
-        if self.slot.image.get() & 5 == 0 {
-            program.template.stage(storage);
-            self.slot.image.set(self.slot.image.get() | 4);
-        }
     }
 
     /// Discard CPU relocation before the recorder overwrites this slot.
@@ -177,7 +163,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
             patches,
             image & 2 != 0,
             image & 1 != 0,
-            image & 5 != 0,
             workers,
             Some(areas.readback),
         )
