@@ -8,7 +8,6 @@ use crate::qwen3_5::{
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::page_tables::Mapping,
     memory::{KvReservation, Region, SchemaWorkspace, Version},
     model::{CheckpointLayout, StateCopy},
     Error, Result,
@@ -371,28 +370,13 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         Ok(self.layout)
     }
 }
-/// Locate the initialized Mappings of this reservation's pool: its first
-/// extent's, then its other extents' in VA order.
-/// Multiple aliases are refused rather than guessing a model's live bank.
-pub(crate) fn mapping<'a>(
-    live: &'a [&'a Mapping],
-    reservation: &KvReservation,
-) -> Result<MappedRange<'a>> {
-    reservation.mapped_range(live).map_err(|error| match error {
-        modelos_core::gpu::Error::Missing => Error::State,
-        _ => Error::Invalid,
-    })
-}
-
 impl<'a> crate::qwen3_5::rounds::Rounds<'a> {
     pub(crate) fn checkpoint<'r>(
         &'r self,
         reservation: &'r KvReservation,
-        live: &'r [&'r Mapping],
         copy: StateCopy,
         sequence: &[u32],
     ) -> Result<Option<Checkpoint<'r, 'a>>> {
-        let range = mapping(live, reservation)?;
         if let StateCopy::SavePrefix(n) = copy {
             let current = reservation.version();
             if n != 0 && u64::from(n) < current.position {
@@ -402,7 +386,7 @@ impl<'a> crate::qwen3_5::rounds::Rounds<'a> {
         Checkpoint::hybrid(
             self.model.schema(),
             self.geometry(),
-            range,
+            self.state,
             reservation,
             copy,
             sequence,

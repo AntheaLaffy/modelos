@@ -59,13 +59,12 @@ impl<'a> NativeRounds<'a> {
     pub(super) fn checkpoint<'r>(
         &'r self,
         reservation: &'r modelos_core::memory::KvReservation,
-        live: &'r [&'r Mapping],
         copy: modelos_core::model::runtime::StateCopy,
         prompt: &[u32],
     ) -> Result<qwen::checkpoint::Checkpoint<'r, 'r>> {
         let facts = self.model.binding.directory().metadata();
         qwen::checkpoint::Checkpoint::dense(
-            qwen::checkpoint::mapping(live, reservation)?,
+            self.inputs.kv,
             self.layers,
             facts.kv_heads,
             facts.head_dim,

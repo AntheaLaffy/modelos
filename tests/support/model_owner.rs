@@ -220,8 +220,7 @@ fn drive_observe<'a>(
             for (w, v) in round.work.iter().zip(&initial) {
                 let committed = gpu.model().unwrap().version(*w).unwrap();
                 assert_eq!(committed.position, u64::from(w.position + w.count));
-                // Without a restored prefix, a Request that starts past position 0 commits as not contiguous.
-                assert_eq!(committed.valid, u32::from(w.position == 0));
+                assert_eq!(committed.valid, 1);
                 let prompt = gpu.model().unwrap().prompt(*w).unwrap();
                 let n = (w.position + w.count) as usize;
                 let expected = if w.position as usize >= prompt.len() {
@@ -312,7 +311,7 @@ fn drive_observe<'a>(
                     assert_eq!(gpu.model().unwrap().version(*w).unwrap(), committed);
                     assert_eq!(
                         gpu.model().unwrap().checkpoint_layout(*w, StateCopy::Restore(committed)),
-                        Err(Error::State)
+                        Ok(Some(layout))
                     );
                     println!("actual Image checkpoint port: {} regions/{} KV bytes, committed position{}; no transfer/cache publication",layout.space.region_capacity,bytes,committed.position);
                 }

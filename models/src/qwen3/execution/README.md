@@ -103,7 +103,9 @@ lines. It adds no per-token UART or shape gate.
 The existing Runtime checkpoint port selects SAVE or a fresh RESTORE target
 from actual KV reservations, layer banks and consumed-input history. It is
 available only between drained execution Steps. The model writes opaque
-schema/regions into caller-owned buffers; it allocates no snapshot, posts no
+schema/regions using the complete KV range retained by activation, including
+its mapped tail after growth, without searching the submission Mapping list.
+It writes into caller-owned buffers; it allocates no snapshot, posts no
 copy and publishes no prefix entry. `qwen_snapshot` and the bound-Image codec
 case in `qwen_native_program` cover the projection. The serving provider delegates transfers to its existing Image/Engine service.
 

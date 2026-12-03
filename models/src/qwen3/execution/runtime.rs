@@ -356,8 +356,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
         let compiler = &self.compiler;
         let view = match &compiler.model {
-            Source::Hybrid(rounds) => rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?,
-            Source::Qwen(rounds) => Some(rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?),
+            Source::Hybrid(rounds) => rounds.checkpoint(reservation, copy, prompt)?,
+            Source::Qwen(rounds) => Some(rounds.checkpoint(reservation, copy, prompt)?),
         };
         Ok(view.map(|v| v.layout()))
     }
@@ -371,8 +371,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
         let compiler = &self.compiler;
         match &compiler.model {
-            Source::Hybrid(rounds) => rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?.ok_or(Error::State)?,
-            Source::Qwen(rounds) => rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?,
+            Source::Hybrid(rounds) => rounds.checkpoint(reservation, copy, prompt)?.ok_or(Error::State)?,
+            Source::Qwen(rounds) => rounds.checkpoint(reservation, copy, prompt)?,
         }.encode(schema, regions)
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
