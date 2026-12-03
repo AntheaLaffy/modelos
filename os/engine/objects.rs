@@ -542,8 +542,8 @@ pub struct Instance<'a> {
 impl<'a> Instance<'a> {
 
     /// A device failure resets the Instance (design.md, Execution validity).
-    /// The failed Step is abandoned, every accepted Request is cancelled
-    /// through the ordinary cancel path, and admission closes. Once the last
+    /// The failed Step drains its original accepted work, every Request is
+    /// cancelled through the ordinary cancel path, and admission closes. Once the last
     /// one is acknowledged the Image owner parks the drained Instance with its
     /// device state released (`Retained::poll`), and the next Request wakes it
     /// from its Image. Returns the engine failure reported to the caller.
@@ -1586,11 +1586,8 @@ impl<'a> Instance<'a> {
     pub fn poll_step(&mut self, events: &mut [Option<Event>], now: u64) -> core::result::Result<Option<usize>, (Error, usize)> {
         let mut emitted = 0;
         let result = (|| {
-            if self.engine.training_active() {
-                return self.engine.poll_batch(&mut []).map(|done| done.then_some(0))
-                    .map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
-            }
-            if events.len()
+            let training = self.engine.training_active();
+            if !training && events.len()
                 < self
                     .flight
                     .map_or(usize::from(self.requests.len() != 0), |f| f.count)
@@ -1598,23 +1595,23 @@ impl<'a> Instance<'a> {
                 return Err(Error::Capacity);
             }
             self.poll_prefix_restores()?;
+            if training || self.engine.task.is_some() {
+                let n = self.flight.map_or(0, |flight| flight.count);
+                let completed = self.engine.poll_batch(&mut self.output[..n]);
+                self.engine.note_wait(now);
+                match completed {
+                    Ok(false) => return Ok(None),
+                    Ok(true) => {}
+                    Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
+                }
+                if training { return Ok(Some(0)); }
+            }
             let Some(mut flight) = self.flight else {
                 return self.answer(None, events, false, now).map(Some);
             };
             let n = flight.count;
-            if !flight.complete {
-                let completed = self.engine.poll_batch(&mut self.output[..n]);
-                self.engine.note_wait(now);
-                match completed {
-                    Ok(false) => {
-                        return Ok(None);
-                    }
-                    Ok(true) => {}
-                    Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
-                }
-                flight.complete = true;
-                self.flight = Some(flight);
-            }
+            flight.complete = true;
+            self.flight = Some(flight);
             // The Step answers at its compute fence. The prompt checkpoints it
             // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
             // state that only this Instance's next Step writes, so the flight,
@@ -1842,9 +1839,7 @@ impl<'a> Instance<'a> {
         Ok(())
     }
     pub fn needs_poll(&self) -> bool {
-        // Training has no Request Flight: its task drains even after reset.
-        // Serving failures remain with their existing recovery owner.
-        (self.engine.training_active() && self.engine.task.is_some())
+        self.engine.task.is_some()
             || matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
             && (self.flight.is_some()
                 || self.requests.iter().flatten().any(|r| {

@@ -444,25 +444,15 @@ impl<'a> Gpu<'a> {
         self.native = Some(native);
         Ok(())
     }
-    /// Reset serving state; training keeps its cancelled task and operand
-    /// pins until the original device fence drains.
+    /// Keep the cancelled task and its operands until the original fences drain.
     pub(crate) fn discard_step(&mut self) {
-        if let Some(job) = self.training.as_mut() {
-            if let Some(task) = self.task.as_mut() { task.cancel(); }
-            else {
-                unsafe { crate::platform::objects::with_memory(|memory| job.release(memory)) }.unwrap();
-                self.training = None;
-                self.training_result = Some((Status::Failed(Error::Engine), 0));
-            }
-        } else { self.end_task(); }
+        if let Some(task) = self.task.as_mut() { task.cancel(); }
+        else if let Some(mut job) = self.training.take() {
+            unsafe { crate::platform::objects::with_memory(|memory| job.release(memory)) }.unwrap();
+            self.training_result = Some((Status::Failed(Error::Engine), 0));
+        }
         self.planned_slot = None;
         self.placement = None;
-    }
-    /// Drop the current Step, keeping its node and state storage.
-    fn end_task(&mut self) {
-        if let Some(step) = self.task.take() {
-            self.spare = step.into_storage();
-        }
     }
     /// Bind the Instance's request capacity before its model. The original
     /// owner-charged Work copy remains retained through Step or recovery.
@@ -535,7 +525,7 @@ impl<'a> Gpu<'a> {
                 if status != Status::Complete { Err(Error::Engine) } else { Ok(()) }
             } else { Ok(()) }
         } else { native.retire(proof, output) };
-        self.end_task();
+        self.spare = self.task.take().unwrap().into_storage();
         completion.and(result).map(|_| true)
     }
 

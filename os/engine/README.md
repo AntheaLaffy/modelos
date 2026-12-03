@@ -144,6 +144,9 @@ prior readers have drained; shrink and retirement retain their actual fences.
 Parking retains the runtime while its CPU worker acknowledges stop. A pending
 detach returns no channel; the Image owner records its retirement operation only
 after detach returns the original channel, without resetting the Instance.
+Serving and training reset both cancel and retain the original Step ticket.
+The owner keeps polling accepted work before returning graph storage or
+publishing Request cancellation; the original device fences prove drainage.
 
 The loaded object's HOOK_PLAN publishes admission sizing and the ready batch
 order. The owner supplies queue, request, phase, deadline and budget facts;

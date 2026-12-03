@@ -402,26 +402,6 @@ fn a_failed_completion_keeps_its_error_after_model_retirement() {
     assert!(c.engine.task.is_none());
 }
 #[test]
-fn a_failed_post_resets_the_instance_and_it_serves_again() {
-    let mut c = delayed();
-    let mut events = [None; TEST_ROWS];
-    let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
-    c.knobs.fail_post.set(true);
-    assert_eq!(c.submit_step(0), Err(Error::Engine));
-    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
-    assert!(events[0].unwrap().cancelled);
-    c.acknowledge(1, h, 1).unwrap();
-    assert_eq!(c.state(), InstanceState::Drained);
-    c.knobs.fail_post.set(false);
-    c.park().unwrap();
-    finish_park(&mut c);
-    wake(&mut c);
-    let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
-    c.knobs.polls.set(0);
-    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
-    c.acknowledge(1, next, 1).unwrap();
-}
-#[test]
 fn async_cancel_waits_for_the_entire_step_fence() {
     let mut c = delayed();
     let mut events = [None; TEST_ROWS];
@@ -555,25 +535,41 @@ fn a_refused_wake_leaves_the_instance_retained_for_the_next_request() {
 
 #[test]
 fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
-    for completed in [false, true] {
+    for (post, completed) in [(false, false), (false, true), (true, false)] {
         let mut c = delayed();
         let mut events = [None; TEST_ROWS];
         let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
-        c.submit_step(0).unwrap();
-        c.knobs.fail_poll.set(!completed);
-        c.knobs.fail_completion.set(completed.then_some(Error::Capacity));
-        c.knobs.polls.set(0);
-        assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
+        c.knobs.fail_post.set(post);
+        assert_eq!(c.submit_step(0), if post { Err(Error::Engine) } else { Ok(true) });
+        let ticket = c.engine.task.as_ref().unwrap().step.id();
+        if !post {
+            c.knobs.fail_poll.set(!completed);
+            c.knobs.fail_completion.set(completed.then_some(Error::Capacity));
+            c.knobs.polls.set(0);
+            assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
+        }
         assert_eq!(c.state(), InstanceState::Quiescing);
+        assert!(c.admit(admission(2, 10), &[3, 4]).is_err());
+        if !completed {
+            c.knobs.fail_poll.set(false);
+            c.knobs.polls.set(2);
+            for _ in 0..2 {
+                assert!(c.step_in_flight() && c.needs_poll());
+                assert_eq!(c.poll_step(&mut events, 0), Ok(None));
+                assert_eq!(c.engine.task.as_ref().unwrap().step.id(), ticket);
+                assert!(c.engine.native.as_ref().unwrap().program_slots().reserve().is_none());
+                assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
+                assert!(events.iter().all(Option::is_none));
+            }
+            assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
+        }
         assert!(!c.step_in_flight());
-        assert!(events.iter().all(Option::is_none));
+        assert!(c.engine.native.as_ref().unwrap().program_slots().reserve().is_some());
         assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
         assert!(events[0].unwrap().cancelled);
         c.acknowledge(1, h, 1).unwrap();
         assert_eq!(c.state(), InstanceState::Drained);
-        // The Image owner parks the drained Instance with its device state
-        // released, and the next Request wakes it from its Image.
-        c.knobs.fail_poll.set(false);
+        c.knobs.fail_post.set(false);
         c.knobs.fail_completion.set(None);
         c.park().unwrap();
         finish_park(&mut c);

@@ -48,10 +48,10 @@ struct HostCpu {
 }
 impl Device for HostCpu {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        self.ticket = Some(ticket);
         if self.knobs.fail_post.get() {
             return Err(Error::Engine);
         }
-        self.ticket = Some(ticket);
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
