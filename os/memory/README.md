@@ -26,6 +26,8 @@ publication. It allocates no second page table, cache or transport. Metadata
 capacity is explicitly caller-charged; it is not a fixed model batch size.
 Writable projections retain an exclusive borrow directly; RAM pin handoffs
 consume and return the original lease without another recovery owner.
+CPU aliases use that same owner's live pin. After retirement releases the pin,
+the retained physical range has no CPU alias, including through borrowed views.
 Bank construction checks borrowed row geometry and initial selection without
 scanning declared addresses; slot/range projections read the owner's metadata directly.
 State transfers use `CopyOperands::chunks`, emitting each Restore mirror

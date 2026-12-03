@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Contiguous device bytes tied to the owner of their address space.
 use super::{Error, Kind, Lease, Object, ObjectId, Range, Result};
-use core::marker::PhantomData;
 use crate::{gpu::page_tables::Mapping, platform::objects};
 
 /// An allocation or a borrowed view of it. Address and length cannot be
@@ -43,28 +42,28 @@ impl<B> MemoryRegion<B> {
         &mut self,
         offset: u64,
         bytes: u64,
-    ) -> MemoryRegion<PhantomData<&mut B>> {
+    ) -> MemoryRegion<&mut B> {
         let address = self.address + offset;
         MemoryRegion {
             address,
             bytes,
             object: self.object,
             offset: self.offset + offset,
-            backing: PhantomData,
+            backing: &mut self.backing,
         }
     }
 }
 
 impl MemoryRegion<&CoherentRam> {
     pub(crate) fn cpu(&self) -> *const u8 {
-        (objects::map_base() + self.address) as *mut u8
+        self.backing.cpu_at(self.address)
     }
 }
 
-impl MemoryRegion<PhantomData<&mut CoherentRam>> {
+impl MemoryRegion<&mut CoherentRam> {
     /// The CPU alias of the exact writable projection.
     pub(crate) fn cpu_mut(&mut self) -> *mut u8 {
-        (objects::map_base() + self.address) as *mut u8
+        self.backing.cpu_at(self.address)
     }
 }
 
@@ -89,6 +88,11 @@ impl<'a> MemoryRegion<&'a Mapping> {
 /// Coherent RAM retains its original allocator pin and CPU direct-map alias.
 pub struct CoherentRam {
     lease: Option<Lease>,
+}
+impl CoherentRam {
+    fn cpu_at(&self, address: u64) -> *mut u8 {
+        self.lease.as_ref().map_or(core::ptr::null_mut(), |_| (objects::map_base() + address) as *mut u8)
+    }
 }
 
 impl MemoryRegion<CoherentRam> {
@@ -169,7 +173,7 @@ impl MemoryRegion<CoherentRam> {
     }
 
     pub fn pointer(&self) -> *mut u8 {
-        (objects::map_base() + self.address) as *mut u8
+        self.backing.cpu_at(self.address)
     }
 
     /// Return the original allocation after all accepted readers drain.
