@@ -130,7 +130,7 @@ class FlashParts(unittest.TestCase):
                 self.assertIsNotNone(out['prompt']['draft'])
                 self.assertGreater(out['factory_context_bytes'],0)
                 self.assertTrue(out['driver_windows'])
-                self.assertEqual(out['state_bytes'],0)
+                self.assertGreater(out['state_bytes'],0)
                 self.assertGreater(out['state_device_bytes'],0)
                 self.assertGreater(out['state_metadata_bytes'],0)
                 # Native catalogue admission resolves source parts, without the old residency Tensor.
@@ -153,11 +153,11 @@ class FlashParts(unittest.TestCase):
                     self.assertEqual(declared['prompt']['chunk'],chunk)
                     self.assertEqual(declared['control_banks'],0)
 
-                # The same producer still admits a retained schema. Native
-                # allocation is independent of its presence in the Image.
+                # The same consumer uses retained state declarations directly,
+                # without allocating the fresh pools declared by composition.
                 retained=decode(native,data['checkpoint'])
                 self.assertEqual(retained.returncode,0,retained.stderr)
-                self.assertEqual(json.loads(retained.stdout)['state_device_bytes'],out['state_device_bytes'])
+                self.assertLess(json.loads(retained.stdout)['state_device_bytes'],out['state_device_bytes'])
 
     def test_captured_live_uses_one_format_with_and_without_draft_operands(self):
         from models.flash.live import encode as live
@@ -243,7 +243,7 @@ class FlashParts(unittest.TestCase):
             self.assertEqual(result['graph']['source'],graph)
             self.assertIsNone(produced['manifest'])
             self.assertIsNone(produced['controls'])
-            self.assertIsNone(produced['checkpoint'])
+            self.assertIsNotNone(produced['checkpoint'])
             self.assertEqual(produced['model_raw_bytes'],0)
             source=produced['source']
             self.assertTrue(all(a['va']==0 for a in source['aliases']))
@@ -254,8 +254,8 @@ class FlashParts(unittest.TestCase):
             self.assertTrue(all(s['kind'] in (1,2) for s in source['spans']))
             self.assertGreater(produced['initialized_bytes'],payload.stat().st_size)
             decoded=json.loads(subprocess.check_output([str(self.decoder),'--initializer',str(payload)],text=True))
-            self.assertEqual((decoded['templates'],decoded['program_banks'],decoded['control_banks'],decoded['state_bytes']),
-                             (0,0,0,0))
+            self.assertEqual((decoded['templates'],decoded['program_banks'],decoded['control_banks']),(0,0,0))
+            self.assertGreater(decoded['state_bytes'],0)
             self.assertEqual(decoded['prompt']['chunk'],graph['chunk'])
             self.assertEqual(decoded['prompt']['state']['ple_conv'],0)
             self.assertGreater(decoded['factory_context_bytes'],0)

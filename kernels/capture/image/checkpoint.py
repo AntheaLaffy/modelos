@@ -11,7 +11,7 @@ Q8=struct.Struct("<5Q10IQ")
 def encode(layout,page_maps,context):
     running=layout["running"];qsa=running["qsa"];positional=layout.get("positional",[])
     if (context<=0 or len(qsa)!=running["qsa_layers"] or
-        (positional and len(positional)!=len(qsa)+1)):
+        (positional and len(positional) not in (len(qsa),len(qsa)+1))):
         raise ValueError("Checkpoint schema counts differ from running geometry")
     if len(page_maps)!=layout.get("page_map_bytes",0):
         raise ValueError("Checkpoint schema page-map payload differs")
@@ -78,3 +78,54 @@ def initial(state, geometry, context, *, layout=None, source=None):
             raise ValueError("Checkpoint positional operands differ from original Program")
     pages=(path.parent/full["page_maps"]).read_bytes()
     return encode(full,pages,context)
+
+
+def native(weights, live, context):
+    """Declare fresh pools in the same checkpoint wire as captured Programs.
+
+    Device addresses are offsets in the owner-placed KV range. The high bit
+    marks offsets in its metadata range; the binder relocates both once.
+    """
+    from models.flash.weights import GEOMETRY
+    at=struct.unpack_from('<I',weights,48)[0]
+    g=dict(zip((key for key,_ in GEOMETRY),struct.unpack_from('<20I',weights,at)))
+    banks,ranges=struct.unpack_from('<2I',live,720)
+    slot_end=struct.unpack_from('<I',live,744)[0]+(banks+1)*ranges*8
+    block,page=struct.unpack_from('<Q8xQ',live,32+6*8)
+    flags=struct.unpack_from('<I',weights,44)[0]
+    draft=bool(flags&4 and struct.unpack_from('<Q',live,slot_end+16)[0])
+    if block<2 or page==0 or g['attention_interval']<2 or g['head_dim']==0 or g['head_dim']%64:
+        raise ValueError('Unsupported Flash state hardware geometry')
+    qsa_layers=g['layers']//g['attention_interval'];gdn_layers=g['layers']-qsa_layers
+    if not qsa_layers or not gdn_layers:raise ValueError('Unsupported Flash recurrence geometry')
+    pages=(context+page-1)//page;cells=pages*page;pooled=context//block+2
+    bank=0
+    def append(size,alignment=256):
+        nonlocal bank
+        bank=(bank+alignment-1)&-alignment;offset=bank;bank+=size
+        return offset
+    layer_bytes=gdn_layout(g)['layer_bytes']
+    gdn=append(layer_bytes*gdn_layers,4);ple=append(9*g['n']*g['hc']*4)
+    qsa=[];positional=[];maps=bytearray();metadata=1<<63
+    for layer in range(qsa_layers+draft):
+        main=layer<qsa_layers
+        append(0)
+        rows=cells*g['kv_heads'];width=g['head_dim']
+        fields=[append(size) for size in (rows*width,rows*width,rows*(width//64)*2,rows*(width//64)*2,
+            (block-1)*g['idx_dim']*4 if main else 0,g['idx_dim']*4 if main else 0,
+            pooled*g['idx_dim']*4 if main else 0,4 if main else 0)]
+        append(0)
+        if main:qsa.append(dict(tail=fields[4],dead=fields[5],pooled=fields[6],block_position=fields[7],
+            max_cells=context,pooled_rows=pooled))
+        positional.append(dict(key=fields[0],value=fields[1],key_scale=fields[2],value_scale=fields[3],
+            pooled=fields[6] if main else 0,page_map_offset=len(maps),page_map_bytes=pages*4,
+            logical_pages=pages,physical_slots=pages,page_size=page,kv_heads=g['kv_heads'],head_dim=width,
+            index_width=g['idx_dim'] if main else 0,index_block=block if main else 0,
+            pooled_rows=pooled if main else 0,layer=layer,page_table=metadata+len(maps)))
+        maps+=struct.pack('<%di'%pages,*range(pages))
+    bank=(bank+4095)&-4096;stride=(len(maps)+4095)&-4096
+    shape=encode(dict(running=dict(gdn=gdn,gdn_layer_bytes=layer_bytes,ple=ple,ple_bytes=9*g['n']*g['hc']*4,
+        gdn_layers=gdn_layers,qsa_layers=qsa_layers,index_width=g['idx_dim'],index_block=block,qsa=qsa),
+        positional=positional,page_map_bytes=len(maps)),maps,context)
+    rows=[bank,*(slot*bank for slot in range(banks)),stride,*(metadata+slot*stride for slot in range(banks))]
+    return shape+struct.pack('<2Q',bank,stride)+struct.pack('<%dQ'%len(rows),*rows)

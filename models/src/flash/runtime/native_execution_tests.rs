@@ -188,11 +188,11 @@ with patch.object(flash_image,'directory',configured):
         owner.memory.add_range(Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
         let state_object=owner.memory.import(Kind::Program,Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
         let state_host=owner.map_object(state_object,0xb500000000);
-        let state_device=owner.map(0xb600000000,state_layout.metadata.size() as u64);
+        let state_device=owner.map(0xb600000000,state_layout.metadata_device_bytes);
         let state_kv=owner.map(0xb700000000,state_layout.device.size() as u64);
         let state=unsafe { state_layout.bind_with_rotary(
-            full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
-            full(&state_device),full(&state_kv), &[]) }.unwrap();
+            &model, full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
+            full(&state_device),full(&state_kv), model.prompt().weights().rotary_table().unwrap_or(&[])) }.unwrap();
         unsafe { model.bind_native_state(state) };
         // Both banks reset only their running/index state. Their descriptors
         // and one final release fit in the actual charged COPY storage.

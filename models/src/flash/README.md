@@ -59,20 +59,24 @@ workers, not router arithmetic, every-layer execution or full Flash serving.
 See `docs/reports/cpu-experts.md` for those exact boundaries.
 
 `state` retains Flash GDN, QSA and PLE geometry in `Shape`. Model loading
-parses Image records into `StateFrame`; composition builds that same view from
-`StateLayout`. Activation binds both views and their reset COPY descriptors into
-charged storage. Getters and checkpoint planning read these retained
-records directly and emit Memory Regions plus opaque workspace sizes. Access
+parses the same Image state declarations for captured and composed Programs.
+The composition producer declares unplaced pool/table spans alongside `Shape`;
+activation places those spans and constructs one `StateFrame` with the same reset
+COPY descriptors used for retained Image banks. Fresh declarations append the
+bank stride, table stride and Bank rows to the schema; the high address bit marks
+metadata offsets until placement. Resident declarations retain their Image VAs. Getters and checkpoint planning
+read these retained records directly and emit Memory Regions plus opaque workspace sizes. Access
 counter slices use the charged row count and execution bank count as their stride.
+One canonical reset plan and immutable payload are shared across banks.
 Reset initializes running state and page maps; append produces Q8/scales and
 pooled rows before their readers, without resetting their full capacity.
 Composition finish borrows the host Mapping retained by activation; its
 initialization frame holds only the CPU bytes and layout.
 Composition clears that host frame once; input graph initialization reuses its zeroed slice.
 State descriptors supply no Commit or copy fence.
-Fresh state retains the page-rounded recurrent, PLE history and index reset
-spans as fixed heads. Main/draft Q8, scales and pooled append payloads keep
-their full bank VA but gain backing through the existing GPU fault owner.
+Fresh state derives its fixed page-rounded heads from the Image's recurrent,
+PLE history and index reset regions. Main/draft Q8, scales and pooled append
+payloads keep their full bank VA but gain backing through the existing GPU fault owner.
 Bank operands retain that reserved range through their Step; a Snapshot
 restore backs its destination spans before COPY posts. N-gram lookup and
 dequantization keep the existing coherent input buffer and CPU semaphore.

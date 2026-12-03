@@ -142,6 +142,27 @@ def architecture_footer(parts):
             state_at, _ = struct.unpack_from('<QQ', directory, root[16])
             stream.seek(base + state_at + 96 + 36)
             pooled = struct.unpack('<I', stream.read(4))[0]
+    if not templates:
+        def source(at):
+            _,pack,initialized,nb,ns,na,ba,sa,aa=struct.unpack_from('<QQQIIIIII',directory,at)
+            banks=[]
+            for i in range(nb):
+                size,first,count,alias,aliases,tier,keep=struct.unpack_from('<QIIIIII',directory,ba+i*32)
+                banks.append(dict(bytes=size,first=first,count=count,alias=alias,aliases=aliases,tier=tier,keep_staging=keep))
+            spans=[dict(zip(('offset','bytes','source','kind','reserved'),struct.unpack_from('<QQQII',directory,sa+i*32))) for i in range(ns)]
+            aliases=[dict(bank=struct.unpack_from('<I',directory,aa+i*16)[0],va=struct.unpack_from('<Q',directory,aa+i*16+8)[0]) for i in range(na)]
+            return dict(pack_bytes=pack,initialized_bytes=initialized,banks=banks,spans=spans,aliases=aliases)
+        def part(at):
+            offset,size=struct.unpack_from('<QQ',directory,at)
+            return dict(offset=offset,bytes=size)
+        context=dict(zip(CONTEXT_FIELDS,struct.unpack_from('<5Q8I',directory,struct.unpack_from('<I',directory,root[15]+8)[0])))
+        footer=globals()['directory'](payload_bytes=origin,key=root[4],context=root[5],vocab=root[6],
+            name=directory[root[7]:].split(b'\0',1)[0].decode(),programs=None,
+            data=source(root[13]),controls=source(root[14]),graphs=dict(context=context,templates=[]),
+            text=part(root[17]),prompt=part(root[18]),catalog=part(root[19]),
+            live=directory[root[20]:root[21]],experts=directory[root[21]:root[7]],
+            architecture_weights=weights,architecture_chunk=struct.unpack_from('<I',prompt_header,72)[0])
+        return struct.pack('<Q',origin)+footer
     insertion = root[22] or root[20]
     live = directory[root[20]:root[21]]
     graphs = from_weights(weights, pooled, block, chunk=struct.unpack_from('<I', prompt_header, 72)[0], live=live, captured=struct.unpack_from('<I', directory, root[15] + 12)[0] == 1)

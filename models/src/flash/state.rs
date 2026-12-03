@@ -35,7 +35,7 @@ pub struct Shape<'a> {
     qsa: &'a [Qsa],
     context: u64,
     positional: &'a [WireQ8],
-    raw: &'a [u8],
+    pub(crate) raw: &'a [u8],
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -199,6 +199,7 @@ impl<'a> Shape<'a> {
             if &h.magic != b"MOSCKPT1"
                 || h.version != 2
                 || h.header_bytes as usize != size_of::<Schema>()
+                || h.index_block < 2
                 || h.bytes < h.header_bytes
                 || h.bytes as u64 > bytes
             {
@@ -245,7 +246,7 @@ impl<'a> Shape<'a> {
             let map_end = add(h.page_map_offset as u64, h.page_map_bytes as u64)?;
             for w in shape.positional {
                 let map_bytes = mul(w.logical_pages as u64, 4)?;
-                if w.page_map_offset < h.page_map_offset
+                if w.page_size == 0 || w.page_map_offset < h.page_map_offset
                     || w.page_map_offset as u64 > map_end
                     || map_bytes > map_end - w.page_map_offset as u64
                 {
@@ -255,7 +256,7 @@ impl<'a> Shape<'a> {
             Ok(shape)
         }
     }
-    fn positional_record(&self, i: u32) -> Q8 {
+    pub(crate) fn positional_record(&self, i: u32) -> Q8 {
         let w = self.positional[i as usize];
         Q8 {
             key: w.key,

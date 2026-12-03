@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as d:
         let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
         let composition = CompositionLayout::new(&model, &graph, 170, 2048).unwrap();
         let layout = NativeExecutionLayout::new(&model, composition).unwrap();
-        assert!(layout.reset.bytes > 2 << 20);
+
         let allocation = core::alloc::Layout::from_size_align(
             layout.frame.size().next_multiple_of(4096), layout.frame.align()).unwrap();
         let cpu = unsafe { alloc(allocation) }; assert!(!cpu.is_null());
@@ -80,6 +80,17 @@ with tempfile.TemporaryDirectory() as d:
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
         let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
+        let state_layout = crate::flash::state::allocation::StateLayout::for_model(&model).unwrap();
+        let state_cpu = unsafe { alloc(state_layout.metadata) }; assert!(!state_cpu.is_null());
+        let state_physical = Range { address:state_cpu as u64, bytes:state_layout.metadata.size() as u64 };
+        owner.memory.add_range(Tier::Ram,state_physical).unwrap();
+        let state_id = owner.memory.import(Kind::Program,Tier::Ram,state_physical).unwrap();
+        let state_source = owner.map_object(state_id,0x600000000000);
+        let state_destination = owner.map(0x610000000000,state_layout.metadata_device_bytes);
+        let state = unsafe { state_layout.bind_with_rotary(&model,full(&state_source),
+            core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
+            full(&state_destination),full(&workspace),&[]) }.unwrap();
+        unsafe { model.bind_native_state(state) };
         let mut arguments = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(&model, full(&host)) }.unwrap();
@@ -91,7 +102,7 @@ with tempfile.TemporaryDirectory() as d:
         }).is_ok()));
         for (copy, raw) in resets.iter().zip(&model.initialization) {
             assert_eq!((copy.destination, u64::from(copy.bytes)), (raw.offset, raw.bytes));
-            let bytes = unsafe { core::slice::from_raw_parts(cpu.add((copy.source - host.virtual_address()) as usize), copy.bytes as usize) };
+            let bytes = unsafe { core::slice::from_raw_parts(state_cpu.add((copy.source - state_source.virtual_address()) as usize), copy.bytes as usize) };
             match raw.source {
                 modelos_core::image::Initialization::Payload(at) => assert_eq!(bytes, model.image().data(at, raw.bytes).unwrap()),
                 _ => assert!(bytes.iter().all(|&byte| byte == 0)),
@@ -125,7 +136,7 @@ with tempfile.TemporaryDirectory() as d:
             owner.map_in(Tier::Ram, 0xd000000000 + (i as u64) * (1 << 32),
                 modelos_core::image::BANK_ALIGN + tensors.bank(bank).unwrap().bytes)
         }).collect();
-        let mut mappings = vec![&host, &workspace];
+        let mut mappings = vec![&host, &workspace, &state_source, &state_destination];
         mappings.extend(aliases.iter());
         mappings.extend(modules.code.iter());
         mappings.extend(staging.iter());
@@ -223,7 +234,8 @@ with tempfile.TemporaryDirectory() as d:
         drop(mappings);
         for mapping in aliases.into_iter().chain(staging) { owner.retire(mapping); }
         for mapping in modules.code { owner.retire(mapping); }
-        owner.retire(workspace); owner.retire(host);
-        unsafe { dealloc(cpu, allocation) };
+        unsafe { model.release_native_state() };
+        owner.retire(state_destination); owner.retire(state_source); owner.retire(workspace); owner.retire(host);
+        unsafe { dealloc(state_cpu, state_layout.metadata); dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();
 }

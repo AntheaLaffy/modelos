@@ -70,7 +70,7 @@ pub struct Model<'a> {
     live: Live,
     experts: Experts<'a>,
     slot_data: &'a [u8],
-    pub(crate) state: Option<alloc::boxed::Box<state::allocation::StateFrame<'a>>>,
+    pub(crate) state: alloc::boxed::Box<state::allocation::StateFrame<'a>>,
     initialization: alloc::vec::Vec<modelos_core::image::InitSpan>,
     access_count: usize,
     reset_count: usize,
@@ -220,11 +220,23 @@ impl<'a> Model<'a> {
         let programs = [parse_graph(14 + 2 * experts.layers())?,
             parse_graph(15 + 2 * experts.layers())?];
         let recipe = Recipe::parse(image.architecture(16 + 2 * experts.layers())?).map_err(|_| Error::Invalid)?;
-        let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
-        let state = if image.graphs.count() == 0 { None } else { Some(state.ok_or(Error::Invalid)?) };
-        let state = state.map(|shape| alloc::boxed::Box::new(state::allocation::StateFrame {
-            shape, bank, banks: live.slots.count, resets: &[], record: core::ptr::null(), rotary: None,
-        }));
+        let declaration = image.part(Part::State)?.ok_or(Error::Invalid)?;
+        let shape = state::Shape::parse(declaration)?;
+        let geometry = prompt.weights().geometry();
+        if geometry.attention_interval < 2 || geometry.head_dim == 0 || geometry.head_dim % 64 != 0
+            || geometry.layers < geometry.attention_interval || geometry.conv == 0
+        {
+            return Err(Error::Invalid);
+        }
+        let extra = &declaration[shape.raw.len()..];
+        let (storage, bank) = if extra.is_empty() { ([0, 0], bank) } else {
+            let storage: [u64; 2] = unsafe { modelos_core::image::record(extra, 0) }?;
+            let bank = modelos_core::image::bank_binding::Bank::new(&extra[16..], live.slots.count, 0)?;
+            (storage, bank)
+        };
+        let state = alloc::boxed::Box::new(state::allocation::StateFrame {
+            shape, bank, banks: live.slots.count, resets: &[], record: core::ptr::null(), rotary: None, storage,
+        });
         let mut model = Self {
             state,
             initialization: alloc::vec::Vec::new(),
@@ -244,48 +256,53 @@ impl<'a> Model<'a> {
             native_state: core::cell::Cell::new(core::ptr::null()),
             native_live: core::cell::Cell::new(core::ptr::null()),
         };
-        if let Some(state) = model.state.as_ref() {
+        {
+            let state = &model.state;
             model.native_state.set(core::ptr::from_ref(&**state).cast());
             model.access_count = state.shape().access_region_count()?;
             use modelos_core::image::{InitSpan, Initialization};
             use state::allocation::ZERO_BYTES;
             let copies = &mut model.initialization;
-            for slot in 0..state.banks {
-                let bank = state.bank.select(slot);
-                state.shape().visit_access_regions(|_, region| {
-                    if (5..=9).contains(&region.role) { return Ok(()); }
-                    let (canonical, selected, bytes) = (region.address, bank.address(region.address).map_err(|_| Error::Invalid)?, region.bytes);
-                    for at in (0..bytes).step_by(ZERO_BYTES) {
-                        copies.push(InitSpan { source: Initialization::Zero, offset: selected + at,
-                            bytes: (bytes - at).min(ZERO_BYTES as u64) });
-                    }
-                    let tensors = &model.image.tensors;
-                    for b in 0..tensors.banks() {
-                        let bank = tensors.bank(b)?;
-                        let base = tensors.alias(bank.alias)?.va;
-                        for s in bank.first..bank.first + bank.count {
-                            let span = tensors.initialization(s)?;
-                            let Initialization::Payload(source) = span.source else { continue };
-                            let lo = canonical.max(base + span.offset);
-                            let hi = (canonical + bytes).min(base + span.offset + span.bytes);
-                            if lo < hi {
-                                let source = source + lo - base - span.offset;
-                                model.image.data(source, hi - lo)?;
-                                u32::try_from(hi - lo).map_err(|_| Error::Capacity)?;
-                                copies.push(InitSpan { source: Initialization::Payload(source),
-                                    offset: selected + lo - canonical, bytes: hi - lo });
-                            }
+            state.shape().visit_access_regions(|_, region| {
+                if (5..=9).contains(&region.role) { return Ok(()); }
+                let (canonical, bytes) = (region.address, region.bytes);
+                for at in (0..bytes).step_by(ZERO_BYTES) {
+                    copies.push(InitSpan { source: Initialization::Zero, offset: canonical + at,
+                        bytes: (bytes - at).min(ZERO_BYTES as u64) });
+                }
+                if region.role == 10 {
+                    let pool = state.shape.positional_record(region.layer);
+                    let prompt = model.image.part(Part::Prompt)?.ok_or(Error::Invalid)?;
+                    let origin = model.image.prompt_offset().wrapping_add(
+                        (pool.page_table as usize).wrapping_sub(prompt.as_ptr() as usize) as u64,
+                    );
+                    copies.push(InitSpan { source: Initialization::Payload(origin as u64), offset: canonical, bytes });
+                    return Ok(());
+                }
+                let tensors = &model.image.tensors;
+                for b in 0..tensors.banks() {
+                    let bank = tensors.bank(b)?;
+                    let base = tensors.alias(bank.alias)?.va;
+                    for s in bank.first..bank.first + bank.count {
+                        let span = tensors.initialization(s)?;
+                        let Initialization::Payload(source) = span.source else { continue };
+                        let lo = canonical.max(base + span.offset);
+                        let hi = (canonical + bytes).min(base + span.offset + span.bytes);
+                        if lo < hi {
+                            let source = source + lo - base - span.offset;
+                            model.image.data(source, hi - lo)?;
+                            u32::try_from(hi - lo).map_err(|_| Error::Capacity)?;
+                            copies.push(InitSpan { source: Initialization::Payload(source),
+                                offset: lo, bytes: hi - lo });
                         }
                     }
-                    Ok(())
-                })?;
-            }
-            model.reset_count = model.initialization.len() / live.slots.count as usize;
-        } else {
-            let layout = state::allocation::StateLayout::for_model(&model)?;
-            model.access_count = layout.access_count();
-            model.reset_count = layout.reset_count();
+                }
+                Ok(())
+            })?;
+            model.reset_count = model.initialization.len()
+                + usize::from(model.prompt.weights().rotary_table().is_some());
         }
+
         Ok(model)
     }
     /// The Image header this model's own bytes and Live port declare.

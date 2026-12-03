@@ -168,10 +168,8 @@ impl CompositionLayout {
                     + model.image().controls().maps() as usize
                     + model.prompt().kernels() as usize + 3
                     + modelos_core::model::activation::RESOURCE_MAPPINGS
-                    + if model.state.is_none() {
-                        crate::flash::state::allocation::StateLayout::for_model(model)?.demand_tail()
-                            .map_or(0, |tail| tail.head_pieces(modelos_core::memory::state::kv::KV_EXTENTS) as usize)
-                    } else { 0 }
+                    + crate::flash::state::allocation::StateLayout::for_model(model)?.demand_tail(model)
+                        .map_or(0, |tail| tail.head_pieces(modelos_core::memory::state::kv::KV_EXTENTS) as usize)
                     + modelos_core::model::activation::ACCEPTANCE_MAPS
                     + 2 // C7 preparation RAM and descriptor VRAM backings
                     + modelos_core::model::MAX_CACHE_CHUNKS

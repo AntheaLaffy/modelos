@@ -151,6 +151,14 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
             type(vocab) is not int or not 0 < vocab <= 0xffffffff or
             not isinstance(name, str) or not name or '\0' in name):
         raise ValueError('Invalid Flash Image identity')
+    prefix=b''
+    if state is None and architecture_weights is not None and graphs.get('producer','composition') == 'composition':
+        from kernels.capture.image.checkpoint import native
+        checkpoint=native(architecture_weights,live,context)
+        offset=(payload_bytes+7)&~7
+        prefix=bytes(offset-payload_bytes)+checkpoint
+        state=dict(offset=offset,bytes=len(checkpoint))
+        payload_bytes+=len(prefix)
     if programs is None:
         programs = dict(bytes=0,banks=[],aliases=[])
     if (not isinstance(programs, dict) or
@@ -246,5 +254,5 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
     struct.pack_into('<Q',tensors,0,total)
     struct.pack_into('<Q',control,0,total)
     directory = root+bank_data+alias_data+tensors+control+graph_data+state_data+text_data+prompt_data+catalog_data+live_data+expert_data+label
-    return (bytes(offset-payload_bytes)+directory+
+    return (prefix+bytes(offset-payload_bytes)+directory+
             bytes(total-offset-size-LOCATOR.size)+LOCATOR.pack(b'MOSFLEND',offset,size,1,0))

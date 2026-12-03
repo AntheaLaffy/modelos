@@ -29,10 +29,7 @@ pub(crate) struct NativeInputLayout {
 impl NativeInputLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
         let g = model.prompt().weights().geometry();
-        let block = model.state.as_ref().map_or_else(
-            || u32::try_from(model.live().shape[6]).map_err(|_| Error::Capacity),
-            |state| Ok(state.shape().index_shape(0).0),
-        )?;
+        let block = model.state.shape().index_shape(0).0;
         let heads = [g.heads, g.kv_heads, g.idx_heads];
         let mut planes = [Span::default(); 3];
         let mut positions = Layout::new::<[i32; 0]>();

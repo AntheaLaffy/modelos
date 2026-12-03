@@ -321,7 +321,7 @@ def prepare(config, header, *, programs=None, graphs=None):
             live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views,
                                      templates=graphs['templates'])
     if text_meta is not None:
-        from kernels.capture.image.flash_descriptor import encode as flash_descriptor
+        from kernels.capture.image.flash_descriptor import encode as flash_descriptor, ROOT, TEXT, LOCATOR
         if prefill_source is None or not native_rotary:
             arguments=source_arguments(m['source_run'])
             if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
@@ -337,6 +337,11 @@ def prepare(config, header, *, programs=None, graphs=None):
             text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,
             architecture_weights=weight_data if prefill_bytes else None,pooled_rows=pooled,
             architecture_chunk=prompt_chunk(arguments,graphs) if prefill_bytes else 64,**description)
+        if checkpoint_source is None and prefill_bytes:
+            root_at=LOCATOR.unpack_from(footer,len(footer)-LOCATOR.size)[1]-payload.stat().st_size
+            root=ROOT.unpack_from(footer,root_at)
+            offset,size=TEXT.unpack_from(footer,root_at+root[16])
+            checkpoint_source=dict(offset=offset,bytes=size)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:

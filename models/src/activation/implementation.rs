@@ -305,7 +305,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn initial_content(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping]) -> Result<()> {
         // Fresh ports are charged with arguments, bound after these transfers.
         // Their table is built from the actual filled prefix at execution bind.
-        if self.model.state.is_none() {
+        if self.model.live().roles.seq.bytes == 0 {
             return Ok(());
         }
         flash::walk::mark_misses(&self.model, mappings, self.cache_filled.get())
@@ -430,41 +430,22 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         Ok(count)
     }
-    /// Captured state retains Image banks and needs only token bookkeeping in
-    /// KvPool. Composition charges its fresh KV and metadata Objects here.
+    /// Both Program producers charge the Image's declared state storage.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
-        if self.model.state.is_none() {
-            let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
-            return Ok(modelos_core::model::StateLayout {
-                kv_tokens: layout
-                    .context
-                    .checked_mul(layout.banks)
-                    .ok_or(Error::Capacity)?,
-                kv_stride: 1,
-                kv_prefix: 0,
-                kv_bytes: layout.device.size() as u64,
-                input_bytes: 0,
-                metadata_bytes: layout.metadata.size() as u64,
-                metadata_source_bytes: layout.metadata.size() as u64,
-                page_tokens: 1,
-            });
-        }
-        let kv_tokens = self.model.live().max_tokens;
+        let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
+        let kv_tokens = layout.context.checked_mul(layout.banks).ok_or(Error::Capacity)?;
         Ok(modelos_core::model::StateLayout {
             kv_tokens,
-            kv_stride: 1,
-            kv_prefix: 0,
-            kv_bytes: u64::from(kv_tokens),
+            kv_stride: 1, kv_prefix: 0,
+            kv_bytes: (layout.device.size() as u64).max(u64::from(kv_tokens)),
             input_bytes: 0,
-            metadata_bytes: 0,
-            metadata_source_bytes: 0,
+            metadata_bytes: layout.metadata_device_bytes,
+            metadata_source_bytes: layout.metadata.size() as u64,
             page_tokens: 1,
         })
     }
     fn state_tail(&self) -> Result<Option<modelos_core::gpu::page_tables::demand::KvTail>> {
-        Ok(if self.model.state.is_none() {
-            flash::state::allocation::StateLayout::for_model(&self.model)?.demand_tail()
-        } else { None })
+        Ok(flash::state::allocation::StateLayout::for_model(&self.model)?.demand_tail(&self.model))
     }
     fn execution_layout(
         &self,
@@ -518,7 +499,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .head(layout.device.size() as u64);
         *self.state_range.get() = Some(kv);
         self.model.bind_native_state(layout.bind_with_rotary(
-            source,
+            &self.model, source,
             cpu,
             destination,
             kv,
@@ -546,7 +527,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .bind_mapping(&self.model, range)
     }
     fn argument_demand(&self) -> Option<modelos_core::memory::Range> {
-        if self.model.state.is_some() { return None; }
+        if self.model.live().roles.seq.bytes != 0 { return None; }
         let layout = unsafe { (&*self.composition_layout.get()).as_ref()? };
         let input = layout.composition.inputs.ple;
         Some(modelos_core::memory::Range {
