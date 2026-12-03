@@ -101,9 +101,9 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         assert_eq!((frame.rows(), layout.capacity, frame.graph().fact(0).unwrap()), (rows, active_capacity, active_capacity));
                         assert_eq!(unsafe { cpu.add(layout.ple.offset as usize).read() }, 0x7b);
                         let ple = frame.live(crate::flash::vocabulary::PLE_INPUT).unwrap().unwrap();
-                        frame.bind_ple_alias(unsafe { ple.alias(0xd500000000) });
+                        unsafe { frame.bind_ple_alias(ple.alias(0xd500000000)) };
                         assert_eq!(frame.live(crate::flash::vocabulary::PLE_INPUT).unwrap().unwrap().address(), 0xd500000000);
-                        frame.bind_ple_alias(ple);
+                        unsafe { frame.bind_ple_alias(ple) };
                         let places = InputPlaces(&frame);
                         let ids = unsafe {
                             core::slice::from_raw_parts(

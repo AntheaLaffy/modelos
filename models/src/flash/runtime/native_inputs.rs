@@ -140,7 +140,10 @@ pub(crate) struct NativeInputFrame<'a> {
     device: MappedRange<'a>,
 }
 impl<'a> NativeInputFrame<'a> {
-    pub(crate) fn bind_ple_alias(&self, range: MappedRange<'a>) {
+    /// # Safety
+    /// Retain this alias's reservation, source Object and fault service through
+    /// every reader of either shape, and bind only before those readers start.
+    pub(crate) unsafe fn bind_ple_alias(&self, range: MappedRange<'a>) {
         for shape in self.shapes { shape.ple.set(Some(range.address())); }
     }
     /// # Safety
