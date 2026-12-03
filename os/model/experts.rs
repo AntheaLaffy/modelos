@@ -8,9 +8,9 @@
 //! lease, a producer signal and a consumer release. These are the values
 //! those three carry across the recorded Program.
 //!
-//! Nothing here selects a strategy, allocates a slot, posts a copy or
-//! executes work. `memory::tier` owns pool slots; `resources::Op` carries
-//! `Producer` and `Release`. This module is the value seam between them.
+//! `source` owns requests, the reader, seed and RAM tier; `resident` borrows
+//! the activation's filled slot projection. `resources::Op` carries the
+//! corresponding `Producer` and `Release` dependencies.
 use crate::memory::tier::Sizing;
 use crate::memory::ObjectId;
 use crate::resources::Tier;
@@ -126,3 +126,6 @@ mod tests {
             Err(crate::Error::Invalid));
     }
 }
+
+pub mod source;
+pub mod resident;

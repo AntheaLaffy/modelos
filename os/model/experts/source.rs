@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: MIT
+//! Expert source requests and their original disk reader, RAM slots and seed.
+use crate::memory::tier::resident::SlotReads;
+use crate::{
+    memory::{CoherentRam, MemoryRegion},
+    Error, Result, WeightReader,
+};
+use core::{
+    cell::{Cell, UnsafeCell},
+    sync::atomic::{fence, AtomicU32, Ordering},
+};
+pub const MAX_MISSES: usize = 512;
+const EXPERT_PART: u32 = 2;
+struct Seeding {
+    metadata: Option<MemoryRegion<CoherentRam>>,
+    // The slice points into the retained Object, never into this movable
+    // handle. Drop the cursor before retiring that Object.
+    cursor: Option<crate::memory::tier::seed::Seed<'static>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fill {
+    pub fence: u32,
+}
+pub struct Source {
+    /// The walk's request number, its layer, and `entries[..count]`, the
+    /// layer's missed Experts. A number, not the step: two rounds' requests
+    /// for the same layer must not look answered.
+    pub requested: AtomicU32,
+    pub layer: AtomicU32,
+    pub count: AtomicU32,
+    pub entries: [AtomicU32; MAX_MISSES],
+    /// The pool slot that holds each entry's blob, once filled.
+    pub slots: [AtomicU32; MAX_MISSES],
+    /// The request number once every requested blob is in the pool.
+    pub filled: AtomicU32,
+    /// The reader has no remaining writer for this request fence.
+    pub quiet: AtomicU32,
+    /// Nonzero once the owner failed a read; `filled` is raised with it.
+    pub failed: AtomicU32,
+    reader: UnsafeCell<Option<WeightReader>>,
+    /// The reused reader's immutable activation preload is outside service.
+    read_base: Cell<u64>,
+    seed: UnsafeCell<Option<Seeding>>,
+    seed_error: Cell<Option<Error>>,
+    /// The share of the RAM tier's pool the profile's ranked seed may keep,
+    /// as the Instance's placement table writes it (`Placement::ram_keep`):
+    /// the table at activation (`adopt`), then each later one
+    /// (`set_placement`). Nothing is kept before a table names a share.
+    ram_keep: Cell<u16>,
+    /// The RAM tier: its pool, tables and eviction policy.
+    pub tier: crate::memory::tier::RamTier,
+    /// The entries of the request being served that need a read.
+    need: UnsafeCell<[usize; MAX_MISSES]>,
+    need_count: Cell<u32>,
+    /// The request being served (step + 1), and the next part of it.
+    serving: Cell<u32>,
+    pub cursor: Cell<u32>,
+    /// The parts of the fill being served that have landed.
+    landed: Cell<u32>,
+}
+impl Source {
+    pub const fn new() -> Self {
+        Self {
+            requested: AtomicU32::new(0),
+            layer: AtomicU32::new(0),
+            count: AtomicU32::new(0),
+            entries: [const { AtomicU32::new(0) }; MAX_MISSES],
+            slots: [const { AtomicU32::new(0) }; MAX_MISSES],
+            filled: AtomicU32::new(0),
+            quiet: AtomicU32::new(0),
+            failed: AtomicU32::new(0),
+            reader: UnsafeCell::new(None),
+            read_base: Cell::new(0),
+            seed: UnsafeCell::new(None),
+            seed_error: Cell::new(None),
+            ram_keep: Cell::new(0),
+            tier: crate::memory::tier::RamTier::new(),
+            need: UnsafeCell::new([0; MAX_MISSES]),
+            need_count: Cell::new(0),
+            serving: Cell::new(0),
+            cursor: Cell::new(0),
+            landed: Cell::new(0),
+        }
+    }
+    pub fn begin(&self, layer: u32, experts: &[u32]) -> Result<Fill> {
+        if experts.len() > MAX_MISSES {
+            return Err(Error::Capacity);
+        }
+        if self.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        for (cell, &expert) in self.entries.iter().zip(experts) {
+            cell.store(expert, Ordering::Relaxed);
+        }
+        self.layer.store(layer, Ordering::Relaxed);
+        self.count.store(experts.len() as u32, Ordering::Relaxed);
+
+        let fence = self
+            .requested
+            .load(Ordering::Relaxed)
+            .wrapping_add(1)
+            .max(1);
+        let count = self.count.load(Ordering::Relaxed);
+        self.requested.store(fence, Ordering::Release);
+        if count == 0 {
+            self.filled.store(fence, Ordering::Release);
+            self.quiet.store(fence, Ordering::Release);
+        }
+        Ok(Fill { fence })
+    }
+    pub fn wait_quiet(&self, request: Fill) -> Result<()> {
+        while self.quiet.load(Ordering::Acquire) != request.fence {
+            core::hint::spin_loop();
+        }
+        if self.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        Ok(())
+    }
+    /// Retire only after seeding and every accepted source writer drained.
+    /// # Safety
+    /// Serialized activation owner, with no worker using the pool.
+    pub unsafe fn release_reader(&self) -> Result<Option<WeightReader>> {
+        if (*self.seed.get()).is_some() || self.busy() {
+            return Err(Error::State);
+        }
+        self.tier.retire()?;
+        self.read_base.set(0);
+        Ok((*self.reader.get()).take())
+    }
+    pub fn busy(&self) -> bool {
+        unsafe { (*self.reader.get()).as_ref().is_some_and(|r| r.busy()) }
+    }
+    pub fn reads(&self) -> u64 {
+        unsafe {
+            (*self.reader.get())
+                .as_ref()
+                .map_or(0, |r| r.reads().saturating_sub(self.read_base.get()))
+        }
+    }
+    /// Adopt the activation's reader and ranked complement into the same RAM tier.
+    /// # Safety
+    /// Serialized owner before any source request or worker can run.
+    pub unsafe fn adopt(
+        &self,
+        reader: WeightReader,
+        sizing: crate::memory::tier::Sizing,
+        keep: u16,
+        rank: impl FnOnce(&mut [u32]) -> Result<usize>,
+    ) -> core::result::Result<(), WeightReader> {
+        if self.tier.adopt(sizing, &mut []).is_none() {
+            return Err(reader);
+        }
+        self.read_base.set(reader.reads());
+        *self.reader.get() = Some(reader);
+        self.ram_keep.set(keep);
+        self.seed_error.set(
+            (|| {
+                let keys = (sizing.layers as usize)
+                    .checked_mul(sizing.experts as usize)
+                    .ok_or(Error::Capacity)?;
+                let layout =
+                    core::alloc::Layout::array::<u32>(keys).map_err(|_| Error::Capacity)?;
+                let metadata = match MemoryRegion::allocate(2, layout.size() as u64, 4096) {
+                    Ok(metadata) => metadata,
+                    // As Strata's what-fits fallback, unavailable optional rank
+                    // storage leaves ordinary source reads in the existing pool.
+                    Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
+                        crate::log::note(b"ROLE_GRAPH_RAM_SEED metadata_unavailable=", &[(b"", 1)]);
+                        return Ok(());
+                    }
+                    Err(_) => return Err(Error::Engine),
+                };
+                let state = (*self.seed.get()).insert(Seeding {
+                    metadata: Some(metadata),
+                    cursor: None,
+                });
+                let metadata = state.metadata.as_ref().ok_or(Error::State)?;
+                let ranked =
+                    core::slice::from_raw_parts_mut(metadata.pointer().cast::<u32>(), keys);
+                let count = rank(ranked)?;
+                // The charged Object remains stationary through all Seed calls. No
+                // read borrows metadata after its cursor has been dropped.
+                let ranked = core::slice::from_raw_parts(ranked.as_ptr(), count);
+                state.cursor = Some(crate::memory::tier::seed::Seed::new(
+                    &self.tier,
+                    ranked,
+                    self.ram_keep.get(),
+                )?);
+                Ok(())
+            })()
+            .err(),
+        );
+        Ok(())
+    }
+    /// Progress the adopted reader before any serving walk posts.
+    /// # Safety
+    /// Activation owner, before binding execution. Retain this source through
+    /// accepted reads; its request service is inactive until completion.
+    pub unsafe fn poll_weights(
+        &self,
+        parts: impl FnMut(u32, u32) -> Result<[crate::memory::tier::resident::CachePart; 3]>,
+    ) -> Result<bool> {
+        if let Some(error) = self.seed_error.get() {
+            return Err(error);
+        }
+        let Some(state) = (*self.seed.get()).as_mut() else {
+            return Ok(true);
+        };
+        let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
+        if let Some(seed) = state.cursor.as_mut() {
+            if !seed.poll(&self.tier, reader, parts)? {
+                return Ok(false);
+            }
+            crate::log::note(
+                b"ROLE_GRAPH_RAM_SEED kept=",
+                &[
+                    (b"", u64::from(seed.kept())),
+                    (b" share=", u64::from(self.ram_keep.get())),
+                ],
+            );
+            state.cursor = None;
+        }
+        crate::memory::MemoryRegion::retire_slot(&mut state.metadata).map_err(|_| Error::State)?;
+        *self.seed.get() = None;
+
+        self.read_base.set(reader.reads());
+        Ok(true)
+    }
+    /// Drain preparation before Body returns the same reader or pool backing.
+    /// # Safety
+    /// Same exclusive retained owners as poll_weights; no serving reader.
+    pub unsafe fn drain_weights(&self) -> Result<bool> {
+        let Some(state) = (*self.seed.get()).as_mut() else {
+            return Ok(true);
+        };
+        let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
+        if let Some(seed) = state.cursor.as_mut() {
+            if !seed.cancel(&self.tier, reader)? {
+                return Ok(false);
+            }
+            state.cursor = None;
+        }
+        crate::memory::MemoryRegion::retire_slot(&mut state.metadata).map_err(|_| Error::State)?;
+        *self.seed.get() = None;
+        self.seed_error.set(None);
+        Ok(true)
+    }
+    pub fn start(&self) -> Result<()> {
+        // A failed request can publish before its remaining disk lanes drain.
+        if self.busy() {
+            return Err(Error::State);
+        }
+        self.failed.store(0, Ordering::Relaxed);
+        if self.requested.load(Ordering::Acquire) != self.filled.load(Ordering::Acquire) {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+    pub unsafe fn hold_keep_share(&self, share: u16, rank: impl Fn(usize) -> u32) -> u32 {
+        self.ram_keep.set(share);
+        let budget = crate::memory::tier::seed::budget(&self.tier, share);
+        {
+            if let Some(seed) = (*self.seed.get())
+                .as_mut()
+                .and_then(|state| state.cursor.as_mut())
+            {
+                seed.limit(budget);
+            }
+        }
+        let returned = crate::memory::tier::seed::return_surplus(&self.tier, budget, rank);
+        if returned != 0 {
+            crate::log::note(
+                b"ROLE_GRAPH_RAM_KEEP share=",
+                &[
+                    (b"", u64::from(share)),
+                    (b" returned=", u64::from(returned)),
+                ],
+            );
+        }
+        returned
+    }
+    pub fn fill(&self) -> (u64, u64) {
+        if let Some(reader) = unsafe { (*self.reader.get()).as_ref() } {
+            let timing = reader.timing();
+            return (timing.busy_ns_sum, timing.copy_ns);
+        }
+        (0, 0)
+    }
+    /// The request is served: its slots stay as referenced, or, after a
+    /// failed read, the slots it was reading hold nothing.
+    fn release(&self, count: u32, failed: bool) {
+        let fills = self;
+        let need = unsafe { &*self.need.get() };
+        self.tier.release(
+            &fills.slots[..count as usize],
+            &need[..self.need_count.get() as usize],
+            failed,
+        );
+    }
+    unsafe fn serve_request(
+        &self,
+        mut parts_of: impl FnMut(u32, u32) -> Result<[crate::memory::tier::resident::CachePart; 3]>,
+        reader: &mut impl crate::memory::tier::resident::SlotReads,
+    ) -> Result<()> {
+        let fills = self;
+        if self.serving.get() == 0 {
+            let requested = fills.requested.load(Ordering::Acquire);
+            if requested == fills.filled.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            self.serving.set(requested);
+            self.cursor.set(0);
+            self.landed.set(0);
+            self.need_count.set(0);
+            // A new request's evictions start somewhere else: a scan
+            // larger than the tier must not lose every key it just
+            // filled (see `victim`).
+            self.tier.reshuffle(requested);
+            let layer = fills.layer.load(Ordering::Relaxed);
+            let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
+            let need = unsafe { &mut *self.need.get() };
+            let needed = self
+                .tier
+                .assign(
+                    layer,
+                    fills.entries[..count as usize]
+                        .iter()
+                        .map(|entry| entry.load(Ordering::Relaxed)),
+                    &fills.slots[..count as usize],
+                    need,
+                )?;
+            self.need_count.set(needed as u32);
+        }
+        // Every part of every needed blob, on as many lanes as are free.
+        let layer = fills.layer.load(Ordering::Relaxed);
+        let parts = self.need_count.get() * 3;
+        while self.cursor.get() < parts && reader.free() {
+            let cursor = self.cursor.get();
+            let (i, part) = (cursor / 3, (cursor % 3) as usize);
+            let k = (*self.need.get())[i as usize];
+            let expert = fills.entries[k].load(Ordering::Relaxed);
+            let slot = fills.slots[k].load(Ordering::Relaxed);
+            let expert_parts = parts_of(layer, expert)?;
+            let p = expert_parts[part];
+            let (to, offset) = self.tier.slot_buffer(slot).unwrap();
+            if !reader.read(
+                crate::image::FileRange {
+                    offset: p.logical,
+                    bytes: p.bytes,
+                },
+                to,
+                offset + p.destination,
+                EXPERT_PART,
+            )? {
+                break;
+            }
+            self.cursor.set(cursor + 1);
+        }
+        if self.landed.get() < parts {
+            return Ok(());
+        }
+        self.release(fills.count.load(Ordering::Relaxed), false);
+        fence(Ordering::SeqCst);
+        fills.filled.store(self.serving.get(), Ordering::Release);
+        self.serving.set(0);
+        Ok(())
+    }
+    /// One owner pass on the original weight reader. PLE retains its model
+    /// row decoder; expert assignment, I/O progress and drainage stay here.
+    /// # Safety
+    /// Serialized owner; model callbacks retain their row destinations through drainage.
+    pub unsafe fn poll(
+        &self,
+        parts: impl FnMut(u32, u32) -> Result<[crate::memory::tier::resident::CachePart; 3]>,
+        row_landed: impl FnMut(u32) -> Result<()>,
+        rows: impl FnOnce(&mut WeightReader) -> Result<bool>,
+    ) -> Result<()> {
+        let Some(reader) = (*self.reader.get()).as_mut() else {
+            return Ok(());
+        };
+        self.poll_reads(reader, parts, row_landed, rows)
+    }
+    unsafe fn poll_reads<R: SlotReads>(
+        &self,
+        reader: &mut R,
+        parts: impl FnMut(u32, u32) -> Result<[crate::memory::tier::resident::CachePart; 3]>,
+        mut row_landed: impl FnMut(u32) -> Result<()>,
+        rows: impl FnOnce(&mut R) -> Result<bool>,
+    ) -> Result<()> {
+        let result = (|| {
+            while let Some(tag) = reader.landed()? {
+                if tag == EXPERT_PART {
+                    self.landed.set(self.landed.get() + 1);
+                } else {
+                    row_landed(tag)?;
+                }
+            }
+            if self.failed.load(Ordering::Acquire) == 0 && !rows(reader)? {
+                self.serve_request(parts, reader)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            crate::log::note(b"ROLE_GRAPH_SOURCE_ERROR code=", &[(b"", error as u64)]);
+        }
+        let busy = reader.busy();
+        let fills = self;
+        if result.is_err() {
+            fills.failed.store(1, Ordering::Release);
+            fills
+                .filled
+                .store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+        }
+        if !busy {
+            if fills.failed.load(Ordering::Acquire) != 0 && self.serving.get() != 0 {
+                self.release(fills.count.load(Ordering::Relaxed), true);
+                self.serving.set(0);
+            }
+            fills
+                .quiet
+                .store(fills.filled.load(Ordering::Acquire), Ordering::Release);
+        }
+
+        result
+    }
+}
+
+#[cfg(all(test, not(feature = "kernel")))]
+#[path = "source_tests.rs"]
+mod tests;

@@ -8,8 +8,8 @@
 //!
 //! The Expert pool moved from `models/src/flash/walk.rs` with G5 (docs/todo.md:46): the
 //! pool, its key tables and its eviction policy are `os`'s, not one model's.
-//! The walk keeps the request channel (`Fills`); this tier owns the chunks'
-//! RAM, fenced GPU addresses, tables and which slot each key occupies.
+//! `model::experts::source` owns the request channel and its disk progress;
+//! this tier owns chunks, fenced GPU addresses, tables and key assignments.
 mod migration;
 mod placement;
 mod prefix;

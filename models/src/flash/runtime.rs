@@ -31,7 +31,6 @@ mod native_mtp;
 mod native_window;
 mod prompt;
 pub(crate) use prompt::PromptBody;
-mod resident;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
     HostBuffer,
@@ -45,7 +44,7 @@ pub use native_mtp::NativeMtpLayout;
 pub(crate) use native_mtp::{NativeMtpFrame, NativeMtpInput};
 pub use native_window::NativeWindowLayout;
 pub(crate) use native_window::{NativeCommitInputs, NativeWindowFrame, Stage};
-pub use resident::ResidentSources;
+use modelos_core::model::experts::resident::ResidentSources;
 
 /// What a Flash request needs across a round: its prompt and output budget.
 ///
@@ -93,7 +92,7 @@ pub(crate) struct FlashSlot<'a> {
     composition: &'a Composition<'a>,
     native_execution: &'a NativeExecutionFrame<'a>,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
-    resident: ResidentSources<'a, 'a>,
+    resident: ResidentSources<'a>,
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: &'a Model<'a>,
@@ -188,7 +187,13 @@ impl modelos_core::engine::Device for CpuRings<'_> {
     fn poll(&mut self) -> Result<Option<modelos_core::engine::Completion>> {
         // The Step owner polls this device, including retained Program rounds.
         // Keep the original disk reader on that core, before collecting AP Ops.
-        unsafe { self.filler.serve(self.model) };
+        let source = &self.filler.fills.source;
+        let result = unsafe { source.poll(
+            |layer, expert| self.model.expert_parts(layer, expert),
+            |tag| self.filler.land_ple(tag),
+            |reader| self.filler.serve_ple(reader),
+        ) };
+        self.filler.finish_ple_pass(result, source.busy());
         let n = self.rings.len();
         for offset in 0..n {
             let i = (self.poll + offset) % n;
@@ -269,7 +274,7 @@ impl<'a> FlashSlot<'a> {
         filler: Option<&'a super::walk::Filler>,
         composition: &'a Composition<'a>,
         native_execution: &'a NativeExecutionFrame<'a>,
-        resident: ResidentSources<'a, 'a>,
+        resident: ResidentSources<'a>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
         Self {
@@ -469,7 +474,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             filler.set_placement(table);
             // The Instance writes a table between Steps on the owner core,
             // where a smaller keep share gives its surplus back.
-            unsafe { filler.hold_keep_share(self.model) };
+            unsafe { filler.fills.source.hold_keep_share(table.keep(), |key| {
+                let experts = self.model.experts();
+                let per = experts.experts();
+                experts.initial(key as u32 / per, key as u32 % per).ok()
+                    .and_then(|initial| initial.preferred.checked_sub(1)).unwrap_or(u32::MAX)
+            }) };
         }
     }
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
@@ -550,12 +560,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             decode_windows: filler.decode_windows(),
             pool_ns,
             pool_jobs,
-            blob_bytes: filler.tier.slot_bytes(0),
+            blob_bytes: filler.fills.source.tier.slot_bytes(0),
             pcie_image: filler.pcie_image(),
         })
     }
     fn fill(&self) -> (u64, u64) {
-        self.filler.map_or((0, 0), |filler| filler.fill())
+        self.filler.map_or((0, 0), |filler| filler.fills.source.fill())
     }
     fn policy_sources(&self) -> (&[u8; modelos_core::engine::policy::abi::JOIN_BITS], &[u8; modelos_core::engine::policy::abi::JOIN_BITS]) {
         self.filler.unwrap().sources()

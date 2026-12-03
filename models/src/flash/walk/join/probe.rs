@@ -9,8 +9,7 @@ pub(in crate::flash::walk) struct ProbeRows<'a> {
     pub misses: &'a mut [u32],
     pub room: usize,
     pub pending: &'a [AtomicU64],
-    pub cache_base: u64,
-    pub cache_offsets: &'a [u64],
+    pub resident: modelos_core::model::experts::resident::ResidentSources<'a>,
     /// Whether a row of this window routes the Expert in this layer.
     pub routes: &'a dyn Fn(u32) -> bool,
 }
@@ -58,10 +57,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             let Some(blob) = source(swap.incoming) else {
                 continue;
             };
-            let into = p.cache_base
-                + p.cache_offsets
-                    .get(swap.slot as usize)
-                    .ok_or(Error::State)?;
+            let into = p.resident.address(swap.slot);
             emit(fetches, swap.incoming, blob, into)?;
             entry.store(word | PENDING_LANDED, Ordering::Release);
             picked[k] = true;
@@ -145,8 +141,7 @@ mod tests {
                         misses: &mut misses,
                         room: 4,
                         pending: &pending,
-                        cache_base: 0x100000,
-                        cache_offsets: &[128, 4096],
+                        resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
                         routes: &|_| false,
                     },
                     |e| {
@@ -201,8 +196,7 @@ mod tests {
                         misses: &mut routed,
                         room: 4,
                         pending: &pending,
-                        cache_base: 0x100000,
-                        cache_offsets: &[128, 4096],
+                        resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
                         routes: &|e| e == 0,
                     },
                     |e| {
@@ -249,8 +243,7 @@ mod tests {
                                 misses: &mut missing,
                                 room: 4,
                                 pending: &pending,
-                                cache_base: 0x100000,
-                                cache_offsets: &[128, 4096],
+                                resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
                                 routes: &|_| false,
                             },
                             |_| None,

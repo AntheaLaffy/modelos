@@ -37,7 +37,7 @@ const RING: usize = 2 * GROUP;
 pub(crate) struct PromptBody<'a> {
     composition: &'a Composition<'a>,
     model: &'a Model<'a>,
-    resident: *const ResidentSources<'a, 'a>,
+    resident: *const ResidentSources<'a>,
     filler: &'a crate::flash::walk::Filler,
     operands: &'a [&'a Mapping],
     rows: u32,
@@ -170,7 +170,7 @@ impl<'a> PromptBody<'a> {
                 streamed += 1;
                 address
             } else {
-                (*self.resident).blob(layer, expert)?.ok_or(Error::Invalid)?
+                (*self.resident).blob(layer, expert).ok_or(Error::State)?
             };
             let first = tables.offsets[expert as usize];
             for start in (first..first + tables.counts[expert as usize]).step_by(GROUP_ENTRIES) {

@@ -17,7 +17,7 @@
 //!
 //! A missed Expert's blob is on the weight source disk. The walk names a
 //! step's misses in `Fills` as one request; the owner reads their blobs into
-//! the pool from its own pass (`Filler::serve`), on every free lane of the
+//! the pool through the OS source owner, on every free lane of the
 //! weight reader, and the walk waits for them before it computes.
 //! The pool is the Expert bank's RAM tier: as many blobs as the RAM beside
 //! `POOL_RESERVE` holds, kept between rounds by (layer, Expert), so the owner
@@ -33,6 +33,7 @@
 //! immutable offset table, not the largest blob's stride.
 mod join;
 use super::runtime::{Composition, HostBuffer};
+use modelos_core::model::experts::resident::ResidentSources;
 pub mod prompt;
 
 use core::{
@@ -72,10 +73,9 @@ const PLE_LANES: usize = modelos_core::disk::weights::LANES;
 // One row plus a sector on either side, rounded to a sector boundary.
 const PLE_STRIDE: usize = 1536;
 const TAG_PLE: u32 = 1;
-const TAG_PART: u32 = 2;
 /// Distinct Experts a Flash prompt layer can miss. Window lists still
 /// contain only their own routed pairs (`plan.cap`).
-pub(crate) const MAX_MISSES: usize = 512;
+pub(crate) const MAX_MISSES: usize = modelos_core::model::experts::source::MAX_MISSES;
 /// A pending swap of the adaptive tier, packed in one word: valid, landed
 /// (its fetch is in a published round), layer, incoming and outgoing
 /// Experts, and the VRAM slot the incoming one takes.
@@ -118,16 +118,8 @@ const POOL_CHUNK: usize = modelos_core::memory::tier::POOL_CHUNK;
 const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
 
 /// The walk's request for missed Experts' blobs, and the owner's answer.
-struct Fills {
-    /// The walk's request number, its layer, and `entries[..count]`, the
-    /// layer's missed Experts. A number, not the step: two rounds' requests
-    /// for the same layer must not look answered.
-    requested: AtomicU32,
-    layer: AtomicU32,
-    count: AtomicU32,
-    entries: [AtomicU32; MAX_MISSES],
-    /// The pool slot that holds each entry's blob, once filled.
-    slots: [AtomicU32; MAX_MISSES],
+pub(crate) struct Fills {
+    pub(crate) source: modelos_core::model::experts::source::Source,
     /// The CPU share's board: the fence (bits 32 up), its entry count
     /// (bits 16 to 31) and the next entry to take (bits 0 to 15), the step,
     /// entries of that fence, how many are computed,
@@ -153,21 +145,13 @@ struct Fills {
     /// cache geometry, the pending swaps and the round each was chosen in,
     /// and the decode windows so far.
     round_decode: AtomicU32,
-    residency_at: AtomicU64,
-    geometry: AtomicU64,
-    cache_filled: AtomicU32,
+    pub(crate) resident_view: Cell<Option<ResidentSources<'static>>>,
     pending: [AtomicU64; modelos_core::engine::policy::abi::SWAPS],
     pending_round: [AtomicU32; modelos_core::engine::policy::abi::SWAPS],
     windows: AtomicU32,
     /// The placement table's route tail skip rank (0: off) and this round's
     /// rank (the table's in a decode window of one Request, else 0).
     round_tail: AtomicU32,
-    /// The request number once every requested blob is in the pool.
-    filled: AtomicU32,
-    /// The reader has no remaining writer for this request fence.
-    quiet: AtomicU32,
-    /// Nonzero once the owner failed a read; `filled` is raised with it.
-    failed: AtomicU32,
     /// Where the walk is (`step << 8 | phase`) and its last refusal
     /// (`step << 16 | site << 8 | error`), for the owner's waiting line.
     progress: AtomicU32,
@@ -180,14 +164,6 @@ struct Fills {
     ple_quiet: AtomicU32,
 }
 
-/// One source request, not a Step completion. Its fence distinguishes
-/// successive requests for the same layer and Expert set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PromptFill {
-    fence: u32,
-    layer: u32,
-    count: u32,
-}
 impl Fills {
     /// Workers observe the owner's source fence without accessing its reader,
     /// allocator or device rings, which stay on the serialized owner core.
@@ -196,51 +172,7 @@ impl Fills {
         if self.ple_quiet.load(Ordering::Acquire) != self.ple_round.load(Ordering::Acquire) {
             return Poll::Pending;
         }
-        Poll::Ready(if self.failed.load(Ordering::Acquire) == 0 { Ok(()) } else { Err(Error::Engine) })
-    }
-
-    fn begin(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
-        if experts.len() > MAX_MISSES {
-            return Err(Error::Capacity);
-        }
-        if self.failed.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
-        }
-        for (cell, &expert) in self.entries.iter().zip(experts) {
-            cell.store(expert, Ordering::Relaxed);
-        }
-        self.layer.store(layer, Ordering::Relaxed);
-        self.count.store(experts.len() as u32, Ordering::Relaxed);
-        Ok(self.publish())
-    }
-    fn publish(&self) -> PromptFill {
-        let fence = self.requested.load(Ordering::Relaxed).wrapping_add(1).max(1);
-        let layer = self.layer.load(Ordering::Relaxed);
-        let count = self.count.load(Ordering::Relaxed);
-        self.requested.store(fence, Ordering::Release);
-        if count == 0 {
-            self.filled.store(fence, Ordering::Release);
-            self.quiet.store(fence, Ordering::Release);
-        }
-        PromptFill { fence, layer, count }
-    }
-    fn wait_quiet(&self, request: PromptFill) -> Result<()> {
-        while self.quiet.load(Ordering::Acquire) != request.fence {
-            core::hint::spin_loop();
-        }
-        if !self.complete(request)? {
-            return Err(Error::State);
-        }
-        Ok(())
-    }
-    fn complete(&self, request: PromptFill) -> Result<bool> {
-        if self.filled.load(Ordering::Acquire) != request.fence {
-            return Ok(false);
-        }
-        if self.failed.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
-        }
-        Ok(true)
+        Poll::Ready(if self.source.failed.load(Ordering::Acquire) == 0 { Ok(()) } else { Err(Error::Engine) })
     }
 }
 
@@ -261,38 +193,11 @@ pub struct FillState {
     pub slots: u32,
 }
 
-struct Seeding {
-    metadata: Option<MemoryRegion<CoherentRam>>,
-    // The slice points into the retained Object, never into this movable
-    // handle. Drop the cursor before retiring that Object.
-    cursor: Option<modelos_core::memory::tier::seed::Seed<'static>>,
-}
-
 pub struct Filler {
-    fills: Fills,
-    reader: UnsafeCell<Option<WeightReader>>,
-    /// The reused reader's immutable activation preload is outside service.
-    read_base: Cell<u64>,
-    seed: UnsafeCell<Option<Seeding>>,
-    seed_error: Cell<Option<Error>>,
-    /// The share of the RAM tier's pool the profile's ranked seed may keep,
-    /// as the Instance's placement table writes it (`Placement::ram_keep`):
-    /// the table at activation (`adopt`), then each later one
-    /// (`set_placement`). Nothing is kept before a table names a share.
-    ram_keep: Cell<u16>,
-    /// The RAM tier: its pool, tables and eviction policy.
-    pub(crate) tier: modelos_core::memory::tier::RamTier,
+    pub(crate) fills: Fills,
     /// Current filled residency entries, maintained by the owner at slot writes.
     pub(crate) resident: Cell<u32>,
     resident_sources: UnsafeCell<[u8; modelos_core::engine::policy::abi::JOIN_BITS]>,
-    /// The entries of the request being served that need a read.
-    need: UnsafeCell<[usize; MAX_MISSES]>,
-    need_count: Cell<u32>,
-    /// The request being served (step + 1), and the next part of it.
-    serving: Cell<u32>,
-    cursor: Cell<u32>,
-    /// The parts of the fill being served that have landed.
-    landed: Cell<u32>,
     /// The PLE table's logical offset on the weight source disk (0: none),
     /// the round's rows, how many are decoded, and where they go.
     ple_base: Cell<u64>,
@@ -306,19 +211,13 @@ pub struct Filler {
     ple_out: Cell<*mut f32>,
     /// PLE row destinations reserved before optional mappings and retained through disk fences.
     ple_raw: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
-    /// What the read in flight is for: 1 a round's PLE row, 2 an Expert part.
-    inflight: Cell<u8>,
 }
 
 impl Filler {
     pub const fn new() -> Self {
         Self {
             fills: Fills {
-                requested: AtomicU32::new(0),
-                layer: AtomicU32::new(0),
-                count: AtomicU32::new(0),
-                entries: [const { AtomicU32::new(0) }; MAX_MISSES],
-                slots: [const { AtomicU32::new(0) }; MAX_MISSES],
+                source: modelos_core::model::experts::source::Source::new(),
                 board: AtomicU64::new(0),
                 board_step: AtomicU32::new(0),
                 board_done: AtomicU32::new(0),
@@ -330,36 +229,20 @@ impl Filler {
                 pool_ns: AtomicU64::new(0),
                 pool_jobs: AtomicU64::new(0),
                 round_decode: AtomicU32::new(0),
-                residency_at: AtomicU64::new(0),
-                geometry: AtomicU64::new(0),
-                cache_filled: AtomicU32::new(0),
+                resident_view: Cell::new(None),
                 pending: [const { AtomicU64::new(0) }; modelos_core::engine::policy::abi::SWAPS],
                 pending_round: [const { AtomicU32::new(0) };
                     modelos_core::engine::policy::abi::SWAPS],
                 windows: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
-                filled: AtomicU32::new(0),
-                quiet: AtomicU32::new(0),
-                failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
                 refused: AtomicU32::new(0),
                 ple_round: AtomicU32::new(0),
                 ple_ready: AtomicU32::new(0),
                 ple_quiet: AtomicU32::new(0),
             },
-            reader: UnsafeCell::new(None),
-            read_base: Cell::new(0),
-            seed: UnsafeCell::new(None),
-            seed_error: Cell::new(None),
             resident: Cell::new(0),
             resident_sources: UnsafeCell::new([0; modelos_core::engine::policy::abi::JOIN_BITS]),
-            ram_keep: Cell::new(0),
-            tier: modelos_core::memory::tier::RamTier::new(),
-            need: UnsafeCell::new([0; MAX_MISSES]),
-            need_count: Cell::new(0),
-            serving: Cell::new(0),
-            cursor: Cell::new(0),
-            landed: Cell::new(0),
             ple_base: Cell::new(0),
             ple_selected: Cell::new(core::ptr::null()),
             ple_count: Cell::new(0),
@@ -368,15 +251,11 @@ impl Filler {
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
             ple_raw: UnsafeCell::new(None),
-            inflight: Cell::new(0),
         }
     }
     /// Keep the selected metadata and destination pinned through the Step's
     /// drainage, including failure and cancellation.
     unsafe fn start_ple(&self, rows: *const u32, count: usize, out: *mut f32) -> Result<()> {
-        if self.inflight.get() == 1 {
-            return Err(Error::State);
-        }
         let count = u32::try_from(count).map_err(|_| Error::Capacity)?;
         self.ple_selected.set(rows);
         self.ple_out.set(out);
@@ -398,192 +277,25 @@ impl Filler {
         self.fills.ple_round.store(round, Ordering::Release);
         Ok(())
     }
-    /// Keep the weight source disk and size the tier from the model's grid.
-    ///
     /// # Safety
-    /// Owner core; nothing reads the pool before this returns.
-    pub(crate) unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
-        if (*self.seed.get()).is_some() {
-            return Err(Error::State);
-        }
-        if (*self.reader.get())
-            .as_ref()
-            .is_some_and(|reader| reader.busy())
-        {
-            return Err(modelos_core::Error::State);
-        }
-        self.tier.retire()?;
+    /// Serialized owner, after workers and accepted disk writes drained.
+    pub(crate) unsafe fn release_reader(&self) -> Result<Option<WeightReader>> {
+        if self.fills.source.busy() { return Err(Error::State); }
         MemoryRegion::retire_slot(&mut *self.ple_raw.get())?;
-        self.read_base.set(0);
-        Ok((*self.reader.get()).take())
+        self.fills.source.release_reader()
     }
-    pub(crate) unsafe fn adopt(
-        &self,
-        model: &super::Model<'_>,
-        reader: WeightReader,
-        resident: &[u32],
-        ram_keep: u16,
-    ) -> core::result::Result<(), WeightReader> {
-        let Ok(sizing) = model.pool_sizing() else {
-            return Err(reader);
-        };
-        if self.tier.adopt(sizing, &mut []).is_none() {
-            return Err(reader);
-        }
-        self.read_base.set(reader.reads());
-        *self.reader.get() = Some(reader);
-        super::runtime::note(
-            b"ROLE_GRAPH_RAM_TIER slots=",
-            &[
-                (b"", u64::from(self.tier.slots())),
-                (b" largest=", self.tier.slot_bytes(0)),
-                (
-                    b" free=",
-                    modelos_core::platform::objects::with_memory(|m| {
-                        m.stats(modelos_core::memory::Tier::Ram).free_bytes
-                    }),
-                ),
-            ],
-        );
-        // The PLE table serves only the rows requested by a Step.
+    pub(crate) unsafe fn adopt(&self, model: &super::Model<'_>, reader: WeightReader,
+        resident: &[u32], ram_keep: u16) -> core::result::Result<(), WeightReader> {
+        let Ok(sizing) = model.pool_sizing() else { return Err(reader); };
         if let Ok(Some(ple)) = model.sources().find(&model.experts().ple_key()) {
             self.ple_base.set(ple.logical);
         }
-        // The seed keeps the share of the Instance's table at activation; a
-        // later table can lower it (`hold_keep_share`).
-        self.ram_keep.set(ram_keep);
-        self.seed_error
-            .set(self.prepare_seed(model, resident).err());
-        Ok(())
-    }
-    unsafe fn prepare_seed(&self, model: &super::Model<'_>, resident: &[u32]) -> Result<()> {
         if self.ple_base.get() != 0 && (*self.ple_raw.get()).is_none() {
-            *self.ple_raw.get() = Some(MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512)?);
+            let Ok(raw) = MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512) else { return Err(reader); };
+            *self.ple_raw.get() = Some(raw);
         }
-        let experts = model.experts();
-        let keys = (experts.layers() as usize)
-            .checked_mul(experts.experts() as usize)
-            .ok_or(Error::Capacity)?;
-        let layout = core::alloc::Layout::array::<u32>(keys).map_err(|_| Error::Capacity)?;
-        let metadata = match MemoryRegion::allocate(2, layout.size() as u64, 4096) {
-            Ok(metadata) => metadata,
-            // As Strata's what-fits fallback, unavailable optional rank
-            // storage leaves ordinary source reads in the existing pool.
-            Err(modelos_core::memory::Error::NoSpace | modelos_core::memory::Error::Capacity) => {
-                super::runtime::note(b"ROLE_GRAPH_RAM_SEED metadata_unavailable=", &[(b"", 1)]);
-                return Ok(());
-            }
-            Err(_) => return Err(Error::Engine),
-        };
-        let state = (*self.seed.get()).insert(Seeding {
-            metadata: Some(metadata),
-            cursor: None,
-        });
-        let metadata = state.metadata.as_ref().ok_or(Error::State)?;
-        let ranked = core::slice::from_raw_parts_mut(metadata.pointer().cast::<u32>(), keys);
-        let count = experts.profile_complement(resident, ranked)? as usize;
-        // The charged Object remains stationary through all Seed calls. No
-        // read borrows metadata after its cursor has been dropped.
-        let ranked = core::slice::from_raw_parts(ranked.as_ptr(), count);
-        state.cursor = Some(modelos_core::memory::tier::seed::Seed::new(
-            &self.tier,
-            ranked,
-            self.ram_keep.get(),
-        )?);
-        Ok(())
-    }
-    unsafe fn poll_seed(
-        &self,
-        model: &super::Model<'_>,
-        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-    ) -> Result<bool> {
-        let Some(state) = (*self.seed.get()).as_mut() else {
-            return Ok(true);
-        };
-        if let Some(seed) = state.cursor.as_mut() {
-            if !seed.poll(&self.tier, reader, |layer, expert| {
-                model.expert_parts(layer, expert)
-            })? {
-                return Ok(false);
-            }
-            super::runtime::note(
-                b"ROLE_GRAPH_RAM_SEED kept=",
-                &[
-                    (b"", u64::from(seed.kept())),
-                    (b" share=", u64::from(self.ram_keep.get())),
-                ],
-            );
-            state.cursor = None;
-        }
-        modelos_core::memory::MemoryRegion::retire_slot(&mut state.metadata)
-            .map_err(|_| Error::State)?;
-        *self.seed.get() = None;
-        Ok(true)
-    }
-    unsafe fn drain_seed(
-        &self,
-        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-    ) -> Result<bool> {
-        let Some(state) = (*self.seed.get()).as_mut() else {
-            return Ok(true);
-        };
-        if let Some(seed) = state.cursor.as_mut() {
-            if !seed.cancel(&self.tier, reader)? {
-                return Ok(false);
-            }
-            state.cursor = None;
-        }
-        modelos_core::memory::MemoryRegion::retire_slot(&mut state.metadata)
-            .map_err(|_| Error::State)?;
-        *self.seed.get() = None;
-        self.seed_error.set(None);
-        Ok(true)
-    }
-    /// Progress the adopted reader before any serving walk posts.
-    /// # Safety
-    /// Activation owner, before binding execution. Retain the Filler through
-    /// accepted reads; its ordinary serve path is inactive until completion.
-    pub(crate) unsafe fn poll_weights(&self, model: &super::Model<'_>) -> Result<bool> {
-        if let Some(error) = self.seed_error.get() {
-            return Err(error);
-        }
-        if (*self.seed.get()).is_none() {
-            return Ok(true);
-        }
-        let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
-        if !self.poll_seed(model, reader)? {
-            return Ok(false);
-        }
-        self.read_base.set(reader.reads());
-        Ok(true)
-    }
-    /// Drain preparation before Body returns the same reader or pool backing.
-    /// # Safety
-    /// Same exclusive retained owners as poll_weights; no serving reader.
-    pub(crate) unsafe fn drain_weights(&self) -> Result<bool> {
-        if (*self.seed.get()).is_none() {
-            return Ok(true);
-        }
-        let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
-        self.drain_seed(reader)
-    }
-    unsafe fn check_prompt_sources(&self) -> Result<()> {
-        if self.fills.failed.load(Ordering::Acquire) != 0 {
-            // A failure may publish before the other disk lanes drain.
-            // Never reuse their pool destinations while a late write exists.
-            if (*self.reader.get())
-                .as_ref()
-                .is_some_and(|reader| reader.busy())
-            {
-                return Err(Error::State);
-            }
-            self.fills.failed.store(0, Ordering::Relaxed);
-        }
-        if self.fills.requested.load(Ordering::Acquire) != self.fills.filled.load(Ordering::Acquire)
-        {
-            return Err(Error::State);
-        }
-        Ok(())
+        self.fills.source.adopt(reader, sizing, ram_keep,
+            |ranked| model.experts().profile_complement(resident, ranked).map(|n| n as usize))
     }
     /// Start reading a round's PLE rows into `out`. The round's walk (or
     /// prompt worker) waits for them at layer 0, before its release lets
@@ -597,13 +309,7 @@ impl Filler {
         rows: &[u32],
         out: *mut f32,
     ) -> Result<()> {
-        self.check_prompt_sources()?;
-        if (*self.reader.get())
-                .as_ref()
-                .is_some_and(|reader| reader.busy())
-        {
-            return Err(Error::State);
-        }
+        self.fills.source.start()?;
         self.start_ple(rows.as_ptr(), rows.len(), out)
     }
     /// # Safety
@@ -613,9 +319,7 @@ impl Filler {
         if self.ple_count.get() != 0 {
             if self.fills.ple_quiet.load(Ordering::Acquire)
                 != self.fills.ple_round.load(Ordering::Acquire)
-                && (*self.reader.get())
-                    .as_ref()
-                    .is_some_and(|reader| reader.busy())
+                && self.fills.source.busy()
             {
                 return Err(Error::State);
             }
@@ -624,25 +328,6 @@ impl Filler {
             self.ple_selected.set(core::ptr::null());
         }
         Ok(())
-    }
-    /// Take more of the RAM that has become free since adoption: the pool
-    /// was sized when the other Instances still held theirs, so a model
-    /// that parks hands the tier nothing otherwise. Returns the slots added.
-    ///
-    /// # Safety
-    /// Owner core, between Rounds: nothing reads the pool while this runs.
-    pub(crate) unsafe fn grow(&self) -> u32 {
-        let added = self.tier.grow();
-        if added != 0 {
-            super::runtime::note(
-                b"ROLE_GRAPH_RAM_TIER grown=",
-                &[
-                    (b"", u64::from(added)),
-                    (b" slots=", u64::from(self.tier.slots())),
-                ],
-            );
-        }
-        added
     }
     /// The last round a walk ran a step of (the round in `walked`): a new slot's
     /// rounds go on from it.
@@ -688,50 +373,9 @@ impl Filler {
     /// warm first token 2.32 s against 2.09, `co22`). The published policy
     /// now chooses the share from the measured link and CPU pool costs.
     pub(crate) fn set_placement(&self, table: modelos_core::engine::policy::abi::Placement) {
-        self.tier.set_lru(table.lru != 0);
+        self.fills.source.tier.set_lru(table.lru != 0);
         self.fills.placement.set(table);
-        self.ram_keep.set(table.keep());
-    }
-    /// The keep share `set_placement` took, between Steps: a seed still
-    /// running stops at it (`Seed::limit`), and kept blobs past it go back
-    /// to the clock, the coldest by the profile's rank first and a slot a
-    /// request pins excepted (`tier::seed::return_surplus`). Returns how
-    /// many went back.
-    ///
-    /// # Safety
-    /// Owner core with no round or seed poll in flight, as the Instance
-    /// writes a table between Steps.
-    pub(crate) unsafe fn hold_keep_share(&self, model: &super::Model<'_>) -> u32 {
-        let share = self.ram_keep.get();
-        let budget = modelos_core::memory::tier::seed::budget(&self.tier, share);
-        {
-            if let Some(seed) = (*self.seed.get())
-                .as_mut()
-                .and_then(|state| state.cursor.as_mut())
-            {
-                seed.limit(budget);
-            }
-        }
-        let experts = model.experts();
-        let per = experts.experts().max(1);
-        let returned = modelos_core::memory::tier::seed::return_surplus(&self.tier, budget, |key| {
-            let key = key as u32;
-            experts
-                .initial(key / per, key % per)
-                .ok()
-                .and_then(|initial| initial.preferred.checked_sub(1))
-                .unwrap_or(u32::MAX)
-        });
-        if returned != 0 {
-            super::runtime::note(
-                b"ROLE_GRAPH_RAM_KEEP share=",
-                &[
-                    (b"", u64::from(share)),
-                    (b" returned=", u64::from(returned)),
-                ],
-            );
-        }
-        returned
+
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch
@@ -741,22 +385,15 @@ impl Filler {
     /// resident until its slot is overwritten. Returns the swaps landed.
     pub(crate) fn land_swaps(&self, decode: bool) -> u32 {
         let f = &self.fills;
-        let table = f.residency_at.load(Ordering::Relaxed) as *mut i32;
-        let experts = f.geometry.load(Ordering::Relaxed) as u32;
-        if table.is_null() || experts == 0 {
-            return 0;
-        }
-        let at = |layer: u32, expert: u32| (layer * experts + expert) as usize;
+        let Some(view) = f.resident_view.get() else { return 0; };
         let mut landed = 0u32;
         for entry in f.pending.iter() {
             if let Some(p) = Pending::unpack(entry.load(Ordering::Acquire)).filter(|p| p.landed) {
-                let filled = f.cache_filled.load(Ordering::Relaxed);
                 let replace = |expert, slot: i32| unsafe {
-                    let cell = table.add(at(p.layer, expert));
-                    let present = |slot: i32| slot >= 0 && (slot as u32) < filled;
-                    self.resident.set(self.resident.get() - u32::from(present(cell.read())) + u32::from(present(slot)));
+                    let previous = view.replace(p.layer, expert, slot);
+                    let present = |slot: i32| view.filled(slot);
+                    self.resident.set(self.resident.get() - u32::from(present(previous)) + u32::from(present(slot)));
                     modelos_core::engine::policy::abi::Join::set_fact(&mut *self.resident_sources.get(), p.layer, expert, present(slot));
-                    cell.write(slot);
                 };
                 replace(p.outgoing, -1);
                 replace(p.incoming, p.slot as i32);
@@ -769,31 +406,12 @@ impl Filler {
         }
         landed
     }
-    /// The VRAM slot the residency table gives an Expert, if any.
-    fn residency(&self, layer: u32, expert: u32) -> Option<u32> {
-        let table = self.fills.residency_at.load(Ordering::Relaxed) as *const i32;
-        let geometry = self.fills.geometry.load(Ordering::Relaxed);
-        let (layers, experts) = ((geometry >> 32) as u32, geometry as u32);
-        if table.is_null() || layer >= layers || expert >= experts {
-            return None;
-        }
-        u32::try_from(unsafe { *table.add((layer * experts + expert) as usize) }).ok()
-    }
     /// The CPU pool's wall time and missed Experts since the Instance started.
     pub(crate) fn pool_counters(&self) -> (u64, u64) {
         (
             self.fills.pool_ns.load(Ordering::Relaxed),
             self.fills.pool_jobs.load(Ordering::Relaxed),
         )
-    }
-    /// Nanoseconds the weight disk held its reads, and nanoseconds copying
-    /// them in, since the reader was adopted; zero off the kernel.
-    pub(crate) fn fill(&self) -> (u64, u64) {
-        if let Some(reader) = unsafe { (*self.reader.get()).as_ref() } {
-            let timing = reader.timing();
-            return (timing.busy_ns_sum, timing.copy_ns);
-        }
-        (0, 0)
     }
     /// The Image's captured PCIe share, as `pcie_num`.
     pub(crate) fn pcie_image(&self) -> u32 {
@@ -803,105 +421,45 @@ impl Filler {
     pub(crate) fn decode_windows(&self) -> u64 {
         u64::from(self.fills.windows.load(Ordering::Relaxed))
     }
-    /// Give each entry of the request its slot; `need` receives the entry
-    /// indexes that need a read, and its length count is the return.
-    fn assign(&self, layer: u32, count: u32) -> Result<()> {
-        let fills = &self.fills;
-        let need = unsafe { &mut *self.need.get() };
-        let needed = self
-            .tier
-            .assign(
-                layer,
-                fills.entries[..count as usize].iter().map(|entry| entry.load(Ordering::Relaxed)),
-                &fills.slots[..count as usize],
-                need,
-            )
-            .map_err(|_| Error::State)?;
-        self.need_count.set(needed as u32);
-        Ok(())
-    }
-    /// The request is served: its slots stay as referenced, or, after a
-    /// failed read, the slots it was reading hold nothing.
-    fn release(&self, count: u32, failed: bool) {
-        let fills = &self.fills;
-        let need = unsafe { &*self.need.get() };
-        self.tier.release(
-            &fills.slots[..count as usize],
-            &need[..self.need_count.get() as usize],
-            failed,
-        );
-    }
     pub fn state(&self) -> FillState {
         let f = &self.fills;
-        let reads = unsafe {
-            (*self.reader.get())
-                .as_ref()
-                .map_or(0, |r| r.reads().saturating_sub(self.read_base.get()))
-        };
+        let reads = self.fills.source.reads();
         FillState {
-            requested: f.requested.load(Ordering::Relaxed),
-            filled: f.filled.load(Ordering::Relaxed),
-            layer: f.layer.load(Ordering::Relaxed),
-            count: f.count.load(Ordering::Relaxed),
-            failed: f.failed.load(Ordering::Relaxed),
+            requested: f.source.requested.load(Ordering::Relaxed),
+            filled: f.source.filled.load(Ordering::Relaxed),
+            layer: f.source.layer.load(Ordering::Relaxed),
+            count: f.source.count.load(Ordering::Relaxed),
+            failed: f.source.failed.load(Ordering::Relaxed),
             progress: f.progress.load(Ordering::Relaxed),
             refused: f.refused.load(Ordering::Relaxed),
-            cursor: self.cursor.get(),
+            cursor: self.fills.source.cursor.get(),
             reads,
-            held: self.tier.held(),
-            slots: self.tier.slots(),
+            held: self.fills.source.tier.held(),
+            slots: self.fills.source.tier.slots(),
         }
     }
-    /// One bounded owner pass: land the reads that finished, then post the
-    /// next PLE row, or the request's parts on every free lane, or publish
-    /// the request filled.
-    ///
-    /// # Safety
-    /// Owner core.
-    /// Count the reads that landed since the last pass: a PLE row or
-    /// a part of the Expert request being served.
-    ///
-    /// # Safety
-    /// Owner core; `reader` is the one weight reader this Filler posts to.
-    unsafe fn land(
-        &self,
-        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-    ) -> Result<()> {
+    /// Decode one PLE completion from the shared OS reader.
+    pub(crate) unsafe fn land_ple(&self, tag: u32) -> Result<()> {
         use super::ple;
-        let fills = &self.fills;
-        while let Some(tag) = reader.landed()? {
-            match tag {
-                tag if tag & 0xff == TAG_PLE => {
-                    let lane = (tag >> 8) as usize;
-                    let at = self
-                        .ple_pending
-                        .get(lane)
-                        .and_then(|pending| pending.take())
-                        .ok_or(Error::State)? as usize;
-                    let out = core::slice::from_raw_parts_mut(
-                        self.ple_out.get().add(at * ple::HEAD_DIM),
-                        ple::HEAD_DIM,
-                    );
-                    ple::dequant(core::slice::from_raw_parts(
-                        (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512), ple::ROW_BYTES as usize), out);
-                    self.ple_cursor.set(self.ple_cursor.get() + 1);
-                    if self
-                        .ple_pending
-                        .iter()
-                        .all(|pending| pending.get().is_none())
-                    {
-                        self.inflight.set(0);
-                    }
-                }
-                _ => self.landed.set(self.landed.get() + 1),
-            }
-        }
+        let lane = (tag >> 8) as usize;
+        let at = self
+            .ple_pending
+            .get(lane)
+            .and_then(|pending| pending.take())
+            .ok_or(Error::State)? as usize;
+        let out = core::slice::from_raw_parts_mut(
+            self.ple_out.get().add(at * ple::HEAD_DIM),
+            ple::HEAD_DIM,
+        );
+        ple::dequant(core::slice::from_raw_parts(
+            (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512), ple::ROW_BYTES as usize), out);
+        self.ple_cursor.set(self.ple_cursor.get() + 1);
         Ok(())
     }
     /// Issue PLE rows on every free lane of the original weight reader.
     /// Each tag retains its output index, so out-of-order disk completions
     /// decode into their own row. A destination is reused only after land().
-    unsafe fn serve_ple(
+    pub(crate) unsafe fn serve_ple(
         &self,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
     ) -> Result<bool> {
@@ -925,7 +483,6 @@ impl Filler {
             }
             self.ple_pending[lane].set(Some(at));
             self.ple_next.set(at + 1);
-            self.inflight.set(1);
         }
         let pending = self.ple_cursor.get() < self.ple_count.get();
         if !pending {
@@ -933,143 +490,20 @@ impl Filler {
         }
         Ok(pending)
     }
-    /// The Expert request's half of the owner's pass, the one path every
-    /// missed blob is read by (the walk's step and a prompt worker
-    /// both ask through `Fills::fill`). A new request takes its
-    /// slots (`assign`, its evictions drawn from its own number); then every
-    /// part of every blob that needs a read goes out on as many lanes as the
-    /// reader has free, the request's blobs together, so a step's misses
-    /// keep the reader's queue depth; once every part landed the request is
-    /// published filled, in the order it named its blobs.
-    ///
-    /// # Safety
-    /// Owner core; `reader` is the one weight reader, whose landed parts
-    /// this pass counted first (`land`).
-    unsafe fn serve_request(
-        &self,
-        model: &super::Model<'_>,
-        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-    ) -> Result<bool> {
-        let fills = &self.fills;
-        if self.serving.get() == 0 {
-            let requested = fills.requested.load(Ordering::Acquire);
-            if requested == fills.filled.load(Ordering::Relaxed) {
-                return Ok(false);
-            }
-            self.serving.set(requested);
-            self.cursor.set(0);
-            self.landed.set(0);
-            self.need_count.set(0);
-            // A new request's evictions start somewhere else: a scan
-            // larger than the tier must not lose every key it just
-            // filled (see `victim`).
-            self.tier.reshuffle(requested);
-            let layer = fills.layer.load(Ordering::Relaxed);
-            let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
-            self.assign(layer, count)?;
-        }
-        // Every part of every needed blob, on as many lanes as are free.
-        let layer = fills.layer.load(Ordering::Relaxed);
-        let parts = self.need_count.get() * 3;
-        while self.cursor.get() < parts && reader.free() {
-            let cursor = self.cursor.get();
-            let (i, part) = (cursor / 3, (cursor % 3) as usize);
-            let k = (*self.need.get())[i as usize];
-            let expert = fills.entries[k].load(Ordering::Relaxed);
-            let slot = fills.slots[k].load(Ordering::Relaxed);
-            let expert_parts = model
-                .expert_parts(layer, expert)
-                .map_err(|_| Error::Invalid)?;
-            let p = expert_parts[part];
-            let (to, offset) = self.tier.slot_buffer(slot).ok_or(Error::Invalid)?;
-            if !reader.read(
-                modelos_core::image::FileRange {
-                    offset: p.logical,
-                    bytes: p.bytes,
-                },
-                to, offset + p.destination,
-                TAG_PART,
-            )? {
-                break;
-            }
-            self.cursor.set(cursor + 1);
-        }
-        if self.landed.get() < parts {
-            return Ok(false);
-        }
-        self.release(fills.count.load(Ordering::Relaxed), false);
-        fence(Ordering::SeqCst);
-        fills.filled.store(self.serving.get(), Ordering::Release);
-        self.serving.set(0);
-        Ok(true)
-    }
-    /// # Safety
-    /// Owner core.
-    pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) {
-        let Some(reader) = (*self.reader.get()).as_mut() else {
-            return;
-        };
-        if !self.tier.ready() {
-            return;
-        }
-        let fills = &self.fills;
-        let result = (|| {
-            // Every read that landed since the last pass.
-            unsafe { self.land(&mut *reader) }?;
-            if fills.failed.load(Ordering::Acquire) != 0 {
-                return Ok(());
-            }
-            if self.serve_ple(&mut *reader)? || self.inflight.get() != 0 {
-                return Ok(());
-            }
-            // The Expert request: its blobs together on every free lane.
-            unsafe { self.serve_request(model, &mut *reader) }?;
-            Ok(())
-        })();
-        if let Err(error) = result {
-            super::runtime::note(
-                b"ROLE_GRAPH_SOURCE_ERROR code=",
-                &[
-                    (b"", error as u64),
-                    (
-                        b" requested=",
-                        u64::from(fills.requested.load(Ordering::Acquire)),
-                    ),
-                    (b" layer=", u64::from(fills.layer.load(Ordering::Relaxed))),
-                    (b" count=", u64::from(fills.count.load(Ordering::Relaxed))),
-                    (b" slots=", u64::from(self.tier.slots())),
-                    (b" need=", u64::from(self.need_count.get())),
-                    (b" cursor=", u64::from(self.cursor.get())),
-                ],
-            );
-        }
-        self.finish_source_pass(result, reader.busy());
-    }
     /// Source failure is delivered by its original worker after all accepted
     /// writers drain; it is not a CPU-device transport failure.
-    fn finish_source_pass(&self, result: Result<()>, busy: bool) {
+    pub(crate) fn finish_ple_pass(&self, result: Result<()>, busy: bool) {
         let fills = &self.fills;
         if result.is_err() {
-            fills.failed.store(1, Ordering::Release);
-            fills
-                .filled
-                .store(fills.requested.load(Ordering::Acquire), Ordering::Release);
             fills
                 .ple_ready
                 .store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
         if !busy {
-            if fills.failed.load(Ordering::Acquire) != 0 && self.serving.get() != 0 {
-                self.release(fills.count.load(Ordering::Relaxed), true);
-                self.serving.set(0);
-            }
             let round = fills.ple_round.load(Ordering::Acquire);
             if fills.ple_ready.load(Ordering::Acquire) == round {
                 fills.ple_quiet.store(round, Ordering::Release);
             }
-            fills
-                .quiet
-                .store(fills.filled.load(Ordering::Acquire), Ordering::Release);
         }
     }
 }
@@ -1092,7 +526,7 @@ pub(crate) struct Scratch {
 pub(crate) struct Walk<'a> {
     composition: &'a Composition<'a>,
     ids: *const i32,
-    residency: *const i32,
+    resident_view: ResidentSources<'a>,
     counts: *mut i32,
     start: *mut i32,
     dst: *mut i32,
@@ -1113,10 +547,7 @@ pub(crate) struct Walk<'a> {
     experts: u32,
     layers: u32,
     cap: u32,
-    cache_base: u64,
-    cache_offsets: *const u64,
-    /// IDs at or beyond the actually loaded prefix are misses.
-    cache_slots: u32,
+
     /// The hidden width (`x` and `ymiss` rows) and the Experts' inner width.
     width: usize,
     #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -1192,8 +623,7 @@ impl<'a> Walk<'a> {
     pub(crate) fn bind(
         model: &super::Model<'_>,
         mappings: &[&Mapping],
-        filled: u32,
-        cache_offsets: &[u64],
+        resident_view: ResidentSources<'a>,
         filler: &Filler,
         scratch: *mut Scratch,
         composition: &'a Composition<'a>,
@@ -1242,7 +672,7 @@ impl<'a> Walk<'a> {
         let mut walk = Self {
             composition,
             ids: view(roles.ids.va, u64::from(cap) * 4)?.cast(),
-            residency: view(residency.va, residency.bytes)?.cast(),
+            resident_view,
             counts: array(0)?.cast(),
             start: array(1)?.cast(),
             dst: array(2)?.cast(),
@@ -1261,14 +691,12 @@ impl<'a> Walk<'a> {
             experts: residency.experts,
             layers: residency.layers,
             cap,
-            cache_base: plan.cache_base,
-            cache_offsets: cache_offsets.as_ptr(),
-            cache_slots: filled,
+
             width,
             #[cfg(all(feature = "kernel", target_os = "none"))]
             formats,
             fills: &filler.fills,
-            tier: &filler.tier,
+            tier: &filler.fills.source.tier,
             scratch,
             helpers: 0,
             tail_eligible: false,
@@ -1277,7 +705,7 @@ impl<'a> Walk<'a> {
         // The device plan reads each slot's offset beside the residency table.
         let offsets = view(residency.offsets_va(), u64::from(residency.layers) * u64::from(residency.experts) * 8)?
             .cast::<u64>();
-        for (slot, &offset) in cache_offsets.iter().take(filled as usize).enumerate() {
+        for (slot, &offset) in resident_view.offsets().iter().enumerate() {
             unsafe { offsets.add(slot).write_volatile(offset) };
         }
         super::runtime::note(
@@ -1292,25 +720,14 @@ impl<'a> Walk<'a> {
             .fills
             .pcie_image
             .store(plan.pcie_num.min(256), Ordering::Relaxed);
-        filler
-            .fills
-            .residency_at
-            .store(walk.residency as u64, Ordering::Relaxed);
-        filler.fills.geometry.store(
-            u64::from(walk.layers) << 32 | u64::from(walk.experts),
-            Ordering::Relaxed,
-        );
-        filler
-            .fills
-            .cache_filled
-            .store(walk.cache_slots, Ordering::Relaxed);
+        // The activation owns these exact views until CPU/GPU readers drain.
+        unsafe { filler.fills.resident_view.set(Some(core::mem::transmute(resident_view))); }
         let total = u64::from(walk.layers) * u64::from(walk.experts);
         let mut resident = 0u64;
         let sources = unsafe { &mut *filler.resident_sources.get() };
         sources.fill(0);
         for at in 0..total as usize {
-            let slot = unsafe { walk.residency.add(at).read_volatile() };
-            let held = slot >= 0 && (slot as u32) < walk.cache_slots;
+            let held = resident_view.slot(at as u32 / walk.experts, at as u32 % walk.experts).is_some();
             modelos_core::engine::policy::abi::Join::set_fact(sources,
                 at as u32 / walk.experts, at as u32 % walk.experts, held);
             resident += u64::from(held);
@@ -1407,8 +824,8 @@ impl<'a> Walk<'a> {
             {
                 continue;
             }
-            let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
-            let slot = fills.slots[entry as usize].load(Ordering::Relaxed) as usize;
+            let expert = fills.source.entries[entry as usize].load(Ordering::Relaxed) as i32;
+            let slot = fills.source.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
             if self.compute(step, slot, expert, self.window()).is_err() {
                 fills.board_error.store(1, Ordering::Release);
@@ -1418,12 +835,12 @@ impl<'a> Walk<'a> {
     }
     /// The captured walk asks for its missed blobs in one request, which
     /// the owner's pass reads on every free lane of the weight reader
-    /// (`Filler::serve_request`), then waits until no read of it is left (a
+    /// (`modelos_core::model::experts::source`), then waits until no read of it is left (a
     /// failed read can leave other lanes writing).
     pub(crate) fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
         let fills = unsafe { &*self.fills };
         self.mark(step, 3, misses.len());
-        fills.begin(step, misses).and_then(|request| fills.wait_quiet(request))
+        fills.source.begin(step, misses).and_then(|request| fills.source.wait_quiet(request))
     }
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
@@ -1586,15 +1003,15 @@ impl Walk<'_> {
     /// The GPU address of the k-th blob of the last request.
     pub(crate) fn filled_gpu(&self, layer: u32, k: usize) -> Result<u64> {
         let fills = unsafe { &*self.fills };
-        let expert = fills.entries[k].load(Ordering::Relaxed);
+        let expert = fills.source.entries[k].load(Ordering::Relaxed);
         self.pool_gpu(layer, expert).ok_or(Error::State)
     }
     /// The k-th Expert of the last request for every prompt pair that
     /// routes to it.
     pub(crate) fn prompt_compute(&self, layer: u32, k: usize, rows: Share) -> Result<()> {
         let fills = unsafe { &*self.fills };
-        let expert = fills.entries[k].load(Ordering::Relaxed);
-        let slot = fills.slots[k].load(Ordering::Acquire) as usize;
+        let expert = fills.source.entries[k].load(Ordering::Relaxed);
+        let slot = fills.source.slots[k].load(Ordering::Acquire) as usize;
         self.mark(layer, 4, k);
         self.compute(layer, slot, expert as i32, rows)
     }
@@ -1620,15 +1037,7 @@ impl Walk<'_> {
                 join::ResidentRows {
                     ids: core::slice::from_raw_parts(self.ids, n),
                     width: self.width,
-                    residency: core::slice::from_raw_parts(
-                        self.residency.add(step as usize * self.experts as usize),
-                        self.experts as usize,
-                    ),
-                    offsets: core::slice::from_raw_parts(
-                        self.cache_offsets,
-                        self.cache_slots as usize,
-                    ),
-                    cache_base: self.cache_base,
+                    resident: self.resident_view, layer: step,
                     pointers: core::slice::from_raw_parts_mut(self.ptr, self.cap as usize),
                     starts: core::slice::from_raw_parts_mut(self.start, self.cap as usize + 1),
                     destinations: core::slice::from_raw_parts_mut(self.dst, self.cap as usize),
@@ -1700,11 +1109,7 @@ impl Walk<'_> {
                     misses: &mut misses[..missed],
                     room: self.staging_cap.min(64),
                     pending: &fills.pending,
-                    cache_base: self.cache_base,
-                    cache_offsets: core::slice::from_raw_parts(
-                        self.cache_offsets,
-                        self.cache_slots as usize,
-                    ),
+                    resident: self.resident_view,
                     routes: &|expert| {
                         (0..n).any(|i| self.ids.add(i).read_volatile() == expert as i32)
                     },
@@ -1736,10 +1141,10 @@ impl Walk<'_> {
             if fetches != 0 {
                 for k in 0..cpu {
                     misses[k] = misses[fetches + k];
-                    let expert = fills.entries[fetches + k].load(Ordering::Relaxed);
-                    fills.entries[k].store(expert, Ordering::Relaxed);
-                    let slot = fills.slots[fetches + k].load(Ordering::Acquire);
-                    fills.slots[k].store(slot, Ordering::Release);
+                    let expert = fills.source.entries[fetches + k].load(Ordering::Relaxed);
+                    fills.source.entries[k].store(expert, Ordering::Relaxed);
+                    let slot = fills.source.slots[fetches + k].load(Ordering::Acquire);
+                    fills.source.slots[k].store(slot, Ordering::Release);
                 }
             }
         }
@@ -1750,7 +1155,7 @@ impl Walk<'_> {
             } else {
                 for (k, &expert) in misses[..cpu].iter().enumerate() {
                     self.mark(step, 4, k);
-                    let slot = fills.slots[k].load(Ordering::Acquire) as usize;
+                    let slot = fills.source.slots[k].load(Ordering::Acquire) as usize;
                     self.compute(step, slot, expert as i32, self.window())?;
                 }
             }
@@ -1794,16 +1199,15 @@ impl Filler {
         count
     }
     pub(super) fn sources(&self) -> (&[u8; modelos_core::engine::policy::abi::JOIN_BITS], &[u8; modelos_core::engine::policy::abi::JOIN_BITS]) {
-        (unsafe { &*self.resident_sources.get() }, self.tier.sources())
+        (unsafe { &*self.resident_sources.get() }, self.fills.source.tier.sources())
     }
     pub(super) fn read_swaps(&self, out: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
-        if self.fills.residency_at.load(Ordering::Relaxed) == 0 { return false; }
-        let g = self.fills.geometry.load(Ordering::Relaxed);
-        let (layers, experts) = ((g >> 32) as u32, g as u32);
+        let Some(view) = self.fills.resident_view.get() else { return false; };
+        let (layers, experts) = view.geometry();
         out.layers = layers;
         out.experts = experts;
         let count = layers.min(64) as usize * experts.min(512) as usize;
-        if let Some(usage) = self.tier.usage() {
+        if let Some(usage) = self.fills.source.tier.usage() {
             let n = usage.len().min(count);
             out.usage[..n].copy_from_slice(&usage[..n]);
         }
@@ -1833,15 +1237,14 @@ impl Filler {
                 continue;
             }
             entry.store(0, Ordering::Release);
-            let Some(slot) = self.residency(next.layer, next.outgoing) else { continue; };
+            let Some(slot) = self.fills.resident_view.get().and_then(|view| view.slot(next.layer, next.outgoing)) else { continue; };
             self.fills.pending_round[i].store(swaps.rounds[i], Ordering::Relaxed);
             entry.store(Pending {
                 layer: next.layer, incoming: next.incoming, outgoing: next.outgoing, slot, landed: false,
             }.pack(), Ordering::Release);
         }
-        let g = self.fills.geometry.load(Ordering::Relaxed);
-        if (swaps.layers, swaps.experts) == ((g >> 32) as u32, g as u32) {
-            if let Some(usage) = self.tier.usage() {
+        if self.fills.resident_view.get().is_some_and(|view| view.geometry() == (swaps.layers, swaps.experts)) {
+            if let Some(usage) = self.fills.source.tier.usage() {
                 let n = usage.len().min(swaps.layers.min(64) as usize * swaps.experts.min(512) as usize);
                 usage[..n].copy_from_slice(&swaps.usage[..n]);
             }

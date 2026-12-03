@@ -6,9 +6,8 @@ use modelos_core::{model::join::{Table, Target}, Error, Result};
 pub(super) struct ResidentRows<'a> {
     pub ids: &'a [i32],
     pub width: usize,
-    pub residency: &'a [i32],
-    pub offsets: &'a [u64],
-    pub cache_base: u64,
+    pub resident: modelos_core::model::experts::resident::ResidentSources<'a>,
+    pub layer: u32,
     pub pointers: &'a mut [u64],
     pub starts: &'a mut [i32],
     pub destinations: &'a mut [i32],
@@ -33,12 +32,7 @@ pub(super) unsafe fn resident_rows(
             missed += 1;
             continue;
         }
-        let slot = p.residency[expert as usize];
-        let offset = usize::try_from(slot)
-            .ok()
-            .and_then(|s| p.offsets.get(s))
-            .ok_or(Error::State)?;
-        p.pointers[groups] = p.cache_base + offset;
+        p.pointers[groups] = p.resident.blob(p.layer, expert).ok_or(Error::State)?;
         p.starts[groups] = entries as i32;
         let e = expert as usize;
         for at in tables.offsets[e]..tables.offsets[e] + tables.counts[e] {
@@ -99,9 +93,8 @@ mod tests {
                 ResidentRows {
                     ids: &ids,
                     width: 2,
-                    residency: &res,
-                    offsets: &offsets,
-                    cache_base: 0x100000,
+                    resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 16,
+                        core::slice::from_raw_parts(res.as_ptr().cast(), 16), &offsets, 4), layer: 0,
                     pointers: &mut pointers,
                     starts: &mut starts,
                     destinations: &mut dst,
@@ -148,9 +141,8 @@ mod tests {
                 ResidentRows {
                     ids: &keys,
                     width: 2,
-                    residency: &[1, -1, 0, -1],
-                    offsets: &[128, 4096],
-                    cache_base: 0x100000,
+                    resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 4,
+                        core::slice::from_raw_parts([1i32, -1, 0, -1].as_ptr().cast(), 4), &[128, 4096], 2), layer: 0,
                     pointers: &mut pointers,
                     starts: &mut starts,
                     destinations: &mut dst,

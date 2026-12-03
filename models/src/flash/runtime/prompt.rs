@@ -618,7 +618,7 @@ impl<'a> FlashSlot<'a> {
         let decode = r.groups.iter().flatten().any(|g| !g.known);
         self.native = None;
         if let Some(filler) = self.filler {
-            unsafe { filler.grow() };
+            unsafe { filler.fills.source.tier.grow() };
             filler.land_swaps(decode);
         }
         Ok(())

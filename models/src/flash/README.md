@@ -351,3 +351,10 @@ keeps its Strata CPU-pool refinement; a single-request captured window consumes
 its share when that exact row template exists. Native windows without a second
 expert group retain their CPU assignment. Prompt COPY declarations read the
 published Join targets, rather than recomputing a static share in worker state.
+
+Expert source requests, RAM-tier assignment, seed progress, disk completion and
+failure drainage belong to `os/model/experts/source.rs`. Flash supplies Image
+parts and profile ranks; its PLE row decoder uses that same reader before
+expert service. Activation lends one filled resident view to composed and
+captured grouping and adaptive source management. Policy destinations do not
+establish that a cache slot has completed its transfer.

@@ -56,18 +56,17 @@ fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending()
     let mut table = [-1i32; 8];
     table[1] = 5; // layer 0: Expert 1 is resident in VRAM slot 5.
     let filler = Filler::new();
-    filler.fills.residency_at.store(table.as_mut_ptr() as u64, Ordering::Relaxed);
-    filler.fills.geometry.store(2 << 32 | u64::from(EXPERTS), Ordering::Relaxed);
-    filler.fills.cache_filled.store(6, Ordering::Relaxed);
+    filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, EXPERTS,
+        core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 6], 6) }));
     filler.resident.set(1);
     let swap = Pending { layer: 0, incoming: 2, outgoing: 1, slot: 5, landed: false };
     let later = Pending { layer: 1, incoming: 3, outgoing: 0, slot: 6, landed: false };
     filler.fills.pending[0].store(Pending { landed: true, ..swap }.pack(), Ordering::Release);
     filler.fills.pending[1].store(later.pack(), Ordering::Release);
-    assert_eq!(filler.residency(0, 1), Some(5));
+    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 1)), Some(5));
     assert_eq!(filler.land_swaps(true), 1);
-    assert_eq!(filler.residency(0, 1), None);
-    assert_eq!(filler.residency(0, 2), Some(5));
+    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 1)), None);
+    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 2)), Some(5));
     assert_eq!(filler.resident.get(), 1);
     assert_eq!(filler.fills.pending[0].load(Ordering::Relaxed), 0);
     assert_eq!(Pending::unpack(filler.fills.pending[1].load(Ordering::Relaxed)), Some(later));
@@ -76,8 +75,8 @@ fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending()
     assert_eq!(filler.land_swaps(false), 0);
     assert_eq!(filler.fills.windows.load(Ordering::Relaxed), 1);
     // Out-of-range keys have no slot.
-    assert_eq!(filler.residency(2, 0), None);
-    assert_eq!(filler.residency(0, EXPERTS), None);
+    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(2, 0)), None);
+    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, EXPERTS)), None);
 }
 
 #[test]
@@ -85,7 +84,7 @@ fn without_a_residency_table_nothing_lands_and_no_window_counts() {
     let filler = Filler::new();
     assert_eq!(filler.land_swaps(true), 0);
     assert_eq!(filler.fills.windows.load(Ordering::Relaxed), 0);
-    assert_eq!(filler.residency(0, 0), None);
+    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 0)), None);
 }
 
 #[test]
@@ -95,9 +94,8 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
     let mut residency = [-1i32; 4];
     residency[1] = 5;
     unsafe { modelos_core::engine::policy::abi::Join::set_fact(&mut *filler.resident_sources.get(), 0, 1, true); }
-    filler.fills.residency_at.store(residency.as_mut_ptr() as u64, Ordering::Relaxed);
-    filler.fills.geometry.store(1 << 32 | 4, Ordering::Relaxed);
-    filler.fills.cache_filled.store(6, Ordering::Relaxed);
+    filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, 4,
+        core::slice::from_raw_parts(residency.as_ptr().cast(), residency.len()), &[0; 6], 6) }));
     let mut records = unsafe { std::boxed::Box::<Swaps>::new_zeroed().assume_init() };
     assert!(filler.read_swaps(&mut records));
     assert_eq!((records.layers, records.experts), (1, 4));
@@ -119,9 +117,8 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
 fn residency_coverage_follows_slot_replacements_without_scanning_the_dictionary() {
     let mut table = [0i32, 1, 2, 3, 4, 5, 6, 7];
     let filler = Filler::new();
-    filler.fills.residency_at.store(table.as_mut_ptr() as u64, Ordering::Relaxed);
-    filler.fills.geometry.store(2 << 32 | 4, Ordering::Relaxed);
-    filler.fills.cache_filled.store(8, Ordering::Relaxed);
+    filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, 4,
+        core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 8], 8) }));
     filler.resident.set(8);
     assert_eq!(filler.resident.get(), table.len() as u32);
     // An already-resident incoming key, a self replacement, an ordinary

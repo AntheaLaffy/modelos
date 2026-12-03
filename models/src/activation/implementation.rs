@@ -137,6 +137,7 @@ impl<'a> FlashContext<'a> {
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
         composition: &'a flash::runtime::Composition<'a>,
+        resident: modelos_core::model::experts::resident::ResidentSources<'a>,
     ) -> Result<flash::runtime::CpuRings<'a>> {
         let core = modelos_core::engine::cpu::dispatch::online_workers() as u32;
         if core == 0 {
@@ -145,8 +146,7 @@ impl<'a> FlashContext<'a> {
         let walk = (*self.walks[0].get()).insert(flash::walk::Walk::bind(
             &self.model,
             mappings,
-            self.cache_filled.get(),
-            &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
+            resident,
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
             composition,
@@ -339,16 +339,16 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
     }
     fn poll_weights(&self) -> Result<bool> {
-        unsafe { self.filler.poll_weights(&self.model) }
+        unsafe { self.filler.fills.source.poll_weights(|layer, expert| self.model.expert_parts(layer, expert)) }
     }
     fn drain_weights(&self) -> Result<bool> {
-        unsafe { self.filler.drain_weights() }
+        unsafe { self.filler.fills.source.drain_weights() }
     }
     fn release_weights(&self) -> Result<Option<modelos_core::WeightReader>> {
         unsafe { self.filler.release_reader() }
     }
     fn ram_tier(&self) -> Option<&modelos_core::memory::tier::RamTier> {
-        Some(&self.filler.tier)
+        Some(&self.filler.fills.source.tier)
     }
     unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
         self.pool_mappings.set(mappings);
@@ -558,6 +558,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             );
         }
         *self.slot.get() = None;
+        self.filler.fills.resident_view.set(None);
         *self.execution.get() = None;
         *self.preparation.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
@@ -615,8 +616,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 pointer.cast::<UnsafeCell<i32>>(),
                 usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
             );
-            let resident = flash::runtime::ResidentSources::after_activation(
-                &self.model,
+            let resident = modelos_core::model::experts::resident::ResidentSources::after_activation(
+                self.model.live().plan.cache_base, self.model.experts().experts(),
                 table,
                 &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
                 self.cache_filled.get(),
@@ -653,7 +654,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             flash::runtime::NativeExecutionFrame<'a>,
         )> = &mut *self.execution.get();
         let (composition, native) = &*execution.insert((composition, native));
-        let (cpu, refused) = match self.start_walks(mappings, composition) {
+        let (cpu, refused) = match self.start_walks(mappings, composition, resident) {
             Ok(cpu) => (Some(cpu), None),
             Err(error) => (None, Some(error)),
         };
