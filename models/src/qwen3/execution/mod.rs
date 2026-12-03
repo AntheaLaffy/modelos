@@ -62,13 +62,11 @@ pub struct Binding<'a> {
     in_place_failed: bool,
 }
 struct Compiler<'a> {
-    model: Source<'a, 'a>,
+    model: Source<'a>,
     registry: Registry<'a>,
     windows: DriverWindows,
     local: LocalStorage,
     mappings: &'a [&'a Mapping],
-    automatic: Option<NativeRounds<'a>>,
-    hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     stable_preparation: &'a crate::activation::preparation::Preparation<'a>,
     inputs: Inputs<'a>,
 }
@@ -95,15 +93,13 @@ impl<'a> Binding<'a> {
     pub unsafe fn after_model_activation(
         channel: Channel<'a>,
         queue_id: u32,
-        model: Source<'a, 'a>,
+        model: Source<'a>,
         registry: Registry<'a>,
         windows: DriverWindows,
         local: LocalStorage,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a>,
-        automatic: Option<NativeRounds<'a>>,
-        hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     ) -> Self {
         let device = GpuDevice::new(channel);
         Self {
@@ -117,8 +113,6 @@ impl<'a> Binding<'a> {
                 windows,
                 local,
                 mappings,
-                automatic,
-                hybrid,
                 stable_preparation: preparation,
                 inputs,
             },

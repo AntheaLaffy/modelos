@@ -130,8 +130,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(&model),
-        registry, windows, local, &mappings, inputs, &preparation, None, Some(rounds)) };
+    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
+        registry, windows, local, &mappings, inputs, &preparation) };
     let mut native = binding;
     let batches = [[work], [sibling]];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
@@ -157,7 +157,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(rounds, Phase::Decode, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
         let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu));
@@ -259,7 +259,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(rounds, Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         assert!(!flight.round.sampled);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
@@ -304,7 +304,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
     let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
         TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
-    let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
+    let mut step = native.prepare_hybrid_program(rounds, Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
     let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
     assert_eq!(flight.round.passes, 0);
     step.cancel();
@@ -322,7 +322,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     });
     let mut runtime = native;
     assert_eq!(runtime.program_capacity(), (9, 3));
-    let chunk = runtime.compiler.hybrid.as_ref().unwrap().metadata.layout.gdn_chunk;
+    let chunk = rounds.metadata.layout.gdn_chunk;
     for (position, maximum, expected) in [
         (0, 2 * chunk - 4, Some(chunk)),
         (chunk, chunk - 4, None),
@@ -541,8 +541,8 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(&model),
-        registry, windows, local, &mappings, inputs, &preparation, None, Some(rounds)) };
+    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
+        registry, windows, local, &mappings, inputs, &preparation) };
     let mut native = binding;
 
     let original = [work, sibling];
@@ -564,7 +564,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 16 }).unwrap();
         assert_eq!(intent.target_rows(work.handle, work.request), Ok(counts[0]));
         assert_eq!(intent.target_rows(sibling.handle, sibling.request), Ok(counts[1]));
-        let mut step = native.prepare_hybrid_program(phase,
+        let mut step = native.prepare_hybrid_program(rounds, phase,
             modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let descriptors = unsafe { core::slice::from_raw_parts(
             (base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,

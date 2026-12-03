@@ -379,7 +379,7 @@ impl<'a> FlashSlot<'a> {
         let installed = if let Some(installed) = cached {
             installed
         } else {
-            unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program)) };
+            unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program)) };
             let c = self.composition;
             let registry = self.registry;
             // Group operands are recording metadata; replay only supplies table data.
@@ -583,7 +583,7 @@ impl<'a> FlashSlot<'a> {
             }.map_err(retention_error)?;
             let recorded = sequence.finish_template().map_err(retention_error)?;
             unsafe { preparation.retain_and_install(&recorded,
-                &compiled[..copies.len()], key, Default::default()) }?
+                &compiled[..copies.len()], key) }?
         };
         let bound = unsafe {
             modelos_core::model::program::bind(installed, slot, commands, (copies, &arguments), workers)

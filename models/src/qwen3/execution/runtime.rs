@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{stage, Binding, RetainedRound};
+use super::{stage, Binding, RetainedRound, Source};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -58,7 +58,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
         self.compiler.inputs.release(w)
     }
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
-        if let Some(rounds) = self.compiler.hybrid.as_ref() {
+        if let Source::Hybrid(rounds) = self.compiler.model {
             let chunk = rounds.metadata.layout.gdn_chunk;
             // Keep splits on original GDN chunks, outside its intermediate solve.
             let boundary = (position + maximum) / chunk * chunk;
@@ -223,10 +223,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let batch = step.batch();
         let preparation = self.compiler.stable_preparation;
         let (intent, slot) = (plan.0, plan.1.unwrap());
-        if self.compiler.model.hybrid() {
-            return self.prepare_hybrid_program(phase, step, (intent, slot));
-        }
-        let rounds = self.compiler.automatic.ok_or(Error::State)?;
+        let rounds = match self.compiler.model {
+            Source::Hybrid(rounds) => return self.prepare_hybrid_program(rounds, phase, step, (intent, slot)),
+            Source::Qwen(rounds) => rounds,
+        };
         let output_range = slot.storage().readback;
         let (mut forward, last_rows, sampled) =
             unsafe { rounds.prepare(&self.compiler, phase, batch, output_range) }.map_err(stage(1))?;
@@ -341,13 +341,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
     ) -> Result<Option<os_model::CheckpointLayout>> {
         let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
         let compiler = &self.compiler;
-        if compiler.model.hybrid() {
-            let hybrid = compiler.hybrid.as_ref().ok_or(Error::State)?;
-            let view = hybrid.checkpoint(reservation, compiler.mappings, copy, prompt)?;
-            return Ok(view.map(|v| v.layout()));
-        }
-        let view = compiler.automatic.as_ref().ok_or(Error::State)?;
-        Ok(Some(view.checkpoint(reservation, compiler.mappings, copy, prompt)?.layout()))
+        let view = match &compiler.model {
+            Source::Hybrid(rounds) => rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?,
+            Source::Qwen(rounds) => Some(rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?),
+        };
+        Ok(view.map(|v| v.layout()))
     }
     fn checkpoint(
         &self,
@@ -358,14 +356,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
     ) -> Result<os_model::CheckpointLayout> {
         let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
         let compiler = &self.compiler;
-        if compiler.model.hybrid() {
-            let hybrid = compiler.hybrid.as_ref().ok_or(Error::State)?;
-            let view = hybrid.checkpoint(reservation, compiler.mappings, copy, prompt)?;
-            return view.ok_or(Error::State)?.encode(schema, regions);
-        }
-        let view = compiler.automatic.as_ref().ok_or(Error::State)?;
-        view.checkpoint(reservation, compiler.mappings, copy, prompt)?
-            .encode(schema, regions)
+        match &compiler.model {
+            Source::Hybrid(rounds) => rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?.ok_or(Error::State)?,
+            Source::Qwen(rounds) => rounds.checkpoint(reservation, compiler.mappings, copy, prompt)?,
+        }.encode(schema, regions)
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !self.is_idle() {

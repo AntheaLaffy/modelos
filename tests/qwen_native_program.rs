@@ -821,15 +821,13 @@ fn actual_image_projection(
             qwen3::execution::Binding::after_model_activation(
                 channel_for_owner(),
                 37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-                qwen3::execution::Source::Qwen(&selected),
+                qwen3::execution::Source::Qwen(rounds),
                 registry,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 local,
                 &retained,
                 inputs.unwrap(),
                 manual_preparation.as_ref().unwrap(),
-                Some(rounds),
-                None,
             )
         };
         modelos_core::model::Binding::after_retention(manual_runtime.write(native))

@@ -12,7 +12,7 @@ use qwen3::native::{
 /// Mutation is private to Native while no accepted reader exists.
 #[derive(Clone, Copy)]
 pub struct NativeRounds<'a> {
-    pub(super) model: &'a qwen::binding::Model<'a>,
+    pub(crate) model: &'a qwen::binding::Model<'a>,
     pub(super) workspace: MappedRange<'a>,
     layout: WorkspaceLayout,
     layers: &'a [Layer],

@@ -79,7 +79,9 @@ pub struct Preparation<'a> {
     aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
     // Entries consume disjoint prefixes of the one charged arena. Its byte
     // capacity bounds retention; no geometry allocates another command arena.
-    pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>, Vec<crate::qwen3_5::workspace::Layout>)>>,
+    pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>)>>,
+    // One layout per shape for this model, independent of command arena reuse.
+    pub(crate) hybrid_layouts: UnsafeCell<Vec<crate::qwen3_5::workspace::Layout>>,
 }
 
 /// Regions owned by a prepared Program.
@@ -124,6 +126,7 @@ impl<'a> Preparation<'a> {
             slots: BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]),
             aliases: slots.map(UnsafeCell::new),
             cache: UnsafeCell::new(Vec::new()),
+            hybrid_layouts: UnsafeCell::new(Vec::new()),
         })
     }
 
@@ -135,7 +138,7 @@ impl<'a> Preparation<'a> {
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
         (&*self.cache.get()).iter()
-            .find_map(|(shape, installed, _)| (shape == key).then_some(installed))
+            .find_map(|(shape, installed)| (shape == key).then_some(installed))
     }
 
     /// Stage every retained shape at its own offset in the existing charged
@@ -151,7 +154,7 @@ impl<'a> Preparation<'a> {
         slot.prepare_commands(&mut storage,
             &(&*descriptors)[..descriptors.len() - free.descriptors.len()],
             &(&*push)[..push.len() - free.push_words.len()],
-            (&*self.cache.get()).iter().map(|(_, program, _)| program));
+            (&*self.cache.get()).iter().map(|(_, program)| program));
         Ok(())
     }
 
@@ -235,7 +238,6 @@ impl<'a> Preparation<'a> {
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         key: TemplateKey,
-        layouts: Vec<crate::qwen3_5::workspace::Layout>,
     ) -> Result<&InstalledProgram<'a>> {
         let cache = &mut *self.cache.get();
         let aliases = &mut *self.template.get();
@@ -266,7 +268,7 @@ impl<'a> Preparation<'a> {
         });
         let installed = install(recorded, copy_slots,
             TemplateStorage { descriptors, push_words, relocations }, offsets);
-        cache.push((key, installed, layouts));
+        cache.push((key, installed));
         Ok(&cache.last().unwrap().1)
     }
 }

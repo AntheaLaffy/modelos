@@ -51,4 +51,6 @@ draft geometry separate from the whole-batch row budget.
 Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
 contains the Image identity and fixed command dimensions; slot-local readback,
 COPY sources and bound state addresses remain in the binding manifest. Hybrid
-workspace layouts are retained separately and reclaimed with the command arena.
+workspace layouts are retained once per shape in model preparation and outlive
+command arena reclamation. `Source` carries the selected backend's rounds and
+model reference together.

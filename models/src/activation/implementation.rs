@@ -1050,7 +1050,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     let rounds = qwen::NativeRounds::after_mapping(
                         m, registry, scratch, a.layers, metadata, a.last, kv_slots, compute_units,
                     )?;
-                    (slot, qwen::Source::Qwen(m), Some(rounds), None, preparation, inputs)
+                    (slot, qwen::Source::Qwen(rounds), preparation, inputs)
                 }
                 (Live::Hybrid(m), Arguments::Hybrid(a), Some(Metadata::Hybrid(metadata))) => {
                     // One 512-thread CTA per SM is the sampler's scheduling
@@ -1068,18 +1068,18 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                         },
                     )
                     .map_err(|_| Error::Invalid)?;
-                    (a.runtime, qwen::Source::Hybrid(m), None, Some(rounds), preparation, inputs)
+                    (a.runtime, qwen::Source::Hybrid(rounds), preparation, inputs)
                 }
                 _ => return Err(Error::State),
             })
         })();
-        let (slot, model, automatic, hybrid, preparation, inputs) = match prepared {
+        let (slot, model, preparation, inputs) = match prepared {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
         let binding = qwen::Binding::after_model_activation(
             channel, queue_id, model, registry, windows, local, mappings, inputs,
-            preparation, automatic, hybrid,
+            preparation,
         );
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::Binding<'a>> = &mut *slot;

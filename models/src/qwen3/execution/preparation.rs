@@ -13,7 +13,6 @@ use modelos_core::{
     Result,
 };
 
-use crate::qwen3_5::{image::Schema, workspace::Layout};
 use modelos_core::model::graph::TemplateKey;
 
 #[cfg(test)]
@@ -21,29 +20,6 @@ use modelos_core::model::graph::TemplateKey;
 mod tests;
 
 impl<'a> Preparation<'a> {
-    /// Reuse deterministic layouts in the charged preparation. Layout data
-    /// stays outside template identity and is reclaimed with the command arena.
-    pub(crate) unsafe fn hybrid_layout(
-        &self,
-        schema: &Schema<'_>,
-        layouts: &mut heapless::Vec<Layout, 5>,
-        rows: u32,
-        prompt: Option<(u32, u32)>,
-    ) -> gpu::Result<Layout> {
-        let shape = (rows, prompt);
-        if let Some(layout) = layouts.iter().find(|l| l.shape() == shape) {
-            return Ok(*layout);
-        }
-        let cached = (&*self.cache.get()).iter().flat_map(|(_, _, layouts)| layouts)
-            .find(|l| l.shape() == shape).copied();
-        let layout = match cached {
-            Some(layout) => layout,
-            None => Layout::for_shape(schema, rows, prompt)?,
-        };
-        layouts.push(layout).unwrap(); // Target plus the four original draft shapes.
-        Ok(layout)
-    }
-
     /// Record and retain one fixed-geometry dense sampled Program from the
     /// original Qwen encoder. The caller still owns the slot lease and no GPU
     /// submission or Step is created here.
@@ -83,7 +59,7 @@ impl<'a> Preparation<'a> {
         }
         let facts = crate::qwen::arch::dense_facts(&plan.config, plan.config.outputs);
         let graph = model.architecture().with_facts(&facts);
-        slot.begin_recording((&*self.cache.get()).iter().map(|(_, program, _)| program));
+        slot.begin_recording((&*self.cache.get()).iter().map(|(_, program)| program));
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
         let readback = slot.storage().readback;
         let mut sequence = storage.record(Some(relocations), &[]);
@@ -126,7 +102,7 @@ impl<'a> Preparation<'a> {
         self.retain_and_install(
             &recorded,
             core::slice::from_raw_parts(copies.as_ptr().cast(), copies.len()),
-            key, Default::default(),
+            key,
         )
     }
 

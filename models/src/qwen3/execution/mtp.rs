@@ -2,7 +2,7 @@
 //! Retained GPU-only hybrid passes in the engine's original Step.
 use crate::qwen;
 use super::{
-    read_cells, Binding, RetainedRound,
+    read_cells, Binding, RetainedRound, Source,
 };
 use crate::{
     qwen3::native::metadata::KvAssignment,
@@ -243,11 +243,12 @@ impl Flight<'_> {
 }
 impl<'a> Binding<'a> {
     pub(super) fn uses_mtp(&self) -> bool {
-        self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
+        matches!(self.compiler.model, Source::Hybrid(rounds) if rounds.geometry().has_mtp())
     }
     /// All original passes, acceptance and handoffs are recorded in one GPU node.
     pub(super) fn prepare_hybrid_program(
         &mut self,
+        rounds: Rounds<'a>,
         phase: Phase,
         mut step: modelos_core::step::Step<'a>,
         plan: (
@@ -259,9 +260,8 @@ impl<'a> Binding<'a> {
         let (intent, slot) = plan;
         let result = (|| unsafe {
             let batch = step.batch();
-            let mtp = self.uses_mtp();
+            let mtp = rounds.geometry().has_mtp();
             let preparation = self.compiler.stable_preparation;
-            let rounds = self.compiler.hybrid.ok_or(Error::State)?;
             let mut round = MtpRound {
                 batch,
                 work: [EMPTY; ROWS],
@@ -338,8 +338,15 @@ impl<'a> Binding<'a> {
             }
             let aliases = preparation.slot_aliases(&slot)?;
             let (source, cpu) = (aliases.storage.rows, &*aliases.rows);
-            let mut layouts = heapless::Vec::new();
-            let mut scratch_layout = |rows, prompt| preparation.hybrid_layout(rounds.model.schema(), &mut layouts, rows, prompt);
+            let mut scratch_layout = |rows, prompt| {
+                let layouts = &mut *preparation.hybrid_layouts.get();
+                if let Some(layout) = layouts.iter().find(|l| l.shape() == (rows, prompt)) {
+                    return Ok(*layout);
+                }
+                let layout = qwen3_5::workspace::Layout::for_shape(rounds.model.schema(), rows, prompt)?;
+                layouts.push(layout);
+                Ok(layout)
+            };
             let target = rounds
                 .prepare(
                     &round.work[..batch.len()],
@@ -485,7 +492,7 @@ impl<'a> Binding<'a> {
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             let cached = preparation.cached(&key);
             let mut recording = if cached.is_none() {
-                slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program));
+                slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program));
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
             } else { None };
             let mut sequence = recording.as_mut().map(|(storage, relocations)|
@@ -675,8 +682,7 @@ impl<'a> Binding<'a> {
             let program = if let Some(sequence) = sequence {
                 let recorded = sequence.finish_template().map_err(invalid)?;
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
-                preparation.retain_and_install(&recorded, ports,
-                    key, layouts.into_iter().collect())?
+                preparation.retain_and_install(&recorded, ports, key)?
             } else { cached.unwrap() };
             if !mtp {
                 return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);

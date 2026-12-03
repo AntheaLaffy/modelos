@@ -7,8 +7,9 @@ initialized at construction. OS admission borrows that frame through
 `modelos_core::model::Binding::after_retention`. Detach returns the drained
 Channel and restores it on refusal.
 
-`NativeRounds` prepares fresh Work/causal metadata and KV assignments for both
-Images. One compiler builds the forward from original operator factories.
+`Source` carries either dense `NativeRounds` or hybrid `Rounds`, including
+its model reference; the compiler holds one backend choice. It builds the
+forward from original operator factories.
 Its last drained decode encoding stays beside the same storage; exact config
 and resource identities permit reuse. It retains no old Work or Version.
 Changing shape/phase discards the encoding. Each Step validates current Work,
@@ -19,8 +20,10 @@ While a Step runs, the owner calls the production preparation port, which
 stages the retained command arena in the owner's other charged slot. Each
 cached shape records its command ranges within both slots without enlarging the
 charged command buffers. The actual shape is selected after predecessor Commit,
-then relocated and patched in place without another template copy. Unknown
-shapes are recorded once at seal; they invalidate the old command snapshots.
+then relocated and patched in place without another template copy. Hybrid
+workspace layouts are retained once per `(rows, prompt)` in the model
+preparation, shared by all Programs and kept across command arena reclamation.
+Unknown shapes are recorded once at seal; they invalidate the old command snapshots.
 Tokens, state writers and device submission remain in seal. One admitted slot
 uses the same path after its predecessor drains.
 

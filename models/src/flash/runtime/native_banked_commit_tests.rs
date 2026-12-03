@@ -563,7 +563,7 @@ pub(super) fn exercise(
                     pass: None, mask: u32::MAX, dimensions: [0; 20],
                 };
                 key.dimensions[0] = 3;
-                let installed = unsafe { preparation.retain_and_install(&program, &[], key, Default::default()) }.unwrap();
+                let installed = unsafe { preparation.retain_and_install(&program, &[], key) }.unwrap();
                 let mut spare = Some(commands);
                 let next = unsafe { native.window_rows(&[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
@@ -604,7 +604,7 @@ pub(super) fn exercise(
                 let (places, swapped) = unsafe { next.prepare_banked_commit(swapped, &[2, 1], &Base) }.unwrap();
                 let installed = unsafe { preparation.cached(&key) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
-                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program)) };
+                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program)) };
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
@@ -654,14 +654,14 @@ pub(super) fn exercise(
                 assert_ne!(short_descriptors, descriptors);
                 let mut short_key = key;
                 short_key.dimensions[0] = 2;
-                let installed = unsafe { preparation.retain_and_install(&short, &[], short_key, Default::default()) }.unwrap();
+                let installed = unsafe { preparation.retain_and_install(&short, &[], short_key) }.unwrap();
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &|port| arguments(short_groups, port)), &[]) }.unwrap();
                 drop(bound);
                 // Independently record the original kernels at the selected
                 // arena window, then compare every descriptor and push word.
                 let short_commands = installed.commands.clone();
                 let slot = preparation.slots().reserve().unwrap();
-                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program)) };
+                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program)) };
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;

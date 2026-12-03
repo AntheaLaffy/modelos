@@ -501,7 +501,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
                 pass: None, mask: u32::MAX, dimensions: [0; 20],
             };
-            let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key, Default::default()) }.unwrap();
+            let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key) }.unwrap();
             drop(lease);
             for value in [0, 1, 0] {
                 let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))], 0..0) }.unwrap();
