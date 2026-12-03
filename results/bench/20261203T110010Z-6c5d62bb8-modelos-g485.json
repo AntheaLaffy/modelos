@@ -1,0 +1,251 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-flash-strata-sample20",
+      "receipt": "bench-rq5-flash-strata-sample20-1795862822792142784",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/done.json"
+      ],
+      "commit": "c5a59a48d7ec53446e7c7e776095cb3189952e29",
+      "pass_": true
+    }
+  ],
+  "parts": {
+    "RQ5-M1": {
+      "budget_s": 900,
+      "jobs": [
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq5-27b-linux-image-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493/source-control/data/done.json'",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ],
+          "elapsed_s": 0.395,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493",
+            "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/bench-rq5-27b-linux-image-sample20-1796295616124384493.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "m1-27b-vllm-stages-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036",
+          "censored": true,
+          "exitcode": 1,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.driver_init_s",
+            "M1.stages.weight_load_s",
+            "M1.stages.pinned_staging_s",
+            "M1.stages.graph_capture_s",
+            "M1.stages.first_token_s",
+            "M1.stages.graph_count",
+            "M1.stages.graph_memory_bytes",
+            "M1: every captured graph"
+          ],
+          "elapsed_s": 174.535,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036",
+            "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/bench-m1-27b-vllm-stages-sample20-1796295616532075036.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "m1-27b-sglang-stages-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596",
+          "censored": true,
+          "exitcode": 1,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.driver_init_s",
+            "M1.stages.weight_load_s",
+            "M1.stages.pinned_staging_s",
+            "M1.stages.graph_capture_s",
+            "M1.stages.first_token_s",
+            "M1.stages.graph_count",
+            "M1.stages.graph_memory_bytes",
+            "M1: every captured graph"
+          ],
+          "elapsed_s": 173.849,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596",
+            "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/bench-m1-27b-sglang-stages-sample20-1796295791086378596.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "m1-flash-strata-stages-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531",
+          "censored": true,
+          "exitcode": 1,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.driver_init_s",
+            "M1.stages.weight_load_s",
+            "M1.stages.pinned_staging_s",
+            "M1.stages.graph_capture_s",
+            "M1.stages.first_token_s",
+            "M1.stages.graph_count",
+            "M1.stages.graph_memory_bytes",
+            "M1: every captured graph"
+          ],
+          "elapsed_s": 173.842,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531",
+            "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/bench-m1-flash-strata-stages-sample20-1796295964949602531.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq5-27b-linux-image-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "m1-27b-vllm-stages-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "m1-27b-sglang-stages-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "m1-flash-strata-stages-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        }
+      ]
+    }
+  },
+  "missing_outputs": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ5-M1",
+  "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+  "runner": "modelos-g485",
+  "time": "2026-12-03T11:00:10.596527+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite",
+  "unavailable": [],
+  "cpu": [
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/worktrees/ci-device-47091605869-1/eval/m2_model_idle.py",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m2_model_idle"
+      ],
+      "exitcode": 0
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/worktrees/ci-device-47091605869-1/eval/m3_agentx_state.py",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m3_agentx_state"
+      ],
+      "exitcode": 0
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/worktrees/ci-device-47091605869-1/eval/rq5_static.py",
+        "lines",
+        "--repo",
+        "/workspaces/worktrees/ci-device-47091605869-1",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/rq5_static"
+      ],
+      "exitcode": 0
+    }
+  ],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796296138.7919295
+}
