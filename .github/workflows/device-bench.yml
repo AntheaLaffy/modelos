@@ -28,65 +28,61 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       CARGO_BUILD_JOBS: 4
     steps:
-      - name: Prepare one temporary worktree
+      - name: Prepare the device checkout
         env:
           DEVICE: ${{ inputs.device }}
           SCENES: ${{ inputs.scenes }}
         run: |
           set -eu
           echo "/workspaces/.agent-state/coordinator/bin" >> "$GITHUB_PATH"
-          tree="/workspaces/worktrees/ci-device-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tree=/workspaces/repository
           echo "WORKTREE=$tree" >> "$GITHUB_ENV"
           auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-          git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin main
-          git -C /workspaces/repository worktree add --detach "$tree" "$GITHUB_SHA"
-          git -C /workspaces/repository worktree lock "$tree"
+          git -C "$tree" -c credential.helper="$auth" fetch -q origin main
+          git -C "$tree" merge --ff-only "$GITHUB_SHA"
+          echo "SOURCE_COMMIT=$(git -C "$tree" rev-parse HEAD)" >> "$GITHUB_ENV"
           if [ -z "$SCENES" ]; then
             case "$DEVICE" in
               modelos-g485) SCENES="flash-sharegpt-1client-function:600 short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 activation-modelos-qwen:180 cold-start-modelos:240 cold-start-27b-modelos-sample20:240" ;;
               modelos-lab) SCENES="short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 headline-qwen2-mixed-modelos:780" ;;
             esac
           fi
+          if [ "$DEVICE" = modelos-lab ]; then
+            for entry in $SCENES; do
+              case "${entry%%:*}" in
+                short-requests-modelos|qwen38-27b-nvfp4-modelos|headline-qwen2-mixed-modelos) ;;
+                *) echo "Scene unavailable on lab: $entry" >&2; exit 1 ;;
+              esac
+            done
+          fi
           echo "SCENES=$SCENES" >> "$GITHUB_ENV"
       - name: Run scenes beside development
         id: measure
-        run: bash "$WORKTREE/eval/ci/device-bench.sh" "$SCENES"
+        run: |
+          set -eu
+          export OUT="/workspaces/modelos/evidence/ci-device/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_NAME/results/bench"
+          if [ "$RUNNER_NAME" = modelos-lab ]; then
+            exec 9>/workspaces/.agent-state/coordinator/lab-device-check.lock
+            flock 9
+            exec taskset -c 0-7,20-23 bash "$WORKTREE/eval/ci/device-bench.sh" "$SCENES"
+          fi
+          exec bash "$WORKTREE/eval/ci/device-bench.sh" "$SCENES"
       - name: Commit this run's result
         if: ${{ always() && steps.measure.outputs.result != '' }}
         env:
           RESULT: ${{ steps.measure.outputs.result }}
-          RECEIPT: ${{ steps.measure.outputs.receipt }}
         run: |
-          set -eu
-          cd "$WORKTREE"
-          mv results/index.jsonl "$RECEIPT/index.jsonl"
-          git restore -- results/index.jsonl
-          git add -- "$RESULT"
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Record device benchmark of ${GITHUB_SHA:0:9} on $RUNNER_NAME"
-          auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-          for attempt in 1 2 3 4 5; do
-            git -c credential.helper="$auth" fetch -q origin main
-            git rebase origin/main
-            if git -c credential.helper="$auth" push origin HEAD:main; then exit 0; fi
-          done
-          exit 1
-      - name: Remove temporary worktree
-        if: always()
-        env:
-          RECEIPT: ${{ steps.measure.outputs.receipt }}
-        run: |
-          if [ -d "$WORKTREE" ]; then
-            if [ -n "$RECEIPT" ]; then
-              for path in eval/bench/scenes results/bench; do
-                if [ -d "$WORKTREE/$path" ]; then
-                  mkdir -p "$RECEIPT/$(dirname "$path")"
-                  mv "$WORKTREE/$path" "$RECEIPT/$path"
-                fi
-              done
-              if [ -f "$WORKTREE/results/index.jsonl" ] && ! git -C "$WORKTREE" diff --quiet -- results/index.jsonl; then
-                mv "$WORKTREE/results/index.jsonl" "$RECEIPT/interrupted-index.jsonl"
-              fi
-            fi
-            git -C /workspaces/repository worktree unlock "$WORKTREE"
-            git -C /workspaces/repository worktree remove --force "$WORKTREE"
-          fi
+          python3 - <<'PYTHON'
+          import base64, json, os, subprocess
+          from pathlib import Path
+          result = Path(os.environ['RESULT'])
+          body = {
+              'message': f"Record device benchmark of {os.environ['SOURCE_COMMIT'][:9]} on {os.environ['RUNNER_NAME']}",
+              'content': base64.b64encode(result.read_bytes()).decode(),
+              'branch': 'main',
+          }
+          subprocess.run(['gh', 'api', '--method', 'PUT',
+                          f"repos/{os.environ['GITHUB_REPOSITORY']}/contents/results/bench/{result.name}",
+                          '--input', '-'], input=json.dumps(body), text=True,
+                         stdout=subprocess.DEVNULL, check=True)
+          PYTHON

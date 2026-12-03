@@ -78,6 +78,10 @@ for entry in $scenes; do
   if [ -n "${REPLAY:-}" ]; then
     rc=$(cat "$work/$s.run20-status")
   else
+    if [ "${RUNNER_NAME:-}" = modelos-lab ]; then
+      python3 "$COORD/lab-available.py" || exit $?
+    fi
+    (cd "$REPO" && ./modelos bench run "$s" --dry-run --build "$BUILD" --output "$work/dry-$s") > "$work/$s.dry-run.log" 2>&1 || exit $?
     rc=$(run_scene "$s" "$lim" "$work/$s")
     echo "$rc" > "$work/$s.run20-status"
   fi
