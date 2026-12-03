@@ -95,12 +95,15 @@ fn owner_vram_over_four_gib_skips_retained_large_and_small_mappings() {
         hw.words.insert(slot, value);
     }
     let retained = hw.words.clone();
+    // Firmware leaves PCF bits set in invalid directories and PD0 halves.
+    hw.words.extend([(0x4008, 0x10), (0x5010, 0x10), (0x5018, 0x10)]);
+    let before = hw.words.clone();
     let vram = Range {
         address: 0xa00000,
         bytes: 0x120000000,
     };
     let pending = unsafe { tables.prepare_bar(&mut hw, vram) }.unwrap();
-    assert_eq!(hw.words, retained, "preflight writes nothing");
+    assert_eq!(hw.words, before, "preflight writes nothing");
     let pending = match pending.finish(&mut memory, &mut tables, &mut hw) {
         Err((Error::Busy, p)) => p,
         _ => panic!("MMU fence missing"),
@@ -111,10 +114,7 @@ fn owner_vram_over_four_gib_skips_retained_large_and_small_mappings() {
         assert_eq!(hw.words.get(&at), Some(&word));
     }
     assert_eq!(window.vram_bytes(), vram.bytes);
-    assert_eq!(
-        window.bus(0x380000000000, 0xa00000, 4096),
-        Ok(0x380000200000)
-    );
+    assert_eq!(window.bus(0x380000000000, 0xa00000, 4096), Ok(0x380000200000));
     assert_eq!(
         window.bus(0x380000000000, 0xc00000, 4096),
         Ok(0x380000600000)

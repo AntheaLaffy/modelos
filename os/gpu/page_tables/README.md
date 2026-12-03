@@ -23,7 +23,9 @@ publishes empty directories in batches before writing any leaf, without heap
 allocation inside Memory. A capacity refusal before the first directory batch
 returns unpublished slabs and restores the cursor; published directories and
 their slabs stay pinned for the domain lifetime. Firmware/bootstrap mappings
-are inherited unchanged.
+are inherited unchanged. VER3 entry presence follows the valid/PTE bit and
+directory aperture fields. Invalid firmware entries may retain nonzero PCF
+bits; those are free slots, while either valid PD0 directory stays reserved.
 
 Mapping tests exercise retained backing through `ObjectMemory::free` and pool
 retirement, including release and remapping after the MMU fence.

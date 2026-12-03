@@ -202,17 +202,14 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     continue;
                 }
                 let entry = entries[i * stride];
-                if entry == 0 && (depth != 4 || entries[i * stride + 1] == 0) {
-                    continue;
-                }
-                if depth == 4 || entry & 1 != 0 {
+                if entry & 1 != 0 || depth == 4 && (entry | entries[i * stride + 1]) & 6 != 0 {
                     let begin = start.max(managed.address);
                     let limit = end.min(managed.address + managed.bytes);
                     visit(Range {
                         address: begin,
                         bytes: limit - begin,
                     })?;
-                } else {
+                } else if entry & 6 != 0 {
                     walk(
                         hw,
                         child(entry, PAGE)?,
@@ -279,9 +276,11 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 .map_or_else(|| hw.read(slot), |(_, value)| Ok(*value))?;
             if depth == 4 && granule == LARGE {
                 // VER3's128-bit PD0 slot is a2MiB PTE when bit0 is set.
-                // Its small-leaf half must remain zero. A retired4KiB
-                // directory stays owned; select4KiB for that whole object.
-                if hw.read(at(slot.tier, slot.address + 8))? != 0 {
+                // Both inherited directory apertures must be invalid;
+                // PCF bits can remain set in an invalid firmware entry.
+                if (entry & 1 == 0 && entry & 6 != 0)
+                    || hw.read(at(slot.tier, slot.address + 8))? & 6 != 0
+                {
                     return Err(Error::Busy);
                 }
                 return Ok(Some(slot));
@@ -350,7 +349,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 Ok(Some(slot)) => {
                     hw.read_entries(slot, &mut entries[..count * 2])?;
                     for (index, entry) in entries[..count * 2].chunks_exact(2).enumerate() {
-                        if entry[1] != 0 {
+                        if (entry[0] & 1 == 0 && entry[0] & 6 != 0) || entry[1] & 6 != 0 {
                             return Ok(Some(va + offset + index as u64 * LARGE));
                         }
                     }
