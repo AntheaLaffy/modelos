@@ -2281,10 +2281,9 @@ impl<'c> Resources<'c> {
     pub unsafe fn preparation_handoff(
         &mut self,
     ) -> Result<Option<crate::model::PreparationHandoff<'static>>> {
-        let budget = self.resource_budget.ram_bytes.saturating_sub(self.requirements.bytes(Tier::Ram)?);
         self.prepare_backings
             .as_mut()
-            .map(|owner| owner.handoff(budget))
+            .map(|owner| owner.handoff())
             .transpose()
     }
     /// Number of actual fixed-preparation backing Mappings retained by this

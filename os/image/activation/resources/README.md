@@ -77,7 +77,8 @@ single-slot template arena through that same layout.
 
 C7 retains each prepared shape's immutable CPU command source. The initial
 charged arena supplies its first ranges; further shapes allocate exact RAM
-Objects from the same ledger and remaining RAM allowance. Only the selected
+Objects within ObjectMemory's current Instance RAM share, free RAM and wake
+holds through `cache_room`; there is no private template balance. Only the selected
 source is copied into the fixed binding slot. Existing sources survive capacity
 refusals and stay pinned until drained model views retire; C7 releases the
 additional RAM before reissuing a handoff or retiring its preparation backing.

@@ -177,7 +177,7 @@ pub unsafe fn handoff<'a>(
                 descriptors: template.0.1,
                 push_words: template.1.1,
                 relocations: template.2.1,
-            }, u64::MAX)),
+            })),
             slots: slots,
         },
         core::array::from_fn(|i| core::slice::from_raw_parts(output[i], output_count[i])),

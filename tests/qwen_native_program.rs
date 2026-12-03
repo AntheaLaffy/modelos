@@ -109,7 +109,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let mut slot_b = SlotCpu::new();
     let handoff = unsafe {
         PreparationHandoff {
-            template: std::rc::Rc::new(modelos_core::image::activation::resources::TemplateSources::new(template, u64::MAX)),
+            template: std::rc::Rc::new(modelos_core::image::activation::resources::TemplateSources::new(template)),
             slots: [
                 Some(slot_a.bind(&slot_a_map)),
                 Some(slot_b.bind(&slot_b_map)),
