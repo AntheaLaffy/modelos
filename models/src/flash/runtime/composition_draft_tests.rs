@@ -373,7 +373,7 @@ fn bound_e9_matches_fresh(
         let installed = install(&recorded, &ports, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
-            }, (0, 0));
+            });
         let first = unsafe { bind(&installed, slot, commands, (before_copies, &|port| [][port]), &[]) }.unwrap();
         drop(first);
         for (batch, copies) in [(after, after_copies), (before, before_copies), (after, after_copies)] {

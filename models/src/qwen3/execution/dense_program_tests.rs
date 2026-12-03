@@ -20,6 +20,7 @@ fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(
 
 #[test]
 fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
+    let _ram = modelos_core::platform::objects::HostPool::new(32 << 20);
     let path = paths::present(paths::native_image("0.6b"));
     let (header, directory, payload) = support::current(&path);
     let directory = header.bind(&directory).unwrap();
@@ -75,15 +76,13 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let mut cpu = vec![0;map.bytes() as usize+alignment];
     let base = (cpu.as_mut_ptr() as usize+alignment-1)&!(alignment-1);
     let (handoff,_,_,_) = unsafe { charged::handoff(layout,&map,&mut cpu) };
+    let sources = handoff.template.clone();
     let preparation = Preparation::new(weights.object(), handoff).unwrap();
     let mut programs = Vec::new();
-    let mut peak = 0;
     let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1)]
-        .into_iter().map(|(rows,slot)| (rows,slot,true));
-    let pressure = (3..=18).map(|rows| ([1,1,rows-2],0,false));
-    for (counts,requested_slot,reuse) in retained.chain(pressure)
-        .chain([([2,4,2],0,false),([3,3,2],1,true)]) {
-        if !reuse { programs.clear(); }
+        .into_iter();
+    let pressure = (3..=18).map(|rows| ([1,1,rows-2],0));
+    for (counts,requested_slot) in retained.chain(pressure).chain([([2,4,2],0),([3,3,2],1)]) {
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
         unsafe { preparation.prepare_program_step(&slot, windows, local) }.unwrap();
@@ -101,13 +100,13 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let width=u64::from(facts.hidden)*2;
         for i in 0..3 { copies[i+1]=CopyOperands { source:forward.config.hidden+u64::from(last[i])*width,destination:forward.config.selected+i as u64*width,bytes:width as u32 }; }
         let bound=unsafe {
-            let (storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
+            let (storage, _) = preparation.slot_recording_storage(&slot,windows,local);
             modelos_core::model::program::bind(program,slot,storage,(&copies, &|port| [][port]),&[])
         }.unwrap();
-        peak = peak.max(unsafe { &*preparation.cache.get() }.len());
-        let shape = forward.config.rows;
+        let f = &forward.config;
+        let shape = (f.rows, f.outputs, f.phase, f.decode_rows, f.max_extend.div_ceil(64));
         if let Some((_, cached)) = programs.iter().find(|(rows, _)| *rows == shape) {
-            assert_eq!(*cached,program.commands.clone(),"shape {shape} was re-recorded");
+            assert_eq!(*cached,program.commands.clone(),"shape {shape:?} was re-recorded");
         } else {
             programs.push((shape,program.commands.clone()));
         }
@@ -119,5 +118,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         drop(bound);
         drop(held);
     }
-    assert!(unsafe { &*preparation.cache.get() }.len() < peak, "arena pressure reclaims shapes");
+    assert_eq!(unsafe { &*preparation.cache.get() }.len(), programs.len());
+    drop(preparation);
+    unsafe { sources.retire() }.unwrap();
 }

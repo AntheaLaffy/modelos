@@ -109,7 +109,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let mut slot_b = SlotCpu::new();
     let handoff = unsafe {
         PreparationHandoff {
-            template,
+            template: std::rc::Rc::new(modelos_core::image::activation::resources::TemplateSources::new(template, u64::MAX)),
             slots: [
                 Some(slot_a.bind(&slot_a_map)),
                 Some(slot_b.bind(&slot_b_map)),
@@ -208,6 +208,7 @@ fn actual_image_projection(
     prefill_replays: Option<&[u32]>,
     binding_slots: usize,
 ) {
+    let _ram = modelos_core::platform::objects::HostPool::new(64 << 20);
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();

@@ -156,21 +156,21 @@ pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
 /// The base the CPU alias adds to a physical address. In the guest it is the
 /// one direct map; a host test's ranges are its own host allocations, so
 /// there the physical address IS the CPU address and the base is zero.
-#[cfg(all(feature = "kernel", not(test)))]
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 pub(crate) const fn map_base() -> u64 {
     crate::platform::entry::zero_page::DIRECT
 }
-#[cfg(any(not(feature = "kernel"), test))]
+#[cfg(any(not(feature = "kernel"), not(target_os = "none"), test))]
 pub(crate) const fn map_base() -> u64 {
     0
 }
 
 pub(crate) fn ram_extent_valid(address: u64, bytes: u64) -> bool {
-    #[cfg(all(feature = "kernel", not(test)))]
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
     {
         address < 64 << 40 && bytes <= (64 << 40) - address
     }
-    #[cfg(any(not(feature = "kernel"), test))]
+    #[cfg(any(not(feature = "kernel"), not(target_os = "none"), test))]
     {
         address.checked_add(bytes).is_some()
     }
@@ -184,11 +184,11 @@ pub unsafe fn object_free(id: ObjectId) -> crate::resources::Result<()> {
     with_memory(|memory| memory.free(id))
 }
 
-#[cfg(test)]
+#[cfg(any(test, not(target_os = "none")))]
 #[path = "objects_pool.rs"]
 mod pool;
-#[cfg(test)]
-pub(crate) use pool::{HostPool, SERIAL};
+#[cfg(any(test, not(target_os = "none")))]
+pub use pool::{HostPool, SERIAL};
 #[cfg(test)]
 #[path = "objects_tests.rs"]
 mod tests;

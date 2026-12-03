@@ -346,7 +346,7 @@ impl<'a> FlashSlot<'a> {
         }
         let frame = self.native_execution;
         let preparation = frame.preparation();
-        let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, self.windows, self.local) }?;
+        let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, self.windows, self.local) };
         let model = self.model;
         let layers = model.experts().layers() as usize;
         let roles = model.live().roles;

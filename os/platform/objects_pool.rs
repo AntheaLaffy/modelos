@@ -16,14 +16,14 @@ pub static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// restores the table and the id counter, also after a failed assertion, so
 /// no test's ranges stay in the table later tests allocate from and
 /// dereference; only then does the host memory go.
-pub(crate) struct HostPool {
+pub struct HostPool {
     saved: Option<std::boxed::Box<ObjectMemory<OBJECTS, RANGES>>>,
     next_slot: u32,
     _backing: std::boxed::Box<[u64]>,
     _serial: std::sync::MutexGuard<'static, ()>,
 }
 impl HostPool {
-    pub(crate) fn new(bytes: usize) -> Self {
+    pub fn new(bytes: usize) -> Self {
         let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let mut backing = std::vec![0u64; bytes.div_ceil(8)].into_boxed_slice();
         let range = Range {

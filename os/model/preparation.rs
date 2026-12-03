@@ -2,7 +2,7 @@
 //! Charged preparation storage borrowed directly from the Image resource owner.
 //! Mappings and exclusive CPU slices retain their original backing lifetimes.
 use super::{activation::PREPARATION_SLOTS, program::SlotStorage};
-use crate::gpu::program::{RelocationSlot, TemplateStorage};
+use crate::{gpu::program::RelocationSlot, image::activation::resources::TemplateSources};
 use core::cell::UnsafeCell;
 
 /// One binding's device ranges and their exclusive CPU aliases. The Image
@@ -20,6 +20,6 @@ pub struct PreparationSlot<'a> {
 
 /// The complete borrow after the resource owner's mappings fence.
 pub struct PreparationHandoff<'a> {
-    pub template: TemplateStorage<'a>,
+    pub template: alloc::rc::Rc<TemplateSources<'a>>,
     pub slots: [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
 }

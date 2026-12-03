@@ -17,6 +17,58 @@ use crate::{
 };
 use core::{mem, ptr};
 
+/// CPU template sources owned and charged by C7, independent of device slots.
+/// Only the serialized preparation owner allocates; retirement follows drainage.
+pub struct TemplateSources<'a> {
+    free: core::cell::UnsafeCell<Option<TemplateStorage<'a>>>,
+    ram: core::cell::UnsafeCell<alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>>,
+    budget: core::cell::Cell<u64>,
+}
+impl<'a> TemplateSources<'a> {
+    pub fn new(initial: TemplateStorage<'a>, budget: u64) -> Self {
+        Self { free: core::cell::UnsafeCell::new(Some(initial)),
+            ram: core::cell::UnsafeCell::new(alloc::vec::Vec::new()), budget: core::cell::Cell::new(budget) }
+    }
+    /// Retain a disjoint source range before its first binding. The existing
+    /// activation grant owns the initial range; new Objects use its remaining RAM budget.
+    /// # Safety
+    /// The C7 owner retains these Objects and their CPU aliases through every
+    /// installed template and Step, and excludes concurrent source allocation.
+    pub unsafe fn allocate(&self, (descriptors, p, r): (usize, usize, usize)) -> Result<TemplateStorage<'a>> {
+        let d = descriptors.next_multiple_of(256);
+        let free = &mut *self.free.get();
+        let memory = free.as_ref().unwrap();
+        if d > memory.descriptors.len() || p > memory.push_words.len() || r > memory.relocations.len() {
+            let at = (d + p * 4).next_multiple_of(mem::align_of::<RelocationSlot>());
+            let bytes = at + r * mem::size_of::<RelocationSlot>();
+            let budget = self.budget.get().checked_sub(bytes as u64).ok_or(Error::Capacity)?;
+            let buffer = MemoryRegion::allocate_ram(Kind::Program as u32, bytes as u64, 256)?;
+            let cpu = buffer.pointer();
+            self.budget.set(budget);
+            (&mut *self.ram.get()).push(Some(buffer));
+            *free = Some(TemplateStorage {
+                descriptors: core::slice::from_raw_parts_mut(cpu, d),
+                push_words: core::slice::from_raw_parts_mut(cpu.add(d).cast(), p),
+                relocations: RelocationSlot::initialize(core::slice::from_raw_parts_mut(cpu.add(at).cast(), r)),
+            });
+        }
+        let memory = free.take().unwrap();
+        let (descriptors, free_descriptors) = memory.descriptors.split_at_mut(d);
+        let (push_words, free_push) = memory.push_words.split_at_mut(p);
+        let (relocations, free_relocations) = memory.relocations.split_at_mut(r);
+        *free = Some(TemplateStorage {
+            descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
+        });
+        Ok(TemplateStorage { descriptors, push_words, relocations })
+    }
+    /// # Safety
+    /// All model views and accepted readers have drained before C7 retirement.
+    pub unsafe fn retire(&self) -> Result<()> {
+        for buffer in &mut *self.ram.get() { MemoryRegion::retire_slot(buffer)?; }
+        Ok(())
+    }
+}
+
 #[must_use = "Retain every preparation Object and Mapping through its last user"]
 pub(super) struct PrepareBackings {
     requirements: PrepareRequirements,
@@ -24,6 +76,7 @@ pub(super) struct PrepareBackings {
     allocations: &'static mut [Allocation; PREPARE_BACKINGS],
     map: SlotStep,
     relocations_initialized: bool,
+    sources: Option<alloc::rc::Rc<TemplateSources<'static>>>,
 }
 
 impl PrepareBackings {
@@ -45,6 +98,7 @@ impl PrepareBackings {
             allocations,
             map: SlotStep::default(),
             relocations_initialized: false,
+            sources: None,
         };
         let mut objects = [None::<Object>; PREPARE_BACKINGS];
         let mut allocate = || -> Result<()> {
@@ -130,7 +184,9 @@ impl PrepareBackings {
     /// Borrow the exact fenced regions represented by this realized grant.
     /// The serialized activation owner keeps this backing and every other CPU
     /// writer excluded through the returned model Binding's full lifetime.
-    pub(super) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
+    pub(super) unsafe fn handoff(&mut self, budget: u64) -> Result<PreparationHandoff<'static>> {
+        if let Some(sources) = &self.sources { sources.retire()?; }
+        self.sources = None;
         let mappings = core::array::from_fn(|index| {
             self.allocations[index]
                 .mapped
@@ -162,12 +218,14 @@ impl PrepareBackings {
                 extra: alias(declared.extra, &mut self.ram)?,
             });
         }
-        Ok(PreparationHandoff {
-            template: TemplateStorage {
+        let sources = alloc::rc::Rc::new(TemplateSources::new(TemplateStorage {
                 descriptors: alias(requirements.template_descriptors, &mut self.ram)?,
                 push_words: alias(requirements.template_push, &mut self.ram)?,
                 relocations: alias(requirements.template_relocations, &mut self.ram)?,
-            },
+            }, budget));
+        self.sources = Some(sources.clone());
+        Ok(PreparationHandoff {
+            template: sources,
             slots,
         })
     }
@@ -210,6 +268,8 @@ impl PrepareBackings {
         if !self.map.unmap(batch, space)? {
             return Ok(false);
         }
+        if let Some(sources) = &self.sources { sources.retire()?; }
+        self.sources = None;
         for slot in &mut self.ram {
             MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?;
         }
@@ -265,6 +325,7 @@ mod tests {
             allocations: alloc::boxed::Box::leak(alloc::boxed::Box::new(core::array::from_fn(|_| Allocation::new()))),
             map: SlotStep::default(),
             relocations_initialized: false,
+            sources: None,
         }
     }
 
@@ -280,23 +341,18 @@ mod tests {
     fn moving_preparation_keeps_the_original_mapping_slots() {
         let original = owner(requirements([None, None]));
         let slots = original.allocations.as_ptr();
-        let moved = alloc::boxed::Box::new(original);
+        let mut moved = alloc::boxed::Box::new(original);
         assert_eq!(moved.allocations.as_ptr(), slots);
-    }
-
-    #[test]
-    fn one_mapping_is_charged_per_backing() {
-        assert_eq!(owner(requirements([None, None])).mapping_count(), 0);
-        assert_eq!(owner(requirements([backing(Tier::Ram), None])).mapping_count(), 1);
-        let both = owner(requirements([backing(Tier::Ram), backing(Tier::Vram)]));
-        assert_eq!(both.mapping_count(), 2);
+        assert!(unsafe { moved.handoff(u64::MAX) }.unwrap().slots.iter().all(Option::is_none));
     }
 
     #[test]
     fn mappings_refuse_a_backing_that_is_not_mapped_yet() {
         let empty = owner(requirements([None, None]));
+        assert_eq!(empty.mapping_count(), 0);
         assert!(unsafe { empty.mappings() }.unwrap().iter().all(Option::is_none));
-        let unmapped = owner(requirements([backing(Tier::Ram), None]));
+        let unmapped = owner(requirements([backing(Tier::Ram), backing(Tier::Vram)]));
+        assert_eq!(unmapped.mapping_count(), 2);
         assert!(matches!(unsafe { unmapped.mappings() }, Err(Error::State)));
     }
 
@@ -332,24 +388,32 @@ mod tests {
         owner.requirements = requirements;
         let base = owner.ram[0].as_ref().unwrap().pointer();
         unsafe { ptr::write_bytes(base, 0xAA, 4096) };
-        let handoff = unsafe { owner.handoff() }.unwrap();
-        assert_eq!(handoff.template.descriptors.len(), 3);
-        assert_eq!(handoff.template.push_words.len(), 3);
-        assert!(handoff.template.relocations.is_empty());
-        assert_eq!(handoff.template.descriptors.as_ptr(), base.cast_const());
-        assert_eq!(handoff.template.push_words.as_ptr() as usize, base as usize + 4);
-        handoff.template.descriptors.fill(0x11);
-        handoff.template.push_words.fill(0x22334455);
+        let handoff = unsafe { owner.handoff(u64::MAX) }.unwrap();
+        let template = unsafe { &mut *handoff.template.free.get() }.as_mut().unwrap();
+        assert_eq!(template.descriptors.len(), 3);
+        assert_eq!(template.push_words.len(), 3);
+        assert_eq!(template.descriptors.as_ptr(), base.cast_const());
+        assert_eq!(template.push_words.as_ptr() as usize, base as usize + 4);
+        template.descriptors.fill(0x11);
+        template.push_words.fill(0x22334455);
         let bytes = unsafe { core::slice::from_raw_parts(base, 4096) };
         assert_eq!(&bytes[..4], &[0x11, 0x11, 0x11, 0xAA]);
         assert_eq!(&bytes[4..8], &0x22334455u32.to_ne_bytes());
         assert!(bytes[16..].iter().all(|&byte| byte == 0xAA));
-    }
-
-    #[test]
-    fn an_owner_without_regions_hands_off_empty_slots() {
-        let mut empty = owner(requirements([None, None]));
-        assert!(unsafe { empty.handoff() }.is_ok());
+        let first = unsafe { handoff.template.allocate((512, 32, 1)) }.unwrap();
+        first.descriptors.fill(0x6c);
+        let second = unsafe { handoff.template.allocate((256, 16, 1)) }.unwrap();
+        assert_ne!(first.descriptors.as_ptr(), second.descriptors.as_ptr());
+        assert_eq!(owner.mapping_count(), 1, "CPU sources add no device Mapping");
+        handoff.template.budget.set(0);
+        assert!(matches!(unsafe { handoff.template.allocate((256, 16, 1)) }, Err(Error::Capacity)));
+        assert!(first.descriptors.iter().all(|&byte| byte == 0x6c));
+        let objects: alloc::vec::Vec<_> = unsafe { &*handoff.template.ram.get() }.iter().flatten().map(|r| r.object()).collect();
+        assert_eq!(objects.len(), 2);
+        assert!(unsafe { objects::with_memory(|m| objects.iter().all(|&id| m.get(id).unwrap().location.tier == Tier::Ram)) });
+        drop((first, second));
+        unsafe { handoff.template.retire() }.unwrap();
+        assert!(unsafe { objects::with_memory(|m| objects.iter().all(|&id| m.get(id).is_err())) });
     }
 
     fn with_ram(bytes: u64) -> (objects::HostPool, PrepareBackings) {
@@ -367,13 +431,11 @@ mod tests {
         let base = owner.ram[0].as_ref().unwrap().pointer();
         unsafe { ptr::write_bytes(base, 0xFF, 4096) };
         unsafe { owner.initialize_relocations(region(0, 0, 0)) }.unwrap();
-        assert_eq!(unsafe { *base }, 0xFF);
         unsafe { owner.initialize_relocations(region(0, 64, 4 * slot)) }.unwrap();
         let bytes = unsafe { core::slice::from_raw_parts(base, 4096) };
         assert!(bytes[..64].iter().all(|&b| b == 0xFF));
         assert!(bytes[64 + 4 * slot as usize..].iter().all(|&b| b == 0xFF));
-        let initialized = &bytes[64..64 + 4 * slot as usize];
-        assert!(initialized.windows(2).any(|pair| pair[0] != 0xFF || pair[1] != 0xFF));
+        assert!(bytes[64..64 + 4 * slot as usize].iter().any(|&byte| byte != 0xFF));
     }
 
     #[test]

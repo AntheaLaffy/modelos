@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Charged production preparation aliases with emulated physical RAM/MMU.
+extern crate alloc;
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{page_tables::Mapping, program::TemplateStorage},
@@ -172,11 +173,11 @@ pub unsafe fn handoff<'a>(
     // Both independently mapped slots have their own emulated device stores.
     (
         PreparationHandoff {
-            template: TemplateStorage {
+            template: alloc::rc::Rc::new(modelos_core::image::activation::resources::TemplateSources::new(TemplateStorage {
                 descriptors: template.0.1,
                 push_words: template.1.1,
                 relocations: template.2.1,
-            },
+            }, u64::MAX)),
             slots: slots,
         },
         core::array::from_fn(|i| core::slice::from_raw_parts(output[i], output_count[i])),

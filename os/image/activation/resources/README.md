@@ -74,3 +74,10 @@ metadata. The fixed VRAM floor counts its preparation records once alongside
 code, tensors and shader-local memory. Qwen and Flash share the slot geometry
 declaration in `models::activation::preparation`; Flash declares its existing
 single-slot template arena through that same layout.
+
+C7 retains each prepared shape's immutable CPU command source. The initial
+charged arena supplies its first ranges; further shapes allocate exact RAM
+Objects from the same ledger and remaining RAM allowance. Only the selected
+source is copied into the fixed binding slot. Existing sources survive capacity
+refusals and stay pinned until drained model views retire; C7 releases the
+additional RAM before reissuing a handoff or retiring its preparation backing.

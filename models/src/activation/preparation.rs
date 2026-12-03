@@ -14,7 +14,7 @@ use modelos_core::{
         launch::LocalStorage,
         program::{
             CopySlot, RecordedProgram, RelocationSlot, StagingLayout, Storage,
-            TemplateStorage, Timing,
+            Timing,
         },
     },
     memory::state::transfer::MappedRange,
@@ -73,15 +73,13 @@ pub(crate) fn preparation_layout(
 /// through its device fence.
 pub struct Preparation<'a> {
     pub(crate) image: modelos_core::resources::ObjectId,
-    template: UnsafeCell<Option<TemplateStorage<'a>>>,
-    template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
+    template: alloc::rc::Rc<modelos_core::image::activation::resources::TemplateSources<'a>>,
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
-    // Immutable sources consume the charged arena; each binding slot holds
-    // only its selected source, independently of that source's arena offset.
+    // C7 retains each shape's sources; a binding slot holds only its selected source.
     pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>)>>,
     selected: Cell<usize>,
-    // One layout per shape for this model, independent of command arena reuse.
+    // One layout per shape for this model, retained with its command source.
     pub(crate) hybrid_layouts: UnsafeCell<Vec<crate::qwen3_5::workspace::Layout>>,
 }
 
@@ -118,12 +116,7 @@ impl<'a> Preparation<'a> {
         let storage = slots.each_ref().map(|s| s.as_ref().map(|s| s.storage));
         Ok(Self {
             image,
-            template_memory: (
-                core::ptr::from_mut(template.descriptors),
-                core::ptr::from_mut(template.push_words),
-                core::ptr::from_mut(template.relocations),
-            ),
-            template: UnsafeCell::new(Some(template)),
+            template,
             slots: BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]),
             aliases: slots.map(UnsafeCell::new),
             cache: UnsafeCell::new(Vec::new()),
@@ -153,7 +146,7 @@ impl<'a> Preparation<'a> {
         &self, slot: &SlotLease<'_, 'a>, windows: DriverWindows, local: LocalStorage,
     ) -> Result<()> {
         if let Some((_, program)) = (&*self.cache.get()).get(self.selected.get()) {
-            let (mut storage, _) = self.slot_recording_storage(slot, windows, local)?;
+            let (mut storage, _) = self.slot_recording_storage(slot, windows, local);
             slot.prepare_commands(&mut storage, program);
         }
         Ok(())
@@ -167,10 +160,8 @@ impl<'a> Preparation<'a> {
     pub(crate) unsafe fn slot_aliases<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
-    ) -> Result<&'s mut PreparationSlot<'a>> {
-        (&mut *self.aliases[slot.index()].get())
-            .as_mut()
-            .ok_or(Error::State)
+    ) -> &'s mut PreparationSlot<'a> {
+        (&mut *self.aliases[slot.index()].get()).as_mut().unwrap()
     }
 
     /// Materialize the original recorder's private storage from one charged
@@ -187,17 +178,14 @@ impl<'a> Preparation<'a> {
         slot: &SlotLease<'s, 'a>,
         windows: DriverWindows,
         local: LocalStorage,
-    ) -> Result<(Storage<'s>, &'s mut [RelocationSlot])>
-    where
-        'a: 's,
-    {
+    ) -> (Storage<'s>, &'s mut [RelocationSlot]) {
         let areas = slot.storage();
-        let aliases = self.slot_aliases(slot)?;
+        let aliases = self.slot_aliases(slot);
         let timing = areas.extra.map(|range| Timing::after_mapping(
             MappedRange::new(range.mapping(), range.address() - range.mapping().virtual_address(), Timing::BYTES),
             &*aliases.extra.as_ptr().cast(),
         ));
-        let storage = Storage {
+        (Storage {
             timing,
             descriptors: areas.descriptors,
             descriptor_source: areas.descriptor_source,
@@ -210,8 +198,7 @@ impl<'a> Preparation<'a> {
             windows,
             local,
             initialize_context: true,
-        };
-        Ok((storage, aliases.relocations))
+        }, aliases.relocations)
     }
 
     /// # Safety
@@ -222,18 +209,15 @@ impl<'a> Preparation<'a> {
         slot: &SlotLease<'_, 'a>,
     ) -> Result<(MappedRange<'a>, *mut u8)> {
         let area = slot.storage().extra.ok_or(Error::State)?;
-        let aliases = self.slot_aliases(slot)?;
+        let aliases = self.slot_aliases(slot);
 
         Ok((area, aliases.extra.as_mut_ptr().cast()))
     }
 
-    /// Retain a shape in the remaining charged arena; reclaim it only when full.
-    ///
+    /// Retain this shape in C7-owned source storage, independently of its slot.
     /// # Safety
-    /// The caller is the exclusive idle owner. `recorded`, the
-    /// optional COPY port and `slot` from this frame describe the same
-    /// completed recording. Every previous ticket and BoundProgram has retired;
-    /// only this idle owner can reclaim the arena when the next shape fills it.
+    /// The exclusive idle owner retains C7 and every recorded Mapping through
+    /// the last template and Step reader; COPY ports belong to this recording.
     pub(crate) unsafe fn retain_and_install(
         &self,
         recorded: &RecordedProgram<'_>,
@@ -241,34 +225,8 @@ impl<'a> Preparation<'a> {
         key: TemplateKey,
     ) -> Result<&InstalledProgram<'a>> {
         let cache = &mut *self.cache.get();
-        let aliases = &mut *self.template.get();
-        let mut memory = aliases.take().ok_or(Error::State)?;
-        let (descriptors, push, relocations) = (
-            recorded.descriptors.len().next_multiple_of(256), recorded.push_words.len(), recorded.relocations.len(),
-        );
-        if descriptors > memory.descriptors.len() || push > memory.push_words.len()
-            || relocations > memory.relocations.len() {
-            cache.clear();
-            self.slots.invalidate_preparations();
-            let (descriptors, push_words, relocations) = self.template_memory;
-            memory = TemplateStorage {
-                descriptors: &mut *descriptors,
-                push_words: &mut *push_words,
-                relocations: &mut *relocations,
-            };
-        }
-        let offsets = (
-            memory.descriptors.as_ptr() as usize - self.template_memory.0 as *mut u8 as usize,
-            (memory.push_words.as_ptr() as usize - self.template_memory.1 as *mut u32 as usize) / 4,
-        );
-        let (descriptors, free_descriptors) = memory.descriptors.split_at_mut(descriptors);
-        let (push_words, free_push) = memory.push_words.split_at_mut(push);
-        let (relocations, free_relocations) = memory.relocations.split_at_mut(relocations);
-        *aliases = Some(TemplateStorage {
-            descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
-        });
-        let installed = install(recorded, copy_slots,
-            TemplateStorage { descriptors, push_words, relocations }, offsets);
+        let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
+        let installed = install(recorded, copy_slots, storage);
         cache.push((key, installed));
         self.selected.set(cache.len() - 1);
         Ok(&cache.last().unwrap().1)

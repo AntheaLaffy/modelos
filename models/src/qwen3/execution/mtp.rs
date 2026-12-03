@@ -313,7 +313,7 @@ impl<'a> Binding<'a> {
                 .inputs
                 .prepare_assignments(batch, rounds.metadata.kv);
             round.assignments = assignments;
-            let aliases = preparation.slot_aliases(&slot)?;
+            let aliases = preparation.slot_aliases(&slot);
             let (readback, output) = (aliases.storage.readback, &*aliases.readback);
             let bank = |i: usize| {
                 readback
@@ -338,7 +338,7 @@ impl<'a> Binding<'a> {
                     previous[i] = (round.states[i].previous != 0).then_some(round.states[i].previous);
                 }
             }
-            let aliases = preparation.slot_aliases(&slot)?;
+            let aliases = preparation.slot_aliases(&slot);
             let (source, cpu) = (aliases.storage.rows, &*aliases.rows);
             let mut scratch_layout = |rows, prompt| {
                 let layouts = &mut *preparation.hybrid_layouts.get();
@@ -419,7 +419,7 @@ impl<'a> Binding<'a> {
             let cached = preparation.cached(&key);
             let mut recording = if cached.is_none() {
                 slot.begin_recording();
-                Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
+                Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local))
             } else { None };
             let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
             if mtp {
@@ -654,7 +654,7 @@ impl<'a> Binding<'a> {
             }
             let receipt = &output[NEXT_BANK * ROWS..NEXT_BANK * ROWS + batch.len()];
             for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
-            let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?;
+            let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local);
             frame.write(Flight { round, rounds, output, timing: storage.timing });
             let bound = modelos_core::model::program::bind(
                 program, slot, storage, (&port_operands[..count], &|port| arguments[port]), &[],

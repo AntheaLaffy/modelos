@@ -481,7 +481,7 @@ pub(super) fn exercise(
                     };
             let preparation = native.preparation();
             let frame_slot = preparation.slots().reserve().unwrap();
-            let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) }.unwrap();
+            let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) };
             commands.value = template.value;
             commands.initialize_context = template.initialize_context;
             let mut sequence = commands.record(Some(relocations), &[]);
@@ -573,7 +573,7 @@ pub(super) fn exercise(
                 drop(bound);
                 for _ in 0..32 {
                     let slot = preparation.slots().reserve().unwrap();
-                    let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                     assert_eq!(&replay.descriptor_bytes[..descriptors.len()], descriptors);
                     assert_eq!(&replay.push_words[..push.len()], push);
                     replay.value = template.value;
@@ -593,7 +593,7 @@ pub(super) fn exercise(
                 let installed = unsafe { preparation.cached(&key) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
                 slot.begin_recording();
-                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
                 let mut sequence = fresh.record(Some(sites), &[]);
@@ -606,14 +606,14 @@ pub(super) fn exercise(
                 let expected = (reference.descriptors.to_vec(), reference.push_words.to_vec());
                 drop(slot);
                 let slot = preparation.slots().reserve().unwrap();
-                let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 replay.value = template.value;
                 replay.initialize_context = template.initialize_context;
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay,
                     (&[], &|port| arguments(swapped, port)), &[]) }.unwrap();
                 drop(bound);
                 let slot = preparation.slots().reserve().unwrap();
-                let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 assert_eq!(&replay.descriptor_bytes[..installed.commands.0.len()], expected.0);
                 assert_eq!(&replay.push_words[..installed.commands.1.len()], expected.1);
                 drop(slot);
@@ -628,7 +628,7 @@ pub(super) fn exercise(
                 let (places, short_groups) = unsafe { next.prepare_banked_commit(short_groups, &[1, 1], &Base) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
                 slot.begin_recording();
-                let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
                 let mut sequence = commands.record(Some(relocations), &[]);
@@ -649,7 +649,7 @@ pub(super) fn exercise(
                 // slot origin, then compare every descriptor and push word.
                 let slot = preparation.slots().reserve().unwrap();
                 slot.begin_recording();
-                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
                 let mut sequence = fresh.record(Some(sites), &[]);
@@ -668,7 +668,7 @@ pub(super) fn exercise(
                     } else { (short_key, &short_descriptors, &short_push) };
                     let installed = unsafe { preparation.cached(&key) }.unwrap();
                     let slot = preparation.slots().reserve().unwrap();
-                    let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                     commands.value = template.value;
                     commands.initialize_context = template.initialize_context;
                     let ports = |port| arguments(if step % 2 == 0 { groups } else { short_groups }, port);
@@ -676,7 +676,7 @@ pub(super) fn exercise(
                     assert!(unsafe { bound.submission(&maps) }.requires_compute());
                     drop(bound);
                     let slot = preparation.slots().reserve().unwrap();
-                    let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
                     assert_eq!(&commands.descriptor_bytes[..installed.commands.0.len()], descriptors);
                     assert_eq!(&commands.push_words[..installed.commands.1.len()], push);
                 }

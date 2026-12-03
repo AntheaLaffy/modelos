@@ -248,7 +248,7 @@ impl Requirements {
         Ok(self)
     }
 
-    fn bytes(&self, tier: Tier) -> Result<u64> {
+    pub(super) fn bytes(&self, tier: Tier) -> Result<u64> {
         let asks = match tier {
             Tier::Ram => &self.ram[..],
             Tier::Vram => &self.device[..],

@@ -498,7 +498,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
         if shape != flash::arch::EXECUTION_CLASS { return Ok(None); }
         flash::runtime::NativeExecutionLayout::preparation_layout(
-            &self.model, flash::runtime::CompositionLayout::staging(&self.model, bank)?,
+            flash::runtime::CompositionLayout::staging(&self.model, bank)?,
         ).map(Some)
     }
     unsafe fn initialize_program_preparation(

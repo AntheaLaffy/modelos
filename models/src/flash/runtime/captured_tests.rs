@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as d:
         let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
         let host = owner.map_object(object, 0xb300000000);
         let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
-        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory() as d:
                 let slot = preparation.slots().reserve().unwrap();
                 let (mut storage, relocations) = unsafe { preparation.slot_recording_storage(&slot, windows,
                     LocalStorage { address: 0x900000000, bytes: 1 << 30,
-                        bytes_per_thread: modules.max_local, tpc_slots: 512 }) }.unwrap();
+                        bytes_per_thread: modules.max_local, tpc_slots: 512 }) };
                 let (installed, storage) = if replay {
                     (unsafe { preparation.cached(&key) }.unwrap(), storage)
                 } else {

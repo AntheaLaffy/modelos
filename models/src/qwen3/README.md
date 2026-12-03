@@ -51,11 +51,11 @@ draft geometry separate from the whole-batch row budget.
 Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
 contains the Image identity and fixed command dimensions; slot-local readback,
 COPY sources and bound state addresses remain in the binding manifest. Hybrid
-workspace layouts are retained once per shape in model preparation and outlive
-command arena reclamation. `Source` carries the selected backend's rounds and
+workspace layouts and command sources are retained once per shape in model
+preparation. `Source` carries the selected backend's rounds and
 model reference together.
 
-Retained source offsets identify templates independently of the binding slots.
+Retained CPU source ranges identify templates independently of the binding slots.
 Each slot stages just its candidate at offset zero and resolves ports after
 Commit; changing its source replaces that slot's materialization and fence
 record. A repeated source keeps its CPU relocation and successful device fence.

@@ -148,7 +148,7 @@ impl<'a> Binding<'a> {
         let preparation = self.compiler.stable_preparation;
         let (storage, _) = unsafe {
             preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)
-        }.map_err(stage(7))?;
+        };
         let bound = unsafe {
             modelos_core::model::program::bind(program, slot, storage, (copies, &|port| [][port]), &[])
         }.map_err(stage(7))?;

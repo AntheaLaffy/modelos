@@ -32,7 +32,7 @@ pub struct SlotStorage<'a> {
 pub(super) struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
-    /// Retained source selected in this slot; its arena offset is only an identity.
+    /// Retained CPU source selected in this slot, independently of its device ranges.
     source: Cell<Option<(usize, usize)>>,
     /// CPU relocation (1), successful device fence (2), unrelocated source (4).
     pub(super) image: Cell<u8>,
@@ -61,14 +61,6 @@ impl<'a> BindingSlots<'a> {
         Self {
             first: SlotCell::new(first),
             second: second.map(SlotCell::new),
-        }
-    }
-
-    /// Reclaiming the retained command arena replaces its source identities.
-    pub fn invalidate_preparations(&self) {
-        for slot in core::iter::once(&self.first).chain(&self.second) {
-            slot.source.set(None);
-            slot.image.set(0);
         }
     }
 
@@ -134,7 +126,7 @@ impl Drop for SlotLease<'_, '_> {
 
 pub struct InstalledProgram<'a> {
     template: ProgramTemplate<'a>,
-    /// Descriptor bytes and push words in the immutable retained source arena.
+    /// CPU source addresses, in bytes for descriptors and words for push data.
     pub commands: (core::ops::Range<usize>, core::ops::Range<usize>),
 }
 
@@ -143,12 +135,11 @@ pub fn install<'a>(
     recorded: &RecordedProgram<'_>,
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,
-    offsets: (usize, usize),
 ) -> InstalledProgram<'a> {
+    let (bytes, words) = (storage.descriptors.as_ptr() as usize, storage.push_words.as_ptr() as usize / 4);
     InstalledProgram {
         template: ProgramTemplate::retain(recorded, copies, storage),
-        commands: (offsets.0..offsets.0 + recorded.descriptors.len(),
-            offsets.1..offsets.1 + recorded.push_words.len()),
+        commands: (bytes..bytes + recorded.descriptors.len(), words..words + recorded.push_words.len()),
     }
 }
 
@@ -175,15 +166,9 @@ pub unsafe fn bind<'s, 'a, 'd>(
     patches: (&[CopyOperands], &impl Fn(usize) -> u64),
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
-    let (descriptors, push) = &record.commands;
-    storage.descriptors = storage.descriptors.sub(0, descriptors.len() as u64);
-    storage.descriptor_source = storage.descriptor_source.map(|r| r.sub(0, descriptors.len() as u64));
-    storage.descriptor_bytes = &mut storage.descriptor_bytes[..descriptors.len()];
-    storage.push = storage.push.sub(0, (push.len() * 4) as u64);
-    storage.push_words = &mut storage.push_words[..push.len()];
     let areas = slot.storage();
     let image = slot.slot.image.replace(0);
-    let source = Some((descriptors.start, push.start));
+    let source = Some((record.commands.0.start, record.commands.1.start));
     let image = if slot.slot.source.replace(source) == source { image } else { 0 };
     let recording = record
         .template

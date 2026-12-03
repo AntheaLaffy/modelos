@@ -242,7 +242,7 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
         .unwrap();
     let host = owner.map_object(object, 0xb300000000);
     let device = owner.map(0xb400000000, layout.workspace.size() as u64);
-    let preparation_layout = NativeExecutionLayout::preparation_layout(model, layout.composition.staging).unwrap();
+    let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
     let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
     let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
     let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };

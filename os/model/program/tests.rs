@@ -165,9 +165,8 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut retained_push = [[0; 128]; 2];
     let mut retained_sites = [[MaybeUninit::uninit(); 17]; 2];
     let programs: alloc::vec::Vec<_> = retained_descriptors.iter_mut().zip(&mut retained_push).zip(&mut retained_sites)
-        .enumerate().map(|(i, ((descriptors, push_words), sites))| install(&recorded, &[input],
-            TemplateStorage { descriptors, push_words, relocations: RelocationSlot::initialize(sites) },
-            (i * 2048, i * 128))).collect();
+        .map(|((descriptors, push_words), sites)| install(&recorded, &[input],
+            TemplateStorage { descriptors, push_words, relocations: RelocationSlot::initialize(sites) })).collect();
     let mut fifo = [0u64; 2];
     let mut userd = [0u32; 0x90 / 4];
     let mut doorbell = [0u32; 0x94 / 4];
@@ -214,7 +213,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
             let start = at;
             device[start..start + bytes].copy_from_slice(&bound.storage.descriptor_bytes[at..at + bytes]);
         }
-        assert_eq!(&device[..program.commands.0.len()], bound.storage.descriptor_bytes);
+        assert_eq!(&device[..program.commands.0.len()], &bound.storage.descriptor_bytes[..bound.recording.bytes]);
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
@@ -301,17 +300,17 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     recorder.argument(8, 1, original.rows.address()).unwrap();
     let recording = recorder.finish_template().unwrap();
 
-    let mut retained = Descriptors([0; 8192]);
-    let mut retained_push = [0; 256];
+    let mut retained = alloc::vec![0; offsets.0 + 8192];
+    let mut retained_push = alloc::vec![0; offsets.1 + 256];
     let mut retained_sites = [MaybeUninit::uninit(); 17];
     let program = install(
         &recording,
         &[],
         TemplateStorage {
-            descriptors: &mut retained.0,
-            push_words: &mut retained_push,
+            descriptors: &mut retained[offsets.0..],
+            push_words: &mut retained_push[offsets.1..],
             relocations: RelocationSlot::initialize(&mut retained_sites),
-        }, offsets,
+        },
     );
 
     let mut successor_descriptors = Descriptors([0; 8192]);

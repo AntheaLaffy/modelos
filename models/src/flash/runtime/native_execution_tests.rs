@@ -80,7 +80,7 @@ with patch.object(flash_image,'directory',configured):
         let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
         let host=owner.map_object(object,0xb300000000);
         let device=owner.map(0xb400000000,layout.workspace.size() as u64);
-        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let preparation_pointer = preparation_cpu.as_mut_ptr();
@@ -97,7 +97,7 @@ with patch.object(flash_image,'directory',configured):
             let lease = frame.preparation().slots().reserve().unwrap();
             let (storage, _) = unsafe { frame.preparation().slot_recording_storage(&lease,
                 gpu::entry::DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
-                gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
+                gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
             let timing = storage.timing.unwrap();
             if replay == 0 { assert_eq!(unsafe { timing.elapsed_ns_after_fence() }, None); }
             let range = timing.range();

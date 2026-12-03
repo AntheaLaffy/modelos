@@ -104,7 +104,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         maps.extend([&host, &workspace, &local]);
         let bank = unsafe { modelos_core::image::BankBinding::after_activation(
             model.slot_schema(0).unwrap(), &maps) };
-        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
@@ -420,7 +420,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
         let pool = Pool::new();
         unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None, channel }) };
-        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
@@ -477,7 +477,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert!(slots.reserve().is_none(), "the owner holds the recorder's charged slot");
             let (mut storage, relocations) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
-                LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
+                LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
             let flag_range = composition.host(HostBuffer::Prelude)
                 .sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4);
             let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0..0) }.unwrap();
@@ -508,7 +508,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 let lease = preparation.slots().reserve().unwrap();
                 let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                     DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
-                    LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
+                    LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
                 let push = storage.push_words.as_ptr();
                 let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &|port| [][port]), workers) }.unwrap();
                 assert_eq!(unsafe { core::slice::from_raw_parts(push.add(acquire_at), 6) },
@@ -519,7 +519,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let lease = preparation.slots().reserve().unwrap();
             let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
-                LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
+                LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
             let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &|port| [][port]), workers) }.unwrap();
             let mut flags = core::array::from_fn::<_, 4, _>(|_| core::sync::atomic::AtomicU32::new(1));
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));

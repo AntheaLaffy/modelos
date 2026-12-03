@@ -46,24 +46,15 @@ pub struct NativeExecutionLayout<'a> {
 }
 impl<'a> NativeExecutionLayout<'a> {
     pub(crate) fn preparation_layout(
-        model: &Model<'_>, staging: gpu::program::StagingLayout,
+        staging: gpu::program::StagingLayout,
     ) -> Result<modelos_core::model::PreparationLayout> {
         use modelos_core::gpu::program::{RelocationSlot, Timing};
-        let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize).min(staging.kernels);
-        let native_bytes = staging.descriptors / staging.kernels * native_kernels;
-        let shapes = 3 + usize::from(model.composed_draft_declared()?);
         // Original launches have at most five declared state-pointer parameters.
         let sites = staging.relocation_slots()
             + 3 * super::super::walk::MAX_LAYERS + 5 * staging.kernels;
         let mut layout = crate::activation::preparation::preparation_layout(staging, 0, 0, Timing::BYTES)?;
-        layout.template_descriptors = Layout::from_size_align(staging.descriptors + native_bytes * (shapes - 1), 256)
-            .map_err(|_| Error::Capacity)?;
-        layout.template_push = array::<u32>((staging.push_words * shapes) as u64)?;
-        layout.template_relocations = array::<RelocationSlot>((sites * shapes) as u64)?;
+        layout.template_relocations = array::<RelocationSlot>(sites as u64)?;
         let slot = layout.slots[0].as_mut().unwrap();
-        slot.descriptors = layout.template_descriptors;
-        slot.descriptor_source = slot.descriptors;
-        slot.push = layout.template_push;
         slot.relocations = array::<RelocationSlot>(sites as u64)?;
         slot.extra = Layout::from_size_align(Timing::BYTES as usize, 16).map_err(|_| Error::Capacity)?;
         layout.slots[1] = None;

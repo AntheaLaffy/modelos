@@ -1,0 +1,90 @@
+{
+  "task": "t-0137-template-retention",
+  "date_utc": "2026-12-03",
+  "step_1_commit": "2ffc9387d",
+  "step_2_tested_source_commit": "2dd5920bd",
+  "step_1": "Retained command source identity and scalar/grid contents are independent of writable slot offsets. One selected source occupies each leased slot at offset zero.",
+  "step_2": "C7 retains each exact shape source in canonical charged Program RAM; extra source Objects consume the remaining activation RAM allowance and retire after readers drain. retain_and_install no longer clears the arena or cache.",
+  "scope": {
+    "abi_keys": "unchanged",
+    "supported_geometry": "unchanged",
+    "private_model_cache_added": false,
+    "device_started": false,
+    "image_changed": false,
+    "benchmark_changed": false,
+    "paper_changed": false,
+    "design_changed": false
+  },
+  "retention_comparison": {
+    "before_commit": "2ffc9387d",
+    "before_shape": [
+      16,
+      3,
+      0,
+      0,
+      1
+    ],
+    "before_original_ranges": [
+      "590592..1181056",
+      "198..396"
+    ],
+    "before_revisit_ranges": [
+      "3543552..4134016",
+      "1188..1386"
+    ],
+    "before_result": "Retention assertion failed: source ranges changed after arena pressure.",
+    "after_result": "Every observed exact shape retained its original source ranges across the rows=3..18 pressure sweep and both slots.",
+    "source_arena_multiplier": 4,
+    "slot_multiplier": 1,
+    "evidence": [
+      "retention-before.log",
+      "retention-before.json",
+      "retention-before-diagnostic.patch",
+      "publish-tests-qwen3execution-host.log",
+      "publish-tests-qwen3execution-kernel.log"
+    ]
+  },
+  "checks": {
+    "four_os_models_host_kernel_no_run": "passed",
+    "true_x86_64_unknown_none_role": "passed",
+    "preparation_tests_per_configuration": 6,
+    "program_tests_per_configuration": 4,
+    "qwen_execution_tests_per_configuration": 7,
+    "flash_runtime_tests_per_configuration": 15,
+    "explicit_27b_mtp_tests_per_configuration": 2,
+    "native_actual_image_late_admission": "passed",
+    "new_failures": 0,
+    "source_flags": "RUSTFLAGS=--cfg retention_validation; CARGO_BUILD_JOBS=4; coordinator cargo wrapper"
+  },
+  "earlier_preview_condition": {
+    "image_metadata": "/workspaces/.agent-state/coordinator/pod-agents/t-0102-qwen35-leaf-b/evidence/published-metadata",
+    "parent_commit": "2ffc9387d",
+    "result": "Both explicit MTP tests returned Invalid at their first seal on parent and changed source, in both host/kernel configurations. The subsequently published default Image condition passed both tests on changed source.",
+    "evidence": [
+      "parent-27b-host.log",
+      "parent-27b-kernel.log",
+      "parent-comparison-checks.json",
+      "publish-27b-host.log",
+      "publish-27b-kernel.log"
+    ]
+  },
+  "line_deltas": {
+    "step_1_production": -1,
+    "step_1_tests": -11,
+    "step_2_production": 1,
+    "step_2_tests_including_root_tests": -1,
+    "task_production": 0,
+    "task_tests": -12
+  },
+  "device_request": {
+    "file": "/workspaces/.agent-state/lanes/design-1129/test-requests.md",
+    "scenarios": [
+      "short-requests-modelos",
+      "qwen38-27b-nvfp4-modelos",
+      "flash-sharegpt-1client-function"
+    ],
+    "settings": "existing unified queue and original scenarios"
+  },
+  "raw_evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-0137-template-retention/evidence",
+  "remaining_code_work": []
+}
