@@ -136,7 +136,7 @@ impl<'a> PromptBody<'a> {
             self.moves[layer as usize].set_list_len(gpu as u32);
             self.asked.store(layer + 1, Ordering::Release);
             while self.copied.load(Ordering::Acquire) <= layer {
-                core::hint::spin_loop();
+                modelos_core::platform::wait::mos_role_wait_word(self.copied.as_ptr(), layer + 1, 4096);
             }
         }
         self.write_groups(layer, &summary, &tables, policy)?;

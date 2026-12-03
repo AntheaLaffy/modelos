@@ -787,7 +787,7 @@ impl<'a> Walk<'a> {
             .store(fence << 32 | (count as u64) << 16 | entries.start as u64, Ordering::Release);
         self.take(fence);
         while fills.board_done.load(Ordering::Acquire) < count as u32 {
-            core::hint::spin_loop();
+            unsafe { modelos_core::platform::wait::mos_role_wait_word(fills.board_done.as_ptr(), count as u32, 4096); }
         }
         if fills.board_error.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
