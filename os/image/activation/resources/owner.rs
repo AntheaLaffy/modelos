@@ -2447,7 +2447,7 @@ mod mapping_pressure_tests {
         let kv =
             KvBacking::reserve(&mut memory, Tier::Ram, 0x90200000, ZERO_BYTES, 16384, 1).unwrap();
         let object = kv.extents()[0];
-        let retained: alloc::vec::Vec<_> = (0..9)
+        let retained: alloc::vec::Vec<_> = (0..15)
             .map(|_| {
                 memory
                     .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
