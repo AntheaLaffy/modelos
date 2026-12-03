@@ -5,7 +5,6 @@ Run from an execution worktree: python3 eval/bench/suite.py --out /absolute/new-
 Budget censoring is recorded separately from completing the frozen experiment.
 """
 import argparse
-import copy
 from datetime import datetime, timezone
 import fcntl
 import importlib.util
@@ -139,10 +138,15 @@ def plan(history):
         for mechanism, states in (("chat", ("on", "no-priority", "no-preemption")),
                                   ("copy", ("off", "on")), ("pages", ("off", "on"))):
             for state in states:
-                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 44, window=5)
+                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 52, window=5)
     for state in ("off", "on"):
-        add("RQ3", f"rq3-faults-27b-{state}-sample20", 84, window=None)
-    add("RQ3", "rq3-xsched-chat-agent", 44, window=5, vendor=True)
+        add("RQ3", f"rq3-faults-27b-{state}-sample20", 52, window=5)
+    evidence = ROOT/'eval/bench/evidence/xsched-function-r3.json'
+    failure = json.loads(evidence.read_text())
+    reused.append(dict(part="RQ3", baseline="XSched", points=["rq3-xsched-chat-agent"],
+        receipt=failure['job'], raw_data=[str(evidence.relative_to(ROOT)), failure['job']],
+        kind="recorded_native_function_failure", performance_measurement=False,
+        pass_=False, boundary=failure['scope']))
     for name in ("rq5-27b-linux-image-sample20", "rq5-flash-strata-sample20",
                  "m1-27b-vllm-stages-sample20", "m1-27b-sglang-stages-sample20",
                  "m1-flash-strata-stages-sample20"):
@@ -153,7 +157,7 @@ def plan(history):
 def prepare(item, out, real_traffic=False):
     """Only parameter changes to existing scenes and original request prefixes."""
     names = item["names"]
-    cfg = copy.deepcopy(scene(names[0]))
+    cfg = scene(names[0])
     cfg.update(closed_repeats=1, open_repeats=1)
     if cfg.get("cold_start"):
         cfg["cold_start"]["samples"] = 1
@@ -174,6 +178,8 @@ def prepare(item, out, real_traffic=False):
         cfg.setdefault("artifacts", []).append(dict(path=str(target), immutable=True))
         windows.append(dict(label=name, corpus=str(target), slo=mode.get("slo"),
                             timeout_ms=point.get('request_timeout_ms', 120000)))
+        if real_traffic and name.startswith("rq3-"):
+            windows[-1]["window_s"] = item["window_s"]
         if len(names) > 1:
             windows[-1]['instances'] = {key: point['scene'].get(key) or {} for key in
                 ('model_names', 'model_instances', 'source_copies', 'instance_classes', 'vram_shares')}

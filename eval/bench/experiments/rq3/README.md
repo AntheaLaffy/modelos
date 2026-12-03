@@ -111,3 +111,20 @@ The remaining three pairs need state ownership work before a scene can engage th
 The counter and Flash-fault pairs have no scene yet. The page and 27B-fault
 scenes are ready for coordinator execution; hardware TLB misses require the
 device observer.
+
+The hourly RQ3 batch uses a five-second source-arrival prefix and a five-second
+client observation timer, with one repeat and unchanged input/output lengths.
+All five AgentX sample rows arrive at zero, so an arrival prefix alone does not
+bound the closed-client replay. The timer retains interrupted snapshots; these
+remain partial and do not pass the full-run completion checks. Each of the
+sixteen hardware points has a 52-second build/queue/boot/traffic/cleanup cap:
+832 seconds under the original 900-second batch bound. XSched's existing
+`xsched-function-r3.json` and job are cited as a function-failure receipt,
+without retrying that baseline or supplying a performance number. The point
+remains named in the suite's reused receipts. Mixed chat corpora and manifests
+are regular Git files so lab uses the original bytes too.
+
+Interrupted raw observations retain every planned request, including response
+tokens and first-response times received before the window closes. Unfinished
+completion/dispatch times are null; aggregate summaries retain their original
+terminal-request scope and partial verdict.

@@ -7,7 +7,6 @@
  "served_model": "perf",
  "port": 8001,
  "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
- "disk": "{data:strata_pack}",
  "ready_timeout_s": 1020,
  "request_timeout_ms": 1800000,
  "open_repeats": 1,

@@ -6,7 +6,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / 'eval/bench'
-ASSETS = Path('/workspaces/modelos/assets/rq3/sample20-r1')
 SCENES = BENCH / 'experiments/rq3'
 Q27 = 'Qwen3.8-27B-NVFP4'
 FLASH = 'Qwen3.8-Flash-Next'
@@ -26,25 +25,19 @@ def rows(name):
 
 
 def corpus(name, requests, provenance):
-    ASSETS.mkdir(parents=True, exist_ok=True)
     payload = ''.join(json.dumps(r, ensure_ascii=False, separators=(',', ':'))+'\n'
                       for r in requests)
     meta = dict(corpus=name, requests=len(requests), builder='eval/traces/rq3_sample20.py',
                 seed=473, **provenance)
     for suffix, text in [('.jsonl', payload),
                          ('.manifest.json', json.dumps(meta, indent=1)+'\n')]:
-        target = ASSETS/(name+suffix)
+        target = BENCH/'corpora'/(name+suffix)
         if target.exists():
             if target.read_text() != text:
                 raise ValueError('Immutable existing corpus differs: '+str(target))
         else:
             with target.open('x') as f:
                 f.write(text)
-        link = BENCH/'corpora'/(name+suffix)
-        if not link.is_symlink():
-            if link.exists():
-                raise ValueError('Existing non-link: '+str(link))
-            link.symlink_to(target)
     return 'bench/corpora/'+name+'.jsonl'
 
 

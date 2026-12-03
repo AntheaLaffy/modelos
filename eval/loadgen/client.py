@@ -785,9 +785,9 @@ def write_observed(config, indexed_requests, base):
                     input_tokens=request.case.input_tokens,
                     arrival_ns=request.case.arrival,
                     due_offset_ns=request.offset,
-                    done_offset_ns=request.done - base,
+                    done_offset_ns=request.done - base if request.done else None,
                     first_token_monotonic_ns=request.first,
-                    dispatch_us=(request.dispatched - request.due) / 1e3,
+                    dispatch_us=(request.dispatched - request.due) / 1e3 if request.dispatched else None,
                     ttft_ms=request.ttft() if request.first else None,
                     tpot_ms=request.tpot() if request.complete else None,
                     output_tokens=request.output_count,
@@ -859,18 +859,17 @@ def main(argv=None):
     previous_sigterm = signal.getsignal(signal.SIGTERM)
 
     def interrupted(number, frame):
-        indexed = [(i, r) for i, r in enumerate(requests) if r.done]
-        finished = [r for _, r in indexed]
+        finished = [r for r in requests if r.done]
         seconds = max((now_ns() - base) / 1e9, 1e-9)
         summary = summarize(finished, seconds, None, self_cpu() - client_before,
             final_text_gate=final_text_gate, replay=replay, gpus=int(config.get("gpus", 1)))
         summary.update(config=config, pass_=False, partial=True, interrupted_signal=number,
             planned_requests=len(requests), unfinished_requests=len(requests)-len(finished),
-            boundary='Interrupted snapshot of terminal requests only; not full-window SLO or full-run throughput. Unfinished requests are counted separately.')
+            boundary='Interrupted summary of terminal requests only; raw observations retain the full plan and in-flight responses. Not full-window SLO or full-run throughput.')
         summary["jobs"] = jobs_row(requests, int(config.get("gpus", 1)), elapsed_s=seconds)
         if replay and summary["jobs"] is not None:
             summary["request_timings"] = request_timings(requests)
-        write_observed(config, indexed, base)
+        write_observed(config, enumerate(requests), base)
         Path(config["output"]).write_text(json.dumps(summary, allow_nan=False) + "\n")
         # All files above are closed. Exit without waiting for blocked request
         # threads; the owning process group is already being stopped.

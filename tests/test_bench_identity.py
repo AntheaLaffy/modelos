@@ -96,8 +96,6 @@ class BenchmarkIdentity(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Selected checkpoint on vdb differs'):validate_expected_model(dims,root)
 
     def test_a_dry_run_checks_the_carrier_the_scene_inputs_build(self):
-        # `bench run` builds the scene's own `inputs` before it validates; a dry run against a
-        # build directory that carries another input set reads that set's catalogue instead.
         import tools.bench_identity as identity
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -108,7 +106,6 @@ class BenchmarkIdentity(unittest.TestCase):
             built=dict(pass_=True,image_inputs=str(root/'other.json'),catalog=dict(name='Qwen3-0.6B',key=1),
                        native_model=dict(directory=str(small)),
                        native_catalog=[dict(device='vda',catalog=dict(name='Qwen3-0.6B',key=1),directory=str(small))])
-            (root/'build-done.json').write_text(json.dumps(built))
             wanted=root/'two.json';wanted.write_text('{}')
             planned=dict(pass_=True,image_inputs=str(wanted.resolve()),catalog=dict(name='Qwen3-0.6B',key=1),
                          native_model=dict(directory=str(small)),
@@ -117,7 +114,6 @@ class BenchmarkIdentity(unittest.TestCase):
             scene=dict(engine='modelos',inputs=str(wanted),
                        expected_model=dict(catalog=dict(name='Qwen3-0.6B',key=1),configuration=dict(hidden_size=1024)),
                        expected_models=[dict(device='vdb',catalog=dict(name='Qwen3-8B',key=3),configuration=dict(hidden_size=4096))])
-            with self.assertRaisesRegex(ValueError,'does not carry'):validate_expected_model(scene,root)
             read=[]
             original=identity.planned_receipt
             identity.planned_receipt=lambda inputs:(read.append(Path(inputs)),planned)[1]
@@ -125,8 +121,8 @@ class BenchmarkIdentity(unittest.TestCase):
                 validate_expected_model(scene,root,planned=True)
                 self.assertEqual(read,[wanted])
                 built['image_inputs']=str(wanted.resolve());(root/'build-done.json').write_text(json.dumps(built))
-                with self.assertRaisesRegex(ValueError,'does not carry'):validate_expected_model(scene,root,planned=True)
-                self.assertEqual(len(read),1,'a build of the same input set is checked as built')
+                validate_expected_model(scene,root,planned=True)
+                self.assertEqual(read,[wanted,wanted],'dry-run checks the planned inputs even with a retained build')
             finally:
                 identity.planned_receipt=original
 

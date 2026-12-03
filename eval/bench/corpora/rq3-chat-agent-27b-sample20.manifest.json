@@ -1,1 +1,12 @@
-/workspaces/modelos/assets/rq3/sample20-r1/rq3-chat-agent-27b-sample20.manifest.json
+{
+ "corpus": "rq3-chat-agent-27b-sample20",
+ "requests": 10,
+ "builder": "eval/traces/rq3_sample20.py",
+ "seed": 473,
+ "chat_source": "rq3-xsched-chat-agent.jsonl, five ShareGPT chat requests",
+ "agent_source": "agentx-eval-27b-sample20.jsonl",
+ "chat_model": "Qwen3.8-Flash-Next",
+ "agent_model": "Qwen3.8-27B-NVFP4",
+ "native_boot_codec": "/local-nvme/models/qwen3.8-27b-nvfp4/tokenizer.json",
+ "boundary": "Chat text, outputs and arrivals unchanged; only logical IDs and native-boot codec input counts change. AgentX prompts/output lengths unchanged, independent per-client closed sequence. Not full sessions; not the 0.6B XSched numerical twin."
+}

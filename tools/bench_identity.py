@@ -94,8 +94,8 @@ def validate_closed_references(scene):
 def validate_expected_model(scene, build_dir, planned=False):
     """Check the Images a scene expects against the carrier it runs on.
 
-    `planned` is the dry run: a scene that names its own `inputs` is checked against
-    the catalogue that input set builds when the build directory carries another set.
+    `planned` checks the catalogue the scene's own `inputs` will build.
+    A real submission checks the finished carrier receipt.
     """
     expected=scene.get('expected_model')
     if expected is None:return
@@ -103,12 +103,9 @@ def validate_expected_model(scene, build_dir, planned=False):
         raise ValueError('expected_model requires a ModelOS scene and explicit identity')
     if not expected.get('catalog') or not expected.get('configuration'):
         raise ValueError('Expected model needs catalog identity and checkpoint dimensions')
-    receipt=json.loads((Path(build_dir)/'build-done.json').read_text())
     inputs=scene.get('inputs')
-    if planned and inputs:
-        inputs=Path(inputs) if Path(inputs).is_absolute() else ROOT/inputs
-        if receipt.get('image_inputs')!=str(inputs.resolve()):
-            receipt=planned_receipt(inputs)
+    receipt=(planned_receipt(ROOT/inputs) if planned and inputs else
+             json.loads((Path(build_dir)/'build-done.json').read_text()))
     receipt=native_receipt(receipt)
     if receipt.get('pass_') is not True:raise ValueError('Canonical Image build did not pass')
     for key,value in expected['catalog'].items():
