@@ -26,7 +26,10 @@ headroom. Memory retains the sole radix, counted reader leases and Snapshot pins
 Frames use original RamBuffer Objects, Image Mapping/retirement capabilities
 and CopyPlan operands posted through Move/Mover on the original model channel. Only the exact drained Step may publish
 a radix entry or a private consumed Version. Cached frames survive park;
-old compiler Mapping references are removed before rebinding.
+old compiler Mapping references are removed before rebinding. Once an invalid
+entry, readers and mapping drain, backing retirement clears its key and workspaces.
+A later SAVE in the same scope reuses that Frame's slot, Box and Vec capacities;
+its registered radix nodes stay in their original arena.
 
 The Store binds the original Instance Object and Image key. The Image owner
 invalidates saved prefixes before installing a fresh Image; the Store does

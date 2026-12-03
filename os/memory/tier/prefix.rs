@@ -94,6 +94,9 @@ impl Frame {
         MemoryRegion::retire_slot(&mut self.buffer)?;
         self.snapshot = None;
         self.planned = false;
+        self.key.clear();
+        self.schema.clear();
+        self.regions.clear();
         Ok(())
     }
     /// Copy users and native prepared borrows have already drained. Retire
@@ -284,7 +287,7 @@ pub(crate) struct Store {
     share: u64,
     // A radix Entry retains its Cache's stable address.
     scopes: Vec<Box<index::Cache>>,
-    // Append-only until retirement. Published radix entries name these slots.
+    // Stable slots and node arenas; drained frames are reused within their scope.
     frames: Vec<Box<Frame>>,
     pending: Option<Pending>,
     moving: Option<movement::Moving>,
@@ -311,13 +314,7 @@ impl Store {
         }
     }
     fn disk_busy(&self) -> bool {
-        if self.moving.is_some() {
-            return true;
-        }
-        if self.detaching.is_some() {
-            return true;
-        }
-        false
+        self.moving.is_some() || self.detaching.is_some()
     }
     /// Whether Image installed this logical Instance owner.
     pub fn enabled(&self) -> bool {
@@ -351,10 +348,6 @@ impl Store {
     /// within its RAM share.
     fn ram_capacity(&self) -> u64 {
         self.capacity[Tier::Ram as usize].min(self.share)
-    }
-    /// Additional bytes a save may charge within the current share.
-    fn save_room(&self) -> Option<u64> {
-        self.ram_capacity().checked_sub(self.bytes())
     }
     /// Set provider headroom for this tier. Transport and ObjectMemory grant
     /// write authority independently of this radix accounting.
@@ -395,9 +388,6 @@ impl Store {
         let reclaim = self.ram_bytes().saturating_sub(target);
         let mut freed = 0u64;
         while freed < reclaim {
-            let busy = |slot: usize| {
-                self.pending.as_ref().is_some_and(|p| p.slot == slot)
-            };
             let Some(slot) = self
                 .frames
                 .iter()
@@ -410,7 +400,7 @@ impl Store {
                         && f.entry.backing.tier == Tier::Ram as u32
                         && f.refs.is_empty()
                         && !f.mapping.has_ownership()
-                        && !busy(*slot)
+                        && self.pending.as_ref().is_none_or(|p| p.slot != *slot)
                 })
                 .min_by_key(|(_, f)| f.entry.last_used)
                 .map(|(slot, _)| slot)
@@ -470,7 +460,11 @@ impl Store {
         } else {
             position.min(prompt.len().saturating_sub(1) as u32)
         };
-        let room = self.save_room();
+        let reuse = self.frames.iter().position(|f| self.scopes[f.scope].scope == scope && f.key.is_empty());
+        let room = self.ram_capacity().checked_sub(self.bytes());
+        let metadata = |key: usize, regions: usize, schema: usize| {
+            (key * 4 + regions * size_of::<crate::memory::Region>() + schema) as u64
+        };
         let mut consumed = false;
         while n != 0 {
             let layout = if n == position {
@@ -488,57 +482,62 @@ impl Store {
                 None => return Ok(PrefixPublish::Skipped),
             };
             let frame = crate::memory::state::transfer::frame_layout(layout.space)?;
-            let estimate = frame.bytes
-                + size_of::<Frame>() as u64
-                + size_of::<index::Cache>() as u64
-                + u64::from(n) * 4
-                + u64::from(layout.space.region_capacity)
-                    * size_of::<crate::memory::Region>() as u64
-                + layout.schema_bytes as u64;
+            let estimate = frame.bytes + if let Some(slot) = reuse {
+                let f = &self.frames[slot];
+                metadata(
+                    (n as usize).saturating_sub(f.key.capacity()),
+                    (layout.space.region_capacity as usize).saturating_sub(f.regions.capacity()),
+                    layout.schema_bytes.saturating_sub(f.schema.capacity()),
+                )
+            } else {
+                size_of::<Frame>() as u64 + size_of::<index::Cache>() as u64
+                    + metadata(n as usize, layout.space.region_capacity as usize, layout.schema_bytes)
+            };
             if room.is_some_and(|room| estimate <= room) {
                 let prefix = sequence.get(..n as usize).ok_or(Error::State)?;
                 let scope = self.scope(scope)?;
                 if unsafe { index::contains(&self.scopes[scope], prefix) } {
                     return Ok(PrefixPublish::Skipped);
                 }
-                self.frames.try_reserve(1)?;
-                let mut key = Vec::new();
-                key.try_reserve_exact(prefix.len())?;
-                key.extend_from_slice(prefix);
-                let mut regions = Vec::new();
-                regions
-                    .try_reserve_exact(layout.space.region_capacity as usize)?;
-                regions.resize(
-                    layout.space.region_capacity as usize,
-                    crate::memory::Region::default(),
-                );
-                let mut schema = Vec::new();
-                schema
-                    .try_reserve_exact(layout.schema_bytes)?;
-                schema.resize(layout.schema_bytes, 0);
-                // Nodes/Entry are fresh raw metadata in the original heap. The
-                // Box keeps every intrusive pointer stable across Vec growth.
-                let f = Box::new(Frame {
-                    scope,
-                    key,
-                    entry: unsafe { core::mem::zeroed() },
-                    nodes: unsafe { core::mem::zeroed() },
-                    registered: false,
-                    layout,
-                    frame,
-                    buffer: None,
-                    mapping: Allocation::new(),
-                    map: SlotStep::default(),
-                    regions,
-                    copy: memory::Move::EMPTY,
-                    schema,
-                    refs: Vec::new(),
-                    snapshot: None,
-                    valid: false,
-                    planned: true,
-                });
-                let slot = self.frames.len();
-                self.frames.push(f);
+                // Retired or unposted frames have empty keys. Keep the Box
+                // and its registered nodes in their original scope.
+                let slot = match reuse {
+                    Some(slot) => slot,
+                    None => {
+                        self.frames.try_reserve(1)?;
+                        self.frames.push(Box::new(Frame {
+                            scope,
+                            key: Vec::new(),
+                            entry: unsafe { core::mem::zeroed() },
+                            nodes: unsafe { core::mem::zeroed() },
+                            registered: false,
+                            layout,
+                            frame,
+                            buffer: None,
+                            mapping: Allocation::new(),
+                            map: SlotStep::default(),
+                            regions: Vec::new(),
+                            copy: memory::Move::EMPTY,
+                            schema: Vec::new(),
+                            refs: Vec::new(),
+                            snapshot: None,
+                            valid: false,
+                            planned: false,
+                        }));
+                        self.frames.len() - 1
+                    }
+                };
+                let f = &mut self.frames[slot];
+                f.key.try_reserve_exact(prefix.len())?;
+                f.regions.try_reserve_exact(layout.space.region_capacity as usize)?;
+                f.schema.try_reserve_exact(layout.schema_bytes)?;
+                f.key.extend_from_slice(prefix);
+                f.regions.resize(layout.space.region_capacity as usize, crate::memory::Region::default());
+                f.schema.resize(layout.schema_bytes, 0);
+                f.layout = layout;
+                f.frame = frame;
+                f.map = SlotStep::default();
+                f.planned = true;
                 self.pending = Some(Pending::new(Kind::Save, slot, work, ticket));
                 return Ok(PrefixPublish::Pending(ticket));
             }
@@ -1134,10 +1133,7 @@ mod tests {
                 assert_eq!(b.saved_fixture(2, 10 + 2 * n, mib).unwrap(), frame);
             }
             assert_eq!(a.ram_bytes(), 4 * frame);
-            // The RAM budget writes Instance 1 a share that covers two of
-            // its four saved prefixes, and Instance 2 one that covers more
-            // than its four. Each Store's RAM comes from its share (the
-            // ledger's one cache rule), never from all free RAM.
+            // Instance 1's share covers two frames; Instance 2's covers all four.
             objects::with_memory(|m| {
                 m.set_ram_share(1, 2 * frame).unwrap();
                 m.set_ram_share(2, 6 * frame).unwrap();
@@ -1162,8 +1158,8 @@ mod tests {
             assert!(a.frames[2].valid && a.frames[3].valid);
             assert!(a.frames[0].entry.cache.is_null());
             // No save takes a Store past its share.
-            assert_eq!(a.save_room().unwrap_or(0), 0);
-            assert!((frame..=2 * frame).contains(&b.save_room().unwrap()));
+            assert_eq!(a.ram_capacity().checked_sub(a.bytes()).unwrap_or(0), 0);
+            assert!((frame..=2 * frame).contains(&b.ram_capacity().checked_sub(b.bytes()).unwrap()));
             // A frame a reader holds is never given back.
             b.frames[0].entry.readers = 1;
             assert_eq!(b.shed(0).unwrap(), 3 * frame);
@@ -1187,7 +1183,10 @@ mod tests {
             }
             assert_eq!(a.ram_bytes(), 3 * frame);
             assert_eq!(a.shed(3 * frame).unwrap(), 0, "already within the target");
+            let (key, schema) = (a.frames[0].key.as_ptr(), a.frames[0].schema.as_ptr());
             assert_eq!(a.shed(2 * frame).unwrap(), frame, "one frame is enough");
+            assert!(a.frames[0].key.is_empty() && a.frames[0].schema.is_empty());
+            assert_eq!((a.frames[0].key.as_ptr(), a.frames[0].schema.as_ptr()), (key, schema));
             assert_eq!(a.ram_bytes(), 2 * frame);
             assert!(!a.frames[0].valid, "the least recently saved went first");
             a.frames[1].entry.readers = 1;
@@ -1453,17 +1452,17 @@ mod tests {
         }
     }
     #[test]
-    fn save_room_is_the_ram_capacity_within_the_share_minus_held_bytes() {
+    fn ram_capacity_limits_the_share_and_save_room_excludes_held_bytes() {
         let mut s = Store::new();
         s.set_capacity(Tier::Ram, 1000);
         assert_eq!(s.ram_capacity(), 1000, "an unset share leaves the capacity");
         s.share(400);
         assert_eq!(s.ram_capacity(), 400);
-        assert_eq!(s.save_room(), Some(400));
+        assert_eq!(s.ram_capacity().checked_sub(s.bytes()), Some(400));
         s.share(5000);
         assert_eq!(s.ram_capacity(), 1000);
         s.set_capacity(Tier::Ram, 0);
-        assert_eq!(s.save_room(), Some(0));
+        assert_eq!(s.ram_capacity().checked_sub(s.bytes()), Some(0));
     }
     #[test]
     fn flush_hides_future_lookup_while_the_original_reader_keeps_its_frame() {
