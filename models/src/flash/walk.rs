@@ -894,13 +894,8 @@ impl CpuKernels for Walk<'_> {
             self.take(fills.board.load(Ordering::Acquire) >> 32);
             return core::task::Poll::Pending;
         }
-        let result = if kernel == PROMPT {
-            let core::task::Poll::Ready(result) = self.prompt_round(args) else {
-                return core::task::Poll::Pending;
-            };
-            result
-        } else if kernel == ROUND {
-            let core::task::Poll::Ready(result) = self.walk_round(args, rows) else {
+        let result = if kernel == PROMPT || kernel == ROUND {
+            let core::task::Poll::Ready(result) = self.walk_round(kernel, args, rows) else {
                 return core::task::Poll::Pending;
             };
             result
@@ -931,20 +926,25 @@ impl Walk<'_> {
     }
     /// Advance the same round ticket when its next routed layer is ready.
     /// Pending keeps the AP available to its other registered queues.
-    fn walk_round(&mut self, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
+    fn walk_round(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         use core::task::Poll;
         match unsafe { &*self.fills }.poll_ple() {
             Poll::Ready(Ok(())) => {}
             other => return other,
         }
-        let steps = (args & 0xffff) as u32;
+        // Safety: the owner retains the prompt body in charged scratch until
+        // this Op drains; ROUND instead encodes its ticket and layer count.
+        let body = (kernel == PROMPT).then(|| unsafe {
+            &*(args as *const super::runtime::PromptBody<'_>)
+        });
         let round = args & !0xffff;
         let fills = unsafe { &*self.fills };
-        let walked = fills.walked.load(Ordering::Acquire);
-        let k = if walked & !0xffff == round {
-            walked as u32 & 0xffff
+        let (k, steps) = if let Some(body) = body {
+            body.progress()
         } else {
-            0
+            let walked = fills.walked.load(Ordering::Acquire);
+            let k = if walked & !0xffff == round { walked as u32 & 0xffff } else { 0 };
+            (k, (args & 0xffff) as u32)
         };
         if k >= steps {
             return Poll::Ready(Ok(()));
@@ -952,46 +952,21 @@ impl Walk<'_> {
         if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
             return Poll::Pending;
         }
-        if let Err(error) = self.walk_step(round | u64::from(k), rows) {
-            return Poll::Ready(Err(error));
+        if let Some(body) = body {
+            self.mark(k, 1, 0);
+            if let Err(error) = unsafe { body.step(self, k) } {
+                return Poll::Ready(Err(error));
+            }
+            body.advance(k + 1);
+        } else {
+            if let Err(error) = self.walk_step(round | u64::from(k), rows) {
+                return Poll::Ready(Err(error));
+            }
+            fills.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
         }
-        fills
-            .walked
-            .fetch_max(round | u64::from(k + 1), Ordering::Release);
         fence(Ordering::SeqCst);
         unsafe { &*self.flag }.store(k + 1, Ordering::Release);
         if k + 1 == steps {
-            Poll::Ready(Ok(()))
-        } else {
-            Poll::Pending
-        }
-    }
-    /// A prompt chunk's worker (`PROMPT`): each layer once its doorbell
-    /// (`seq`) reached it, then its `flag`, as `walk_round` steps a window.
-    fn prompt_round(&mut self, args: u64) -> core::task::Poll<Result<()>> {
-        use core::task::Poll;
-        // Safety: the owner keeps the body in its charged scratch, unchanged
-        // but for the worker's own cells, until this Op's completion drains.
-        match unsafe { &*self.fills }.poll_ple() {
-            Poll::Ready(Ok(())) => {}
-            other => return other,
-        }
-        let body = unsafe { &*(args as *const super::runtime::PromptBody<'_>) };
-        let (k, layers) = body.progress();
-        if k >= layers {
-            return Poll::Ready(Ok(()));
-        }
-        if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
-            return Poll::Pending;
-        }
-        self.mark(k, 1, 0);
-        if let Err(error) = unsafe { body.step(self, k) } {
-            return Poll::Ready(Err(error));
-        }
-        body.advance(k + 1);
-        fence(Ordering::SeqCst);
-        unsafe { &*self.flag }.store(k + 1, Ordering::Release);
-        if k + 1 == layers {
             Poll::Ready(Ok(()))
         } else {
             Poll::Pending
@@ -1016,12 +991,7 @@ impl Walk<'_> {
         // `args` is `(round << 16) | step`.
         let step = (args & 0xffff) as u32;
         self.mark(step, 1, 0);
-        let tokens = rows.count as usize;
-        let n = rows.count.checked_mul(self.top_k).ok_or(Error::Capacity)?;
-        if n > self.cap || tokens > MAX_ROWS {
-            return Err(Error::Capacity);
-        }
-        let n = n as usize;
+        let n = rows.count as usize * self.top_k as usize;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let fills = unsafe { &*self.fills };
         let tail = fills.round_tail.load(Ordering::Relaxed) as usize;

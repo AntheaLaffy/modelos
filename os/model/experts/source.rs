@@ -84,9 +84,6 @@ impl Source {
         }
     }
     pub fn begin(&self, layer: u32, experts: &[u32]) -> Result<Fill> {
-        if experts.len() > MAX_MISSES {
-            return Err(Error::Capacity);
-        }
         if self.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
         }
@@ -310,7 +307,7 @@ impl Source {
             // filled (see `victim`).
             self.tier.reshuffle(requested);
             let layer = fills.layer.load(Ordering::Relaxed);
-            let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
+            let count = fills.count.load(Ordering::Relaxed);
             let need = unsafe { &mut *self.need.get() };
             let needed = self
                 .tier
