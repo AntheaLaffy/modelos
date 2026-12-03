@@ -43,8 +43,8 @@ pub struct PassDemand {
 #[derive(Clone, Copy, Debug)]
 pub struct ReadySnapshot<'a> {
     pub ready_requests: &'a [ReadyRequest],
-    /// Costs grouped in Request order. Repeating the first pass starts another
-    /// complete action: mandatory progress first, then policy preferences.
+    /// Costs in Request and declared pass order, omitting unused passes.
+    /// Repeating the first pass starts an action: mandatory, then preferences.
     pub pass_demands: &'a [PassDemand],
 }
 
@@ -281,15 +281,17 @@ impl Planner {
                         || classes[class] == self.row_limits[class] { continue; }
                     &[][..]
                 };
-                let fits = |action: &&[PassDemand]| !action.is_empty() && action.iter().all(|demand| {
-                    self.remaining.iter().find(|limit| limit.pass == demand.pass).is_some_and(|limit| {
-                        let prior = old.iter().find(|d| d.pass == demand.pass)
-                            .copied().unwrap_or_default();
-                        demand.target_rows != 0 && demand.target_rows <= limit.per_request_rows
-                            && demand.target_rows <= limit.physical_rows + prior.target_rows
-                            && demand.target_query_work <= limit.query_work + prior.target_query_work
-                    })
-                });
+                let fits = |action: &&[PassDemand]| {
+                    let (mut prior, mut next) = (old.iter().peekable(), action.iter().peekable());
+                    !action.is_empty() && self.remaining.iter().all(|limit| {
+                        let prior = prior.next_if(|d| d.pass == limit.pass);
+                        next.next_if(|d| d.pass == limit.pass).is_none_or(|d| {
+                            d.target_rows != 0 && d.target_rows <= limit.per_request_rows
+                                && d.target_rows <= limit.physical_rows + prior.map_or(0, |d| d.target_rows)
+                                && d.target_query_work <= limit.query_work + prior.map_or(0, |d| d.target_query_work)
+                        })
+                    }) && next.next().is_none()
+                };
                 let chosen = if proposals {
                     actions.filter(|action| action[0].target_rows.saturating_sub(base[0].target_rows)
                         <= request.proposals).find(fits).unwrap_or(base)
@@ -304,12 +306,14 @@ impl Planner {
                 if proposals { self.passes.extend_from_slice(chosen); }
                 selected += 1;
                 if core::ptr::eq(old, chosen) { continue; }
+                let (mut prior, mut next) = (old.iter().peekable(), chosen.iter().peekable());
                 for limit in &mut self.remaining {
-                    let cost = |action: &[PassDemand]| action.iter().find(|d| d.pass == limit.pass)
-                        .copied().unwrap_or_default();
-                    let (prior, next) = (cost(old), cost(chosen));
-                    limit.physical_rows = limit.physical_rows + prior.target_rows - next.target_rows;
-                    limit.query_work = limit.query_work + prior.target_query_work - next.target_query_work;
+                    let prior = prior.next_if(|d| d.pass == limit.pass);
+                    let next = next.next_if(|d| d.pass == limit.pass);
+                    limit.physical_rows = limit.physical_rows
+                        + prior.map_or(0, |d| d.target_rows) - next.map_or(0, |d| d.target_rows);
+                    limit.query_work = limit.query_work
+                        + prior.map_or(0, |d| d.target_query_work) - next.map_or(0, |d| d.target_query_work);
                 }
             }
         }
@@ -618,7 +622,7 @@ mod tests {
         for (index, request) in requests.iter().enumerate() {
             for proposal in [false, true] {
                 let count = if (index == 1) != proposal { 3 } else { 2 };
-                for pass in 0..count {
+                for pass in [7, 2, 9].into_iter().filter(|&pass| count == 3 || pass != if index == 1 { 2 } else { 9 }) {
                     demands.push(PassDemand {
                         request: request.key, pass,
                         target_rows: if proposal { 2 } else { 1 },
@@ -627,7 +631,7 @@ mod tests {
                 }
             }
         }
-        let limits = [0, 1, 2].map(|pass| PassLimit {
+        let limits = [7, 2, 9].map(|pass| PassLimit {
             pass, physical_rows: 6, query_work: 60, per_request_rows: 2,
         });
         let budget = TokenBudget {
@@ -641,11 +645,11 @@ mod tests {
             assert_eq!(intent.entries.iter().map(|entry| entry.request).collect::<Vec<_>>(),
                 requests.map(|request| request.key));
             assert_eq!(intent.passes.iter().map(|d| (d.request, d.pass, d.target_rows)).collect::<Vec<_>>(),
-                [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (2, 0), (2, 1), (2, 2)]
+                [(0, 7), (0, 2), (0, 9), (1, 7), (1, 9), (2, 7), (2, 2), (2, 9)]
                     .map(|(request, pass)| (requests[request].key, pass, 2)));
             assert_eq!(intent.passes.as_ptr(), storage);
             assert_eq!(planner.remaining.iter().map(|limit| (limit.physical_rows, limit.query_work))
-                .collect::<Vec<_>>(), [(0, 0), (0, 0), (2, 20)]);
+                .collect::<Vec<_>>(), [(0, 0), (2, 20), (0, 0)]);
         }
         let mut narrow = Planner::new(3, 7).unwrap();
         let storage = narrow.passes.as_ptr();
