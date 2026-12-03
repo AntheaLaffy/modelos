@@ -316,7 +316,7 @@ pub(super) fn apply(
                 slot.bind(new.signal, None).write(copy, target.push_words);
             }
             command => command.push_command(
-                new, (&source.layout.windows, &source.layout.local), workers, |at, words| {
+                new, (&target.windows, &target.local), workers, |at, words| {
                     target.push_words[at..at + words.len()].copy_from_slice(words);
                 },
             )?,

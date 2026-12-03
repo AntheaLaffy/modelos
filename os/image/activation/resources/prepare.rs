@@ -15,18 +15,21 @@ use crate::{
     resources::SlotBatch,
     Error, Result,
 };
-use core::{mem, ptr};
+use core::{cell::UnsafeCell, mem, ptr};
+use alloc::{rc::Rc, vec::Vec};
+
+type Regions = Rc<UnsafeCell<Vec<Option<MemoryRegion<CoherentRam>>>>>;
 
 /// CPU template sources owned and charged by C7, independent of device slots.
 /// Only the serialized preparation owner allocates; retirement follows drainage.
 pub struct TemplateSources<'a> {
     free: core::cell::UnsafeCell<TemplateStorage<'a>>,
-    ram: core::cell::UnsafeCell<alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>>,
+    ram: Regions,
 }
 impl<'a> TemplateSources<'a> {
     pub fn new(initial: TemplateStorage<'a>) -> Self {
         Self { free: core::cell::UnsafeCell::new(initial),
-            ram: core::cell::UnsafeCell::new(alloc::vec::Vec::new()) }
+            ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())) }
     }
     /// Retain a disjoint source range before its first binding. The existing
     /// activation grant owns the initial range; growth uses the ledger's RAM room.
@@ -39,14 +42,10 @@ impl<'a> TemplateSources<'a> {
         if d > memory.descriptors.len() || p > memory.push_words.len() || r > memory.relocations.len() {
             let at = (d + p * 4).next_multiple_of(mem::align_of::<RelocationSlot>());
             let bytes = at + r * mem::size_of::<RelocationSlot>();
-            let room = objects::with_memory(|m| m.cache_room(m.acting(), 0, 0));
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            { let (free, records) = objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.occupancy().1));
-              crate::log::note(b"ROLE_TEMPLATE_RAM bytes=", &[(b"", bytes as u64), (b" room=", room), (b" free=", free), (b" records=", records as u64)]); }
-            if bytes as u64 > room { return Err(Error::Capacity); }
-            let buffer = MemoryRegion::allocate(Kind::Program, bytes as u64, 256)?;
-            let cpu = buffer.pointer();
-            (&mut *self.ram.get()).push(Some(buffer));
+            let ram = &mut *self.ram.get();
+            let index = ram.len();
+            allocate_region(ram, index, bytes as u64, 256)?;
+            let cpu = ram[index].as_ref().unwrap().pointer();
             *memory = TemplateStorage {
                 descriptors: core::slice::from_raw_parts_mut(cpu, d),
                 push_words: core::slice::from_raw_parts_mut(cpu.add(d).cast(), p),
@@ -62,15 +61,14 @@ impl<'a> TemplateSources<'a> {
     /// # Safety
     /// All model views and accepted readers have drained before C7 retirement.
     pub unsafe fn retire(&self) -> Result<()> {
-        for buffer in &mut *self.ram.get() { MemoryRegion::retire_slot(buffer)?; }
-        Ok(())
+        retire_regions(&mut *self.ram.get(), PREPARE_BACKINGS)
     }
 }
 
 #[must_use = "Retain every preparation Object and Mapping through its last user"]
 pub(super) struct PrepareBackings {
     requirements: PrepareRequirements,
-    ram: [Option<MemoryRegion<CoherentRam>>; PREPARE_BACKINGS],
+    ram: Regions,
     allocations: &'static mut [Allocation; PREPARE_BACKINGS],
     map: SlotStep,
     relocations_initialized: bool,
@@ -92,7 +90,7 @@ impl PrepareBackings {
     ) -> core::result::Result<Self, (Error, Self)> {
         let mut this = Self {
             requirements,
-            ram: [const { None }; PREPARE_BACKINGS],
+            ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())),
             allocations,
             map: SlotStep::default(),
             relocations_initialized: false,
@@ -104,16 +102,7 @@ impl PrepareBackings {
                 let alignment = backing.ask.alignment;
                 let id = match backing.tier {
                     Tier::Ram => {
-                        let bytes = usize::try_from(backing.ask.bytes).map_err(|_| Error::Capacity)?;
-                        let buffer = MemoryRegion::allocate(
-                            Kind::Program,
-                            backing.ask.bytes,
-                            alignment,
-                        )
-                        .map_err(|_| Error::Capacity)?;
-                        ptr::write_bytes(buffer.pointer(), 0, bytes);
-                        let id = buffer.object();
-                        this.ram[index] = Some(buffer);
+                        let id = allocate_region(&mut *this.ram.get(), index, backing.ask.bytes, alignment).map_err(|_| Error::Capacity)?;
                         this.allocations[index].id = Some(id);
                         id
                     }
@@ -165,7 +154,7 @@ impl PrepareBackings {
         if region.bytes == 0 {
             return Ok(());
         }
-        let backing = self.ram[region.backing as usize].as_mut().ok_or(Error::State)?;
+        let backing = (&mut *self.ram.get())[region.backing as usize].as_mut().ok_or(Error::State)?;
         let mut region = backing.slice_mut(region.offset, region.bytes);
         let storage = core::slice::from_raw_parts_mut(
             region.cpu_mut().cast(),
@@ -203,20 +192,20 @@ impl PrepareBackings {
                     signal: mapped_range(declared.signal, &mappings),
                     extra: (declared.extra.bytes != 0).then(|| mapped_range(declared.extra, &mappings)),
                 },
-                rows: alias(declared.rows, &mut self.ram)?,
-                descriptor_source: alias(declared.descriptor_source, &mut self.ram)?,
-                push: alias(declared.push, &mut self.ram)?,
-                readback: alias(declared.readback, &mut self.ram)?,
-                signal: alias(declared.signal, &mut self.ram)?,
-                relocations: alias(declared.relocations, &mut self.ram)?,
-                extra: alias(declared.extra, &mut self.ram)?,
+                rows: alias(declared.rows, &mut *self.ram.get())?,
+                descriptor_source: alias(declared.descriptor_source, &mut *self.ram.get())?,
+                push: alias(declared.push, &mut *self.ram.get())?,
+                readback: alias(declared.readback, &mut *self.ram.get())?,
+                signal: alias(declared.signal, &mut *self.ram.get())?,
+                relocations: alias(declared.relocations, &mut *self.ram.get())?,
+                extra: alias(declared.extra, &mut *self.ram.get())?,
             });
         }
-        let sources = alloc::rc::Rc::new(TemplateSources::new(TemplateStorage {
-                descriptors: alias(requirements.template_descriptors, &mut self.ram)?,
-                push_words: alias(requirements.template_push, &mut self.ram)?,
-                relocations: alias(requirements.template_relocations, &mut self.ram)?,
-            }));
+        let sources = Rc::new(TemplateSources { free: UnsafeCell::new(TemplateStorage {
+                descriptors: alias(requirements.template_descriptors, &mut *self.ram.get())?,
+                push_words: alias(requirements.template_push, &mut *self.ram.get())?,
+                relocations: alias(requirements.template_relocations, &mut *self.ram.get())?,
+            }), ram: self.ram.clone() });
         self.sources = Some(sources.clone());
         Ok(PreparationHandoff {
             template: sources,
@@ -262,14 +251,33 @@ impl PrepareBackings {
         if !self.map.unmap(batch, space)? {
             return Ok(false);
         }
-        if let Some(sources) = &self.sources { sources.retire()?; }
+        retire_regions(&mut *self.ram.get(), 0).map_err(|_| Error::Engine)?;
         self.sources = None;
-        for slot in &mut self.ram {
-            MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?;
-        }
         self.relocations_initialized = false;
         Ok(true)
     }
+}
+
+// C7 owns initial and additional RAM in this same region list. Fixed asks
+// already passed admission; additional regions use the current Instance room.
+unsafe fn allocate_region(ram: &mut Vec<Option<MemoryRegion<CoherentRam>>>, index: usize, bytes: u64, alignment: u64) -> Result<crate::memory::ObjectId> {
+    if index >= PREPARE_BACKINGS && bytes > objects::with_memory(|m| m.cache_room(m.acting(), 0, 0)) {
+        return Err(Error::Capacity);
+    }
+    let buffer = MemoryRegion::allocate(Kind::Program, bytes, alignment)?;
+    if index < PREPARE_BACKINGS {
+        ptr::write_bytes(buffer.pointer(), 0, bytes as usize);
+    }
+    let id = buffer.object();
+    ram.resize_with(ram.len().max(index + 1), || None);
+    ram[index] = Some(buffer);
+    Ok(id)
+}
+
+unsafe fn retire_regions(ram: &mut Vec<Option<MemoryRegion<CoherentRam>>>, from: usize) -> Result<()> {
+    for region in &mut ram[from..] { MemoryRegion::retire_slot(region)?; }
+    ram.truncate(PREPARE_BACKINGS);
+    Ok(())
 }
 
 unsafe fn mapped_range<'a>(
@@ -283,7 +291,7 @@ unsafe fn mapped_range<'a>(
 
 unsafe fn alias<T>(
     region: RegionRequirement,
-    ram: &mut [Option<MemoryRegion<CoherentRam>>; PREPARE_BACKINGS],
+    ram: &mut [Option<MemoryRegion<CoherentRam>>],
 ) -> Result<&'static mut [T]> {
     if region.bytes == 0 {
         return Ok(core::slice::from_raw_parts_mut(ptr::NonNull::<T>::dangling().as_ptr(), 0));
@@ -315,7 +323,7 @@ mod tests {
     fn owner(requirements: PrepareRequirements) -> PrepareBackings {
         PrepareBackings {
             requirements,
-            ram: [const { None }; PREPARE_BACKINGS],
+            ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())),
             allocations: alloc::boxed::Box::leak(alloc::boxed::Box::new(core::array::from_fn(|_| Allocation::new()))),
             map: SlotStep::default(),
             relocations_initialized: false,
@@ -379,7 +387,7 @@ mod tests {
             slots: [None, None],
             worker_copy_max: 0,
         }).unwrap();
-        let base = owner.ram[0].as_ref().unwrap().pointer();
+        let base = unsafe { (&*owner.ram.get())[0].as_ref().unwrap().pointer() };
         unsafe { ptr::write_bytes(base, 0xAA, 4096) };
         let handoff = unsafe { owner.handoff() }.unwrap();
         let template = unsafe { &mut *handoff.template.free.get() };
@@ -401,10 +409,10 @@ mod tests {
         let third = unsafe { handoff.template.allocate((256, 16, 1)) }.unwrap();
         assert!(first.descriptors.iter().all(|&byte| byte == 0x6c));
         let objects: alloc::vec::Vec<_> = unsafe { &*handoff.template.ram.get() }.iter().flatten().map(|r| r.object()).collect();
-        assert_eq!(objects.len(), 3);
-        assert!(unsafe { objects::with_memory(|m| objects.iter().all(|&id| m.owner(id) == Ok(1) && m.get(id).unwrap().location.tier == Tier::Ram)) });
+        assert_eq!(objects.len(), 4);
+        assert!(unsafe { objects::with_memory(|m| objects[1..].iter().all(|&id| m.owner(id) == Ok(1) && m.get(id).unwrap().location.tier == Tier::Ram)) });
         drop((first, second, third));
-        unsafe { handoff.template.retire() }.unwrap();
+        unsafe { retire_regions(&mut *owner.ram.get(), 0) }.unwrap();
         assert!(unsafe { objects::with_memory(|m| objects.iter().all(|&id| m.get(id).is_err())) });
     }
 
@@ -412,7 +420,7 @@ mod tests {
         let pool = objects::HostPool::new(1 << 20);
         let mut owner = owner(requirements([backing(Tier::Ram), None]));
         let buffer = unsafe { MemoryRegion::allocate(Kind::Program, bytes, 4096) }.unwrap();
-        owner.ram[0] = Some(buffer);
+        unsafe { (&mut *owner.ram.get())[0] = Some(buffer); }
         (pool, owner)
     }
 
@@ -420,7 +428,7 @@ mod tests {
     fn relocation_tables_are_initialized_in_place_and_nowhere_else() {
         let slot = mem::size_of::<RelocationSlot>() as u64;
         let (_pool, mut owner) = with_ram(4096);
-        let base = owner.ram[0].as_ref().unwrap().pointer();
+        let base = unsafe { (&*owner.ram.get())[0].as_ref().unwrap().pointer() };
         unsafe { ptr::write_bytes(base, 0xFF, 4096) };
         unsafe { owner.initialize_relocations(region(0, 0, 0)) }.unwrap();
         unsafe { owner.initialize_relocations(region(0, 64, 4 * slot)) }.unwrap();

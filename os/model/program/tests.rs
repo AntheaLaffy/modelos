@@ -258,7 +258,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let mut sites = [MaybeUninit::uninit(); 17];
     let mut recorder = Sequence::new(
         &mut source.0, original.descriptors.address(), &mut source_push,
-        &windows, &local, original.signal.address(), 91, false,
+        &windows, &local, original.signal.address(), 91, true,
         RelocationSlot::initialize(&mut sites), &[],
     );
     let mut constants = [ConstantBank::default(); 8];
@@ -297,7 +297,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         timing: None, descriptors: successor_areas.descriptors, descriptor_source: None,
         descriptor_bytes: &mut successor_descriptors.0, push: successor_areas.push,
         push_words: &mut successor_push, signal: successor_areas.signal,
-        signal_cpu: &successor_signal, value: 91, windows, local, initialize_context: false,
+        signal_cpu: &successor_signal, value: 91, windows: DriverWindows { shared: windows.shared + (1 << 32), local: windows.local + (1 << 32) }, local, initialize_context: false,
     });
     let mut leases = [Some(first), Some(second)];
     let mut prepared_successor: Option<BoundProgram<'_, '_, '_>> = None;
@@ -326,11 +326,10 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             initialize_context: false,
         } };
         let bound = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address()][port]), &[]) }.unwrap();
-        let Commands::Recording(ref commands, _) = bound.commands else { unreachable!() };
+        let Commands::Recording(ref commands, ref image) = bound.commands else { unreachable!() };
         if index == 1 {
-            assert!(!commands.descriptor_bytes[..recording.descriptors.len()].windows(8)
-                .any(|b| b == original.readback.address().to_le_bytes()),
-                "the selected template uses no predecessor output address");
+            let root = crate::gpu::launch::pushbuffer_with_windows(image.first_root, commands.windows.local, commands.windows.shared).unwrap();
+            assert!(commands.push_words.windows(root.len()).any(|words| words == root));
             assert_eq!(commands.descriptor_bytes[0x3f0], 0x73,
                 "sealing must retain the commands prepared before the predecessor fence");
         }

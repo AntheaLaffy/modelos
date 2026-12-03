@@ -18,6 +18,7 @@ Recipe parsing retains bounded record, launch and input-name slices; evaluation
 reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
+Binding resolves context roots from its current windows and local storage.
 Recorder construction requires relocation storage and worker ports together;
 `Storage::record` also installs timing and descriptor-upload setup. Trace retains the latest parameter base and QMD site for argument relocation and chaining.
 Scaled argument ports multiply a bound row-table value before adding the retained

@@ -86,19 +86,12 @@ pub struct Recording {
 /// name this recording's binding. A consumer installing a reusable template
 /// must preserve that binding or patch the declared locations before use.
 pub struct RecordedProgram<'a> {
-    pub(super) layout: RecordedLayout,
     pub(super) addresses: SlotAddresses,
     pub recording: Recording,
     pub descriptors: &'a [u8],
     pub push_words: &'a [u32],
     pub relocations: &'a [RelocationSlot],
     pub(super) worker_sites: usize,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct RecordedLayout {
-    pub(super) windows: DriverWindows,
-    pub(super) local: LocalStorage,
 }
 
 /// Data that can change between uses of one recorded copy dependency.
@@ -587,14 +580,9 @@ impl<'a> Sequence<'a> {
         let addresses = self.addresses();
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
-        let layout = RecordedLayout {
-            windows: *self.windows,
-            local: *self.local,
-        };
         let (relocations, worker_sites) = self.relocations.finish()?;
         Ok(RecordedProgram {
             addresses,
-            layout,
             recording,
             descriptors,
             push_words,
