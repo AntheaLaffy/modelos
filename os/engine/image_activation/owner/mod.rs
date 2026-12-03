@@ -1327,44 +1327,23 @@ impl Owner {
                                     crate::engine::owner::registry::get(resources.instance)
                                         .map(|instance| instance.policy_table())
                                         .unwrap_or(modelos_policy_abi::Placement::NONE);
-                                let adopted = (|| -> crate::Result<bool> {
-                                    if body.retained.is_none() && body.weight_disk.is_none() {
-                                        return Ok(false);
-                                    }
+                                let adopted = if body.retained.is_none() && body.weight_disk.is_none() {
+                                    false
+                                } else {
                                     let reader = match body.retained.take() {
                                         Some(reader) => reader,
                                         None => {
                                             let disk = body.weight_disk.take().unwrap();
                                             let lanes = disk.lanes;
-                                            crate::WeightReader::new(
-                                                disk,
-                                                body.next + (1 << 32),
-                                                lanes,
-                                            )
+                                            crate::WeightReader::new(disk, body.next + (1 << 32), lanes)
                                         }
                                     };
                                     body.retained = resources.adopt_weights(reader, table);
-                                    Ok(body.retained.is_none())
-                                })();
-                                match adopted {
-                                    Ok(adopted) => {
-                                        crate::log::note(b"ROLE_GRAPH_WEIGHTS adopted=", &[
-                                            (b"", adopted as u64),
-                                        ]);
-                                    }
-                                    Err(code) => {
-                                        if let Some(Ok(acceptance)) = self.native_acceptance.take()
-                                        {
-                                            self.native_acceptance =
-                                                Some(Err((code, Some(acceptance))));
-                                        }
-                                        self.startup_failed = true;
-                                        crate::log::note(b"ROLE_GRAPH_WEIGHTS_ERROR code=", &[
-                                            (b"", code as u64),
-                                        ]);
-                                        return;
-                                    }
-                                }
+                                    body.retained.is_none()
+                                };
+                                crate::log::note(b"ROLE_GRAPH_WEIGHTS adopted=", &[
+                                    (b"", adopted as u64),
+                                ]);
                             }
                         }
                     }
