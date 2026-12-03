@@ -312,3 +312,12 @@ catalogue, including dense-ID setup, E-9 front/cache, attention, resident FFN
 and head. Activation retains only the four dynamic facts and a parsed view;
 it does not serialize or assemble graph fragments. The publisher declares the
 shared workspace and counter port together with the graph.
+
+Captured and composed windows consume the same NativeInputFrame token, step
+and position records. Window position planes use the declared window capacity;
+prompt planes use prompt capacity in the same charged storage after drainage.
+The Image declares the three original mapped-input QMDs and their CB0 pointer
+parameters. Import binds those pointers directly, using ordinary descriptor
+relocation, without intermediate copies into captured Live input ports. Native Live work
+ports reserve no duplicate token, step or position payloads.
+Captured head/Commit insertion and the final completion fence stay unchanged.

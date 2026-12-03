@@ -31,7 +31,8 @@ struct Wire {
     waits: u32,
     wait_count: u32,
     ranks: u32,
-    padding: [u32; 2],
+    inputs: u32,
+    input_count: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -145,6 +146,7 @@ impl<'a> Graphs<'a> {
         // Per template: every table it names lies inside the directory.
         for i in 0..h.count {
             let w = g.template(i)?;
+            if h.producer == 1 && w.kind == WINDOW && w.input_count == 0 { return Err(Error::Invalid); }
             let table = |at: u32, count: u32, stride: usize| {
                 extent(data, u64::from(at), u64::from(count), stride as u64)
             };
@@ -155,6 +157,16 @@ impl<'a> Graphs<'a> {
             table(w.fence_of, w.push_count, 4)?;
             table(w.waits, w.wait_count, size_of::<Wait>())?;
             table(w.ranks, w.qmd_count, 4)?;
+            table(w.inputs, w.input_count, 24)?;
+            for index in 0..w.input_count {
+                let input: [u32; 6] = record(data, w.inputs as usize + index as usize * 24)?;
+                table(input[3], input[4], 1)?;
+                if input[0] >= w.qmd_count || input[2] < 0x380 || input[4] < 0x380
+                    || input[2] as u64 + 8 > u64::from(input[4])
+                    || 0x380 + u64::from(input[5]) > u64::from(input[4]) {
+                    return Err(Error::Invalid);
+                }
+            }
             for k in 0..w.push_count {
                 let p = g.push(w, k)?;
                 extent(data, u64::from(p.bytes), u64::from(p.length), 1)?;
@@ -256,6 +268,13 @@ impl<'a> Template<'a> {
             self.wire.waits as usize + index as usize * size_of::<Wait>(),
         )
     }
+    pub fn inputs(&self) -> u32 { self.wire.input_count }
+    /// Declared QMD, Live role, pointer offset and original CB0 bytes.
+    pub fn input(&self, index: u32) -> Result<(u32, u32, usize, &'a [u8], usize)> {
+        let [qmd, role, parameter, at, bytes, parameters]: [u32; 6] =
+            record(self.data, self.wire.inputs as usize + index as usize * 24)?;
+        Ok((qmd, role, parameter as usize, &self.data[at as usize..][..bytes as usize], parameters as usize))
+    }
     pub fn rank(&self, index: u32) -> Result<u32> {
         record(self.data, self.wire.ranks as usize + index as usize * 4)
     }
@@ -336,7 +355,8 @@ mod tests {
                 waits: WAIT as u32,
                 wait_count: 1,
                 ranks: RANK as u32,
-                padding: [0; 2],
+                inputs: 0,
+                input_count: 0,
             },
         );
         put(

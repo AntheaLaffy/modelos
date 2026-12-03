@@ -53,7 +53,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
         .spawn(|| {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            for capacity in [1, 3, 8, 260] {
+            for (capacity, active_capacity) in [(1, 1), (3, 3), (8, 8), (260, 260), (512, 8)] {
                 let layout = NativeInputLayout::new(&model, capacity).unwrap();
                 assert_eq!(
                     layout.heads,
@@ -90,22 +90,18 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
                     MappedRange::new(m, 0, m.bytes())
                 }
-                for rows in [1, 3, 8, 260, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
+                for rows in [1, 3, 8, 260, 3, 1, 8].into_iter().filter(|&n| n <= active_capacity) {
                     for position in [0, 3, 4096] {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         // The PLE worker owns its output, which row preparation preserves.
                         unsafe { cpu.add(layout.ple.offset as usize).write(0x7b) };
                         let frame = unsafe {
-                            NativeInputFrame::initialize(
-                                layout,
-                                &tokens,
-                                position,
-                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
-                                full(&host),
-                                full(&device),
-                            )
-                        }
-                        .unwrap();
+                            NativeInputFrame::bind(layout,
+                                core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
+                                full(&host), full(&device),
+                            ).stage(&tokens, active_capacity, position..position + rows)
+                        }.unwrap();
+                        let layout = frame.layout;
                         assert_eq!(frame.rows(), rows);
                         assert_eq!(unsafe { cpu.add(layout.ple.offset as usize).read() }, 0x7b);
                         let places = InputPlaces(&frame);
@@ -279,6 +275,6 @@ impl<'a> NativeInputFrame<'a> {
     ) -> Result<Self> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         let end = position.checked_add(rows).ok_or(Error::Invalid)?;
-        Self::bind(layout, core::slice::from_raw_parts(cpu.as_mut_ptr().cast(), cpu.len()), host, device).stage(tokens, position..end)
+        Self::bind(layout, core::slice::from_raw_parts(cpu.as_mut_ptr().cast(), cpu.len()), host, device).stage(tokens, layout.capacity, position..end)
     }
 }

@@ -99,9 +99,9 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             let frame = unsafe { layout.initialize(storage, mapped, &initial) }.unwrap();
             assert_eq!(frame.mapped().mapping().object(), mapping.object());
             let roles = frame.roles();
-            assert_eq!(roles.tok.bytes, 32);
-            assert_eq!(roles.step.bytes, 128);
-            assert_eq!(roles.pos.bytes, 8 * (32 + 4 + 32) * 4);
+            assert_eq!(roles.tok.bytes, 0);
+            assert_eq!(roles.step.bytes, 0);
+            assert_eq!(roles.pos.bytes, 0);
             assert_eq!(roles.commit.bytes, 56);
             assert_eq!(roles.out.bytes, 48);
             assert_eq!(roles.nf.bytes, 512);

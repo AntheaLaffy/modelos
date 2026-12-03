@@ -11,35 +11,6 @@ import struct
 KINDS = ('window', 'window-slots', 'draft-prompt', 'draft', 'prefill')
 
 
-def mtp_appends(state, templates):
-    """Declare named original append sites; no pointer search in raw CB0."""
-    appends = []
-    if state is not None:
-        from kernels.capture.offload.prefill_state import OriginalPrograms
-        profile = json.loads(Path(state).read_text())
-        if 'draft_qsa' in profile:
-            source = profile['source']
-            original = OriginalPrograms(source['executable'], source['qmds'],
-                                        source['banks'], source['controls'])
-            pool = profile['draft_qsa']
-            pointers = [pool[k] for k in ('k','v','k_scale','v_scale','page_table')]
-            for index, t in enumerate(templates):
-                if t['kind'] != 'draft-prompt':
-                    continue
-                for call in original.invocations(t['source']):
-                    # The source's named Q8 append has these five pointer
-                    # arguments, before its step/query and scalar arguments.
-                    if not any(f'{len(n)}{n}' in call['name'] for n in
-                               ('kv_append_q8_kernel','kv_append_q8_steps_kernel')):
-                        continue
-                    if (call['layout'][:5] != [(i,i*8,8) for i in range(5)]
-                            or call['values'][:5] != pointers or not call['constants']):
-                        raise ValueError('Original MTP append ABI differs from its draft cache')
-                    appends.append(dict(template=index,qmd=call['qmd'],parameters=0x380,
-                                        constants=call['constants'].hex()))
-    return appends
-
-
 def prepare(config, header, programs=None, state=None):
     header = Path(header)
     if config is None:
@@ -75,8 +46,12 @@ def prepare(config, header, programs=None, state=None):
     for t in m['templates']:
         unique.setdefault((KINDS.index(t['kind']), t['rows']), t)
     templates = sorted(unique.values(), key=lambda t: (KINDS.index(t['kind']), t['rows']))
-    appends = mtp_appends(state, templates)
-    original = None
+    appends, original = [], None
+    profile = json.loads(Path(state).read_text()) if state is not None else {}
+    if profile:
+        from kernels.capture.offload.prefill_state import OriginalPrograms
+        source = profile['source']
+        original = OriginalPrograms(source['executable'], source['qmds'], source['banks'], source['controls'])
     try:
         with payload.open('rb') as source, temporary.open('w') as out:
 
@@ -85,7 +60,7 @@ def prepare(config, header, programs=None, state=None):
                     raise ValueError('Invalid Program source extent')
                 source.seek(at)
                 return source.read(n)
-            for t in templates:
+            for index, t in enumerate(templates):
                 count = t['qmds']
                 if count <= 0 or t['qmd_stride'] != 392 or t['qmd_offset'] & 7 or t['rows'] <= 0:
                     raise ValueError('Invalid Program template')
@@ -159,24 +134,41 @@ def prepare(config, header, programs=None, state=None):
                         raise
                     ranks, rank_order = list(range(count)), 'capture'
                 patch_before = 0xffffffff
+                inputs = []
+                calls = original.invocations(t['source']) if original is not None and (
+                    t['kind'] == 'window' or t['kind'] == 'draft-prompt' and 'draft_qsa' in profile) else []
+                if t['kind'] == 'draft-prompt' and 'draft_qsa' in profile:
+                    pointers = [profile['draft_qsa'][k] for k in ('k','v','k_scale','v_scale','page_table')]
+                    for call in calls:
+                        if not any(f'{len(n)}{n}' in call['name'] for n in
+                                   ('kv_append_q8_kernel','kv_append_q8_steps_kernel')):
+                            continue
+                        if (call['layout'][:5] != [(i,i*8,8) for i in range(5)]
+                                or call['values'][:5] != pointers or not call['constants']):
+                            raise ValueError('Original MTP append ABI differs from its draft cache')
+                        appends.append(dict(template=index,qmd=call['qmd'],parameters=0x380,
+                                            constants=call['constants'].hex()))
                 if t['kind'] == 'window':
+                    for role, name in enumerate(('tok', 'step', 'pos')):
+                        matches = [call for call in calls if '27copy_i32_from_mapped_kernel' in call['name']
+                                   and call['values'][1] == live['host_roles'][name]['va']]
+                        if len(matches) != 1 or matches[0]['layout'] != [(0, 0, 8), (1, 8, 8), (2, 16, 4)] or not matches[0]['constants']:
+                            raise ValueError(f"{t['source']}: missing original {name} input ABI")
+                        call = matches[0]
+                        inputs.append(dict(qmd=call['qmd'], role=52+role, parameter=0x388, parameters=20,
+                                           constants=call['constants'].hex()))
                     if t['rows'] == 1:
                         patch_before = count
                     else:
-                        if original is None:
-                            from kernels.capture.offload.prefill_state import OriginalPrograms
-                            profile_source = json.loads(Path(state).read_text())['source']
-                            original = OriginalPrograms(profile_source['executable'], profile_source['qmds'],
-                                                        profile_source['banks'], profile_source['controls'])
                         # The original named Commit kernels consume the inserted
                         # acceptance record. Select their first dependency, not a
                         # pointer-shaped word in an opaque constant bank.
-                        patch_before = min((call['qmd'] for call in original.invocations(t['source'])
+                        patch_before = min((call['qmd'] for call in calls
                             if any(f'{len(n)}{n}' in call['name'] for n in
                                 ('gdn_conv_commit_layers_kernel', 'gdn_step_commit_layers_kernel',
                                  'append_layers', 'copy_indexed_kernel'))), key=ranks.__getitem__)
                 graph_sources.append(dict(kind=KINDS.index(t['kind']), rows=t['rows'],
-                    qmd_offset=t['qmd_offset'], qmds=count, patch_before=patch_before,
+                    qmd_offset=t['qmd_offset'], qmds=count, patch_before=patch_before, inputs=inputs,
                     counters=[(address, 0, counter_sizes[address], 0) for address in order],
                     fences=[(0, fences[address]['value'], fences[address]['width'], 0) for address in order],
                     fence_of=[order.index(p['fence']) for p in publications],

@@ -20,12 +20,13 @@ directly; device preparation and posting retain their errors.
 
 `Sequence::import_captured` consumes a parsed Image template, records its QMDs
 in rank order and resolves declared waits through the same worker ports.
-A temporary index reads ranks and waits once during import. Capture constants
-stay Image-owned; the recorder has no private CB0 rebinding or progress probe.
+A temporary index reads ranks, waits and input bindings once during import.
+Image-declared input CB0 banks are retained in charged descriptor storage and
+use the existing kernel relocation; other constant banks stay Image-owned.
 The model callback records head/Commit operands at the template's declared
 `patch_before` QMD, or at its tail when `patch_before == qmds`. `u32::MAX`
 declares no insertion. Opaque constants do not identify dependencies.
-Original code, geometry and constant banks remain Image-owned; retained slot
+Original code, geometry and undeclared constant bytes remain intact; retained slot
 relocation and final release use the same recorder as composition. The former
 fixed-slot raw-packet encoder is removed.
 

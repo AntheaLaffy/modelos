@@ -450,7 +450,7 @@ impl<'a> Composition<'a> {
             );
             super::super::vocabulary::write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads);
         }
-        self.inputs.stage(&sequence[position as usize..end], position..position + rows)
+        self.inputs.stage(&sequence[position as usize..end], self.layout().capacity, position..position + rows)
     }
     /// # Safety
     /// CPU accesses only this buffer's initialized bytes, with no GPU/worker

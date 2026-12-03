@@ -19,35 +19,43 @@ fn full(mapping: &Mapping) -> MappedRange<'_> { MappedRange::new(mapping, 0, map
 #[test]
 fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
-        let mut data = super::super::tests::physical_parts_from(
+        let mut data = super::tests::physical_parts_from(
             "/workspaces/modelos/cache/flash-wire6-captured/flash-parts.raw").unwrap();
         let origin = catalogue::attach(&mut data);
-        let graphs = u32::from_le_bytes(data[origin+80..origin+84].try_into().unwrap()) as usize;
+        let graphs = u64::from_le_bytes(data[data.len()-16..data.len()-8].try_into().unwrap()) as usize;
+        let live = u32::from_le_bytes(data[origin+100..origin+104].try_into().unwrap()) as usize;
+        let tail = data[origin+live..origin+graphs].to_vec();
+        let graphs = graphs.next_multiple_of(8);
         // Regenerate only the new declaration from the retained capture recipe;
         // archived QMDs, controls and raw receipts remain untouched.
         let declarations = std::process::Command::new("python3")
             .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
             .arg("-c").arg(r#"
-import json,struct,sys,tempfile
+import json,sys,tempfile
 from pathlib import Path
 from kernels.capture.image.program_templates import prepare
+from kernels.capture.image.flash_descriptor import _graphs
 recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']
 with tempfile.TemporaryDirectory() as d:
  source=prepare(recipe['offload_graphs'],Path(d)/'graphs.h',programs=recipe['offload_programs'],state=recipe['offload_data']['prefill_state'])['source']
- for t in source['templates']:
-  sys.stdout.buffer.write(struct.pack('<3I',t['kind'],t['rows'],t['patch_before']))
-"#).output().unwrap();
+ build=json.loads(Path('/workspaces/modelos/cache/flash-wire6-captured/rebuild.json').read_text())
+ initializer=Path(build['initializer'])
+ sys.stdout.buffer.write(_graphs(source,int(sys.argv[1]),build['data']['controls']['source'],initializer,initializer.stat().st_size))
+"#).arg(std::format!("{graphs}")).output().unwrap();
         assert!(declarations.status.success(), "{}", std::string::String::from_utf8_lossy(&declarations.stderr));
-        let table = u32::from_le_bytes(data[origin+graphs+4..origin+graphs+8].try_into().unwrap()) as usize;
-        let count = u32::from_le_bytes(data[origin+graphs..origin+graphs+4].try_into().unwrap()) as usize;
-        for entry in declarations.stdout.chunks_exact(12) {
-            for index in 0..count {
-                let at = origin + table + index * 64;
-                if data[at..at+8] == entry[..8] {
-                    data[at+12..at+16].copy_from_slice(&entry[8..]);
-                }
-            }
+        data.truncate(origin+graphs);
+        data[origin+80..origin+84].copy_from_slice(&(graphs as u32).to_le_bytes());
+        data.extend_from_slice(&declarations.stdout);
+        for field in [44, 100, 104] {
+            let old = u32::from_le_bytes(data[origin+field..origin+field+4].try_into().unwrap()) as usize;
+            let new = (data.len()-origin + old-live) as u32;
+            data[origin+field..origin+field+4].copy_from_slice(&new.to_le_bytes());
         }
+        data.extend_from_slice(&tail);
+        let directory_bytes = data.len()-origin;
+        let total = (data.len()+32).next_multiple_of(512); data.resize(total-32, 0);
+        data.extend_from_slice(b"MOSFLEND"); data.extend_from_slice(&(origin as u64).to_le_bytes());
+        data.extend_from_slice(&(directory_bytes as u64).to_le_bytes()); data.extend_from_slice(&[1,0,0,0,0,0,0,0]);
         let parsed = Model::parse(&data).unwrap();
         assert!(!parsed.image().graphs.captured());
         drop(parsed);
@@ -85,12 +93,6 @@ with tempfile.TemporaryDirectory() as d:
         // running state changes; no first-round table backup is involved.
         let mut resets = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; 8192];
         let count = frame.reset_copies(&model, 0, &mut resets).unwrap();
-        let span = layout.composition.host(HostBuffer::CopyCommands);
-        let capacity = span.bytes as usize / 4;
-        let mut commands = vec![0; capacity];
-        let encoded = modelos_core::gpu::dma::encode_batch(resets[..count].iter()
-            .map(|copy| modelos_core::gpu::dma::DmaCopy { source: copy.source, destination: copy.destination, bytes: copy.bytes, release: 0x300000, value: 1 }), false, &mut commands).unwrap();
-        assert_eq!(encoded, modelos_core::gpu::dma::batch_words(count).unwrap());
         let mut repeated = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; count];
         assert_eq!(frame.reset_copies(&model, 0, &mut repeated).unwrap(), count);
         assert_eq!(&resets[..count], &repeated);
@@ -129,7 +131,7 @@ with tempfile.TemporaryDirectory() as d:
             core::mem::swap(memory, &mut owner.memory)) };
         let preparation = frame.preparation();
         let original = model.image().graphs.get(index).unwrap().qmd(0).unwrap().words;
-        for rows in [1usize, 2, 4, 6] {
+        for rows in [1usize, 2, 4, 5, 6] {
             let tokens: Vec<_> = (0..rows).map(|i| 17+i as u32).collect();
             let positions: Vec<_> = (0..rows).map(|i| 30+i as u32).collect();
             let window = unsafe { frame.window_rows(&tokens, &positions, rows == 1) }.unwrap();
@@ -158,31 +160,31 @@ with tempfile.TemporaryDirectory() as d:
                 let (installed, storage) = if replay {
                     (unsafe { preparation.cached(&key) }.unwrap(), storage)
                 } else {
+                    let base = storage.descriptors.address();
                     let mut sequence = storage.record(Some(relocations), workers);
                     model.compile_graph(&[], &[], None, registry, &mut sequence,
                         &mappings, None, Some((template, &window))).unwrap();
                     let compiled = sequence.finish_template().unwrap();
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);
-                    assert_eq!(compiled.recording.copies, if rows == 1 { 9 } else { 10 });
-                    let roles = model.live().roles;
-                    let source = window.inputs();
-                    let copied = |from: u64, to: u64, bytes: u64| {
-                        assert!(compiled.push_words.windows(6).any(|w|
-                            w[..4] == [(from >> 32) as u32, from as u32,
-                                (to >> 32) as u32, to as u32] && u64::from(w[5]) == bytes));
-                    };
-                    copied(source.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), roles.tok.va, rows as u64 * 4);
-                    copied(source.live(crate::flash::vocabulary::NATIVE_WINDOW_STEPS).unwrap().unwrap().address(), roles.step.va, rows as u64 * 16);
-                    let positions = source.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap();
-                    assert!(positions.bytes() > roles.pos.bytes, "prefill storage exceeds the captured window ABI");
-                    let g = model.geometry();
-                    let stride = roles.pos.bytes / u64::from(g.heads + g.kv_heads + g.idx_heads) / 4;
-                    let mut before = 0;
-                    for heads in [g.heads, g.kv_heads, g.idx_heads].map(u64::from) {
-                        copied(positions.address() + u64::from(composition.layout().capacity) * before * 4,
-                            roles.pos.va + stride * before * 4, rows as u64 * heads * 4);
-                        before += heads;
+                    assert_eq!(compiled.recording.copies, if rows == 1 { 4 } else { 5 });
+                    assert_eq!(template.inputs(), 3);
+                    for index in 0..template.inputs() {
+                        let (qmd, role, parameter, constants, _) = template.input(index).unwrap();
+                        let original = template.qmd(qmd).unwrap().words;
+                        let rebound = compiled.descriptors.chunks_exact(256).enumerate().find_map(|(index, _)| {
+                            let at = index * 256;
+                            let bytes = compiled.descriptors.get(at..at+384)?;
+                            let words = |i: usize| u32::from_le_bytes(bytes[i*4..i*4+4].try_into().unwrap());
+                            let rebound = ((u64::from(words(43) & 0x7ffff) << 32) | u64::from(words(42))) << 6;
+                            let bank = usize::try_from(rebound.checked_sub(base)?).ok()?;
+                            (words(32) == original[32] && words(33) == original[33] && words(39) == original[39]
+                                && compiled.descriptors.get(bank+0x380..bank+0x388)? == &constants[0x380..0x388]).then_some(rebound)
+                        }).unwrap();
+                        let bank = (rebound - base) as usize;
+                        let source = window.inputs().live(role).unwrap().unwrap();
+                        assert_eq!(&compiled.descriptors[bank+parameter..bank+parameter+8], &source.address().to_le_bytes());
+                        assert_eq!(&compiled.descriptors[bank+0x380..bank+0x388], &constants[0x380..0x388]);
                     }
                     let installed = unsafe { preparation.retain_and_install(&compiled,
                         &[], key, Default::default()) }.unwrap();

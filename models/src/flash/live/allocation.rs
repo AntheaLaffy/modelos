@@ -35,7 +35,6 @@ impl WindowPortsLayout {
         let t = u64::from(capacity);
         let n = u64::from(g.n);
         let cap = u64::from(pairs);
-        let heads = u64::from(g.heads) + u64::from(g.kv_heads) + u64::from(g.idx_heads);
         let mut plan_layout = Layout::new::<[u64; 0]>();
         let mut plan = [Span::default(); 8];
         for (span, field) in plan.iter_mut().take(7).zip([
@@ -59,10 +58,8 @@ impl WindowPortsLayout {
             .ok_or(Error::Capacity)?;
         let mut storage = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut roles = [Span::default(); 18];
-        for (span, field) in roles.iter_mut().zip([
-            array::<i32>(t)?,
-            array::<i32>(t * 4)?,
-            array::<i32>(t * heads)?,
+        // Input records belong to NativeInputFrame, not these Live work ports.
+        for (span, field) in roles.iter_mut().skip(3).zip([
             array::<i32>(t + 6)?,
             array::<f32>(t * n)?,
             array::<i32>(t + 4)?,

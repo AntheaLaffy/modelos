@@ -22,7 +22,6 @@ use modelos_core::{
     Error, Image, Phase, Result, Work,
 };
 
-mod captured;
 mod reset;
 mod composition;
 mod native_execution;
@@ -762,3 +761,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "runtime/captured_tests.rs"]
+mod captured_tests;

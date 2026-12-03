@@ -16,6 +16,7 @@ pub(crate) struct NativeInputLayout {
     pub device: Layout,
     graph: Span,
     parsed: Span,
+    window_facts: Span,
     offsets: Span,
     tokens: Span,
     steps: Span,
@@ -50,6 +51,7 @@ impl NativeInputLayout {
         let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
+        let window_facts = append(&mut host, Layout::new::<[[u8; 4]; 4]>())?;
         let row_offsets = append(&mut host, Layout::new::<[u64; MAX_BUFFERS]>())?;
         let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         let steps = append(&mut host, array::<i32>(u64::from(capacity) * 4)?)?;
@@ -82,6 +84,7 @@ impl NativeInputLayout {
             device: device.pad_to_align(),
             graph,
             parsed,
+            window_facts,
             offsets: row_offsets,
             tokens,
             steps,
@@ -99,9 +102,14 @@ impl NativeInputLayout {
     pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         cpu.fill(0);
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
+        let facts = cpu.as_mut_ptr().add(self.window_facts.offset as usize).cast::<[u32; 4]>();
         let graph = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         let used = arch::decode_prelude(model, self.capacity, graph)?;
-        parsed.write(Graph::parse(&graph[..used])?);
+        let graph = Graph::parse(&graph[..used])?;
+        let capacity = if model.image().graphs.captured() { model.live().max_tokens.min(super::MAX_WINDOW as u32) }
+            else { super::MAX_WINDOW as u32 };
+        facts.write([capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le));
+        parsed.write(graph);
         Ok(())
     }
 }
@@ -145,10 +153,21 @@ impl<'a> NativeInputFrame<'a> {
     pub(crate) unsafe fn stage(
         &self,
         tokens: &[u32],
+        capacity: u32,
         positions: impl ExactSizeIterator<Item = u32>,
     ) -> Result<Self> {
-        let layout = self.layout;
+        let mut layout = self.layout;
+        layout.capacity = capacity;
+        let mut offset = 0;
+        for (plane, heads) in layout.planes.iter_mut().zip(layout.heads) {
+            *plane = Span { offset, bytes: u64::from(capacity) * u64::from(heads) * 4 };
+            offset += plane.bytes;
+        }
+        layout.positions.bytes = offset;
         let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        let graph = if capacity == self.layout.capacity { self.graph } else {
+            self.graph.with_facts(&*cpu.add(layout.window_facts.offset as usize).cast::<[[u8; 4]; 4]>())
+        };
         let rows = tokens.len() as u32;
         let words = core::slice::from_raw_parts_mut(
             cpu
@@ -183,8 +202,8 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        self.graph.layout(rows, &mut *cpu.add(layout.offsets.offset as usize).cast::<[u64; MAX_BUFFERS]>())?;
-        Ok(Self { rows, ..*self })
+        graph.layout(rows, &mut *cpu.add(layout.offsets.offset as usize).cast::<[u64; MAX_BUFFERS]>())?;
+        Ok(Self { rows, layout, graph, ..*self })
     }
     /// Immutable admitted CPU records; no device publication is implied.
     pub fn tokens(&self) -> &'a [u32] {

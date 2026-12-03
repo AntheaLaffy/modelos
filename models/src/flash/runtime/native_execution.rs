@@ -481,7 +481,7 @@ impl<'a> NativeExecutionFrame<'a> {
     ) -> Result<NativeWindowFrame<'a>> {
         NativeWindowFrame::initialize_rows(
             self.layout.window,
-            self.inputs.stage(tokens, positions.iter().copied())?,
+            self.inputs.stage(tokens, self.layout.window.capacity, positions.iter().copied())?,
             self_commit,
             self.cpu(self.layout.window_host),
             self.host.sub(self.layout.window_host.offset, self.layout.window_host.bytes),

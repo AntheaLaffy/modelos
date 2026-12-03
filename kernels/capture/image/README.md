@@ -74,3 +74,11 @@ Graph build inputs may name `weights_disk` and `parts_disk` independently of
 producer-time paths and filesystem IDs stay in the original manifest as
 provenance. The builder reads the selected directory and declared extents,
 never the weight payload, and never copies a pack or rewrites its manifest.
+
+Captured window declarations include the original three mapped-input QMDs,
+their CB0 bytes and source-pointer offsets. Rebuild captured declarations
+through the existing recipe when publishing this input-binding format; a
+captured window without those declarations is rejected at Image parsing.
+The original capture payload and receipts are retained. Both producers bind
+the runtime's NativeInputFrame records, including window-capacity position
+planes, through the shared recorder and its existing CB0 relocation.

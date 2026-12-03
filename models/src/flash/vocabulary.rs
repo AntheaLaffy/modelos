@@ -54,10 +54,6 @@ pub const JOIN_STRATEGY: u32 = 8;
 pub const JOIN_TABLE: u32 = 9;
 /// Original captured router's Live ids, independent of prompt readback.
 pub const WINDOW_KEYS: u32 = 21;
-/// CPU-written decode input ports, resolved independently of captured QMDs.
-pub const WINDOW_TOKENS: u32 = 22;
-pub const WINDOW_STEPS: u32 = 23;
-pub const WINDOW_POSITIONS: u32 = 24;
 /// Owner-prepared slices for one exact E-9 batch, including its tail.
 pub const MTP_NEXT_TOKENS: u32 = 25;
 pub const MTP_RESIDUAL: u32 = 26;
@@ -81,8 +77,7 @@ pub const PROMPT_POSITIONS: u32 = 73;
 pub const NATIVE_RESIDUAL: u32 = 49;
 pub const NATIVE_BLOCK_OUTPUT: u32 = 50;
 pub const NATIVE_INJECTION: u32 = 51;
-/// Native input records are caller-owned; captured WINDOW_* ports keep their
-/// existing PlanPlaces binding for the replay path.
+/// Both template producers consume these caller-owned input records.
 pub const NATIVE_WINDOW_TOKENS: u32 = 52;
 pub const NATIVE_WINDOW_STEPS: u32 = 53;
 pub const NATIVE_WINDOW_POSITIONS: u32 = 54;
@@ -179,14 +174,13 @@ pub struct GroupPlan<'plan, 'a, 'image> {
 
 #[derive(Clone, Copy)]
 pub struct PlanPlaces<'p, 'a, 'image> {
-    model: Option<&'p Model<'image>>,
     places: &'p dyn Places,
     window: Option<(&'p super::runtime::NativeWindowFrame<'p>, super::runtime::Stage)>,
     pub(super) plans: &'p [GroupPlan<'p, 'a, 'image>],
 }
 impl<'p> PlanPlaces<'p, 'p, 'p> {
     pub fn new(places: &'p dyn Places) -> Self {
-        Self { model: None, places, window: None, plans: &[] }
+        Self { places, window: None, plans: &[] }
     }
     pub(crate) fn window(
         places: &'p dyn Places,
@@ -206,15 +200,6 @@ impl Places for PlanPlaces<'_, '_, '_> {
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         if let Some((window, stage)) = self.window {
             if let Some(view) = window.live(stage, layer, role)? { return Ok(view); }
-        }
-        let input = match role {
-            WINDOW_TOKENS => self.model.map(|model| model.live().roles.tok),
-            WINDOW_STEPS => self.model.map(|model| model.live().roles.step),
-            WINDOW_POSITIONS => self.model.map(|model| model.live().roles.pos),
-            _ => None,
-        };
-        if let Some(port) = input {
-            return Ok((port.va, port.bytes));
         }
         if !matches!(
             role,
@@ -1392,7 +1377,10 @@ impl<'image> Model<'image> {
             sequence.wait_external(flag)?;
         }
         if let Some((template, window)) = captured {
-            self.record_captured(template, window, registry, operands, sequence)?;
+            sequence.import_captured(template, |role| {
+                window.inputs().live(role).map_err(|_| gpu::Error::Invalid)?
+                    .map(|range| range.address()).ok_or(gpu::Error::Missing)
+            }, |sequence| window.captured_outputs(self, registry, operands, sequence))?;
         }
         let mut copies = Vec::new();
         for part in parts {
@@ -1408,7 +1396,7 @@ impl<'image> Model<'image> {
             sequence.append(|sequence| {
                 compose(
                     part.graph,
-                    &PlanPlaces { model: Some(self), places: part.places.places, window: part.places.window, plans },
+                    &PlanPlaces { places: part.places.places, window: part.places.window, plans },
                     part.layers.clone(),
                     part.segments,
                     part.rows,

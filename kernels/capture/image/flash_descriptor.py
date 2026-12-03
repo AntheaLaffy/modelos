@@ -18,6 +18,7 @@ GRAPH_PUSH = struct.Struct('<IIQII')
 GRAPH_COUNTER = struct.Struct('<QQII')
 GRAPH_FENCE = struct.Struct('<QQII')
 GRAPH_WAIT = struct.Struct('<IIIIQII')
+GRAPH_INPUT = struct.Struct('<6I')
 CONTEXT_FIELDS = ('local_window','shared_window','local_bytes','valid_bytes','pool_bytes',
                   'local_size_hi','local_size_lo','local_count','qmd_version','spa_version',
                   'texture_version','header_limit','sampler_limit')
@@ -105,6 +106,13 @@ def _graphs(source, at, controls, initialization, payload_bytes):
             fence_of = append(struct.pack('<%dI' % len(t['fence_of']),*t['fence_of']))
             waits = append(_waits(t['waits'],controls,initialization,payload_bytes))
             ranks = append(struct.pack('<%dI' % len(t['ranks']),*t['ranks']))
+            inputs = []
+            for entry in t.get('inputs', []):
+                constants = bytes.fromhex(entry['constants'])
+                constant_at = append(constants)
+                inputs.append(GRAPH_INPUT.pack(entry['qmd'], entry['role'], entry['parameter'],
+                                               constant_at, len(constants), entry['parameters']))
+            input_at = append(b''.join(inputs))
             for n, p in enumerate(publications):
                 commands = b''.join(read(part['source_offset'],part['bytes']) for part in p['push'])
                 data_at = append(commands)
@@ -113,7 +121,7 @@ def _graphs(source, at, controls, initialization, payload_bytes):
                                      data_at,0,tail['va'],len(commands),tail['expected'])
             GRAPH.pack_into(blob,templates_at-at+index*GRAPH.size,
                 t['kind'],t['rows'],len(t['counters']),t.get('patch_before', 0xffffffff),qmd_at,t['qmds'],push_at,len(publications),
-                counter_at,fence_at,fence_of,waits,len(t['waits']),ranks,0,0)
+                counter_at,fence_at,fence_of,waits,len(t['waits']),ranks,input_at,len(inputs))
     return blob
 
 

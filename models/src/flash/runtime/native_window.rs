@@ -395,7 +395,7 @@ impl<'a> NativeWindowFrame<'a> {
     }
     /// Bind the captured head and Commit to this window's existing readback,
     /// acceptance and MTP frames, within the same recorded Program.
-    pub(super) fn captured_outputs(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
+    pub(in crate::flash) fn captured_outputs(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
         use crate::flash::program::copy_range;

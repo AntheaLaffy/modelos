@@ -255,7 +255,7 @@ fn patch_qmd(
     }
 }
 
-fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) {
+pub(super) fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) {
     let bank = to.descriptor(site.bank);
     let params_begin = to.descriptor(site.start);
     let params_end = to.descriptor(site.start + site.bytes);
