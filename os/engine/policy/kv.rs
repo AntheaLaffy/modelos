@@ -1,22 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! KV hot and cold per Instance (docs/osdi/experiments.md RQ3, access
-//! counters: "KV hot and cold for long-context agents: which blocks stay in
-//! VRAM across tool calls"). The KV observation each Instance publishes
-//! between Steps (`memory::access::Usage`, at `Instance::observe`) is folded
-//! into that Instance's row here: its KV access heat, which halves every
-//! `HALF_LIFE_NS` of owner time. The VRAM pressure path
-//! (`Retained::request_room`) reads the rows: when an idle Instance must
-//! give its VRAM back, and with it move its KV to RAM, the coldest KV goes
-//! first (`coldest_first`) and the hottest stays in VRAM longest.
-//!
-//! A row covers a whole KV backing, because that is the smallest unit the
-//! code places: each Instance has one KV pool Object (`memory::state::kv`,
-//! slot 4 of its Resources), the counters are attributed to that Object as a
-//! whole (`memory::access::observe`), and its one move to RAM is a park,
-//! which saves the whole Object into one RAM backup (`Resources::park_state`).
-//! Growth places a whole new backing too.
-
-use crate::memory::{access::Usage, ObjectId};
+//! C365 sample counts accumulated while a Step runs and folded into its
+//! Instance's heat at the between-Step publication. Heat halves every
+//! `HALF_LIFE_NS` of owner time. The VRAM pressure policy reads it to rank
+//! whole idle Instances.
 
 /// Owner-clock time over which a row's heat halves. A KV whose Instance
 /// stopped running with heat `h` stays hot for `log2(h) + 1` half-lives: an
@@ -38,44 +24,21 @@ pub fn decay(heat: u64, elapsed_ns: u64) -> u64 {
 /// its heat at the reading instant is nonzero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Heat {
-    /// The observation interval its last folded row came from: the KV
-    /// Object and its placement version.
-    interval: Option<(ObjectId, u64)>,
-    /// That interval's cumulative access count when it was folded in.
-    accesses: u64,
     heat: u64,
     at_ns: u64,
 }
 
 impl Heat {
-    pub const fn new() -> Self {
-        Self {
-            interval: None,
-            accesses: 0,
-            heat: 0,
-            at_ns: 0,
-        }
-    }
     /// The heat at `now`, decayed since the last observation.
     pub fn at(&self, now: u64) -> u64 {
         decay(self.heat, now.saturating_sub(self.at_ns))
     }
-    /// Fold in one published observation at `now`. A `Usage` is cumulative
-    /// within its interval, so a row adds only the accesses counted since
-    /// the last row of the same interval; a new interval (another Object,
-    /// placement version) adds all of its own.
-    pub fn observe(&mut self, usage: Usage, now: u64) {
-        let interval = (usage.object, usage.version);
-        let added = match self.interval {
-            Some(seen) if seen == interval && usage.counts.accesses >= self.accesses => {
-                usage.counts.accesses - self.accesses
-            }
-            _ => usage.counts.accesses,
-        };
-        self.heat = self.at(now).saturating_add(added);
+    /// Add this publication's raw notification counts, already accumulated
+    /// across all retained KV Objects. Object counters remain cumulative policy
+    /// inputs; switching between them cannot recount an earlier sample here.
+    pub fn observe(&mut self, accesses: u64, now: u64) {
+        self.heat = self.at(now).saturating_add(accesses);
         self.at_ns = self.at_ns.max(now);
-        self.interval = Some(interval);
-        self.accesses = usage.counts.accesses;
     }
 }
 
@@ -100,22 +63,7 @@ pub fn coldest_first<T>(order: &mut [T], heat: &mut [u64]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::access::AccessCounts;
     const H: u64 = HALF_LIFE_NS;
-    fn usage(version: u64, accesses: u64) -> Usage {
-        Usage {
-            object: ObjectId {
-                namespace: 2,
-                slot: 5,
-            },
-            version,
-            counts: AccessCounts {
-                notifications: 1,
-                accesses,
-                subregions: 1,
-            },
-        }
-    }
     #[test]
     fn kv_heat_halves_every_half_life_of_owner_time() {
         assert_eq!(decay(1024, 0), 1024);
@@ -124,9 +72,9 @@ mod tests {
         assert_eq!(decay(1024, 3 * H + H / 2), 128);
         assert_eq!(decay(u64::MAX, 64 * H), 0);
         assert_eq!(decay(u64::MAX, u64::MAX), 0);
-        let mut row = Heat::new();
+        let mut row = Heat::default();
         assert_eq!(row.at(0), 0, "never observed: cold");
-        row.observe(usage(1, 1000), 5 * H);
+        row.observe(1000, 5 * H);
         assert_eq!(row.at(5 * H), 1000);
         assert_eq!(row.at(7 * H), 250);
         // 1000 < 2^10: hot (nonzero) through nine half-lives, cold at the
@@ -134,23 +82,18 @@ mod tests {
         assert_eq!(row.at(14 * H), 1);
         assert_eq!(row.at(15 * H), 0);
         // A later observation lands on the decayed heat.
-        row.observe(usage(1, 100), 7 * H);
+        row.observe(100, 7 * H);
         assert_eq!(row.at(7 * H), 350);
         assert_eq!(row.at(8 * H), 175);
     }
     #[test]
-    fn a_kv_row_adds_only_the_accesses_counted_since_the_last() {
-        let mut row = Heat::new();
-        row.observe(usage(7, 30), 0);
-        // The same interval is cumulative: 50 after 30 adds 20.
-        row.observe(usage(7, 50), 0);
+    fn a_kv_row_adds_each_published_batch_of_samples_once() {
+        let mut row = Heat::default();
+        row.observe(30 + 20, 0);
         assert_eq!(row.at(0), 50);
-        row.observe(usage(7, 50), 0);
-        assert_eq!(row.at(0), 50, "the same row again adds nothing");
-        // A reset counter, or the moved Object's next version, counts anew.
-        row.observe(usage(7, 5), 0);
-        assert_eq!(row.at(0), 55);
-        row.observe(usage(8, 5), 0);
+        row.observe(0, 0);
+        assert_eq!(row.at(0), 50, "no notifications add nothing");
+        row.observe(5 + 5, 0);
         assert_eq!(row.at(0), 60);
     }
     #[test]
@@ -176,9 +119,9 @@ mod tests {
         // Slot 1's agent is in a tool call: its VRAM is worth least per
         // byte, but its long context was read a second ago. Slot 0's KV
         // was read ten half-lives ago; slot 2's never.
-        let mut rows = [Heat::new(); 3];
-        rows[0].observe(usage(1, 1000), 0);
-        rows[1].observe(usage(1, 1 << 20), 9 * H);
+        let mut rows = [Heat::default(); 3];
+        rows[0].observe(1000, 0);
+        rows[1].observe(1 << 20, 9 * H);
         let mut idle = [candidate(0, 30), candidate(1, 10), candidate(2, 20)];
         park_order(&mut idle);
         assert_eq!(idle.map(|c| c.slot), [1, 2, 0], "the budget's order");

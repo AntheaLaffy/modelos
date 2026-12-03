@@ -865,9 +865,10 @@ impl<'a> Instance<'a> {
     }
     /// The mechanism accumulates observations beside accepted work. Publication
     /// remains at the existing between-Step observe hook below.
-    pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage) {
+    pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage, accesses: u16) {
         if let Some(native) = self.engine.native.as_mut() {
             native.seen.kv_pending = Some(usage);
+            native.seen.kv_accesses = native.seen.kv_accesses.saturating_add(u64::from(accesses));
         }
     }
     /// # Safety
@@ -1064,7 +1065,7 @@ impl<'a> Instance<'a> {
             if let Some(usage) = seen.kv_pending.take() {
                 seen.kv = Some(usage);
                 // The same publication folds it into the KV hot/cold table.
-                seen.heat.observe(usage, crate::platform::envelope::now_ns());
+                seen.heat.observe(core::mem::take(&mut seen.kv_accesses), crate::platform::envelope::now_ns());
             }
             if let Some(usage) = seen.state_pending.take() {
                 seen.state = Some(usage);

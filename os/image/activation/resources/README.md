@@ -21,6 +21,8 @@ from the same Requirements that admission consumed.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
 Empty regions keep their existing empty slice representation.
 The initialization Step fences before the model views become available.
+KV access observation walks the retained range's mappings, including heads and
+replayed demand extents, rather than the original allocation slots alone.
 Resources calculates that geometry once, after selecting the retained KV's
 backing tier. The owner consumes C7's `resource_plan` conclusion over those
 asks before consuming the reservation. ObjectMemory owns the charged bytes;

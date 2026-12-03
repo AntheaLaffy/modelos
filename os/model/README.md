@@ -11,6 +11,8 @@ pure Step callers retain their resources in the generic StepTicket.
 The public interface is the root `Factory`/`Model`, followed by
 `Binding`/`Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.
 Binding construction initializes observations; receiving a replacement resets them.
+The binding keeps the last cumulative KV Object row and separately accumulates
+valid notification counts until the next between-Step heat publication.
 Reactivation refusal returns the already constructed Binding.
 Step serials come directly from `program::next_id`; retained Programs use their
 disjoint command ranges without another serial.

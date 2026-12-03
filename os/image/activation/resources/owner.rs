@@ -1803,11 +1803,7 @@ impl<'c> Resources<'c> {
             return Ok(None);
         }
         // Each KV extent's own Mapping; the one holding the event records it.
-        for k in 0..self.kv_count {
-            let mapping = match self.mapping(kv_slot(k)) {
-                Ok(mapping) => mapping,
-                Err(_) => return Ok(None),
-            };
+        for mapping in self.kv_mapped()?.mappings() {
             // NVIDIA's UVM GPU notification path clears these entries as MIMC;
             // use that observed CONFIG field, not a fixed 64 KiB/2 MiB assumption.
             let usage = objects::with_memory(|memory| {

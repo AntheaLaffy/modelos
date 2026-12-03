@@ -1066,7 +1066,7 @@ impl Retained {
             let usage = resources.observe_access(event, binding, configuration);
             if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
                 if let Ok(Some(usage)) = usage {
-                    instance.stage_kv_usage(usage);
+                    instance.stage_kv_usage(usage, event.count);
                 }
                 instance.stage_state_access(event, binding, configuration);
             }

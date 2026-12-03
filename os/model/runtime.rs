@@ -256,6 +256,7 @@ impl<'a> Binding<'a> {
 #[derive(Default)]
 pub(crate) struct Observed {
     pub(crate) kv_pending: Option<crate::memory::access::Usage>,
+    pub(crate) kv_accesses: u64,
     pub(crate) kv: Option<crate::memory::access::Usage>,
     pub(crate) state_pending: Option<crate::memory::access::StateUsage>,
     pub(crate) state: Option<crate::memory::access::StateUsage>,
