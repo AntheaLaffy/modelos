@@ -14,10 +14,9 @@ use core::{
 };
 use modelos_core::{
     gpu,
-    image::BankBinding,
     memory::{
         state::transfer::MappedRange,
-        Region, Version,
+        Version,
     },
     model::graph::Graph,
     Error, Result, Work,
@@ -134,26 +133,6 @@ impl<'a> NativeExecutionLayout<'a> {
             ports_host,
             sequences,
         })
-    }
-}
-
-impl Model<'_> {
-    /// The bank's complete committed root at `position`, at the bank's own
-    /// addresses: the regions a Store Snapshot moves.
-    pub(crate) fn bank_regions<'b, 'r>(
-        &self,
-        position: u64,
-        bank: &'b BankBinding<'b>,
-        regions: &'r mut [Region],
-    ) -> gpu::Result<&'r mut [Region]> {
-        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
-        let (count, _) = raw.checkpoint_regions(position, regions)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let regions = regions
-            .get_mut(..count as usize)
-            .ok_or(gpu::Error::Bounds)?;
-        bank.project(regions).map_err(|_| gpu::Error::Invalid)?;
-        Ok(regions)
     }
 }
 

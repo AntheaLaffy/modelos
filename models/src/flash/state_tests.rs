@@ -215,15 +215,10 @@ fn access_regions_are_counted_visited_and_found_by_range() {
     let shape = Shape::parse(image.bytes()).unwrap();
     let count = shape.access_region_count().unwrap();
     let mut seen = Vec::new();
-    assert_eq!(
-        shape.visit_access_regions(|i, r| {
-            seen.push((i, r));
-            Ok(())
-        })
-        .unwrap(),
-        count
-    );
-    assert_eq!(seen.len(), count);
+    assert_eq!(shape.visit_access_regions(|i, r| {
+        seen.push((i, r));
+        Ok(())
+    }).unwrap(), count);
     assert!(seen.iter().enumerate().all(|(n, (i, r))| *i == n && r.bytes != 0));
     // 2 GDN + (PLE + 3 per QSA layer) + 6 per positional pool.
     assert_eq!(count, 2 + 1 + 3 * QSA_LAYERS as usize + 6 * 3);
@@ -232,27 +227,30 @@ fn access_regions_are_counted_visited_and_found_by_range() {
     assert_eq!(seen[9].1.role, 5);
     assert_eq!(seen[9].1.bytes, 64 * 2 * 32 * 2);
 
-    let (index, region) = shape.access_region_index(0x9000_0100 + 0x10, 0x20).unwrap().unwrap();
+    let (index, region) = shape.access_region_index(0x9000_0100 + 0x10, 0x20, count).unwrap();
     assert_eq!((index, region.layer), (1, 1));
-    assert!(shape.access_region_index(0x9000_0100 + 0xf0, 0x20).unwrap().is_none());
-    assert!(shape.access_region_index(0x10, 4).unwrap().is_none());
-}
-
-#[test]
-fn a_visitor_error_stops_the_walk() {
-    let image = image();
-    let shape = Shape::parse(image.bytes()).unwrap();
+    assert!(shape.access_region_index(0x9000_0100 + 0xf0, 0x20, count).is_none());
+    assert!(shape.access_region_index(0x10, 4, count).is_none());
     let mut calls = 0;
     let result = shape.visit_access_regions(|_, _| {
         calls += 1;
-        if calls == 3 {
-            Err(Error::Capacity)
-        } else {
-            Ok(())
-        }
+        if calls == 3 { Err(Error::Capacity) } else { Ok(()) }
     });
     assert!(matches!(result, Err(Error::Capacity)));
     assert_eq!(calls, 3);
+    let mut shape = shape;
+    shape.ple = 0x9000_0100;
+    assert_eq!(shape.access_region_index(shape.ple, 4, count).unwrap().0, 2);
+    shape.gdn_layer_bytes = 0;
+    shape.ple_bytes = 0;
+    shape.index_width = 0;
+    let positional = [WireQ8 { physical_slots: 0, pooled: 0, logical_pages: 0, ..shape.positional[0] }];
+    shape.positional = &positional;
+    let count = shape.access_region_count().unwrap();
+    assert_eq!(shape.visit_access_regions(|index, region| {
+        assert_eq!(shape.access_region_index(region.address, region.bytes, count).unwrap().0, index);
+        Ok(())
+    }).unwrap(), count);
 }
 
 #[test]

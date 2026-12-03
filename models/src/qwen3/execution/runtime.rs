@@ -367,14 +367,15 @@ impl<'a> Runtime<'a> for Binding<'a> {
         &self,
         w: Work,
         copy: os_model::StateCopy,
+        _layout: os_model::CheckpointLayout,
         schema: &mut [u8],
         regions: &mut [modelos_core::memory::Region],
-    ) -> Result<os_model::CheckpointLayout> {
+    ) -> Result<()> {
         let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
         match &self.compiler.model {
             Source::Hybrid(rounds) => rounds.checkpoint(reservation, copy, prompt)?.ok_or(Error::State)?,
             Source::Qwen(rounds) => rounds.checkpoint(reservation, copy, prompt)?,
-        }.encode(schema, regions)
+        }.encode(schema, regions).map(|_| ())
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !self.is_idle() {

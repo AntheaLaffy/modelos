@@ -25,7 +25,8 @@ fn access_region(
     address: u64,
     bytes: u64,
 ) -> modelos_core::Result<Option<modelos_core::memory::Region>> {
-    Ok(flash::state::Shape::parse(raw)?.access_region_index(address, bytes)?.map(|(_, region)| region))
+    let shape = flash::state::Shape::parse(raw)?;
+    Ok(shape.access_region_index(address, bytes, shape.access_region_count()?).map(|(_, region)| region))
 }
 fn current() -> Vec<u8> {
     let path = parts_path();

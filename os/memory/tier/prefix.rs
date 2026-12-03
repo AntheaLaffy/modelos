@@ -797,7 +797,7 @@ impl Store {
             // The first map reserves id after encoding. Its MMU polls keep
             // these same frozen schema/Regions until the copy can be posted.
             let encoded = if f.mapping.id.is_none() {
-                native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions).map(|_| ())
+                native.checkpoint(op.work, copy, f.layout, &mut f.schema, &mut f.regions)
             } else { Ok(()) }.and_then(|_| f.mapped(space));
             if !Self::mapping_admission(f, op, encoded)? {
                 return Ok(op.done);

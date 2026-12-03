@@ -235,7 +235,7 @@ fn drive_observe<'a>(
                     assert_eq!(
                         gpu.model().unwrap().checkpoint(
                             *w,
-                            StateCopy::Save,
+                            StateCopy::Save, layout,
                             &mut schema[..short],
                             &mut regions
                         ),
@@ -246,11 +246,11 @@ fn drive_observe<'a>(
                     assert_eq!(
                         gpu.model().unwrap().checkpoint(
                             *w,
-                            StateCopy::Save,
+                            StateCopy::Save, layout,
                             &mut schema,
                             &mut regions
                         ),
-                        Ok(layout)
+                        Ok(())
                     );
                     let mut bytes = 0;
                     for region in regions {
@@ -284,11 +284,11 @@ fn drive_observe<'a>(
                     assert_eq!(
                         gpu.model().unwrap().checkpoint(
                             *w,
-                            StateCopy::SavePrefix(cut),
+                            StateCopy::SavePrefix(cut), prefix,
                             &mut prefix_schema,
                             &mut prefix_regions
                         ),
-                        Ok(prefix)
+                        Ok(())
                     );
                     assert_eq!(
                         prefix_regions.iter().map(|r| r.bytes).sum::<u64>(),

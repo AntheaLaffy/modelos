@@ -226,16 +226,17 @@ pub trait Runtime<'a> {
     fn checkpoint_layout(&self, _work: Work, _copy: StateCopy) -> Result<Option<CheckpointLayout>> {
         Ok(None)
     }
-    /// Project the exact saved/target state into caller-charged metadata.
+    /// Project the caller's selected layout into caller-charged metadata.
     /// The caller keeps this Work, every Mapping and the producing Step frozen
     /// through transfer drainage; this method performs no copy or Commit.
     fn checkpoint(
         &self,
         _work: Work,
         _copy: StateCopy,
+        _layout: CheckpointLayout,
         _schema: &mut [u8],
         _regions: &mut [Region],
-    ) -> Result<CheckpointLayout> {
+    ) -> Result<()> {
         Err(Error::State)
     }
 

@@ -208,16 +208,6 @@ with patch.object(flash_image,'directory',configured):
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank),&maps, None)
         }).collect();
-        let (count,payload)=model.state().unwrap().checkpoint_regions(3,&mut []).unwrap();
-        let snapshots:Vec<_>=(0u32..2).map(|bank|
-            owner.map((state_kv.virtual_address() + state_kv.bytes()).next_multiple_of(2 << 20)
-                + u64::from(bank) * payload.next_multiple_of(4096),payload.next_multiple_of(4096))).collect();
-        let mut regions=vec![Region::default();count as usize];
-        for (bank,snapshot) in banks.iter().zip(&snapshots) {
-            let used=model.bank_regions(3,bank,&mut regions).unwrap();
-            assert!(used.iter().all(|r| r.offset+r.bytes<=payload && r.offset+r.bytes<=snapshot.bytes()));
-        }
-        for snapshot in snapshots { owner.retire(snapshot); }
         let first=unsafe { native.version_record(0).read() };
         let second_record=unsafe { native.version_record(1) };
         unsafe { modelos_core::memory::state::initialize(second_record) };

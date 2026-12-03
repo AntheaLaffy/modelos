@@ -309,22 +309,20 @@ impl Shape<'_> {
     }
     /// Stable declaration index for a caller-charged counter row. This is the
     /// same geometry walk as the counter rows, with no second state decoder.
+    /// Use the Model's existing counter row count when walking backwards.
     pub fn access_region_index(
         &self,
         address: u64,
         bytes: u64,
-    ) -> Result<Option<(usize, Region)>> {
-        let mut selected = None;
-        self.visit_access_regions(|index, region| {
-            if address >= region.address
+        mut count: usize,
+    ) -> Option<(usize, Region)> {
+        self.access_regions().rev().find_map(|region| {
+            count -= 1;
+            (address >= region.address
                 && address - region.address < region.bytes
-                && bytes <= region.bytes - (address - region.address)
-            {
-                selected = Some((index, region));
-            }
-            Ok(())
-        })?;
-        Ok(selected)
+                && bytes <= region.bytes - (address - region.address))
+                .then_some((count, region))
+        })
     }
     pub fn access_region_count(&self) -> Result<usize> {
         self.visit_access_regions(|_, _| Ok(()))
@@ -335,53 +333,37 @@ impl Shape<'_> {
         &self,
         mut visit: impl FnMut(usize, Region) -> Result<()>,
     ) -> Result<usize> {
-        let shape = self;
-        let mut count = 0usize;
-        let mut consider = |region: Region| -> Result<()> {
-            if region.bytes != 0 {
-                visit(count, region)?;
-                count += 1;
-            }
-            Ok(())
-        };
-        for layer in 0..shape.gdn_layers {
-            consider(Region {
-                address: shape.gdn + u64::from(layer) * shape.gdn_layer_bytes,
-                bytes: shape.gdn_layer_bytes,
-                layer,
-                ..Region::default()
-            })?;
-        }
-        let running = running_count(shape);
-        for n in 1..running {
-            let mut region = running_region(shape, 0, n);
+        self.access_regions().try_fold(0, |count, region| {
+            visit(count, region)?;
+            Ok(count + 1)
+        })
+    }
+    fn access_regions(&self) -> impl DoubleEndedIterator<Item = Region> + '_ {
+        let gdn = (0..self.gdn_layers).map(|layer| Region {
+            address: self.gdn + u64::from(layer) * self.gdn_layer_bytes,
+            bytes: self.gdn_layer_bytes,
+            layer,
+            ..Region::default()
+        });
+        let running = (1..running_count(self)).map(|n| {
+            let mut region = running_region(self, 0, n);
             region.mirror = 0;
-            consider(region)?;
-        }
-        for layer in 0..self.positional.len() as u32 {
+            region
+        });
+        let positional = (0..self.positional.len() as u32).flat_map(|layer| {
             let q = self.positional_record(layer);
-            for part in 0..5 {
-                let (address, mut bytes) = positional_span(&q, 0, part);
-                if part == 4 && address != 0 {
-                    bytes = q.pooled_rows as u64 * q.index_width as u64 * 4;
-                }
-                consider(Region {
-                    address,
-                    bytes,
-                    role: 5 + part as u32,
-                    layer,
-                    ..Region::default()
-                })?;
-            }
-            consider(Region {
-                address: q.page_table_va,
-                bytes: q.logical_pages as u64 * 4,
-                role: 10,
-                layer,
-                ..Region::default()
-            })?;
-        }
-        Ok(count)
+            (0..6).map(move |part| {
+                let (address, bytes) = if part == 5 {
+                    (q.page_table_va, u64::from(q.logical_pages) * 4)
+                } else if part == 4 && q.pooled != 0 {
+                    (q.pooled, u64::from(q.pooled_rows) * u64::from(q.index_width) * 4)
+                } else {
+                    positional_span(&q, 0, part)
+                };
+                Region { address, bytes, role: 5 + part as u32, layer, ..Region::default() }
+            })
+        });
+        gdn.chain(running).chain(positional).filter(|r| r.bytes != 0)
     }
     /// The frozen root lives in the Snapshot's own Object. SAVE copies each
     /// committed positional page once, alongside running state; RESTORE copies

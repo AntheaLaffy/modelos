@@ -453,7 +453,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let Some(canonical) = canonical else {
                 continue;
             };
-            let Some((index, region)) = raw.access_region_index(canonical, bytes)?
+            let Some((index, region)) = raw.access_region_index(canonical, bytes, model.access_count)
             else {
                 continue;
             };
@@ -669,16 +669,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         &self,
         work: Work,
         copy: StateCopy,
+        layout: CheckpointLayout,
         _schema: &mut [u8],
         regions: &mut [Region],
-    ) -> Result<CheckpointLayout> {
-        let layout = self.checkpoint_layout(work, copy)?.ok_or(Error::Capacity)?;
-        let bank = self.snapshot_bank(work, copy)?;
-        let bank = self.state_bank(bank as usize).ok_or(Error::State)?;
-        self.model
-            .bank_regions(layout.version.position, bank, regions)
-            .map_err(|_| Error::Invalid)?;
-        Ok(layout)
+    ) -> Result<()> {
+        let bank = self.state_bank(self.snapshot_bank(work, copy)? as usize).ok_or(Error::State)?;
+        self.model.state()?.checkpoint_regions(layout.version.position, regions)?;
+        bank.project(regions).map_err(|_| Error::Invalid)
     }
     fn version(&self, work: Work) -> Result<Version> {
         Ok(self.request_version(self.request(work)?))

@@ -303,19 +303,19 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(&new.prompt[..3], &[91, 92, 93]);
 
     // A SAVE takes the Request's own bank at its committed Version; a prefix
-    // save must name exactly that position. A Request whose bank belongs
-    // to the in-flight Step has nothing to save until successful Commit.
+    // save must name that position; an in-flight bank waits for Commit.
     let held = frame.version(0).unwrap();
-    assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Ok(0));
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(held.position as u32)), Ok(0));
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(1)), Err(Error::Capacity));
     let layout = slot.checkpoint_layout(works[0], StateCopy::Save).unwrap().unwrap();
     assert_eq!((layout.version, layout.frozen), (held, held));
+    let mut regions = alloc::vec![modelos_core::memory::Region::default(); layout.space.region_capacity as usize];
+    slot.checkpoint(works[0], StateCopy::Save, layout, &mut [], &mut regions).unwrap();
+    assert_eq!(regions.iter().map(|r| r.bytes).sum::<u64>(), layout.space.payload_bytes);
     slot.requests[0].as_mut().unwrap().bank = None;
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Err(Error::Capacity));
     assert_eq!(slot.checkpoint_layout(works[0], StateCopy::Save), Ok(None));
     slot.requests[0].as_mut().unwrap().bank = Some(0);
-    assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Ok(0));
     assert_eq!(slot.snapshot_bank(replacement, StateCopy::Save), Err(Error::Capacity));
 
     slot.release(works[0]).unwrap();
@@ -335,6 +335,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         .unwrap()
         .unwrap();
     assert_eq!(layout.version, saved);
+    regions.resize(layout.space.region_capacity as usize, Default::default());
+    slot.checkpoint(next, StateCopy::Restore(saved), layout, &mut [], &mut regions).unwrap();
     slot.release(next).unwrap();
     slot.reserve(next, &[21, 23, 999], 1).unwrap();
     assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)).unwrap().unwrap().version, saved);
