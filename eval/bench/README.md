@@ -75,6 +75,23 @@ symlinks. Lab suite jobs use CPUs 0–23: Flash's unchanged offload profile need
 20 guest vCPUs, alongside host I/O CPUs 20–23. The lab device lock still
 serializes suite execution.
 
+Before the batch timer starts, `device-bench.sh` provisions every selected
+scene's declared inputs, including suite-added W2 corpora and boot input trees.
+Missing symlink targets are downloaded to their canonical paths from the
+read-only `http://10.42.10.49:18485/` transfer (`MODELOS_INPUT_XFER` overrides it).
+Existing files remain in place. `suite/inputs.json` records the per-scene input
+list and all missing paths; preparation and all job dry-runs finish before the
+first job starts. Missing inputs stop the batch before GPU work.
+
+Every attempted CI batch uploads `device-bench-<runner>-<run>-<attempt>` even
+when the suite fails. Download it with `gh run download <run> --name <name>`
+and extract `device-bench.tar.gz`. It includes suite/submission logs, guest
+logs, stderr, job JSON/JSONL receipts and existing files named by
+`missing_outputs`. `manifest.json` maps archive members to original paths,
+including absent paths. Copies are capped at 256 MiB total and 8 MiB per file;
+larger files carry original head/tail byte ranges, with omissions recorded.
+Runner originals remain untouched. Artifacts are retained for 30 days.
+
 RQ2 uses one fresh guest per cold-start point in the hourly subset. The 27B
 cold start and activation jobs get 240 and 90 seconds; Flash gets 180 and 90
 seconds, followed by a 240-second session job. With the existing vendor receipts

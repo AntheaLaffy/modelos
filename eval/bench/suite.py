@@ -574,6 +574,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--prepare-inputs", action="store_true", help="Fetch absent declared inputs from the read-only runner transfer")
     parser.add_argument("--build", default=str(paths["build"]))
     parser.add_argument("--part", choices=BATCHES, help="One hourly batch of the frozen suite")
     args = parser.parse_args()
@@ -619,6 +620,25 @@ def main():
             report['unavailable'].remove(f'{part} {baseline}: no bench scene')
     report['unavailable'] = [v for v in report['unavailable'] if v.split()[0] in selected]
     report['reused'][:] = [r for r in report['reused'] if r['part'] in selected]
+    from eval.bench.inputs import provision
+    configs = [(name, scene(name)) for items in jobs.values() for item in items for name in item['names']]
+    for name, _ in list(configs):
+        if name.startswith('agentx-') and 'modelos' in name and not name.endswith('sessions20'):
+            model = '27b' if '27b' in name else 'flash'
+            configs.extend((name, dict(corpus=f'bench/corpora/sharegpt-{variant}-{model}.jsonl'))
+                           for variant in ('1x', 'in2x', 'out2x'))
+            if not args.part:
+                configs.extend((name, scene(extra)) for extra in
+                    (['qwen38-27b-nvfp4-modelos'] if model == '27b' else
+                     ['flash-sharegpt-1client', 'flash-sharegpt-4clients']))
+    missing = provision(ROOT, configs, args.out, fetch=args.prepare_inputs)
+    if missing:
+        report['missing_outputs'] = [f"{row['path']}: {row['error']}" for row in missing]
+        report['parts'] = {part: dict(planned_jobs=items, jobs=[]) for part, items in jobs.items()}
+        save(args.out/'suite.json', report)
+        print(json.dumps(report, indent=1))
+        return 1
+    started = time.monotonic()
     report['cpu'] = []
     for script, extra in (('m2_model_idle.py', []), ('m3_agentx_state.py', []),
                           ('rq5_static.py', ['lines', '--repo', str(ROOT)])):
@@ -647,15 +667,24 @@ def main():
                     report['missing_outputs'].append(script+': CPU budget exhausted')
     report['M4'] = dict(reused_directory='/workspaces/modelos/jobs/m4-uvm-20261125/r2',
                          boundary='Existing UVM receipt; no GPU rerun')
-    prepared = {}
+    prepared, preparation_errors = {}, []
     for part, items in jobs.items():
         folder = args.out/part
         folder.mkdir()
         for n, item in enumerate(items):
             try:
                 prepared[part, n] = prepare(item, folder, real_traffic=bool(args.part))
+                bench.cmd_run(SimpleNamespace(experiment=item['names'][0], build=args.build,
+                    output=paths['jobs']/('suite-dry-'+str(time.time_ns())), wait=True,
+                    dry_run=True), scene_override=prepared[part, n])
             except (Exception, SystemExit) as error:
-                prepared[part, n] = error
+                preparation_errors.append(f"{item['names']}: {type(error).__name__}: {error}")
+    if preparation_errors:
+        report['missing_outputs'].extend(preparation_errors)
+        report['parts'] = {part: dict(planned_jobs=items, jobs=[]) for part, items in jobs.items()}
+        save(args.out/'suite.json', report)
+        print(json.dumps(report, indent=1))
+        return 1
     start = time.monotonic()
     for part, seconds in selected.items():
         deadline = started+seconds if args.part else min(start+6900, time.monotonic()+seconds)
@@ -664,17 +693,9 @@ def main():
         for n, item in enumerate(jobs[part]):
             try:
                 cfg = prepared[part, n]
-                if isinstance(cfg, BaseException):
-                    raise cfg
                 if args.dry_run:
-                    bench.cmd_run(SimpleNamespace(experiment=item["names"][0], build=args.build,
-                        output=paths["jobs"]/("suite-dry-"+str(time.time_ns())), wait=True,
-                        dry_run=True), scene_override=cfg)
                     result["jobs"].append(dict(points=item["names"], status="resolved"))
                 elif time.monotonic() < deadline-12:
-                    bench.cmd_run(SimpleNamespace(experiment=item["names"][0], build=args.build,
-                        output=paths["jobs"]/("suite-dry-"+str(time.time_ns())), wait=True,
-                        dry_run=True), scene_override=cfg)
                     report["gpu_started"] = True
                     result["jobs"].append(run_job(item, cfg, args.out, deadline, args.build))
                 else:

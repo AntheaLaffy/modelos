@@ -12,7 +12,7 @@ mkdir -p "$OUT" "$work"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "receipt=$work" >> "$GITHUB_OUTPUT"; fi
 touch "$COORD/device-quiet"
 trap 'mv "$COORD/device-quiet" "$COORD/device-quiet.off" 2>/dev/null || true' EXIT
-python3 "$REPO/eval/bench/suite.py" --part "${1:?suite part required}" --out "$work/suite" --build "$BUILD" > "$work/suite.log" 2>&1
+python3 "$REPO/eval/bench/suite.py" --prepare-inputs --part "${1:?suite part required}" --out "$work/suite" --build "$BUILD" > "$work/suite.log" 2>&1
 rc=$?
 result="$OUT/${stamp}-${commit:0:9}-${RUNNER_NAME:-local}.json"
 if [ -f "$work/suite/suite.json" ]; then
