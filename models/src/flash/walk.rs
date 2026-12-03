@@ -263,8 +263,9 @@ impl Filler {
         self.fills.source.release_reader()
     }
     pub(crate) unsafe fn adopt(&self, model: &super::Model<'_>, reader: WeightReader,
-        resident: &[u32], ram_keep: u16) -> core::result::Result<(), WeightReader> {
-        let Ok(sizing) = model.pool_sizing() else { return Err(reader); };
+        resident: &[u32], ram_keep: u16, grant: &modelos_core::model::experts::ExpertRequirements,
+        granted: &mut [Option<MemoryRegion<modelos_core::memory::CoherentRam>>],
+    ) -> core::result::Result<(), WeightReader> {
         if let Ok(Some(ple)) = model.sources().find(&model.experts().ple_key()) {
             self.ple_base.set(ple.logical);
         }
@@ -272,7 +273,7 @@ impl Filler {
             let Ok(raw) = MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512) else { return Err(reader); };
             *self.ple_raw.get() = Some(raw);
         }
-        self.fills.source.adopt(reader, sizing, ram_keep,
+        self.fills.source.adopt(reader, grant, granted, ram_keep,
             |ranked| model.experts().profile_complement(resident, ranked).map(|n| n as usize))
     }
     /// Start reading a round's PLE rows into `out`. The round's walk (or

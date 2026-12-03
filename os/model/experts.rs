@@ -14,7 +14,6 @@
 use crate::memory::tier::Sizing;
 use crate::memory::ObjectId;
 use crate::resources::Tier;
-use crate::Result;
 
 /// One physical backing, charged once even when named more than once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,75 +27,23 @@ pub struct Backing {
     pub object: Option<ObjectId>,
 }
 
-/// The expert geometry C7 charges before activation. C6 retains the actual
-/// pool pins and owns assignment, victims, I/O and release.
-///
-/// `backings` is small and fixed (the pool's RAM and VRAM extents plus the
-/// tables), so a slice keeps it copyable without an allocator.
+/// The expert geometry C7 reserves and passes to C6 with its original pins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExpertRequirements<'a> {
-    /// Staging slots the admitted shape may use (`staging_cap`).
+pub struct ExpertRequirements {
     pub staging: u32,
-    /// Pool slots the admitted shape may hold.
+    /// Addressable span; C6's clock owns usable slots, including partial tails.
     pub slots: u32,
-    /// Per-tier physical backings, each with any already charged Object.
-    pub backings: &'a [Backing],
-}
-
-/// One pool's published geometry, owned so an admitted Model can keep it in
-/// its charged frame and lend the requirement out for the grant's life.
-///
-/// The shape is the one adoption holds: each RAM chunk the pool takes (one
-/// 2 MiB-aligned Object of whole slots) and the tables' own page-aligned
-/// Object. C7 charges the same whole extents the allocator holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PoolGeometry {
-    staging: u32,
-    slots: u32,
-    backings: [Backing; POOL_BACKINGS],
-    len: usize,
+    pub sizing: Sizing,
+    pub(crate) backings: [Backing; POOL_BACKINGS],
+    pub(crate) len: usize,
 }
 
 /// One RAM chunk per pool chunk, plus the tables' own backing.
 pub const POOL_BACKINGS: usize = crate::memory::tier::POOL_CHUNKS + 1;
 
-impl PoolGeometry {
-    /// The requirement an Image without an expert pool publishes.
-    pub const NONE: Self = Self {
-        staging: 0,
-        slots: 0,
-        backings: [Backing {
-            tier: Tier::Ram,
-            bytes: 0,
-            alignment: 0,
-            object: None,
-        }; POOL_BACKINGS],
-        len: 0,
-    };
-    /// Describe the pool `sizing` adopts from `room`: the chunks it takes and
-    /// its tables, as separate Objects. Nothing is allocated; the value
-    /// states the shape the activation will hold.
-    pub fn new(staging: u32, sizing: &Sizing, room: u64) -> Result<Self> {
-        let (backings, len) = sizing.chunks_at(room)?;
-        Ok(Self {
-            staging,
-            slots: sizing.slots_at(room),
-            backings,
-            len,
-        })
-    }
-    /// The requirement this geometry publishes. Its slices borrow this
-    /// value, which the Model keeps charged for the grant's life.
-    pub fn requirements(&self) -> ExpertRequirements<'_> {
-        ExpertRequirements {
-            staging: self.staging,
-            slots: self.slots,
-            backings: &self.backings[..self.len],
-        }
-    }
-    /// Whether this geometry describes a pool at all.
-    pub const fn is_pooled(&self) -> bool {
-        self.len != 0
+impl ExpertRequirements {
+    pub fn backings(&self) -> &[Backing] {
+        &self.backings[..self.len]
     }
 }
 
@@ -108,21 +55,19 @@ mod tests {
     fn the_pool_publishes_its_real_chunk_floor_tables_and_capacity() {
         let sizing = Sizing { blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 4, experts: 8, minimum_slots: 16 };
         for (room, slots, chunks) in [(0, 16, 1), (600 * (4096 + 4096), 600, 3)] {
-            let pool = PoolGeometry::new(6, &sizing, room).unwrap();
-            let req = pool.requirements();
+            let pool = ExpertRequirements::new(6, &sizing, room, None).unwrap();
+            let req = &pool;
             assert_eq!((req.slots, req.staging), (slots, 6));
-            assert_eq!(req.backings.len(), chunks + 1);
+            assert_eq!(req.backings().len(), chunks + 1);
             assert_eq!(req.backings[..chunks].iter().map(|b| b.bytes).sum::<u64>(),
                 u64::from(slots) * (4096 + 4096));
             assert!(req.backings[..chunks].iter().all(|b|
                 b.tier == Tier::Ram && b.alignment == 2 << 20 && b.object.is_none()));
-            let tables = req.backings.last().unwrap();
+            let tables = req.backings().last().unwrap();
             assert!(tables.bytes > 0 && tables.bytes % 4096 == 0);
             assert_eq!(tables.alignment, 4096);
         }
-        assert!(!PoolGeometry::NONE.is_pooled());
-        assert!(PoolGeometry::NONE.requirements().backings.is_empty());
-        assert_eq!(PoolGeometry::new(1, &Sizing { blobs: [0; crate::memory::tier::MAX_LAYERS], ..sizing }, 0),
+        assert_eq!(ExpertRequirements::new(1, &Sizing { blobs: [0; crate::memory::tier::MAX_LAYERS], ..sizing }, 0, None),
             Err(crate::Error::Invalid));
     }
 }

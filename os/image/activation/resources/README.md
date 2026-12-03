@@ -42,6 +42,13 @@ room, sharing the Object record count across the tiers. `ResourcePlan` directly
 carries Ready, room or retain.
 Eager preparation uses the largest constant bank retained by the module layout.
 
+ExpertRequirements owns the pool geometry selected from the Instance's RAM room
+alongside mandatory resource asks. Resources allocates its declared chunks and
+tables, then transfers those original pins with the weight reader to C6.
+Retained pools name their existing Objects on attach or wake. Optional growth
+uses this same resource owner at a Step boundary; shrink retires mappings before
+returning detached chunks. Prompt retirement performs no pool allocation.
+
 Two disjoint 4 GiB VA leases supply driver windows, not physical mappings.
 NativeContext v2 carries no windows; the original first model Program binds
 these and the initialized local pool through initialize_context. Context

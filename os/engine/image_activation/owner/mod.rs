@@ -1329,7 +1329,7 @@ impl Owner {
     unsafe fn native_acceptance_start(&mut self) {
         if self.stages.has(Stage::Resourced) && !self.stages.has(Stage::AcceptanceStarted) {
             if let (Some(Ok(resources)), Some(Ok(space))) =
-                (self.native_resources.as_ref(), self.gpu_space.as_mut())
+                (self.native_resources.as_mut(), self.gpu_space.as_mut())
             {
                 if resources.completed_step().is_ok() {
                     let execution = (|| {
@@ -1356,10 +1356,9 @@ impl Owner {
                         image_object,
                         envelope::role_now_ns(),
                     ));
-                    // Mandatory argument/command storage is charged before a
-                    // model sizes its optional RAM expert pool. Resources'
-                    // Step already left Body; the reader still transfers
-                    // before Acceptance can bind execution or publish Ready.
+                    // Resources already reserved the expert grant. The reader
+                    // and those original pins transfer together before
+                    // Acceptance can bind execution or publish Ready.
                     if self.native_acceptance.as_ref().is_some_and(|a| a.is_ok()) {
                         if let Some(Ok(body)) = self.body.as_mut() {
                             if !body.is_native() {
@@ -1386,7 +1385,7 @@ impl Owner {
                                             )?
                                         }
                                     };
-                                    body.retained = resources.model().adopt_weights(reader, table);
+                                    body.retained = resources.adopt_weights(reader, table);
                                     Ok(body.retained.is_none())
                                 })();
                                 match adopted {

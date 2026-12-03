@@ -123,10 +123,6 @@ pub struct FlashContext<'a> {
     /// and the walk's CPU kernel scratch.
     filler: flash::walk::Filler,
     scratch: UnsafeCell<core::mem::MaybeUninit<flash::walk::Scratch>>,
-    /// The pool this Image's Expert grid sizes, published to C7 as the
-    /// activation's expert demand before any slot is assigned. Its slices
-    /// borrow this charged frame for the grant's life.
-    pool_geometry: modelos_core::model::experts::PoolGeometry,
 }
 /// The cache slots a Flash context can name (the shipped Image names 12,317).
 pub const MAX_CACHE_SLOTS: usize = 16384;
@@ -253,16 +249,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             slots: self.cache_named.get(),
         })
     }
-    /// The pool's geometry, charged at activation:
-    /// C7 seals the grant at this identity and C6 keeps slots, victims and
-    /// I/O. No slot is reserved by answering.
-    fn expert_requirements(
-        &'a self,
-    ) -> Result<Option<modelos_core::model::experts::ExpertRequirements<'a>>> {
-        Ok(self
-            .pool_geometry
-            .is_pooled()
-            .then(|| self.pool_geometry.requirements()))
+    fn expert_requirements(&self, room: u64) -> Result<Option<modelos_core::model::experts::ExpertRequirements>> {
+        self.model.pool_sizing().ok().map(|sizing|
+            modelos_core::model::experts::ExpertRequirements::new(
+                self.model.live().plan.staging_cap, &sizing, room, Some(&self.filler.fills.source.tier))).transpose()
     }
     fn cache_ram(&self) -> bool {
         !self.model.experts().disk_initialization()
@@ -326,6 +316,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         &self,
         reader: modelos_core::WeightReader,
         table: modelos_core::engine::policy::abi::Placement,
+        grant: &modelos_core::model::experts::ExpertRequirements,
+        granted: &mut [Option<modelos_core::memory::MemoryRegion<modelos_core::memory::CoherentRam>>],
     ) -> Option<modelos_core::WeightReader> {
         unsafe {
             self.filler
@@ -333,7 +325,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     &self.model,
                     reader,
                     &(&*self.cache_index.get())[..self.cache_filled.get() as usize],
-                    table.keep(),
+                    table.keep(), grant, granted,
                 )
                 .err()
         }
@@ -735,19 +727,6 @@ impl modelos_core::model::Factory for Models {
         }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
-        // The pool this Image's Expert grid sizes, at the floor `adopt` never
-        // goes below: one RAM chunk Object per `POOL_CHUNK` slots and the
-        // tables' own Object, the shape adoption holds. Room above the floor
-        // comes from the Instance's own share; C7 charges this floor. A
-        // captured Image that names no residency grid keeps the empty value.
-        let pool_geometry = match model.pool_sizing() {
-            Ok(sizing) => modelos_core::model::experts::PoolGeometry::new(
-                model.live().plan.staging_cap,
-                &sizing,
-                0,
-            )?,
-            Err(_) => modelos_core::model::experts::PoolGeometry::NONE,
-        };
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model,
@@ -777,7 +756,6 @@ impl modelos_core::model::Factory for Models {
             cache_filled: core::cell::Cell::new(0),
             filler: flash::walk::Filler::new(),
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
-            pool_geometry,
         });
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context)

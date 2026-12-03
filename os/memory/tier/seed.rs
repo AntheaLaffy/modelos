@@ -316,16 +316,12 @@ mod tests {
         let free = unsafe { objects::free_bytes() };
         let tier = RamTier::new();
         unsafe {
-            tier.adopt(
-                super::super::Sizing {
-                    blobs: [4096; crate::memory::tier::MAX_LAYERS],
-                    layers: 1,
-                    experts: 512,
-                    minimum_slots: minimum,
-                },
-                &mut [],
-            )
-            .unwrap();
+            let grant = crate::model::experts::ExpertRequirements::new(0, &super::super::Sizing {
+                blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 1, experts: 512, minimum_slots: minimum,
+            }, slots as u64 * 8192, None).unwrap();
+            let mut pins: Vec<_> = grant.backings().iter().map(|b|
+                Some(crate::memory::MemoryRegion::allocate(2, b.bytes, b.alignment).unwrap())).collect();
+            tier.adopt(&grant, &mut pins).unwrap();
         }
         run(&tier);
         unsafe {

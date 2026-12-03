@@ -129,13 +129,15 @@ impl Source {
     pub unsafe fn adopt(
         &self,
         reader: WeightReader,
-        sizing: crate::memory::tier::Sizing,
+        grant: &crate::model::experts::ExpertRequirements,
+        granted: &mut [Option<MemoryRegion<CoherentRam>>],
         keep: u16,
         rank: impl FnOnce(&mut [u32]) -> Result<usize>,
     ) -> core::result::Result<(), WeightReader> {
-        if self.tier.adopt(sizing, &mut []).is_none() {
+        if self.tier.adopt(grant, granted).is_none() {
             return Err(reader);
         }
+        let sizing = grant.sizing;
         self.read_base.set(reader.reads());
         *self.reader.get() = Some(reader);
         self.ram_keep.set(keep);

@@ -195,11 +195,8 @@ pub trait Model<'a> {
     unsafe fn bind_tensors(&self, _binding: crate::image::TensorBinding<'a>) -> Result<()> {
         Ok(())
     }
-    /// Expert pool and staging demand retained by this admitted Model.
-    /// Backing and region records borrow the same Image owner as the
-    /// Model, through admission and the lifetime of the resulting grant.
-    /// The query allocates nothing and grants no source readiness.
-    fn expert_requirements(&'a self) -> Result<Option<super::experts::ExpertRequirements<'a>>> {
+    /// Describe expert capacity within C7's available RAM, without allocating.
+    fn expert_requirements(&self, _room: u64) -> Result<Option<super::experts::ExpertRequirements>> {
         Ok(None)
     }
     /// State extent requests, without allocating or reserving a Request.
@@ -399,6 +396,8 @@ pub trait Model<'a> {
         &self,
         reader: crate::WeightReader,
         _table: crate::engine::policy::abi::Placement,
+        _grant: &super::experts::ExpertRequirements,
+        _granted: &mut [Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>],
     ) -> Option<crate::WeightReader> {
         Some(reader)
     }
@@ -415,7 +414,7 @@ pub trait Model<'a> {
     fn drain_weights(&self) -> Result<bool> {
         Ok(true)
     }
-    /// The RAM tier the model allocated when it adopted the weights: its
+    /// The RAM tier that adopted C7's original expert grant: its
     /// chunks, which the activation maps for the GPU in place, and the
     /// shrink of its pool; `None` for a model with none.
     fn ram_tier(&self) -> Option<&crate::memory::tier::RamTier> {

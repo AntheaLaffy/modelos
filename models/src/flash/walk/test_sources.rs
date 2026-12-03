@@ -44,17 +44,12 @@ impl Filler {
             bytes: allocation.size() as u64,
         })
         .unwrap();
-        self.fills.source.tier
-            .adopt(
-                modelos_core::memory::tier::Sizing {
-                    blobs: [stride as u32; modelos_core::memory::tier::MAX_LAYERS],
-                    layers,
-                    experts,
-                    minimum_slots: 16,
-                },
-                &mut [],
-            )
-            .unwrap();
+        let grant = modelos_core::model::experts::ExpertRequirements::new(0, &modelos_core::memory::tier::Sizing {
+            blobs: [stride as u32; modelos_core::memory::tier::MAX_LAYERS], layers, experts, minimum_slots: 16,
+        }, 0, None).unwrap();
+        let mut pins: std::vec::Vec<_> = grant.backings().iter().map(|b|
+            Some(MemoryRegion::allocate(2, b.bytes, b.alignment).unwrap())).collect();
+        self.fills.source.tier.adopt(&grant, &mut pins).unwrap();
         assert_eq!(self.fills.source.tier.slots(), POOL_CHUNK as u32);
         let range = Range {
             address: self.fills.source.tier.slot_address(0).unwrap() as u64,

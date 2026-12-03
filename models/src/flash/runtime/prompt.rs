@@ -579,7 +579,6 @@ impl<'a> FlashSlot<'a> {
         let r = self.native.as_ref().ok_or(Error::State)?;
         let decode = r.groups.iter().flatten().any(|g| !g.known);
         self.native = None;
-        unsafe { self.filler.fills.source.tier.grow() };
         self.filler.land_swaps(decode);
         Ok(())
     }

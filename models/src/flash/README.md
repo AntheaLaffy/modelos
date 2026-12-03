@@ -118,6 +118,9 @@ reads kept sources from the tier owner's fenced GPU address publication;
 resident Experts need no probe and source lookups do not rescan Mappings.
 Source assignment and release use the retained atomic slots directly, published
 by the original filled fence; owner keep handling shares one pool count.
+Flash declares Expert geometry within C7's room and adopts the resulting
+original chunk/table pins together with its reader. Prompt retirement only
+collects completion; the activation resource owner handles pool growth.
 Prompt groups read resident blob addresses from the fenced slot and its cache
 offset; checkpoint Regions use the retained BankBinding's projection directly.
 

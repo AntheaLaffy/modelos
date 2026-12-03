@@ -20,23 +20,11 @@ pub(crate) use placement::{bank_groups, holds_all, place_in_share, share_room, w
 pub(crate) use prefix::{Medium, Store};
 
 use crate::memory::{CoherentRam, MemoryRegion};
-use crate::platform::objects;
 use crate::engine::policy::abi::{Join, JOIN_BITS};
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
-/// The RAM a pool of `owner` holding `pool` bytes may hold in all, by the
-/// one ledger's rule for every RAM cache (`ObjectMemory::cache_room`, which
-/// a prefix store sizes by too): the free RAM and the pool, less the tier's
-/// own reserve and every wake's hold, within `owner`'s RAM share.
-///
-/// # Safety
-/// The owner core, as every `objects::with_memory` call.
-unsafe fn ram_room(owner: u64, pool: u64) -> u64 {
-    objects::with_memory(|m| m.cache_room(owner, POOL_RESERVE, pool))
-}
-
 /// Slots per chunk and total charged address-table capacity. Given chunks
 /// can join the free suffix; owned RAM uses the same capacity and reserve.
 pub const POOL_CHUNK: usize = 256;
@@ -47,9 +35,9 @@ pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// 1 GiB, not 2: with 2.148 GB free on a Flash-only measurement a 2 GiB
 /// reserve left no slot past the `minimum` (0x100-0x400); at 1 GiB it left 403.
 pub const POOL_RESERVE: u64 = 1 << 30;
-/// The slots a pool takes from `room` (`ram_room`: the free RAM less the
+/// The slots a pool takes from C7's `room`: the free RAM less the
 /// tier's own reserve and the RAM held back for other Images' wakes, within
-/// its Instance's RAM share), never below the Image's maximum miss set and
+/// its Instance's RAM share, never below the Image's maximum miss set and
 /// never past the address tables.
 ///
 /// The held-back RAM is the ledger's holds (`ObjectMemory::hold`), which the
@@ -130,7 +118,7 @@ pub const MAX_LAYERS: usize = 64;
 /// (layer, Expert) grid its keys are named in. A slot is one layer's blob
 /// size, the layers following one another down the pool; the leading
 /// `minimum_slots` slots are the largest, so any miss set fits.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sizing {
     pub blobs: [u32; MAX_LAYERS],
     pub layers: u32,
@@ -139,7 +127,7 @@ pub struct Sizing {
     pub minimum_slots: u32,
 }
 impl Sizing {
-    const NONE: Self = Self { blobs: [0; MAX_LAYERS], layers: 0, experts: 0, minimum_slots: 0 };
+    pub(crate) const NONE: Self = Self { blobs: [0; MAX_LAYERS], layers: 0, experts: 0, minimum_slots: 0 };
     /// `layer`'s blob in bytes, rounded up to a 4 KiB sector.
     pub fn blob(&self, layer: u32) -> u64 {
         (u64::from(self.blobs[layer as usize % MAX_LAYERS]) + 4095) & !4095
@@ -173,46 +161,12 @@ impl Sizing {
             && self.minimum_slots != 0)
             .then_some(keys)
     }
-    /// The slots `adopt` takes from `room`: every slot the room pays for,
-    /// never below the Image's miss set and never past the tables; `adopt`
-    /// and `grow` use the same count (`pool_slots`).
+    /// C7's slot count for this room, bounded by the Image's miss set and tables.
     pub fn slots_at(&self, room: u64) -> u32 {
         self.keys().map_or(0, |_| pool_slots(self, room) as u32)
     }
-    /// The chunks `adopt` allocates at this sizing and `room`: each a
-    /// 2 MiB-aligned Object of its slots' bytes, never past `POOL_CHUNK`
-    /// slots, plus one page-aligned Object for the key/clock/usage tables.
-    /// This is the shape adoption actually holds, so a room check that charges
-    /// it sees the same Objects rather than one merged extent.
-    pub fn chunks_at(
-        &self,
-        room: u64,
-    ) -> crate::Result<([crate::model::experts::Backing; POOL_CHUNKS + 1], usize)> {
-        use crate::model::experts::Backing;
-        let keys = self.keys().ok_or(crate::Error::Invalid)?;
-        let layout = Tables::new(keys).ok_or(crate::Error::Capacity)?;
-        let want = self.slots_at(room) as usize;
-        let blobs = Backing {
-            tier: crate::resources::Tier::Ram,
-            bytes: 0,
-            alignment: 2 << 20,
-            object: None,
-        };
-        let mut backings = [blobs; POOL_CHUNKS + 1];
-        let count = want.div_ceil(POOL_CHUNK);
-        for index in 0..count {
-            let slots = (want - index * POOL_CHUNK).min(POOL_CHUNK);
-            backings[index].bytes = self.lay_out(index * POOL_CHUNK, &mut [0; POOL_CHUNK][..slots]);
-        }
-        // The tables the pool names its slots in, in their own page-aligned
-        // Object exactly as adoption allocates them.
-        let mut tables = blobs;
-        tables.bytes = layout.bytes as u64;
-        tables.alignment = 4096;
-        backings[count] = tables;
-        Ok((backings, count + 1))
-    }
 }
+
 struct Tables {
     key_offset: usize,
     clock_offset: usize,
@@ -240,6 +194,31 @@ impl Tables {
     }
 }
 
+impl crate::model::experts::ExpertRequirements {
+    /// C7's chosen shape, retaining every existing Object on attach or wake.
+    pub fn new(staging: u32, sizing: &Sizing, room: u64, held: Option<&RamTier>) -> crate::Result<Self> {
+        use crate::{model::experts::{Backing, POOL_BACKINGS}, resources::Tier};
+        let layout = Tables::new(sizing.keys().ok_or(crate::Error::Invalid)?).ok_or(crate::Error::Capacity)?;
+        let slots = sizing.slots_at(room).max(held.map_or(0, RamTier::slots));
+        let count = (slots as usize).div_ceil(POOL_CHUNK);
+        let mut backings = [Backing { tier: Tier::Ram, bytes: 0, alignment: 2 << 20, object: None }; POOL_BACKINGS];
+        for (index, backing) in backings[..=count].iter_mut().enumerate() {
+            if index == count {
+                backing.bytes = layout.bytes as u64;
+                backing.alignment = 4096;
+            } else {
+                let n = (slots as usize - index * POOL_CHUNK).min(POOL_CHUNK);
+                backing.bytes = sizing.lay_out(index * POOL_CHUNK, &mut [0; POOL_CHUNK][..n]);
+            }
+            if let Some((object, bytes)) = held.and_then(|tier| tier.chunk(if index == count { POOL_CHUNKS } else { index })) {
+                backing.object = Some(object);
+                backing.bytes = bytes;
+            }
+        }
+        Ok(Self { staging, sizing: *sizing, slots, backings, len: count + 1 })
+    }
+}
+
 /// The RAM tier: the pool, the slot tables and the policy that picks a
 /// victim. Interior mutability throughout, because the walk, the owner's
 /// fill pass and the CPU helpers all run on different cores.
@@ -249,7 +228,7 @@ pub struct RamTier {
     /// Each slot's byte offset in its chunk.
     offsets: UnsafeCell<[u64; MAX_POOL]>,
     pool_slots: Cell<u32>,
-    /// `map`, `keys` and `clock`, in one RAM buffer the adoption allocates.
+    /// `map`, `keys` and `clock`, in the tables backing C7 granted.
     tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
     hand: Cell<u32>,
     held: Cell<u64>,
@@ -327,133 +306,59 @@ impl RamTier {
     pub fn held(&self) -> u64 {
         self.held.get()
     }
-    /// The Instance whose RAM this pool is in the ledger: chunk 0's holder,
-    /// or, before the pool exists, the Instance the owner acts for.
-    ///
+    /// Consume exactly the chunks and tables C7 reserved. Missing grants never
+    /// allocate another pool or choose a second capacity.
     /// # Safety
-    /// The owner core, as every `objects::with_memory` call.
-    unsafe fn owner(&self) -> u64 {
-        let first = (*self.pool.get())[0].as_ref().map(MemoryRegion::object);
-        objects::with_memory(|m| match first {
-            Some(id) => m.owner(id).unwrap_or(0),
-            None => m.acting(),
-        })
-    }
-    /// Size the pool from current RAM and the Image's own maximum miss set, and
-    /// retain the original chunk owners. Returns the slots it got,
-    /// or `None` when the model's own grid cannot be named at all.
-    ///
-    /// `granted`, when it names a chunk, is the Object the activation
-    /// already charged for it (in pool order): the pool takes that exact
-    /// pin instead of allocating again, so the RAM a room check charged is
-    /// the RAM the pool holds. A `None` entry lets the pool allocate.
-    ///
-    /// # Safety
-    /// Boot core, once, before any walk reads a chunk. A granted entry is
-    /// the chunk's own RAM extent, unpinned by anyone else, and the caller
-    /// hands its ownership over.
+    /// Exclusive activation owner before workers run; granted pins transfer here.
     pub unsafe fn adopt(
         &self,
-        sizing: Sizing,
+        grant: &crate::model::experts::ExpertRequirements,
         granted: &mut [Option<MemoryRegion<CoherentRam>>],
     ) -> Option<u32> {
-        let keys = sizing.keys()?;
-        let minimum = sizing.minimum_slots as usize;
-        self.sizing.set(sizing);
-        let layout = Tables::new(keys)?;
-        let want = sizing.slots_at(ram_room(self.owner(), 0)) as usize;
-        let chunks = &mut *self.pool.get();
-        let mut have = 0usize;
-        for chunk in chunks.iter_mut() {
-            if have >= want {
-                break;
-            }
-            let slots = (want - have).min(POOL_CHUNK);
-            let bytes = sizing.lay_out(have, &mut (&mut *self.offsets.get())[have..have + slots]);
-            let taken = match granted.get_mut(have / POOL_CHUNK).and_then(Option::take) {
-                Some(held) => Ok(held),
-                None => MemoryRegion::allocate(2, bytes, 2 << 20),
-            };
-            match taken {
-                Ok(buffer) => *chunk = Some(buffer),
-                Err(_) => break,
-            }
-            have += slots;
-        }
-        let mut tables = MemoryRegion::allocate(2, layout.bytes as u64, 4096)
-            .ok();
-        if have < minimum || tables.is_none() {
-            // No address was published and no reader exists yet. Return these
-            // actual pins instead of dropping owner handles and leaking RAM.
-            for chunk in chunks.iter_mut().chain(core::iter::once(&mut tables)) {
-                let _ = MemoryRegion::retire_slot(chunk);
-            }
+        let layout = Tables::new(grant.sizing.keys()?)?;
+        let tables = granted.get_mut(grant.len - 1)?.take()?;
+        core::ptr::write_bytes(tables.pointer(), 0, layout.bytes);
+        self.sizing.set(grant.sizing);
+        *self.tables.get() = Some(tables);
+        let have = self.grow(grant, granted);
+        if have < grant.slots {
+            let _ = self.retire();
             return None;
         }
-        if let Some(tables) = tables {
-            core::ptr::write_bytes(tables.pointer(), 0, layout.bytes);
-            *self.tables.get() = Some(tables);
-        }
-        let used = have.div_ceil(POOL_CHUNK);
-        if let Some((_, _, clock)) = self.tier() {
-            clock[have..used * POOL_CHUNK].fill(3);
-        }
-        let have = used * POOL_CHUNK;
-        self.pool_slots.set(have as u32);
-        Some(have as u32)
+        Some(self.slots())
     }
-    /// Take more of the RAM that has become free since adoption. Returns the
-    /// slots added.
-    ///
+    /// Attach C7's newly granted suffix between Steps. Detached chunks retain
+    /// their pins until their mappings fence and cannot be replaced here.
     /// # Safety
-    /// Owner core, between Rounds: nothing reads the pool while this runs.
-    pub unsafe fn grow(&self) -> u32 {
-        let sizing = self.sizing.get();
-        if !self.ready() {
-            return 0;
-        }
-        let want = pool_slots(&sizing, ram_room(self.owner(), 0));
+    /// Exclusive owner at a Step boundary, with no readers of these tables.
+    pub unsafe fn grow(
+        &self,
+        grant: &crate::model::experts::ExpertRequirements,
+        granted: &mut [Option<MemoryRegion<CoherentRam>>],
+    ) -> u32 {
         let have = self.pool_slots.get() as usize;
-        if want <= have {
-            return 0;
-        }
+        let first = have.div_ceil(POOL_CHUNK);
         let chunks = &mut *self.pool.get();
-        // Chunks a shrink detached keep their RAM until their GPU mappings
-        // retired (`detach`, `give_back`); the pool grows only after that.
-        let first = have.div_ceil(POOL_CHUNK).min(POOL_CHUNKS);
-        if chunks[first..].iter().any(Option::is_some) {
-            return 0;
-        }
-        let mut added = 0usize;
-        for (index, chunk) in chunks
-            .iter_mut()
-            .enumerate()
-            .take(want.div_ceil(POOL_CHUNK))
-            .skip(first)
-        {
+        if chunks[first..].iter().any(Option::is_some) { return 0; }
+        let mut added = 0;
+        for index in first..(grant.slots as usize).div_ceil(POOL_CHUNK) {
+            let Some(buffer) = granted[index].take() else { break };
             let start = index * POOL_CHUNK;
-            let slots = (want - start).min(POOL_CHUNK);
-            let bytes = sizing.lay_out(start, &mut (&mut *self.offsets.get())[start..start + slots]);
-            let Ok(buffer) = MemoryRegion::allocate(2, bytes, 2 << 20) else {
-                break;
-            };
-            *chunk = Some(buffer);
+            let slots = (grant.slots as usize - start).min(POOL_CHUNK);
+            grant.sizing.lay_out(start, &mut (&mut *self.offsets.get())[start..start + slots]);
+            chunks[index] = Some(buffer);
             if let Some((_, _, clock)) = self.tier() {
                 clock[start..start + slots].fill(0);
                 clock[start + slots..start + POOL_CHUNK].fill(3);
             }
             added += slots;
-            self.pool_slots.set((start + slots) as u32);
+            self.pool_slots.set((start + POOL_CHUNK) as u32);
         }
         added as u32
     }
-    /// The leading chunks a live pool keeps when it holds more than its share
-    /// of RAM now: the size `adopt` would take from the free RAM plus the
-    /// pool's own chunks, less the RAM held back for wakes (`held`), within
-    /// what its Instance's RAM share leaves plus those chunks, never below
-    /// the Image's miss set and never past a chunk a reader holds. `None`:
-    /// nothing to give back.
-    pub fn surplus(&self) -> Option<usize> {
+    /// Leading chunks retained within C7's room, never below the Image's miss
+    /// set or a chunk a reader holds. `None` means nothing to give back.
+    pub fn surplus(&self, room: u64) -> Option<usize> {
         let sizing = self.sizing.get();
         if !self.ready() {
             return None;
@@ -462,14 +367,11 @@ impl RamTier {
         let chunks = unsafe { &*self.pool.get() };
         let attached = (self.pool_slots.get() as usize).div_ceil(POOL_CHUNK);
         let mut slots = [0usize; POOL_CHUNKS];
-        let mut held = 0u64;
         let mut busy = 0usize;
         for (index, chunk) in chunks.iter().enumerate().take(attached) {
-            let Some(buffer) = chunk else {
+            let Some(_) = chunk else {
                 break;
             };
-            let bytes = buffer.bytes();
-            held = held.saturating_add(bytes);
             let states = &clock[index * POOL_CHUNK..(index + 1) * POOL_CHUNK];
             slots[index] = states.iter().filter(|&&state| state != 3).count();
             if states
@@ -480,7 +382,7 @@ impl RamTier {
             }
         }
         let minimum = sizing.minimum_slots as usize;
-        let target = pool_slots(&sizing, unsafe { ram_room(self.owner(), held) });
+        let target = sizing.slots_at(room) as usize;
         let present = slots.iter().take_while(|&&n| n != 0).count();
         let keep = kept_chunks(&slots[..present], target, minimum, busy);
         (keep < present).then_some(keep)
@@ -583,9 +485,8 @@ impl RamTier {
     /// there); `None` past the last chunk.
     pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64)> {
         if index == POOL_CHUNKS {
-            let tables = unsafe { (*self.tables.get()).as_ref().map(MemoryRegion::object) }?;
-            return unsafe { objects::with_memory(|memory| memory.get(tables).ok()) }
-                .map(|object| (object.id, object.bytes));
+            let tables = unsafe { (*self.tables.get()).as_ref() }?;
+            return Some((tables.object(), tables.bytes()));
         }
         let chunks = unsafe { &*self.pool.get() };
         chunks
@@ -840,6 +741,16 @@ impl RamTier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::objects;
+
+    unsafe fn grant(sizing: Sizing, room: u64) -> (crate::model::experts::ExpertRequirements, [Option<MemoryRegion<CoherentRam>>; POOL_CHUNKS + 1]) {
+        let grant = crate::model::experts::ExpertRequirements::new(0, &sizing, room, None).unwrap();
+        let mut pins = [const { None }; POOL_CHUNKS + 1];
+        for (pin, backing) in pins.iter_mut().zip(grant.backings()) {
+            *pin = MemoryRegion::allocate(2, backing.bytes, backing.alignment).ok();
+        }
+        (grant, pins)
+    }
 
     #[test]
     fn image_grid_and_miss_capacity_size_the_actual_ram_tier() {
@@ -854,19 +765,13 @@ mod tests {
                 experts: 512,
                 minimum_slots: 4096,
             };
-            assert_eq!(tier.adopt(sizing, &mut []), None);
+            let (missing, mut pins) = grant(sizing, 0);
+            assert_eq!(tier.adopt(&missing, &mut pins), None);
+            for pin in &mut pins { MemoryRegion::retire_slot(pin).unwrap(); }
             assert_eq!(objects::free_bytes(), free);
             assert!(tier.slot_address(0).is_none());
-            assert_eq!(
-                tier.adopt(
-                    Sizing {
-                        minimum_slots: 3,
-                        ..sizing
-                    },
-                    &mut [],
-                ),
-                Some(POOL_CHUNK as u32)
-            );
+            let (admitted, mut pins) = grant(Sizing { minimum_slots: 3, ..sizing }, 0);
+            assert_eq!(tier.adopt(&admitted, &mut pins), Some(POOL_CHUNK as u32));
             tier.reshuffle(1);
             // A refused source claim cannot retain unpublished assignment pins.
             let refused = [500, 501, 502, 503];
@@ -916,17 +821,8 @@ mod tests {
             assert_eq!(objects::free_bytes(), free);
             // A prompt can miss all 512 Experts. In particular entry 511
             // must identify its own slot on failure, without u8 truncation.
-            assert!(
-                tier.adopt(
-                    Sizing {
-                        minimum_slots: 512,
-                        ..sizing
-                    },
-                    &mut [],
-                )
-                .unwrap()
-                    >= 512
-            );
+            let (admitted, mut pins) = grant(Sizing { minimum_slots: 512, ..sizing }, 0);
+            assert!(tier.adopt(&admitted, &mut pins).unwrap() >= 512);
             let entries = core::array::from_fn::<_, 512, _>(|i| i as u32);
             let slots = [const { AtomicU32::new(0) }; 512];
             let mut need = [0usize; 512];
@@ -952,7 +848,8 @@ mod tests {
         let _pool = objects::HostPool::new(POOL_RESERVE as usize + room as usize);
         unsafe {
             let tier = RamTier::new();
-            tier.adopt(sizing, &mut []).unwrap();
+            let (admitted, mut pins) = grant(sizing, room);
+            tier.adopt(&admitted, &mut pins).unwrap();
             // The floor is the largest blob; then the layers' sizes in turn.
             let sizes: std::vec::Vec<u64> = (0..8).map(|slot| tier.slot_bytes(slot)).collect();
             assert_eq!(sizes, [16384, 16384, 16384, 16384, 4096, 8192, 12288, 16384]);
@@ -977,15 +874,21 @@ mod tests {
             let free = objects::free_bytes();
             let borrowed = MemoryRegion::allocate(2, 4096, 4096).unwrap();
             let borrowed_id = borrowed.object();
-            let grant = MemoryRegion::allocate(2, POOL_CHUNK as u64 * 8192, 2 << 20).unwrap();
-            let grant_id = grant.object();
             let tier = RamTier::new();
             let sizing = Sizing {
                 blobs: [4096; MAX_LAYERS], layers: 4, experts: 512,
                 minimum_slots: 2 * POOL_CHUNK as u32 + 17,
             };
-            let mut grants = [None, Some(grant)];
-            tier.adopt(sizing, &mut grants).unwrap();
+            let (admitted, mut grants) = grant(sizing, 0);
+            let grant_id = grants[1].as_ref().unwrap().object();
+            let tables_id = grants[admitted.len - 1].as_ref().unwrap().object();
+            let charged = objects::free_bytes();
+            tier.adopt(&admitted, &mut grants).unwrap();
+            assert_eq!(objects::free_bytes(), charged);
+            assert_eq!(tier.chunk(POOL_CHUNKS).unwrap().0, tables_id);
+            let retained = crate::model::experts::ExpertRequirements::new(0, &sizing, 0, Some(&tier)).unwrap();
+            assert!(retained.backings().iter().all(|b| b.object.is_some()));
+            assert_eq!(retained.backings()[2].bytes, tier.chunk(2).unwrap().1);
             assert!(grants.iter().all(Option::is_none));
             assert_eq!(tier.chunk(1).unwrap().0, grant_id);
             assert_eq!(tier.available(), 2 * POOL_CHUNK as u32 + 17);
@@ -996,16 +899,16 @@ mod tests {
             tier.set_gpu(1, va);
             tier.sizing.set(Sizing { minimum_slots: 1, ..tier.sizing.get() });
             tier.tier().unwrap().2[2 * POOL_CHUNK] = 2;
-            assert_eq!(tier.surplus(), None);
+            assert_eq!(tier.surplus(0), None);
             assert!(!tier.detach(1));
             tier.tier().unwrap().2[2 * POOL_CHUNK] = 0;
-            assert_eq!(tier.surplus(), Some(1));
+            assert_eq!(tier.surplus(0), Some(1));
             assert_eq!(shrink_step(1, false, 2, 3), Shrink::Detach);
             assert!(tier.detach(1));
             assert!(tier.slot_address(POOL_CHUNK as u32).is_none());
             assert!(tier.chunk(1).is_some(), "detached RAM waits for its mapping fence");
             assert_eq!(tier.gpu(1), 0);
-            assert_eq!(tier.grow(), 0);
+            assert_eq!(tier.grow(&admitted, &mut grants), 0);
             assert_eq!(shrink_step(1, true, 2, 3), Shrink::Unmap(1));
             assert_eq!(tier.chunk(1).unwrap().0, chunk);
             objects::with_memory(|m| m.note_unmapped(chunk, 0, va));
@@ -1014,7 +917,10 @@ mod tests {
             tier.give_back(1).unwrap();
             assert_eq!(shrink_step(1, true, 1, 1), Shrink::Done);
             tier.sizing.set(Sizing { minimum_slots: POOL_CHUNK as u32 + 17, ..tier.sizing.get() });
-            assert_eq!(tier.grow(), 17);
+            let (expanded, mut grants) = grant(tier.sizing.get(), 0);
+            grants[0].take().unwrap().retire().ok().unwrap();
+            grants[expanded.len - 1].take().unwrap().retire().ok().unwrap();
+            assert_eq!(tier.grow(&expanded, &mut grants), 17);
             assert_eq!(tier.available(), POOL_CHUNK as u32 + 17);
             assert!(tier.tier().unwrap().2[POOL_CHUNK + 17..2 * POOL_CHUNK]
                 .iter().all(|&state| state == 3));

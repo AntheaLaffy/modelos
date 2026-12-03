@@ -211,6 +211,10 @@ impl Resident {
         }
         if matches!(self.down, None | Some(Down::Draining)) {
             let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
+            if boundary && instance.state() == crate::InstanceState::Ready
+                && self.shrinking.is_none() && self.operation.is_none() && !self.growing {
+                if let Some(resources) = self.resources.as_mut() { resources.grow_experts(instance.engine.serial)?; }
+            }
             self.map_pool(space, boundary);
             if self.operation.is_none() && !self.growing {
                 self.shrink_pool(space, boundary, instance.engine.serial)?;
@@ -467,7 +471,8 @@ impl Resident {
         {
             return false;
         }
-        let Some(keep) = body.model().ram_tier().and_then(|tier| tier.surplus()) else {
+        let Some(resources) = self.resources.as_ref() else { return false };
+        let Some(keep) = body.model().ram_tier().and_then(|tier| tier.surplus(unsafe { resources.expert_room() })) else {
             return false;
         };
         self.shrinking = Some((keep, false));

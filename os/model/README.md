@@ -76,3 +76,7 @@ uses the actual selected template, preserving its materialized bytes when the
 slot already holds that source. Recorders discard CPU relocations before
 writing. Successful Step retirement publishes the slot's device upload;
 reservation, binding and post publish no fence.
+
+The expert requirement is one owned geometry value across room admission,
+reservation and weight-reader adoption. Flash lends C7 its Image sizing; C7
+passes the same original chunk/table grants back to the source tier.

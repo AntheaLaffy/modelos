@@ -162,7 +162,7 @@ pub struct Requirements {
     device: [Ask; DEVICE_ROLES],
     pub(super) state: Option<StateRequirements>,
     prepare: Option<PrepareRequirements>,
-    expert: Option<ModelExpertRequirements<'static>>,
+    pub(super) expert: Option<ModelExpertRequirements>,
 }
 
 impl Requirements {
@@ -188,7 +188,7 @@ impl Requirements {
         self.prepare
     }
 
-    pub(super) fn with_experts(mut self, expert: ModelExpertRequirements<'static>) -> Self {
+    pub(super) fn with_experts(mut self, expert: ModelExpertRequirements) -> Self {
         self.expert = Some(expert);
         self
     }
@@ -212,7 +212,7 @@ impl Requirements {
             .chain(
                 self.expert
                     .into_iter()
-                    .flat_map(|expert| expert.backings.iter())
+                    .flat_map(|expert| expert.backings.into_iter().take(expert.len))
                     .filter(|backing| backing.object.is_none())
                     .map(|backing| (backing.tier, Ask::from((backing.bytes, backing.alignment)))),
             )
@@ -256,7 +256,6 @@ mod tests {
     use super::*;
     use crate::memory::{state::layout::StateBacking, Kind, Range};
     use crate::model::experts::Backing as ExpertBacking;
-    use alloc::boxed::Box;
 
     const MIB: u64 = 1 << 20;
     const EMPTY: Ask = Ask {
@@ -318,7 +317,7 @@ mod tests {
         let held = memory
             .allocate(Kind::Expert, Tier::Ram, 16 * MIB, 2 * MIB)
             .unwrap();
-        let backings: &'static [ExpertBacking] = Box::leak(Box::new([
+        let backings = [
             ExpertBacking {
                 tier: Tier::Ram,
                 bytes: 12 * MIB,
@@ -338,12 +337,12 @@ mod tests {
                 alignment: 2 * MIB,
                 object: None,
             },
-        ]));
-        let expert = ModelExpertRequirements {
-            staging: 4,
-            slots: 8,
-            backings,
-        };
+        ];
+        let mut expert = ModelExpertRequirements::new(4, &memory::tier::Sizing {
+            blobs: [4096; memory::tier::MAX_LAYERS], layers: 1, experts: 8, minimum_slots: 8,
+        }, 0, None).unwrap();
+        expert.backings[..backings.len()].copy_from_slice(&backings);
+        expert.len = backings.len();
         let asks = requirements(EMPTY)
             .with_experts(expert);
 

@@ -31,7 +31,7 @@ use crate::{
         state::kv::{KvBacking, KvPool, KV_EXTENTS},
         Ask, Kind, Tier,
     },
-    model::activation::Model,
+    model::{activation::Model, experts::POOL_BACKINGS},
     platform::objects,
     Error, Result,
 };
@@ -846,6 +846,8 @@ pub(crate) struct Resources<'c> {
     state_phase: StatePhase,
     id: u64,
     requirements: Requirements,
+    expert_grant: [Option<MemoryRegion<CoherentRam>>; POOL_BACKINGS],
+    expert_step: u64,
     /// Fixed compiler preparation storage when the model declares it.
     prepare_backings: Option<prepare::PrepareBackings>,
     instance: u64,
@@ -1005,7 +1007,6 @@ impl<'c> Resources<'c> {
         // wait; construction keeps their metadata offsets and backing sizes.
         let (requirements, metadata) = (|| -> Result<_> {
             let layout = uploaded.layout();
-            let experts = model.expert_requirements()?;
             // Layout already inspected these exact immutable modules. A suspended
             // room check must not reparse this and all preceding CUBINs per entry.
             let templates_bytes = layout.template_bytes;
@@ -1050,7 +1051,12 @@ impl<'c> Resources<'c> {
                     asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
                 }
             }
-            if let Some(experts) = experts {
+            let ram = asks.room_asks().filter(|(tier, _)| *tier == Tier::Ram)
+                .map(|(_, ask)| ask.bytes).sum::<u64>();
+            let room = objects::with_memory(|m|
+                m.cache_room(code.instance(), memory::tier::POOL_RESERVE, 0)).saturating_sub(ram);
+            let room = if model.ram_tier().is_some_and(|tier| tier.ready()) { 0 } else { room };
+            if let Some(experts) = model.expert_requirements(room)? {
                 asks = asks.with_experts(experts);
             }
             Ok((asks, metadata))
@@ -1099,6 +1105,8 @@ impl<'c> Resources<'c> {
             state_phase: StatePhase::Active,
             id,
             requirements,
+            expert_grant: [const { None }; POOL_BACKINGS],
+            expert_step: 0,
             prepare_backings: None,
             instance: code.instance(),
             queue,
@@ -1278,6 +1286,47 @@ impl<'c> Resources<'c> {
                 }
             }
         }
+        self.reserve_experts()?;
+        Ok(())
+    }
+    unsafe fn reserve_experts(&mut self) -> Result<()> {
+        if let Some(grant) = self.requirements.expert.as_mut() {
+            for (slot, backing) in self.expert_grant.iter_mut().zip(&mut grant.backings[..grant.len]) {
+                if backing.object.is_none() {
+                    let held = MemoryRegion::allocate(2, backing.bytes, backing.alignment)
+                        .map_err(|_| Error::Capacity)?;
+                    backing.object = Some(held.object());
+                    *slot = Some(held);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn adopt_weights(&mut self, reader: crate::WeightReader,
+        table: crate::engine::policy::abi::Placement) -> Option<crate::WeightReader> {
+        match self.requirements.expert.as_ref() {
+            Some(grant) => self.model.adopt_weights(reader, table, grant, &mut self.expert_grant),
+            None => Some(reader),
+        }
+    }
+    pub(crate) unsafe fn expert_room(&self) -> u64 {
+        let held = self.model.ram_tier().map_or(0, |tier|
+            (0..POOL_BACKINGS).filter_map(|i| tier.chunk(i)).map(|(_, bytes)| bytes).sum());
+        objects::with_memory(|m| m.cache_room(self.instance, memory::tier::POOL_RESERVE, held))
+    }
+    /// Optional growth uses the same C7 grant owner as activation, at a Step
+    /// boundary, once per completed Step. C6 only attaches the original pins.
+    pub(crate) unsafe fn grow_experts(&mut self, step: u64) -> Result<()> {
+        if step == self.expert_step { return Ok(()) }
+        self.expert_step = step;
+        let Some(tier) = self.model.ram_tier().filter(|tier| tier.ready()) else { return Ok(()) };
+        let room = self.expert_room();
+        let Some(grant) = self.model.expert_requirements(room)? else { return Ok(()) };
+        if grant.slots <= tier.slots() { return Ok(()) }
+        let previous = self.requirements.expert.replace(grant);
+        if self.reserve_experts().is_ok() { tier.grow(&grant, &mut self.expert_grant); }
+        else { self.requirements.expert = previous; }
+        for slot in &mut self.expert_grant { super::retirement::buffer(slot)?; }
         Ok(())
     }
     fn own(&self) -> usize {
@@ -2356,6 +2405,7 @@ impl<'c> Resources<'c> {
                 }
             }
         }
+        for slot in &mut self.expert_grant { super::retirement::buffer(slot)?; }
         super::retirement::buffer(&mut self.templates)?;
         super::retirement::buffer(&mut self.zero)?;
         super::retirement::buffer(&mut self.command)?;

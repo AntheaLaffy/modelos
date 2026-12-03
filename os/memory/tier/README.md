@@ -7,6 +7,11 @@ implemented here; `engine::prefix` is only a port to this Store. The boot lends
 the one Medium from Memory directly, on its original owner pass. No Engine
 placement implementation or second tier remains alongside this module.
 
+Expert pool adoption and growth consume C7's exact chunk and table grants.
+RamTier retains their original pins and slot metadata; missing grants allocate
+nothing. C7 supplies RAM room for both growth and surplus selection, while
+mapped detached chunks retain their RAM until their MMU retirement completes.
+
 RamTier publishes kept GPU-source eligibility when a blob is kept, its mapping
 lands or leaves, or placement returns it to the clock. Flash publishes resident
 facts at initial binding and landed slot replacement. Placement and Join copy
