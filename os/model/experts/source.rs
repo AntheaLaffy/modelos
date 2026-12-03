@@ -94,9 +94,8 @@ impl Source {
             .load(Ordering::Relaxed)
             .wrapping_add(1)
             .max(1);
-        let count = self.count.load(Ordering::Relaxed);
         self.requested.store(fence, Ordering::Release);
-        if count == 0 {
+        if experts.is_empty() {
             self.filled.store(fence, Ordering::Release);
             self.quiet.store(fence, Ordering::Release);
         }
