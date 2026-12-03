@@ -192,9 +192,9 @@ with patch.object(flash_image,'directory',configured):
         let state_host=owner.map_object(state_object,0xb500000000);
         let state_device=owner.map(0xb600000000,state_layout.metadata.size() as u64);
         let state_kv=owner.map(0xb700000000,state_layout.device.size() as u64);
-        let state=unsafe { state_layout.bind(
+        let state=unsafe { state_layout.bind_with_rotary(
             full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
-            full(&state_device),full(&state_kv)) }.unwrap();
+            full(&state_device),full(&state_kv), &[]) }.unwrap();
         unsafe { model.bind_native_state(state) };
         // A long-context reset exceeds the old 512-entry batches. Both banks
         // and their one final release fit in the actual charged COPY storage.

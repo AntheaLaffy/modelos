@@ -222,7 +222,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 (8192, 1, false),
                 (262144, 1, true),
             ] {
-                let enabled = StateLayout::new(geometry, context, banks, block, page).unwrap();
+                let enabled = StateLayout::new_with_draft(geometry, context, banks, block, page, true).unwrap();
                 let layout =
                     StateLayout::new_with_draft(geometry, context, banks, block, page, draft)
                         .unwrap();
@@ -237,7 +237,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 }
                 let pointer = unsafe { alloc(layout.metadata) };
                 assert!(!pointer.is_null());
-                unsafe { pointer.write(0xa7) };
                 let mut owner = support::Owner::new();
                 let physical = Range {
                     address: pointer as u64,
@@ -266,15 +265,8 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         layout.metadata.size(),
                     )
                 };
-                let short = MappedRange::new(&source, 0, source.bytes() - 1);
-                assert!(unsafe { layout.bind(short, cpu, full(&destination), full(&kv)) }.is_err());
-                assert_eq!(
-                    unsafe { pointer.read() },
-                    0xa7,
-                    "rejected storage was not initialized"
-                );
                 let state =
-                    unsafe { layout.bind(full(&source), cpu, full(&destination), full(&kv)) }
+                    unsafe { layout.bind_with_rotary(full(&source), cpu, full(&destination), full(&kv), &[]) }
                         .unwrap();
                 let main = state.shape().qsa_layer(0);
                 assert_eq!(

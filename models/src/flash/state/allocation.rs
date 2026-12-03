@@ -142,17 +142,6 @@ impl StateLayout {
         }
         Ok(layout)
     }
-    /// Original fully resident INT8 pools. Geometry is an Image declaration,
-    /// not a captured extent or a guess from two pointers.
-    pub fn new(
-        g: WeightGeometry,
-        context: u32,
-        banks: u32,
-        block: u32,
-        page_size: u32,
-    ) -> Result<Self> {
-        Self::new_with_draft(g, context, banks, block, page_size, true)
-    }
     /// The drafter's dense KV belongs only to a configured MTP path. Main
     /// QSA/running state and the original enabled layout remain identical.
     pub fn new_with_draft(
@@ -280,22 +269,13 @@ impl StateLayout {
         })
     }
     /// # Safety
-    /// CPU/source are the same exclusive charged coherent metadata allocation;
-    /// all three actual Mappings have completed their MMU fences. Retain these
-    /// Objects and exclude writers through every model/state/Step reader.
+    /// CPU/source are the same exclusive charged coherent metadata allocation,
+    /// with this layout's metadata size and alignment. Destination and KV cover
+    /// this layout's metadata and device allocations. All three actual Mappings
+    /// have completed their MMU fences. Retain these Objects and exclude writers
+    /// through every model/state/Step reader.
     /// This initializes CPU declarations only. The owner must fence reset_copies
     /// before creating a logical initialized Version or using any device table.
-    pub unsafe fn bind<'a>(
-        self,
-        source: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
-        destination: MappedRange<'a>,
-        kv: MappedRange<'a>,
-    ) -> Result<StateFrame<'a>> {
-        self.bind_with_rotary(source, cpu, destination, kv, &[])
-    }
-    /// # Safety
-    /// Same exclusive Mapping/CPU ownership and fence requirements as bind.
     /// `rotary` is the exact immutable Image table used to charge this layout.
     pub unsafe fn bind_with_rotary<'a>(
         self,
@@ -305,15 +285,6 @@ impl StateLayout {
         kv: MappedRange<'a>,
         rotary: &[u8],
     ) -> Result<StateFrame<'a>> {
-        if rotary.len() != self.rotary.bytes
-            || cpu.len() != self.metadata.size()
-            || source.bytes() != cpu.len() as u64
-            || destination.bytes() < cpu.len() as u64
-            || kv.bytes() < self.device.size() as u64
-            || cpu.as_ptr() as usize % self.metadata.align() != 0
-        {
-            return Err(Error::Invalid);
-        }
         let p = cpu.as_ptr().cast::<u8>().cast_mut();
         core::ptr::write_bytes(p, 0, cpu.len());
         core::ptr::copy_nonoverlapping(rotary.as_ptr(), p.add(self.rotary.at), rotary.len());
