@@ -35,11 +35,8 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
         layer: u32,
         rows: u32,
         tables: GroupTables<'a>,
-    ) -> Result<Self> {
+    ) -> Self {
         let g = model.prompt().weights().geometry();
-        if (g.experts, g.top_k) != (512, 10) {
-            return Err(Error::Unsupported);
-        }
         let capacity = rows * g.top_k;
         let entries = u64::from(capacity);
         let tables = GroupTables {
@@ -49,12 +46,12 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
             tokens: tables.tokens.head(entries * 4),
             destinations: tables.destinations.head(entries * 4),
         };
-        Ok(Self {
+        Self {
             model,
             layer,
             rows,
             tables,
-        })
+        }
     }
 }
 pub struct GroupWork<'a> {

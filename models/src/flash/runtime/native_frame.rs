@@ -4,7 +4,6 @@
 use crate::flash::state::allocation::{array, Span};
 use crate::flash::{
     native_layer::NativeLayerBuffers,
-    native_moe::GroupWork,
     Model,
 };
 use core::alloc::Layout;
@@ -21,7 +20,7 @@ pub(crate) struct NativeLayerLayout<'a> {
     pub host: Layout,
     pub ports: NativeLayerBuffers,
     arena: Span,
-    hidden: Span,
+    pub(super) hidden: Span,
     /// The GDN self-commit keep word; the routing, the expert input and the
     /// routed rows live in the walk's ports.
     pub(super) keep: Span,
@@ -83,16 +82,6 @@ impl<'a> NativeLayerFrame<'a> {
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph().buffer_bytes(index, self.rows)?;
         Ok(self.arena().sub(self.offsets[index as usize], bytes))
-    }
-    /// The layer's grouped Experts, writing their routed rows to `output`.
-    pub(crate) fn group_work(&self, output: MappedRange<'a>) -> Result<GroupWork<'a>> {
-        Ok(GroupWork {
-            mixed: self.buffer(self.layout.ports.expert_q81)?,
-            hidden: self.device.sub(self.layout.hidden.offset, self.layout.hidden.bytes),
-            output,
-            staged: false,
-            sub16: true,
-        })
     }
     pub fn keep(&self) -> MappedRange<'a> {
         self.host.sub(self.layout.keep.offset, self.layout.keep.bytes)

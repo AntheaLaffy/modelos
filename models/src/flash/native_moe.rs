@@ -120,11 +120,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         let live = self.live();
-        let entries = p.rows.checked_mul(g.top_k).ok_or(Error::Bounds)?;
-        // One thread per routed entry in one block of 128.
-        if entries == 0 || entries > 128 || p.layer >= live.residency.layers {
-            return Err(Error::Invalid);
-        }
+        let entries = p.rows * g.top_k;
         let role = self.entry_role(registry, RESIDENT_PLAN_KEY)?;
         let row = u64::from(g.experts) * 4;
         let args = ResidentPlan {

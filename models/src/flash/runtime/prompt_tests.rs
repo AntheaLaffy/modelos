@@ -169,6 +169,16 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let lease = native.preparation().slots().reserve().unwrap();
             assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
+            if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
+                let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+                let copy = unsafe { prelude.list.get().cast::<CopyOperands>()
+                    .add(prelude.declared.list().1 as usize - 1).read() };
+                let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+                frame.graph().layout(1, &mut offsets).unwrap();
+                let counter = model.native_mtp_graph.unwrap().fact(4).unwrap();
+                assert_eq!((copy.bytes, copy.destination), (4, frame.arena().address() + offsets[counter as usize]));
+                assert_eq!(unsafe { cpu.add((copy.source - host.virtual_address()) as usize).cast::<u32>().read() }, 0);
+            }
             assert!(native.preparation().slots().reserve().is_some());
             let key = round.template_key(native.preparation().image);
             round.groups[0].as_mut().unwrap().bank = 1;

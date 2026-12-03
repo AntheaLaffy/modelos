@@ -34,12 +34,12 @@ pub struct NativeMtpLayout {
     pub device: Layout,
     facts: Span,
     parsed: Span,
-    counter: Span,
+    pub(super) counter: Span,
     records: Span,
     tail_records: Span,
     bounds: Span,
     row: Span,
-    zero: Span,
+    pub(super) zero: Span,
     proposals: Span,
     probabilities: Span,
     arena: Span,
@@ -154,11 +154,11 @@ impl<'a> NativeMtpInput<'a> {
     }
 }
 pub(crate) struct NativeMtpFrame<'a> {
-    layout: NativeMtpLayout,
+    pub(super) layout: NativeMtpLayout,
     graph: Graph<'a>,
     cpu: &'a [UnsafeCell<u8>],
-    host: MappedRange<'a>,
-    device: MappedRange<'a>,
+    pub(super) host: MappedRange<'a>,
+    pub(super) device: MappedRange<'a>,
     output: u32,
 }
 impl<'a> NativeMtpFrame<'a> {
@@ -212,13 +212,6 @@ impl<'a> NativeMtpFrame<'a> {
     }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device.sub(self.layout.arena.offset, self.layout.arena.bytes)
-    }
-    pub fn counter_copy(&self) -> [modelos_core::gpu::program::CopyOperands; 1] {
-        [modelos_core::gpu::program::CopyOperands {
-            source: self.host.sub(self.layout.zero.offset, self.layout.zero.bytes).address(),
-            destination: self.device.sub(self.layout.counter.offset, self.layout.counter.bytes).address(),
-            bytes: 4,
-        }]
     }
     pub fn chain_input(&self) -> NativeMtpInput<'a> {
         NativeMtpInput {

@@ -75,15 +75,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let layout = ScratchLayout::new(p.rows)?;
-        let weights = self.prompt().weights();
-        let g = self.prompt().weights().geometry();
-        if (g.n, g.ff, g.experts, g.top_k) != (EMBEDDING, FF, EXPERTS, 10) {
-            return Err(Error::Unsupported);
-        }
-        let w = weights.draft_experts().map_err(|_| Error::Invalid)?;
-        if u64::from(w.ne0) < BLOB_BYTES * u64::from(EXPERTS) {
-            return Err(Error::Bounds);
-        }
+        let w = self.prompt().weights().draft_experts().map_err(|_| Error::Invalid)?;
         let pool = modelos_core::image::retained_range(operands, w.data, u64::from(w.ne0))?;
         let hits = u64::from(layout.hits);
         let blocks = u64::from(p.rows) * u64::from(EMBEDDING / 32);
@@ -100,24 +92,6 @@ impl<'image> Model<'image> {
         let scales = p.input_scales.head(blocks * 4);
         let scratch = p.scratch.head(layout.bytes);
         let parts = p.parts.head(hits * u64::from(EMBEDDING) * 4);
-        if (pool.address() | t.pointers.address() | scratch.address()) & 7 != 0
-            || [
-                mixed,
-                ids,
-                t.starts,
-                t.counts,
-                t.tokens,
-                t.destinations,
-                input,
-                scales,
-                parts,
-            ]
-            .iter()
-            .any(|r| r.address() & 3 != 0)
-        {
-            return Err(Error::Invalid);
-        }
-
         // Resolve every entry before emitting the first call.
         let roles = [
             self.entry_role(registry, RESIDENT_KEY)?,

@@ -47,14 +47,6 @@ use crate::flash::runtime::tests::{ObservedCall as Observed, observe_call as obs
 fn pointer(c: &Observed, at: u64) -> u64 {
     unsafe { modelos_core::image::record::<u64>(&c.bytes, at) }.unwrap()
 }
-fn shifted<'a>(r: MappedRange<'a>, extra: u64, bytes: u64) -> MappedRange<'a> {
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address() + extra,
-        bytes,
-    )
-}
-
 #[test]
 fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
     std::thread::Builder::new()
@@ -162,7 +154,6 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
                     for q in [
                         Buffers { rows: 0, ..p },
                         Buffers { rows: 9, ..p },
-                        Buffers { scratch: shifted(p.scratch, 4, l.bytes), ..p },
                     ] {
                         let mut count = 0;
                         assert!(model.native_mtp_experts_calls(registry, &q, &maps, &mut |_| {

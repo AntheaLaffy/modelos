@@ -275,14 +275,16 @@ impl<'a> FlashSlot<'a> {
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
     fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
-        let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
-            .map(NativeMtpFrame::counter_copy);
         let c = self.composition;
         let (copied, _) = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
-            if let Some(counter) = counter {
-                copies[count..count + counter.len()].copy_from_slice(&counter);
-                count += counter.len();
+            if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
+                copies[count] = CopyOperands {
+                    source: frame.host.sub(frame.layout.zero.offset, frame.layout.zero.bytes).address(),
+                    destination: frame.device.sub(frame.layout.counter.offset, frame.layout.counter.bytes).address(),
+                    bytes: 4,
+                };
+                count += 1;
             }
             Ok(count)
         })?;
@@ -371,8 +373,7 @@ impl<'a> FlashSlot<'a> {
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
             for l in 0..layers {
                 declared[l].write(
-                    unsafe { DeclaredGroups::new(model, l as u32, round.inputs.rows(), tables.unwrap()) }
-                        .map_err(|_| Error::Invalid)?,
+                    unsafe { DeclaredGroups::new(model, l as u32, round.inputs.rows(), tables.unwrap()) },
                 );
             }
             // Every element below `layers` is initialized above; none needs Drop.
@@ -391,7 +392,15 @@ impl<'a> FlashSlot<'a> {
                 // The groups write the routed rows into the walk's `ymiss`,
                 // beside the CPU share; the combine reads them both there.
                 let work = match round.window {
-                    Some(window) => window.layer(l as u32)?.group_work(port(roles.ymiss.va, roles.ymiss.bytes)?)?,
+                    Some(window) => {
+                        let frame = window.layer(l as u32)?;
+                        GroupWork {
+                            mixed: frame.buffer(frame.layout.ports.expert_q81)?,
+                            hidden: frame.device.sub(frame.layout.hidden.offset, frame.layout.hidden.bytes),
+                            output: port(roles.ymiss.va, roles.ymiss.bytes)?,
+                            staged: false, sub16: true,
+                        }
+                    },
                     None => GroupWork {
                         mixed: mixed.unwrap(),
                         hidden: c.device(DeviceBuffer::QuantizedHidden),
