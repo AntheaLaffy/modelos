@@ -161,12 +161,6 @@ pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
     if instance.step_in_flight() {
         return Ok(0);
     }
-    let bounds = instance.image().bounds();
-    instance.configure_step_budget(crate::engine::objects::StepBudget {
-        prefill_tokens: u32::MAX,
-        prefill_batch: bounds.max_batch,
-        decode_batch: bounds.max_batch,
-    });
     instance.submit_step(now).map(usize::from)
 }
 

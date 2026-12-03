@@ -81,7 +81,7 @@ pub(super) fn drive_step(
                 return Ok(emitted);
             }
         }
-        if !instance.submit_step(0)? {
+        if crate::engine::owner_loop::post(instance, 0)? == 0 {
             return Ok(0);
         }
     }
@@ -372,7 +372,7 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
         decode_batch: 2,
     });
     assert!(c.requests.iter().flatten().all(|request| c.request_ready(request)));
-    c.submit_step(0).unwrap();
+    crate::engine::owner_loop::post(&mut c, 0).unwrap();
     // These limits belong to the successor, not the outstanding descriptor.
     c.configure_step_budget(StepBudget {
         prefill_tokens: 6,
@@ -386,7 +386,7 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
     assert_eq!(c.requests[first.slot as usize].unwrap().position, 3);
     assert_eq!(c.requests[second.slot as usize].unwrap().position, 0);
     c.knobs.cap.set(6);
-    c.submit_step(0).unwrap();
+    crate::engine::owner_loop::post(&mut c, 0).unwrap();
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.requests[first.slot as usize].unwrap().position, 9);
     assert_eq!(c.requests[second.slot as usize].unwrap().position, 6);
