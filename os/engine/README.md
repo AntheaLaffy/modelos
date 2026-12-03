@@ -59,6 +59,8 @@ serving turn beside it and spins on both answers and nothing else.
 contract's `CpuKernels`.
 
 `Step` and `Device` share the original ordered Ops and completion tickets.
+Serving posts and polls the runtime's original GPU, CPU and worker COPY devices
+directly; the Instance reports its native compute channel to the owner.
 Opening a Step directly constructs its descriptor; appending Ops still returns
 capacity errors, and posting retains device refusals.
 `ModelGpu` binds the Image's original Program builders and uses the same Step,

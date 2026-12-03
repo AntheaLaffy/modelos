@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! Original copy contexts lent to the same Step Device. This owns queues,
+//! Original COPY contexts leased to transfer and control owners. This owns queues,
 //! not model Programs, transfer buffers, a poll loop or completion flags.
 use super::{
     bootstrap::topology::Compute,
-    channel::{Channel, Engine},
-    execution::GpuDevice,
+    channel::Channel,
 };
-use crate::resources::{Completion, Device as Port, Op, Posted, Ticket, Work};
-use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::cell::{Cell, UnsafeCell};
 
@@ -174,106 +171,6 @@ impl<'a> Lease<'a> {
             compute: self.compute,
             channel,
         }
-    }
-}
-
-/// The drained Device's original compute view, retained while a single
-/// transfer borrows its place.
-pub struct Loan<'a> {
-    lease: Lease<'a>,
-    compute: Option<Channel<'a>>,
-}
-impl Loan<'_> {
-    pub fn id(&self) -> u32 {
-        self.lease.id()
-    }
-}
-
-/// A borrowed adapter for the SAME Device and Step tickets. Only the actual
-/// prepared copy Op triggers a loan; CPU-only prefixes and static compute
-/// entries do not acquire an idle channel speculatively.
-pub struct Device<'b, 'op, 'channel> {
-    gpu: &'b mut GpuDevice<'op, 'channel>,
-    pool: Option<&'channel Pool<'channel>>,
-    loan: &'b mut Option<Loan<'channel>>,
-}
-impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
-    /// # Safety
-    /// Pool and Device use the same retained private space. One owner core
-    /// serializes all access and retains `loan` across every accepted post,
-    /// cancellation and error, until the original final fence.
-    pub unsafe fn new(
-        gpu: &'b mut GpuDevice<'op, 'channel>,
-        pool: Option<&'channel Pool<'channel>>,
-        loan: &'b mut Option<Loan<'channel>>,
-    ) -> Self {
-        Self { gpu, pool, loan }
-    }
-    /// Lend an idle COPY context to a drained compute Device whose prepared
-    /// copy-only Op posts next.
-    fn borrow(&mut self, op: &Op<'_>) -> Result<()> {
-        if !matches!(op, Op::Gpu) { return Ok(()); }
-        if self.loan.is_some() || self.gpu.channel().engine() != Engine::Compute {
-            return Ok(());
-        }
-        let Some(s) = self.gpu.prepared() else {
-            return Ok(());
-        };
-        if s.requires_compute() || self.gpu.in_flight() != 0 {
-            return Ok(());
-        }
-        let Some(mut lease) = (unsafe { self.pool.and_then(|p| p.take(false)) }) else {
-            return Ok(());
-        };
-        let taken = lease.take().ok_or(Error::State)?;
-        match unsafe { self.gpu.replace_channel(taken.channel) } {
-            Ok(compute) => {
-                *self.loan = Some(Loan { lease, compute: Some(compute) });
-                Ok(())
-            }
-            Err((error, channel)) => {
-                lease.taken = Some(lease.returned(channel));
-                *self.loan = Some(Loan { lease, compute: None });
-                // With no channel installed, hand_back only returns this lease.
-                let _ = self.hand_back();
-                Err(error)
-            }
-        }
-    }
-    fn hand_back(&mut self) -> Result<()> {
-        let Some(mut loan) = self.loan.take() else {
-            return Ok(());
-        };
-        if let Some(compute) = loan.compute.take() {
-            match unsafe { self.gpu.replace_channel(compute) } {
-                Ok(channel) => loan.lease.taken = Some(loan.lease.returned(channel)),
-                Err((error, compute)) => {
-                    loan.compute = Some(compute);
-                    *self.loan = Some(loan);
-                    return Err(error);
-                }
-            }
-        }
-        if let Err(lease) = unsafe { loan.lease.release() } {
-            *self.loan = Some(Loan { lease, compute: None });
-            return Err(Error::State);
-        }
-        Ok(())
-    }
-}
-impl Port for Device<'_, '_, '_> {
-    fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
-        self.borrow(op)?;
-        self.gpu.post(ticket, op, batch)
-    }
-    fn poll(&mut self) -> Result<Option<Completion>> {
-        // An error retains the entire loan. A timestamp or cancelled Step
-        // never reaches hand_back without the actual Channel release receipt.
-        let done = self.gpu.poll()?;
-        if self.gpu.in_flight() == 0 {
-            self.hand_back()?;
-        }
-        Ok(done)
     }
 }
 

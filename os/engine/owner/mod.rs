@@ -75,9 +75,6 @@ impl Gpu<'_> {
         self.native.as_mut().ok_or(Error::State)?.release(w)
     }
     pub fn channel(&self) -> i32 {
-        if let Some(loan) = self.copy_loan.as_ref() {
-            return loan.id() as i32;
-        }
         self.native
             .as_ref()
             .map_or(-1, |native| native.queue_id() as i32)

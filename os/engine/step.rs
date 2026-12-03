@@ -323,16 +323,13 @@ fn worker_copy<'a>(
 /// COPY channel, if it holds one, as device 2.
 fn with_round_devices<'a, R>(
     native: &mut Binding<'a>,
-    copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
-    copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
     run: impl FnOnce(&mut [&mut dyn Device]) -> R,
 ) -> R {
     let (gpu, cpu, copy) = native.devices_mut();
-    let mut gpu = unsafe { crate::gpu::copy::Device::new(gpu, copy_pool, copy_loan) };
     match (cpu, copy) {
-        (Some(cpu), Some(copy)) => run(&mut [&mut gpu, cpu, copy]),
-        (Some(cpu), None) => run(&mut [&mut gpu, cpu]),
-        _ => run(&mut [&mut gpu]),
+        (Some(cpu), Some(copy)) => run(&mut [gpu, cpu, copy]),
+        (Some(cpu), None) => run(&mut [gpu, cpu]),
+        _ => run(&mut [gpu]),
     }
 }
 
@@ -341,7 +338,6 @@ fn with_round_devices<'a, R>(
 pub struct Gpu<'a> {
     pub(crate) native: Option<Binding<'a>>,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
-    pub(crate) copy_loan: Option<crate::gpu::copy::Loan<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
     placement: Option<Placement>,
     /// The single host table its policy last wrote, also read by Join.
@@ -381,7 +377,6 @@ impl<'a> Gpu<'a> {
         Self {
             native: None,
             copy_pool: None,
-            copy_loan: None,
             prefix: crate::memory::tier::Store::new(),
             placement: None,
             table: crate::engine::policy::abi::Placement::NONE,
@@ -514,7 +509,7 @@ impl<'a> Gpu<'a> {
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
             (Busy::default(), 0, 0, native.fill());
         let task = self.task.insert(task);
-        with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+        with_round_devices(native, |devices| {
             unsafe { task.post(devices) }
         }).map(|_| ())
     }
@@ -523,7 +518,7 @@ impl<'a> Gpu<'a> {
     pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         let native = self.native.as_mut().ok_or(Error::State)?;
         let task = self.task.as_mut().ok_or(Error::State)?;
-        with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+        with_round_devices(native, |devices| {
             unsafe { task.poll(devices) }
         })?;
         self.busy = task.busy();

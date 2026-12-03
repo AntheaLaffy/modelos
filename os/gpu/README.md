@@ -26,6 +26,9 @@ The prefix length supplies FIFO credit and busy state, and polling reads only
 those tickets. Collecting a release compacts the prefix without changing the
 remaining tickets' order; unused FIFO capacity is never scanned for completion.
 Cancellation keeps accepted work draining. Multiple Ops mean multiple posts even in one call to Step::post_ready.
+Serving Steps use the original `GpuDevice` directly. `copy::Pool` lends
+exclusive channels to transfer and control owners through `Lease`; worker
+COPY keeps its own Mover and lease through its actual fence.
 Submission borrows the actual Mapping owners; its unsafe preparation contract
 also retains every initialized operand and coherent release CPU alias through
 fencing or actual reset recovery. Returning an occupied Channel is refused.
