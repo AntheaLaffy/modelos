@@ -4,7 +4,8 @@ Capture and composition both publish Live v8: slot ranges, a numeric window,
 a named draft input extent and append records. Empty records declare absent operands.
 
 The adapter reads the selected Image's prompt, tensor, Live, routing and state
-records. Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
+records. Weight parsing retains the admitted Geometry for direct reads.
+Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
 and Expert operations into the shared GPU recorder. Builders bind the retained
 Entry once; recording launches that Entry directly. H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
@@ -369,8 +370,9 @@ shared workspace and counter port together with the graph.
 Captured and composed windows consume the same NativeInputFrame token, step
 and position records. Window position planes use the declared window capacity;
 prompt planes use prompt capacity in the same charged storage after drainage.
-The prelude borrows the Image graph with separate input/window capacity facts
-in charged storage; it retains no writable serialized graph.
+Activation retains each capacity's plane layout and Image graph view in the
+charged input frame. Row filling updates only active data and recomputes that
+capacity's buffer offsets only when its active row count changes.
 The Image declares the three original mapped-input QMDs and their CB0 pointer
 parameters. Import binds those pointers directly, using ordinary descriptor
 relocation, without intermediate copies into captured Live input ports. Native Live work

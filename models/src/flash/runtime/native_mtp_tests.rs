@@ -61,7 +61,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 let device = owner.map(0xd400000000, l.device.size() as u64);
                 let raw = owner.map(0xd500000000, u64::from(l.wide) * 4);
                 let w = model.prompt().weights();
-                let g = w.geometry().unwrap();
+                let g = w.geometry();
                 let start = w
                     .draft_tensor(crate::flash::mtp::tensor::EMBEDDING)
                     .unwrap()

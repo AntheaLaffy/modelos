@@ -42,7 +42,7 @@ impl<'image> Model<'image> {
         &self, tensor: u32, input: MappedRange<'_>, output: MappedRange<'_>,
         input_stride: u32, positions: MappedRange<'_>, operands: &[&Mapping],
     ) -> Result<ArgumentBytes> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let r = self.rotary().map_err(|_| Error::Invalid)?;
         let weight = self.prompt().weights().draft_tensor(tensor).map_err(|_| Error::Invalid)?;
         let gamma = modelos_core::image::retained_range(operands, weight.data, u64::from(g.head_dim) * 4)?;
@@ -62,7 +62,7 @@ impl<'image> Model<'image> {
         registry: crate::flash::program::Registry<'_>, p: &Cache<'_, '_>, operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let options = self.prompt().weights().draft_options().ok_or(Error::Missing)?;
         let width = g.kv_heads * g.head_dim;
         let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4);
@@ -102,7 +102,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let w = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let options = w.draft_options().ok_or(Error::Missing)?;
         let s = self.state().map_err(|_| Error::Invalid)?.draft_pool();
         let pool_bytes = u64::from(s.physical_slots)

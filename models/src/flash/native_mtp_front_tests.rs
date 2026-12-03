@@ -55,9 +55,9 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
             let mut model = Model::parse(&data).unwrap();
             model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
             for full in [false, true] {
-                let graph = Graph::parse(model.architecture(11 + 2 * model.geometry().layers + u32::from(full)).unwrap()).unwrap();
+                let graph = Graph::parse(model.architecture(11 + 2 * model.prompt().weights().geometry().layers + u32::from(full)).unwrap()).unwrap();
                 let [counter, combined, residual, injection, quantized, _low, _scales, _mixed, _scratch, key, val] = core::array::from_fn::<_, 11, _>(|i| graph.fact(4 + i as u32).unwrap());
-                let facts = [80u32, 8192, 128 * model.geometry().heads * (model.geometry().head_dim + 2) + 64, 3].map(u32::to_le_bytes);
+                let facts = [80u32, 8192, 128 * model.prompt().weights().geometry().heads * (model.prompt().weights().geometry().head_dim + 2) + 64, 3].map(u32::to_le_bytes);
                 let graph = graph.with_facts(&facts);
                 assert_eq!(
                     (graph.buffers(), graph.stages()),

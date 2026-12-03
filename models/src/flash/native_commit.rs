@@ -206,7 +206,7 @@ impl Model<'_> {
         roles: [&crate::flash::program::Entry<'_>; 2],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
         for group in groups.groups() {
             let records = records(groups.commit_record(group, p.records)?, group.rows);
@@ -264,7 +264,7 @@ impl Model<'_> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         for group in groups.groups() {
             let records = records(groups.commit_record(group, p.records)?, group.rows);
             let w = self.prompt().weights();

@@ -88,11 +88,7 @@ fn bytes(parts: &[u64]) -> u64 {
 }
 impl CompositionLayout {
     pub fn new(model: &Model<'_>, graph: &Graph<'_>, units: u32, bank: usize) -> Result<Self> {
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = model.prompt().weights().geometry();
         if g.experts as usize > super::super::walk::MAX_MISSES { return Err(Error::Capacity); }
         let rows = model.execution_rows();
         let entries = rows * g.top_k;

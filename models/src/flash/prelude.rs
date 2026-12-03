@@ -53,7 +53,7 @@ pub struct Ple<'a> {
 // Exact original native_ple_postops / gr_broadcast binary specialization.
 // The Image supplies these facts; an incompatible Image is refused explicitly.
 fn geometry(model: &Model<'_>) -> Result<super::WeightGeometry> {
-    let g = model.geometry();
+    let g = model.prompt().weights().geometry();
     if (g.n, g.hc) != (2560, 4) {
         return Err(gpu::Error::Unsupported);
     }
@@ -69,7 +69,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let rows = p.rows;
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
@@ -107,7 +107,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let rows = p.rows;
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let embeddings = p
             .embeddings

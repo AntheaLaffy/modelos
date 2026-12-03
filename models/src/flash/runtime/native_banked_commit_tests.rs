@@ -102,7 +102,7 @@ pub(super) fn exercise(
     assert!(records[4..stride].iter().all(|&n| n == -1));
     assert_eq!(&records[stride..stride + 3], &[1, 0, 7]);
     let record_device = commit_places.live(0, v::NATIVE_COMMIT_RECORDS).unwrap().0;
-    let g = model.prompt().weights().geometry().unwrap();
+    let g = model.prompt().weights().geometry();
     let n = u64::from(g.n) * 4;
     let d = n * u64::from(g.hc);
     let history = 9 * d;

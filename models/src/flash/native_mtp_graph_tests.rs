@@ -68,7 +68,7 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
 }
 fn assets(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mapping> {
     let w = model.prompt().weights();
-    let g = w.geometry().unwrap();
+    let g = w.geometry();
     let r = w.state().unwrap().rotary;
     let first = w.draft_tensor(W::EMBEDDING).unwrap().native;
     let last = w.draft_tensor(W::HIDDEN_NORM).unwrap().data + u64::from(g.n) * u64::from(g.hc) * 4;
@@ -314,7 +314,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let mut prefix_kernels = 0;
                 for mode in 0..4u32 {
                     let facts = draft_facts(&model, 1, 80).unwrap();
-                    let g = model.geometry();
+                    let g = model.prompt().weights().geometry();
                     let native_facts = [80u32, capacity, u32::try_from(native_qsa::attention_scratch_floats(g.heads, g.head_dim, capacity).unwrap()).unwrap(), 3].map(u32::to_le_bytes);
                     let graph = if mode == 1 {
                         draft_graph(&model, w.draft_options().unwrap(), false, &facts).unwrap()

@@ -453,7 +453,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let ordinal = p
             .layer
             .checked_div(g.attention_interval)
@@ -521,7 +521,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         // These are the dimensions compiled into the original native indexer.
         let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
         let r = state.running;
@@ -639,7 +639,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let width = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
         for group in groups.groups() {
             self.native_qsa_kv_calls(&KvInput {
@@ -670,7 +670,7 @@ impl super::Model<'_> {
         RopeTable,
     )> {
         let w = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let gamma = w.tensor(layer, role).map_err(|_| Error::Invalid)?;
         let gamma = modelos_core::image::retained_range(operands, gamma.data, u64::from(g.head_dim) * 4)?;
         let r = self.rotary().map_err(|_| Error::Invalid)?;
@@ -700,7 +700,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 22, operands)?;
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
         let pool = state.pool;
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
@@ -777,7 +777,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 21, operands)?;
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
         let qg = p.query_gate.head(n * 2);
@@ -846,7 +846,7 @@ impl super::Model<'_> {
         roles: [&crate::flash::program::Entry<'_>; 4],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let capacity = g.index_capacity().ok_or(Error::Bounds)?;
         let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
         let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?

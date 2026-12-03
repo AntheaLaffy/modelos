@@ -28,7 +28,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
     let w = p.weights();
-    let g = w.geometry()?;
+    let g = w.geometry();
     let state = w.state()?;
     let r = state.rotary;
     let mut names = Vec::new();
@@ -216,7 +216,7 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     use modelos_core::model::Factory as _;
     let model = flash::Model::parse(input).map_err(|_| "invalid Flash Image")?;
     let image = model.image();
-    let g = model.prompt().weights().geometry().map_err(|_| "weights")?;
+    let g = model.prompt().weights().geometry();
     for i in 0..image.graphs.count() {
         let t = image.graphs.get(i).map_err(|_| "template")?;
         for j in 0..t.qmds() {

@@ -3,7 +3,7 @@
 use super::composition::Span;
 use super::native_frame::{append, array};
 use crate::flash::{arch, qsa::PositionRows, Model};
-use core::{alloc::Layout, cell::UnsafeCell};
+use core::{alloc::Layout, cell::{Cell, UnsafeCell}};
 use modelos_core::{
     memory::state::transfer::MappedRange,
     model::graph::{Graph, MAX_BUFFERS},
@@ -16,7 +16,6 @@ pub(crate) struct NativeInputLayout {
     pub device: Layout,
     parsed: Span,
     facts: Span,
-    offsets: Span,
     tokens: Span,
     steps: Span,
     positions: Span,
@@ -29,11 +28,7 @@ pub(crate) struct NativeInputLayout {
 }
 impl NativeInputLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = model.prompt().weights().geometry();
         let block = model.state.as_ref().map_or_else(
             || u32::try_from(model.live().shape[6]).map_err(|_| Error::Capacity),
             |state| Ok(state.shape().index_shape(0).0),
@@ -51,9 +46,8 @@ impl NativeInputLayout {
             positions = next;
         }
         let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
+        let parsed = append(&mut host, Layout::new::<[NativeInputShape<'_>; 2]>())?;
         let facts = append(&mut host, Layout::new::<[[[u8; 4]; 4]; 2]>())?;
-        let row_offsets = append(&mut host, Layout::new::<[u64; MAX_BUFFERS]>())?;
         let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         let steps = append(&mut host, array::<i32>(u64::from(capacity) * 4)?)?;
         let positions = append(&mut host, positions)?;
@@ -85,7 +79,6 @@ impl NativeInputLayout {
             device: device.pad_to_align(),
             parsed,
             facts,
-            offsets: row_offsets,
             tokens,
             steps,
             positions,
@@ -101,14 +94,27 @@ impl NativeInputLayout {
     /// Exclusive, aligned charged storage and the Image are retained through every frame reader.
     pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         cpu.fill(0);
-        let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
+        let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<NativeInputShape<'_>>();
         let facts = cpu.as_mut_ptr().add(self.facts.offset as usize).cast::<[[u8; 4]; 4]>();
         let graph = Graph::parse(model.architecture(5)?)?;
-        let capacity = if model.image().graphs.captured() { model.live().max_tokens.min(super::MAX_WINDOW as u32) }
-            else { super::MAX_WINDOW as u32 };
-        facts.write([self.capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes));
-        facts.add(1).write([capacity.to_le_bytes(), (*facts)[1], (*facts)[2], (*facts)[3]]);
-        parsed.write(graph.with_facts(&*facts));
+        let window = model.graph.shape_class(arch::SLOTS_CLASS).ok_or(Error::Invalid)?.passes().next().unwrap().rows.min(self.capacity);
+        for (index, capacity) in [self.capacity, window].into_iter().enumerate() {
+            let mut layout = *self;
+            layout.capacity = capacity;
+            let mut offset = 0;
+            for (plane, heads) in layout.planes.iter_mut().zip(layout.heads) {
+                *plane = Span { offset, bytes: u64::from(capacity) * u64::from(heads) * 4 };
+                offset += plane.bytes;
+            }
+            layout.positions.bytes = offset;
+            facts.add(index).write([capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes));
+            let graph = graph.with_facts(&*facts.add(index));
+            let mut offsets = [0; MAX_BUFFERS];
+            graph.layout(capacity, &mut offsets)?;
+            parsed.add(index).write(NativeInputShape {
+                layout, graph, offsets: UnsafeCell::new(offsets), rows: Cell::new(capacity),
+            });
+        }
         Ok(())
     }
 }
@@ -118,11 +124,17 @@ pub(crate) struct NativePleInputs<'a> {
     pub ple_rows: &'a [u32],
     pub ple_output: &'a mut [f32],
 }
+struct NativeInputShape<'a> {
+    layout: NativeInputLayout,
+    graph: Graph<'a>,
+    offsets: UnsafeCell<[u64; MAX_BUFFERS]>,
+    rows: Cell<u32>,
+}
 #[derive(Clone, Copy)]
 pub(crate) struct NativeInputFrame<'a> {
-    layout: NativeInputLayout,
+    shape: &'a NativeInputShape<'a>,
+    shapes: &'a [NativeInputShape<'a>; 2],
     rows: u32,
-    graph: Graph<'a>,
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     device: MappedRange<'a>,
@@ -137,15 +149,10 @@ impl<'a> NativeInputFrame<'a> {
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Self {
-        Self {
-            layout,
-            rows: 0,
-            graph: cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read(),
-            cpu,
-            host,
-            device,
-        }
+        let shapes = &*cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<[NativeInputShape<'a>; 2]>();
+        Self { shape: &shapes[0], shapes, rows: 0, cpu, host, device }
     }
+
     /// # Safety
     /// Exclusive owner after all previous input readers have drained. Each
     /// admitted token has one position; retain the records through the Step.
@@ -155,18 +162,9 @@ impl<'a> NativeInputFrame<'a> {
         capacity: u32,
         positions: impl ExactSizeIterator<Item = u32>,
     ) -> Result<Self> {
-        let mut layout = self.layout;
-        layout.capacity = capacity;
-        let mut offset = 0;
-        for (plane, heads) in layout.planes.iter_mut().zip(layout.heads) {
-            *plane = Span { offset, bytes: u64::from(capacity) * u64::from(heads) * 4 };
-            offset += plane.bytes;
-        }
-        layout.positions.bytes = offset;
+        let shape = &self.shapes[usize::from(capacity != self.shapes[0].layout.capacity)];
+        let layout = &shape.layout;
         let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
-        let graph = if capacity == self.layout.capacity { self.graph } else {
-            self.graph.with_facts(&*cpu.add(layout.facts.offset as usize).cast::<[[u8; 4]; 4]>().add(1))
-        };
         let rows = tokens.len() as u32;
         let words = core::slice::from_raw_parts_mut(
             cpu
@@ -201,8 +199,11 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        graph.layout(rows, &mut *cpu.add(layout.offsets.offset as usize).cast::<[u64; MAX_BUFFERS]>())?;
-        Ok(Self { rows, layout, graph, ..*self })
+        if shape.rows.get() != rows {
+            shape.graph.layout(rows, &mut *shape.offsets.get())?;
+            shape.rows.set(rows);
+        }
+        Ok(Self { rows, shape, ..*self })
     }
     /// Immutable admitted CPU records; no device publication is implied.
     pub fn tokens(&self) -> &'a [u32] {
@@ -211,7 +212,7 @@ impl<'a> NativeInputFrame<'a> {
                 self.cpu
                     .as_ptr()
                     .cast::<u8>()
-                    .add(self.layout.tokens.offset as usize)
+                    .add(self.shape.layout.tokens.offset as usize)
                     .cast(),
                 self.rows as usize,
             )
@@ -223,7 +224,7 @@ impl<'a> NativeInputFrame<'a> {
             self.cpu
                 .as_ptr()
                 .cast::<u8>()
-                .add(self.layout.steps.offset as usize)
+                .add(self.shape.layout.steps.offset as usize)
                 .cast::<u32>()
                 .read()
         }
@@ -234,7 +235,7 @@ impl<'a> NativeInputFrame<'a> {
             self.cpu
                 .as_ptr()
                 .cast::<u8>()
-                .add(self.layout.steps.offset as usize)
+                .add(self.shape.layout.steps.offset as usize)
                 .cast::<[u32; 4]>()
                 .add(row as usize)
                 .read()[0]
@@ -244,14 +245,14 @@ impl<'a> NativeInputFrame<'a> {
         self.rows
     }
     pub fn graph(&self) -> &Graph<'a> {
-        &self.graph
+        &self.shape.graph
     }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        let bytes = self.graph.buffer_bytes(index, self.rows)?;
-        let offset = unsafe { self.cpu.as_ptr().cast::<u8>().add(self.layout.offsets.offset as usize).cast::<u64>().add(index as usize).read() };
+        let bytes = self.shape.graph.buffer_bytes(index, self.rows)?;
+        let offset = unsafe { (*self.shape.offsets.get())[index as usize] };
         Ok(self.device.sub(offset, bytes))
     }
     pub fn residual(&self) -> Result<MappedRange<'a>> {
@@ -266,14 +267,14 @@ impl<'a> NativeInputFrame<'a> {
     /// # Safety
     /// These coherent records are immutable through the prompt Program.
     pub unsafe fn coherent_positions(&self) -> PositionRows<'a> {
-        self.position_rows(self.host.sub(self.layout.steps.offset, self.layout.steps.bytes))
+        self.position_rows(self.host.sub(self.shape.layout.steps.offset, self.shape.layout.steps.bytes))
     }
     unsafe fn position_rows(&self, range: MappedRange<'a>) -> PositionRows<'a> {
         let words = core::slice::from_raw_parts(
             self.cpu
                 .as_ptr()
                 .cast::<u8>()
-                .add(self.layout.steps.offset as usize)
+                .add(self.shape.layout.steps.offset as usize)
                 .cast::<i32>(),
             self.rows as usize * 4,
         );
@@ -296,13 +297,13 @@ impl<'a> NativeInputFrame<'a> {
         let pointer = self.cpu.as_ptr().cast::<u8>();
         let tokens = core::slice::from_raw_parts(
             pointer
-                .add(self.layout.tokens.offset as usize)
+                .add(self.shape.layout.tokens.offset as usize)
                 .cast::<u32>(),
             self.rows as usize,
         );
         let rows = core::slice::from_raw_parts_mut(
             pointer
-                .add(self.layout.ple_rows.offset as usize)
+                .add(self.shape.layout.ple_rows.offset as usize)
                 .cast_mut()
                 .cast::<[u32; ple::HEADS]>(),
             self.rows as usize,
@@ -318,14 +319,14 @@ impl<'a> NativeInputFrame<'a> {
         NativePleInputs {
             ple_rows: rows.as_flattened(),
             ple_output: core::slice::from_raw_parts_mut(
-                pointer.add(self.layout.ple.offset as usize).cast_mut().cast(),
-                self.layout.ple.bytes as usize / 4),
+                pointer.add(self.shape.layout.ple.offset as usize).cast_mut().cast(),
+                self.shape.layout.ple.bytes as usize / 4),
         }
     }
     /// The live range this frame holds for a role, or None for another frame's role.
     pub fn live(&self, role: u32) -> Result<Option<MappedRange<'a>>> {
         use crate::flash::vocabulary as V;
-        let (f, l) = (self, &self.layout);
+        let (f, l) = (self, &self.shape.layout);
         let r = match role {
             V::NATIVE_WINDOW_TOKENS | V::PROMPT_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes),
             V::NATIVE_WINDOW_STEPS => f.host.sub(l.steps.offset, l.steps.bytes),

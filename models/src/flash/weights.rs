@@ -118,6 +118,7 @@ pub struct StateOperands {
 pub struct Weights<'a> {
     data: &'a [u8],
     header: Header,
+    geometry: Geometry,
     // Slice of the residency owner's retained Mapping references. Erasure
     // preserves the Image borrow's covariance; bind/retire orders all users.
     mappings: Cell<*const ()>,
@@ -139,6 +140,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     Ok(Weights {
         data,
         header: h,
+        geometry: g,
         mappings: Cell::new(core::ptr::null()),
         mapping_count: Cell::new(0),
     })
@@ -164,7 +166,7 @@ impl Weights<'_> {
         let w = self.global(self.head_global(tensor)?)?;
         match tensor {
             Tensor::Full | Tensor::Draft => {
-                if w.ne0 != self.geometry()?.n || w.ne1 == 0 || !w.has_native() {
+                if w.ne0 != self.geometry().n || w.ne1 == 0 || !w.has_native() {
                     return Err(Error::Invalid);
                 }
                 if tensor == Tensor::Full && w.ne1 != self.global(0)?.ne1 {
@@ -212,7 +214,7 @@ impl Weights<'_> {
     /// MtpDrafter tensors, independent of main-layer role numbers.
     pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
         use super::mtp::tensor::*;
-        let g = self.geometry()?;
+        let g = self.geometry();
         let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
         let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
         let query = g.heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
@@ -267,8 +269,8 @@ impl Weights<'_> {
         }
         Ok(w)
     }
-    pub fn geometry(&self) -> Result<Geometry> {
-        unsafe { read(self.data, u64::from(self.header.geometry)) }.map_err(Into::into)
+    pub fn geometry(&self) -> Geometry {
+        self.geometry
     }
     pub fn tensor(&self, layer: u32, role: u32) -> Result<Weight> {
         if layer >= self.header.layers || role >= self.header.roles {

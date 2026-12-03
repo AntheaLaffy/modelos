@@ -133,7 +133,7 @@ impl<'image> Model<'image> {
         weights: &ReadWeights,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let row = u64::from(rows);
         let (wn, wd, wu, wi) = (weights.norm, weights.down, weights.up, weights.injection);
@@ -306,7 +306,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let extent =
             |columns: u32, bytes: u64| product(&[u64::from(p.rows), u64::from(columns), bytes]);

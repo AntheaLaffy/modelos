@@ -101,7 +101,7 @@ impl<'a> NativeExecutionLayout<'a> {
         let ports = if model.state.is_none() {
             let live = model.live();
             Some(crate::flash::live::WindowPortsLayout::new(
-                model.prompt().weights().geometry()?,
+                model.prompt().weights().geometry(),
                 live.max_tokens,
                 live.plan.staging_cap,
                 (live.slots.flags & 1 != 0).then_some(live.slots.count),

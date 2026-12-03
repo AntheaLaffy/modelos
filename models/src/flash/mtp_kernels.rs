@@ -56,7 +56,7 @@ impl Model<'_> {
         if p.rows == 0 || p.columns == 0 || p.groups == 0 {
             return Err(gpu::Error::Invalid);
         }
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let input = p
             .input
             .head(size(&[u64::from(p.rows), u64::from(p.columns), 4])?);
@@ -116,7 +116,7 @@ impl Model<'_> {
         role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         if rows == 0 {
             return Err(gpu::Error::Invalid);
         }
@@ -144,7 +144,7 @@ impl Model<'_> {
         p: &Projection<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         if p.rows == 0 {
             return Err(gpu::Error::Invalid);
         }
@@ -205,7 +205,7 @@ impl Model<'_> {
         p: &Hc<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         if p.rows == 0 || (g.n, g.hc, g.lr) != (2560, 4, 320) {
             return Err(gpu::Error::Unsupported);
         }

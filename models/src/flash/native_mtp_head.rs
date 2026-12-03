@@ -121,7 +121,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         // map_ids_kernel uses only threadIdx.x, with 64 threads and no loop.
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let vocab = weights
             .head_tensor(super::native_head::Tensor::Vocabulary)
             .map_err(|_| Error::Invalid)?;

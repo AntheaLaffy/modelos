@@ -79,7 +79,7 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
 }
 fn weights(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mapping> {
     let w = model.prompt().weights();
-    let g = w.geometry().unwrap();
+    let g = w.geometry();
     let r = w.state().unwrap().rotary;
     let gamma = w.draft_tensor(flash::mtp::tensor::QUERY_NORM).unwrap();
     let mut spans = Vec::new();
@@ -115,7 +115,7 @@ fn buffers<'a, 'b>(
     bank: &'b BankBinding<'a>,
     arena: &'a Mapping,
 ) -> Buffers<'a, 'b> {
-    let g = model.prompt().weights().geometry().unwrap();
+    let g = model.prompt().weights().geometry();
     let n = u64::from(g.heads) * u64::from(g.head_dim) * 4;
     let mut off = 0;
     let mut take = |bytes| {

@@ -38,7 +38,7 @@ impl super::super::Model<'_> {
         p: &CombineInput<'_>,
         sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         if (g.n, g.top_k) != (2560, 10) {
             return Err(Error::Unsupported);
         }

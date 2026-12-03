@@ -129,7 +129,7 @@ impl StateLayout {
     }
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let mut layout = Self::new_with_draft(
-            model.prompt().weights().geometry()?,
+            model.prompt().weights().geometry(),
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?,
             model.live().slots.count,
             u32::try_from(model.live().shape[6]).map_err(|_| Error::Capacity)?,

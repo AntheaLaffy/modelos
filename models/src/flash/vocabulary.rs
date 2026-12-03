@@ -582,7 +582,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 Ok(())
             }
             "mtp_hidden" => {
-                let g = self.model.geometry();
+                let g = self.model.prompt().weights().geometry();
                 let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
                 copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence)?);
                 Ok(())
@@ -858,7 +858,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "mtp_projection" => {
-                let g = self.model.geometry();
+                let g = self.model.prompt().weights().geometry();
                 let factor = scalar(0)?;
                 if factor != 1 && factor != g.hc {
                     return Err(gpu::Error::Invalid);
@@ -1118,7 +1118,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "router" => {
                 // Strata: `bf16_proj` of `ffn_gate_inp` over the mixed rows
                 // into the logits, then `route` for each row's top 10.
-                let g = self.model.geometry();
+                let g = self.model.prompt().weights().geometry();
                 if g.experts != 512 {
                     return Err(gpu::Error::Unsupported);
                 }

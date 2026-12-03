@@ -210,7 +210,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
         .spawn(|| {
             let input = crate::flash::runtime::tests::physical_parts().unwrap();
             let original = Model::parse(&input).unwrap();
-            let geometry = original.prompt().weights().geometry().unwrap();
+            let geometry = original.prompt().weights().geometry();
             let block = original.live().shape[6] as u32;
             let page = original.live().shape[8] as u32;
             let declaration = no_mtp_declaration(geometry, original.live().plan.cache_blob);

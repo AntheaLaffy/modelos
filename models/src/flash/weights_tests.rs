@@ -120,7 +120,7 @@ fn tables_read_back_by_layer_and_role_and_stop_at_their_declared_counts() {
     assert!(matches!(w.source(1), Err(Error::Invalid)));
     assert_eq!(w.block(1).unwrap().bytes, 35);
     assert!(matches!(w.block(2), Err(Error::Invalid)));
-    assert_eq!(w.geometry().unwrap().n, 64);
+    assert_eq!(w.geometry().n, 64);
 }
 
 #[test]

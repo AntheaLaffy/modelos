@@ -201,7 +201,7 @@ impl Trace<'_, '_, '_> {
 }
 fn assets(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
     let w = model.prompt().weights();
-    let g = w.geometry().unwrap();
+    let g = w.geometry();
     let first = w.draft_tensor(W::EMBEDDING).unwrap().native;
     let last = w.draft_tensor(W::HIDDEN_NORM).unwrap().data + u64::from(g.n) * u64::from(g.hc) * 4;
     let pool = w.draft_experts().unwrap();
@@ -226,7 +226,7 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
             unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let mut owner=Owner::new();let weights=assets(&model,&mut owner);
             let mixed=owner.map(0xb800000000,2560*4);
-            let graph=Graph::parse(model.architecture(9 + 2 * model.geometry().layers).unwrap()).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
+            let graph=Graph::parse(model.architecture(9 + 2 * model.prompt().weights().geometry().layers).unwrap()).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
             let arena=owner.map(0xb900000000,size);let mut maps:Vec<_>=weights.iter().collect();maps.extend([&mixed,&arena]);
             let trace=Trace{model:&model,registry,maps:&maps,calls:RefCell::new(Vec::new())};
             assert_eq!(graph::compose(

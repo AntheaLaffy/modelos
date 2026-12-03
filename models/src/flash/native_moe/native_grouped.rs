@@ -36,7 +36,7 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
         rows: u32,
         tables: GroupTables<'a>,
     ) -> Result<Self> {
-        let g = model.geometry();
+        let g = model.prompt().weights().geometry();
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }

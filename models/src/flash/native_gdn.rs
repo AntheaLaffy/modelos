@@ -200,7 +200,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let geometry = self.geometry();
+        let geometry = self.prompt().weights().geometry();
         let channels = geometry
             .hk
             .checked_mul(geometry.s)
@@ -240,7 +240,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         ab_key(p.rows)?;
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;

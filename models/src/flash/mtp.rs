@@ -185,7 +185,7 @@ mod tests {
     fn e9_keeps_exact_cells_and_partial_batch_without_capture_widths() {
         let data = super::super::runtime::tests::physical_parts().unwrap();
         let model = super::super::Model::parse(&data).unwrap();
-        let g = model.prompt().weights().geometry().unwrap();
+        let g = model.prompt().weights().geometry();
         let batches: std::vec::Vec<_> = Batches::plan(&g, 2949, 0, 0, u64::MAX, Some((65, 4)))
             .unwrap()
             .collect();

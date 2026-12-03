@@ -18,7 +18,7 @@ use modelos_core::{
 };
 
 fn facts(model: &Model<'_>, units: u32, capacity: u32) -> Result<[[u8; 4]; 4]> {
-    let g = model.geometry();
+    let g = model.prompt().weights().geometry();
     let scratch = native_qsa::attention_scratch_floats(g.heads, g.head_dim, capacity)
         .map_err(|_| Error::Capacity)?;
     Ok([units, capacity, u32::try_from(scratch).map_err(|_| Error::Capacity)?, 0].map(u32::to_le_bytes))
@@ -56,11 +56,7 @@ impl NativeMtpLayout {
         if outputs == 0 || outputs > i32::MAX as u32 {
             return Err(Error::Invalid);
         }
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = model.prompt().weights().geometry();
         let declaration = model.native_mtp_graph?;
         let counter = declaration.fact(4)?;
         let values = facts(model, units, capacity)?;

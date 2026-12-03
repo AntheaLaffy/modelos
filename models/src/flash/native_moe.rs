@@ -118,7 +118,7 @@ impl super::Model<'_> {
         p: &PlanInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let live = self.live();
         let entries = p.rows.checked_mul(g.top_k).ok_or(Error::Bounds)?;
         // One thread per routed entry in one block of 128.
@@ -202,7 +202,7 @@ impl super::Model<'_> {
         p: &SwigluInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let elements = p.rows * g.ff;
 
         let role = self.entry_role(registry, SWIGLU_KEY)?;
@@ -224,7 +224,7 @@ impl super::Model<'_> {
         p: &ScaleInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
 
         let role = self.entry_role(registry, SCALE_KEY)?;
         let args = SigmoidScale {

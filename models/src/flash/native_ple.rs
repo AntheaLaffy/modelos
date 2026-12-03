@@ -146,7 +146,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let n = u64::from(g.n) * 4;
         let d = n * u64::from(g.hc);
         let (_, history) =
@@ -180,7 +180,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let projection_key = native_mmvf::key(p.rows)?;
         let w = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let n = u64::from(g.n);
         let d = n * u64::from(g.hc);
         let rows = u64::from(p.rows);

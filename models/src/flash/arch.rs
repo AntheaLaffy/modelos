@@ -141,7 +141,7 @@ pub mod draft_buffer {
 /// Facts for the Image's E-9 declaration; only capacity and compute units
 /// vary with the retained batch, while geometry comes from the same Image.
 pub fn draft_facts(model: &Model<'_>, capacity: u32, units: u32) -> Result<[[u8; 4]; 9]> {
-    let g = model.geometry();
+    let g = model.prompt().weights().geometry();
     let wide = g.n.checked_mul(g.hc).ok_or(Error::Capacity)?;
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let streams = capacity.checked_mul(g.hc).ok_or(Error::Capacity)?;

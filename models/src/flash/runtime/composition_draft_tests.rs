@@ -63,7 +63,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
             let weights = model.prompt().weights();
             let start = weights.draft_tensor(mtp::tensor::EMBEDDING).unwrap().native;
             let end = weights.draft_tensor(mtp::tensor::HIDDEN_NORM).unwrap().data
-                + u64::from(model.geometry().n) * u64::from(model.geometry().hc) * 4;
+                + u64::from(model.prompt().weights().geometry().n) * u64::from(model.prompt().weights().geometry().hc) * 4;
             let tensor_mapping = owner.map(start, end - start);
             let mappings = [&host, &arena, &tensor_mapping];
             {
@@ -94,7 +94,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 };
                 unsafe { c.prompt_inputs(&model, &sequence, original.position, original.count) }
                     .unwrap();
-                let g = model.geometry();
+                let g = model.prompt().weights().geometry();
                 let mut offset = 0;
                 for heads in [g.heads, g.kv_heads, g.idx_heads] {
                     let positions = unsafe { core::slice::from_raw_parts(
@@ -156,7 +156,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         c.host(HostBuffer::MtpRecords).address() + u64::from(first) * 4
                     );
                     assert_eq!(bytes, u64::from(rows) * 4);
-                    let heads = model.geometry().kv_heads as usize;
+                    let heads = model.prompt().weights().geometry().kv_heads as usize;
                     let record_offset = (first - 1) as usize * (heads + 5) * 4;
                     let records = unsafe { core::slice::from_raw_parts(
                         c.host_pointer(HostBuffer::MtpRows).add(record_offset).cast::<i32>(), rows as usize * (heads + 5),

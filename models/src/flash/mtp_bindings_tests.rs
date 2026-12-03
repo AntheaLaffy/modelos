@@ -202,6 +202,6 @@ print(json.dumps(dict(weights=list(w),dense=[index[name] for name in DRAFT+DRAFT
     // matrix/block pitch. The producer publishes only this opaque extent.
     assert_eq!(
         u64::from(pool.ne0),
-        value["resident"][4].as_u64().unwrap() * u64::from(w.geometry().unwrap().experts)
+        value["resident"][4].as_u64().unwrap() * u64::from(w.geometry().experts)
     );
 }

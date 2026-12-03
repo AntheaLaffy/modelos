@@ -42,11 +42,7 @@ pub(super) fn array<T>(n: u64) -> Result<Layout> {
 impl<'a> NativeLayerLayout<'a> {
     pub fn new(model: &Model<'a>, layer: u32, capacity: u32) -> Result<Self> {
         crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = model.prompt().weights().geometry();
         let graph = Graph::parse(model.architecture(7 + layer * 2)?)?;
         let ports = NativeLayerBuffers::parse(&graph)?;
         let mut offsets = [0; MAX_BUFFERS];

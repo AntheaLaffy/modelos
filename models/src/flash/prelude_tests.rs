@@ -96,7 +96,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                 let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
                 unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
                 let mut owner = Owner::new();
-                let g = model.prompt().weights().geometry().unwrap();
+                let g = model.prompt().weights().geometry();
                 let weight = model.prompt().weights().global(0).unwrap();
                 let block = (0..model.prompt().weights().blocks())
                     .map(|i| model.prompt().weights().block(i).unwrap())

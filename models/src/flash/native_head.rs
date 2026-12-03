@@ -69,7 +69,7 @@ impl<'image> Model<'image> {
         use super::native_hc::{self, Row, MAX_ROWS};
         let keys = [native_hc::down_key(p.rows)?, native_hc::up_key(p.rows)?];
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.global(role).map_err(|_| Error::Invalid)?;
             modelos_core::image::retained_range(

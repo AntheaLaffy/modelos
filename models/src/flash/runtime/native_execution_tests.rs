@@ -34,7 +34,7 @@ fn native_context_sized_requests_keep_disjoint_tokens_past_16k_and_reuse_storage
         use modelos_core::model::Runtime as _;
         let mut data=crate::flash::runtime::tests::physical_parts().unwrap();
         let original=Model::parse(&data).unwrap();
-        let g=original.prompt().weights().geometry().unwrap();
+        let g=original.prompt().weights().geometry();
         let geometry=serde_json::json!({"n":g.n,"hc":g.hc,"layers":g.layers,"experts":g.experts,"top_k":g.top_k,"ff":g.ff,
             "heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,"rope_dims":g.rope_dims,
             "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});

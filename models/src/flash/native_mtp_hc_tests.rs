@@ -81,7 +81,7 @@ fn calls(registry: Registry<'_>, model: &Model<'_>, phase: u32, p: &ReadBuffers<
 }
 fn dense_pool(model: &Model<'_>, owner: &mut Owner) -> Mapping {
     let w = model.prompt().weights();
-    let g = w.geometry().unwrap();
+    let g = w.geometry();
     let first = w.draft_tensor(W::EMBEDDING).unwrap().native;
     let last = w.draft_tensor(W::HIDDEN_NORM).unwrap().data + u64::from(g.n) * u64::from(g.hc) * 4;
     owner.map(first, last - first)

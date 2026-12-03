@@ -15,7 +15,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
             let data = super::super::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
             crate::flash::runtime::tests::with_entries(&model, |registry| {
-                let g = model.prompt().weights().geometry().unwrap();
+                let g = model.prompt().weights().geometry();
                 // Exercise the generic lowering on an actual registered type. E-9
                 // additionally needs Q8_0 rows in this same table; the current parts
                 // catalogue contains only the main routed Experts' types.

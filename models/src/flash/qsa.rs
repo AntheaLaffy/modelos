@@ -106,7 +106,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         // Shapes come from this Image's admitted geometry and original
         // kernel registry. Operand extents below are checked against the same
         // state schema and retained mappings, without a model-size whitelist.

@@ -110,14 +110,6 @@ impl<'a> Model<'a> {
     pub fn architecture(&self, index: u32) -> Result<&'a [u8]> {
         self.image.architecture(index).map_err(|_| Error::Invalid)
     }
-    /// Immutable geometry already admitted with the Image's weight records.
-    pub(crate) fn geometry(&self) -> WeightGeometry {
-        self.prompt
-            .weights()
-            .geometry()
-            .expect("a parsed Flash Image has a geometry")
-    }
-
     /// Physical storage shared by the logical prompt chunk and the original
     /// native HC window ABI. This does not select a round or raise its budget.
     pub(crate) fn execution_rows(&self) -> u32 {
@@ -225,7 +217,7 @@ impl<'a> Model<'a> {
                 image.architecture(index as u32 + 1).map_err(|_| Error::Invalid)?,
             )
         });
-        let native_mtp_graph = image.architecture(13 + 2 * prompt.weights().geometry()?.layers)
+        let native_mtp_graph = image.architecture(13 + 2 * prompt.weights().geometry().layers)
             .map_err(|_| Error::Invalid).and_then(modelos_core::model::graph::Graph::parse);
         let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
         let state = if image.graphs.count() == 0 { None } else { Some(state.ok_or(Error::Invalid)?) };
@@ -305,11 +297,7 @@ impl<'a> Model<'a> {
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         let description = self.image.description();
-        let g = self
-            .prompt
-            .weights()
-            .geometry()
-            .expect("a parsed Flash Image has a geometry");
+        let g = self.prompt.weights().geometry();
         modelos_core::image::Header {
             magic: *b"MOSFLS01",
             version: 11,

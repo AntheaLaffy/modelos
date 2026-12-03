@@ -55,7 +55,7 @@ impl Stages {
 fn e9_graph_keeps_capacity_and_exact_branch_rows() {
     let data = flash::runtime::tests::physical_parts().unwrap();
     let model = Model::parse(&data).unwrap();
-    let g = model.prompt().weights().geometry().unwrap();
+    let g = model.prompt().weights().geometry();
     for stream in [false, true] {
         let facts = arch::draft_facts(&model, 2949, 170).unwrap();
         let graph = arch::draft_graph(&model, Options {

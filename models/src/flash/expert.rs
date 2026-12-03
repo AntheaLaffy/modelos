@@ -65,7 +65,7 @@ impl<'image> Model<'image> {
         cpu: &CpuExchange<'_, '_>,
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let bytes = product(&[u64::from(rows), u64::from(g.n), 4])?;
 
         sequence.copy(
@@ -84,7 +84,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let f = self
             .experts()
             .format(p.layer)
@@ -191,7 +191,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         if g.ff != 640 {
             return Err(gpu::Error::Unsupported);
         } // original swiglu_pair binary

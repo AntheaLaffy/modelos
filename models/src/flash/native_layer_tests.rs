@@ -33,7 +33,7 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
         .spawn(|| {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            let g = model.prompt().weights().geometry().unwrap();
+            let g = model.prompt().weights().geometry();
             for layer in 0..g.layers {
                 for rows in 1..=8 {
                     for commit in [false, true] {

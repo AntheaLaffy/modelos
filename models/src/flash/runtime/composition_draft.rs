@@ -79,7 +79,7 @@ impl<'a> Composition<'a> {
         options: mtp::Options,
         ring: Option<(u32, u32)>,
     ) -> Result<Option<DraftRound<'a>>> {
-        let g = model.geometry();
+        let g = model.prompt().weights().geometry();
         // E-9 retains its original scratch capacity. The second interval
         // belongs to the streamed Expert copy, not a larger draft batch.
         let region = self.stream_ring(0);

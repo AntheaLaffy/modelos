@@ -264,7 +264,7 @@ mod capacity_tests {
                         layout.host(HostBuffer::RouteIds).bytes,
                         u64::from(capacity) * u64::from(layout.top_k) * 4,
                     );
-                    let g = model.prompt().weights().geometry().unwrap();
+                    let g = model.prompt().weights().geometry();
                     assert_eq!(
                         layout.host(HostBuffer::Input).bytes,
                         u64::from(capacity) * u64::from(g.n) * 4,

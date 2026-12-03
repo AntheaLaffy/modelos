@@ -44,7 +44,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = self.geometry();
+        let g = self.prompt().weights().geometry();
         let channels = g.channels().ok_or(gpu::Error::Bounds)?;
         let heads = g.hv / g.hk;
         // Original compiled launch tiling, not a new policy or model geometry.
