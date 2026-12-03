@@ -7,7 +7,6 @@ Budget censoring is recorded separately from completing the frozen experiment.
 import argparse
 from datetime import datetime, timezone
 import fcntl
-import importlib.util
 import json
 import multiprocessing
 import os
@@ -22,12 +21,10 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from eval.result import save
+from eval.bench import bench
 from eval.bench.stages import FIELDS as STAGE_FIELDS, SCENES as M1_SCENES, collect as collect_stages
 from tools.paths import paths
 
-spec = importlib.util.spec_from_file_location("paper_bench", ROOT / "eval/bench/bench.py")
-bench = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(bench)
 PARTS = {"RQ1": 2700, "RQ4": 1500, "RQ2": 900, "RQ3": 900, "RQ5-M1": 900}
 BATCHES = {"RQ1-small": ("RQ1", 1200), "RQ1-large": ("RQ1", 1500),
            **{p: (p, seconds) for p, seconds in PARTS.items() if p != "RQ1"}}
@@ -663,6 +660,9 @@ def main():
                 items[0] = dict(items[0], names=[names[cycle % len(names)]], rotating_points=names,
                                 limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
                                 timing=timing([names[cycle % len(names)]], receipts(history)))
+        if os.environ.get('RUNNER_NAME') == 'modelos-lab':
+            items = [j for j in items if 'flash' not in j['names'][0]
+                     and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
         scale = min(1, (seconds-60)/sum(j['limit_s'] for j in items)) if items else 1
         for item in items:
             item['limit_s'] = int(item['limit_s']*scale)

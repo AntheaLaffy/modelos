@@ -6,6 +6,9 @@ The g485 runner pod runs one BusyBox cron daemon, installed by
 The RQ1-large slot runs one original large point on g485; on lab it runs the
 existing RQ1-small batch because all large points contain Flash. The result
 records the actual batch name. Flash model disks are not transferred to lab.
+Other lab batches select their existing non-Flash scenes before provisioning;
+scenes declaring the Flash weight pack, including mixed chat scenes and a
+baseline with that declared disk, stay on g485 in the same six-part rotation.
 GitHub's schedule trigger is removed; the runner's cron is the sole automatic
 trigger. Workflow dispatch remains available for an immediate batch.
 

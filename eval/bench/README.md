@@ -78,7 +78,9 @@ between a build and six complete closed replays. The lab's corresponding dispatc
 runs RQ1-small and reports that actual batch name: every RQ1-large point includes
 Flash, whose disks stay on g485. Small-model baselines are labelled by their
 original scene; they do not supply a matched large-model comparison. No new
-device run is dispatched to confirm this change.
+device run is dispatched to confirm this change. The other lab batches also
+select their non-Flash scenes before input provisioning; g485 retains every
+Flash scene in their existing portions.
 
 Hourly batches keep every figure point and original request length. They shorten
 arrival windows, use one repeat, and proportionally shorten job caps where needed.
