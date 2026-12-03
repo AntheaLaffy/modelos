@@ -1,20 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
-use modelos_core::gpu::program::Step;
-use crate::qwen::arch;
 use crate::qwen::binding::{Model, Hybrid};
-use super::{Op, forward::{CopyPorts, Round, Wave}};
-use core::mem::MaybeUninit;
-use modelos_core::{
-    gpu::{
-        program::{CopyOperands, CopySlot, Sequence, StagingLayout},
-        Error, Result,
-    },
-    image::modules::Registry,
-    model::graph::compose,
-    Work,
-};
+use modelos_core::gpu::{program::StagingLayout, Error, Result};
 fn clear_copies(n: u64) -> Result<usize> {
     let mut covered = n.min(4096);
     let mut count = 1usize;
@@ -89,71 +77,5 @@ impl Model<'_, Hybrid<'_>> {
             push_words: (target.push_words + (draft.push_words * count) + selection.push_words),
             kernels: (target.kernels + (draft.kernels * count) + selection.kernels),
         })
-    }
-}
-impl<'image> Model<'image, Hybrid<'image>> {
-    /// Append the original model primitives to the caller's single recorder.
-    /// The caller controls only declared pass boundaries; there is no second
-    /// lowerer, submission path or post-fence graph construction.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn append_recipe<'a, 's>(
-        &self,
-        wave: &Wave<'_, 'a>,
-        registry: Registry<'a>,
-        sequence: &mut Sequence<'s>,
-        work: &[Work],
-        sample: bool,
-        uploads: &[CopyOperands],
-        readback: modelos_core::memory::state::transfer::MappedRange<'a>,
-        copies: &mut [MaybeUninit<CopySlot>],
-        mut ports: CopyPorts<'_>,
-    ) -> Result<()> {
-        let copy_count = uploads.len();
-        for (index, data) in uploads.iter().enumerate() {
-            let copy = sequence.copy(
-                data.source,
-                data.destination,
-                data.bytes,
-                None,
-            )?;
-            copies[index].write(copy);
-        }
-        let mut convolution = 0;
-        let history_count: usize = work.iter().map(|w| w.count as usize).sum();
-        let patch_state = wave.inputs.verification.is_some();
-        let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, port: Option<usize>| -> Result<()> {
-            let copied = super::commands::record(&command, *self.binding.directory(), registry, sequence)?;
-            if let Some(port) = port {
-                copies[copy_count + port].write(copied.unwrap());
-            }
-            if let Step::Kernel { role: (_, op), .. } = command {
-                if patch_state && op == super::Op::Convolution {
-                    let index = convolution % history_count;
-                    let request = work.iter().scan(0, |end, w| { *end += w.count as usize; Some(*end) })
-                        .position(|end| index < end).unwrap();
-                    sequence.argument(64, (1 + crate::qwen3::execution::mtp::ARGUMENTS * work.len() + index) as u16,
-                        wave.inputs.gdn_indices.address() + request as u64 * 4)?;
-                    convolution += 1;
-                }
-                if op == super::Op::ArgMax {
-                    sequence.argument(crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET, 0, readback.address())?;
-                }
-            }
-            Ok(())
-        };
-        let mask = match wave.round {
-            Round::Draft { .. } => arch::draft_mask(sample),
-            _ => arch::mask(wave.scratch.layout().is_prompt(), true, sample),
-        };
-        let layout = wave.scratch.layout();
-        let facts = arch::hybrid_facts(&layout);
-        let graph = wave.model.architecture().with_facts(&facts);
-        let layers = 0..wave.model.schema().facts().layers;
-        sequence.append(|sequence| {
-            compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {
-                wave.lower(op, layer, o, &mut ports, &mut |command, port| record(sequence, command, port))
-            })
-        })?;
-        Ok(())
     }
 }

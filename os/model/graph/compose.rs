@@ -26,6 +26,18 @@ pub trait Places {
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
 }
 
+impl<P: Places + ?Sized> Places for &P {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        (**self).weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        (**self).state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        (**self).live(layer, role)
+    }
+}
+
 /// Resolve each selected stage in layer order and emit its operands.
 /// The arena must use the graph's layout for the same number of rows.
 /// Returns the number of emitted stage instances.

@@ -1,0 +1,36 @@
+{
+  "task": "t-0227-hybrid-compose-program",
+  "date": "2026-12-03",
+  "recording_comparison_base": "2ffc9387d",
+  "image_record": {
+    "name": "modelos.program",
+    "bytes": 32312,
+    "stages": 194,
+    "request_slots": 16
+  },
+  "command_comparison": {
+    "files": 64,
+    "bytes": 546550272,
+    "mismatches": 0
+  },
+  "validation": {
+    "os_models_default_kernel_no_run": "passed",
+    "graph_default": 12,
+    "graph_kernel": 12,
+    "mtp_default": 8,
+    "mtp_kernel": 8,
+    "role_x86_64_unknown_none": "passed",
+    "role_retry": "The supplemental build received SIGKILL while compiling core; the retry with CARGO_BUILD_JOBS=1 passed.",
+    "published_image_mtp": 1
+  },
+  "lines": {
+    "os_models_production": -24,
+    "publishing_tools_production": 22,
+    "production_total": -2,
+    "tests": 0
+  },
+  "device": "27B request to be appended after push; no device run by this task.",
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-0227-hybrid-compose-program/evidence",
+  "validation_base": "ed4473f680f9fb4c8eb53db6c5227c6620542366",
+  "publication_validation_base": "86818054e7ab045a8c159ba84b234129b5730422"
+}

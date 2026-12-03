@@ -187,3 +187,24 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
     out.truncate(n);
     out
 }
+
+/// The complete Hybrid Step order; request ordinals bind runtime data only.
+pub fn hybrid_program(batch: u32) -> Vec<u8> {
+    let mut w = Writer::<0, 0, 256, 4096>::new([]);
+    w.once("target", 0, 0, &[]).unwrap();
+    w.once("accept", 0, 0, &[]).unwrap();
+    for i in 0..batch {
+        w.once("columns", i, 0, &[]).unwrap();
+        w.once("next", i, 0, &[]).unwrap();
+    }
+    for i in 0..batch {
+        for op in ["indices", "prime_metadata", "prime_state", "prime_hidden", "prime_ids", "prime",
+            "second_metadata", "second_hidden", "second_ids", "second"] {
+            w.once(op, i, 0, &[]).unwrap();
+        }
+    }
+    let mut out = vec![0; 128 << 10];
+    let n = w.finish(&mut out).unwrap();
+    out.truncate(n);
+    out
+}

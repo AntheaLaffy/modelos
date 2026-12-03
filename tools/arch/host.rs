@@ -119,6 +119,7 @@ fn main() {
         Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| {
             let f = d.metadata(); graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim)
         }),
+        Some("hybrid-program") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| graph::hybrid_program(d.metadata().batch)),
         Some("hybrid-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),
         _ => panic!("dump <q27|q27-prompt|flash> <output-dir> [rows]"),
     }
