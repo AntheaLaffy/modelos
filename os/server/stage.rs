@@ -436,7 +436,15 @@ fn serve(live: &mut Live, now: u64) -> bool {
     }
     // All connections have had their admission turn. Publish one current
     // observation, rather than adding the same failed attempt every pass.
-    let _ = unsafe { crate::engine::update_state_demand(|id| state_demand(connections, id)) };
+    unsafe {
+        for (info, _, instance) in crate::engine::owner::registry::entries() {
+            if let Some(instance) = instance {
+                let (pending, largest) = state_demand(connections, info.id);
+                instance.pending_state_tokens = pending;
+                instance.largest_pending_state_tokens = largest;
+            }
+        }
+    }
     moved += crate::server::serve::retire_connections(
         connections,
         |index, reset| {

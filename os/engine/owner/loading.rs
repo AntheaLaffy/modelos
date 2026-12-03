@@ -160,14 +160,13 @@ impl Queue {
         &mut self,
         id: u64,
         envelope: &crate::image::Envelope,
-        publishes_prefix: bool,
         name: &[u8],
         weights: u64,
         policy: Policy,
     ) -> Result<u64> {
         let at = self.at(id)?;
         let op = self.operations[at];
-        let instance = super::create_from_image(envelope, publishes_prefix, name, weights, policy, op.copy)?;
+        let instance = super::create_from_image(envelope, name, weights, policy, op.copy)?;
         registry::set_workload_class(instance, op.class)?;
         if let Some(bytes) = op.vram_share {
             registry::set_vram_share(instance, bytes)?;

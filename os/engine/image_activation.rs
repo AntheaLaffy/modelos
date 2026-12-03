@@ -13,7 +13,6 @@ pub(crate) mod owner;
 /// Two Instances over one ObjectMemory, the shared scene without a GPU.
 use crate::image::activation::registration::Registration;
 pub use lifecycle::{Resident, Retained};
-pub(super) use owner::PrefixCache;
 
 /// # Safety
 /// The one engine pass; all views borrow Image's retained pinned metadata.
@@ -34,14 +33,12 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
         Some(operation) => (&mut *core::ptr::addr_of_mut!(QUEUE)).register(
             operation,
             &registration.description,
-            registration.native,
             registration.name,
             registration.weights,
             Policy::RoundRobin,
         ),
         None => super::owner::create_from_image(
             &registration.description,
-            registration.native,
             registration.name,
             registration.weights,
             Policy::RoundRobin,
@@ -191,12 +188,13 @@ pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
     changed
 }
 
-/// The registered Engine consumes the same prepared Binding for first load and
-/// wake. Refusal returns it to Acceptance, with every original mapping intact.
-pub(crate) fn bind_to(
-    instance: &mut crate::Instance<'static>,
+/// Consume the prepared Binding for first load and wake; refusal returns it
+/// to Acceptance with every original mapping intact.
+unsafe fn bind(
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
+    let id = prepared.acceptance.instance;
+    let instance = super::owner::registry::get(id)?;
     let acceptance = prepared.acceptance;
     // A fresh Image replaces the owner's previous prefix state here. Waking
     // the same retained Image preserves its saved prefixes.
@@ -208,20 +206,10 @@ pub(crate) fn bind_to(
         Some(_) => instance.bind_model_reactivation(binding, prepared.step),
         None => instance.bind_model_activation(binding),
     };
-    match result {
-        Ok(()) => Ok(()),
-        Err((error, binding)) => {
-            acceptance.refuse_binding(error, binding);
-            Err(error)
-        }
+    if let Err((error, binding)) = result {
+        acceptance.refuse_binding(error, binding);
+        return Err(error);
     }
-}
-unsafe fn bind(
-    prepared: crate::image::activation::registration::PreparedBinding<'_>,
-) -> Result<()> {
-    let id = prepared.acceptance.instance;
-    let instance = super::owner::registry::get(id)?;
-    bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.
     // A model without a state codec declines every save and restore.
     let owner = super::owner::registry::object(id)?;

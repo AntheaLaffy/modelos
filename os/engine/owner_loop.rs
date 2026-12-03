@@ -61,7 +61,6 @@ pub fn pass<'a>(
                 let result = poll(instance, &mut events[pass.events..], now);
                 pass.completed += usize::from(in_flight && !instance.step_in_flight());
                 let emitted = match result { Ok(count) | Err((_, count)) => count };
-                pass.polled += emitted;
                 pass.events += emitted;
                 result.map_err(|(error, _)| error)?;
             }
@@ -114,7 +113,6 @@ pub struct Pass {
     pub activation: bool,
     /// Fenced Steps, including completions that emit no token.
     pub completed: usize,
-    pub polled: usize,
     pub posted: usize,
     pub events: usize,
     /// More Instances than one pass visits.
@@ -126,7 +124,7 @@ pub struct Pass {
 impl Pass {
     /// Whether anything moved.
     pub fn active(&self) -> bool {
-        self.activation || self.completed > 0 || self.polled > 0 || self.posted > 0
+        self.activation || self.completed > 0 || self.events > 0 || self.posted > 0
     }
 }
 
@@ -491,7 +489,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass,
     );
     unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(0)) };
     let done = match &result { Ok(pass) | Err((_, pass)) => pass };
-    if done.completed > 0 || done.polled > 0 { live.activation_turn(now, true); }
+    if done.completed > 0 || done.events > 0 { live.activation_turn(now, true); }
     let mut result = result.map_err(|(error, mut pass)| {
         pass.activation = activation;
         (error, pass)

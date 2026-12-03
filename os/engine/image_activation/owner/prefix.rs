@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! The prefix tier's one disk medium: the Image owner probes and admits the
 //! cache disk appended after the catalogue's devices, and the engine sizes
-//! each registered Store's RAM from its Instance's RAM share (`fit_share`)
+//! each registered Store's RAM from its Instance's RAM share
 //! and rotates that one medium among the Stores that ask for it. Memory
 //! keeps every disk Object.
 use super::*;
 use crate::{disk::virtio_blk::ModelDisk, memory::{tier::Medium, Tier}};
 
 impl Owner {
-    pub(crate) unsafe fn prefix_medium(&mut self) -> Option<Medium<ModelDisk>> {
+    /// Probe the appended cache once, then rotate its original medium among
+    /// enabled Stores. Disk Objects remain owned by ObjectMemory.
+    pub(in crate::engine) unsafe fn poll_prefix(&mut self) {
         if !self.cache_probed && self.retained_activations.is_some() && !self.system_ptr.is_null() {
             let catalogue = (&*self.system_ptr).catalogue();
             let mut after = 0;
@@ -43,88 +45,14 @@ impl Owner {
                 }) {
                     Ok(medium) => {
                         crate::log::note(b"ROLE_PREFIX_CACHE admitted bytes=", &[(b"", bytes as u64)]);
-                        return Some(medium);
+                        self.prefix_bytes = medium.namespace_bytes();
+                        self.prefix_medium = Some(medium);
                     }
                     Err(error) => {
                         crate::log::note(b"ROLE_PREFIX_CACHE refused code=", &[(b"", error as u64)]);
                     }
                 }
             }
-        }
-        None
-    }
-}
-
-pub(in crate::engine) struct PrefixCache {
-    medium: Option<Medium<ModelDisk>>,
-    bytes: u64,
-    /// The last RAM each Instance's Store was told it may hold, as logged.
-    logged: [(u64, u64); 32],
-}
-impl PrefixCache {
-    pub(in crate::engine) fn new() -> Self {
-        Self {
-            medium: None,
-            bytes: 0,
-            logged: [(0, 0); 32],
-        }
-    }
-    /// The RAM a Ready Instance's Store may hold, from its RAM share by the
-    /// one ledger's cache rule (`ObjectMemory::cache_room`, written by
-    /// `Retained::write_shares`), never from all free RAM: nothing
-    /// until the budget writes its share. The Store gives back what the
-    /// share no longer covers (`Store::shed`), and the Instance's charge
-    /// ceiling follows (`Instance::set_prefix_ram`). A room that moved by
-    /// more than an eighth is one `ROLE_PREFIX_RAM share` line.
-    pub(super) unsafe fn fit_share(
-        &mut self,
-        id: u64,
-        instance: &mut crate::Instance<'static>,
-    ) {
-        let store = instance.engine.prefix.ram_bytes();
-        let room = crate::platform::objects::with_memory(|m| {
-            m.ram_share(id).map_or(0, |_| m.cache_room(id, 0, store))
-        });
-        instance.engine.prefix.share(room);
-        let shed = if store > room {
-            instance.shed_prefix(room)
-        } else {
-            Ok(0)
-        };
-        let _ = instance.set_prefix_ram(room);
-        let at = self
-            .logged
-            .iter()
-            .position(|&(logged, _)| logged == id)
-            .or_else(|| self.logged.iter().position(|&(logged, _)| logged == 0));
-        let moved = at.is_none_or(|at| {
-            let (logged, bytes) = self.logged[at];
-            logged == 0 || bytes.abs_diff(room) > bytes / 8
-        });
-        if !moved && !matches!(shed, Ok(freed) if freed != 0) && shed.is_ok() {
-            return;
-        }
-        if let Some(at) = at {
-            self.logged[at] = (id, room);
-        }
-        // The serial line is the guest's; a host test has none.
-        #[cfg(all(target_os = "none", not(test)))]
-        {
-            let (name, value): (&[u8], u64) = match shed {
-                Ok(freed) => (b" shed=", freed),
-                Err(error) => (b" shed_refused=", error as u64),
-            };
-            crate::log::note(
-                b"ROLE_PREFIX_RAM share instance=",
-                &[(b"", id), (b" bytes=", room), (b" held=", store), (name, value)],
-            );
-        }
-    }
-    /// The one engine pass, after binding and before retained Image work.
-    pub(in crate::engine) unsafe fn poll(&mut self, admitted: Option<Medium<ModelDisk>>) {
-        if let Some(medium) = admitted {
-            self.bytes = medium.namespace_bytes();
-            self.medium = Some(medium);
         }
         for (info, _, instance) in crate::engine::owner::registry::entries() {
             let Some(instance) = instance else {
@@ -134,14 +62,53 @@ impl PrefixCache {
                 continue;
             }
             if instance.state() == crate::InstanceState::Ready {
-                self.fit_share(info.id, instance);
+                // Size this Store from its Instance's ledger share; every
+                // frame still reserves the original ObjectMemory bytes.
+                let id = info.id;
+                let store = instance.engine.prefix.ram_bytes();
+                let room = crate::platform::objects::with_memory(|m| {
+                    m.ram_share(id).map_or(0, |_| m.cache_room(id, 0, store))
+                });
+                instance.engine.prefix.share(room);
+                let shed = if store > room {
+                    instance.shed_prefix(room)
+                } else {
+                    Ok(0)
+                };
+                let _ = instance.set_prefix_ram(room);
+                let at = self
+                    .prefix_logged
+                    .iter()
+                    .position(|&(logged, _)| logged == id)
+                    .or_else(|| self.prefix_logged.iter().position(|&(logged, _)| logged == 0));
+                let moved = at.is_none_or(|at| {
+                    let (logged, bytes) = self.prefix_logged[at];
+                    logged == 0 || bytes.abs_diff(room) > bytes / 8
+                });
+                if moved || shed.is_err() || matches!(shed, Ok(freed) if freed != 0) {
+                    if let Some(at) = at {
+                        self.prefix_logged[at] = (id, room);
+                    }
+                    // The serial line is the guest's; a host test has none.
+                    #[cfg(all(target_os = "none", not(test)))]
+                    {
+                        let (name, value): (&[u8], u64) = match shed {
+                            Ok(freed) => (b" shed=", freed),
+                            Err(error) => (b" shed_refused=", error as u64),
+                        };
+                        crate::log::note(
+                            b"ROLE_PREFIX_RAM share instance=",
+                            &[(b"", id), (b" bytes=", room), (b" held=", store), (name, value)],
+                        );
+                    }
+                }
             }
-            instance.engine.prefix.set_capacity(Tier::Disk, self.bytes);
-            if self.medium.is_none() {
-                self.medium = instance.engine.prefix.lend_cache();
+            instance.engine.prefix.set_capacity(Tier::Disk, self.prefix_bytes);
+            if self.prefix_medium.is_none() {
+                self.prefix_medium = instance.engine.prefix.lend_cache();
             }
         }
-        let Some(medium) = self.medium.as_ref() else {
+        let Some(medium) = self.prefix_medium.as_ref() else {
             return;
         };
         // Round-robin only among Stores asking for this medium. A Store can
@@ -163,14 +130,14 @@ impl PrefixCache {
             let Ok(instance) = crate::engine::owner::registry::get(id) else {
                 return;
             };
-            let Some(medium) = self.medium.take() else {
+            let Some(medium) = self.prefix_medium.take() else {
                 return;
             };
             match instance.engine.prefix.bind_cache(medium, id) {
                 Ok(()) => {
                     crate::log::note(b"ROLE_PREFIX_CACHE bound instance=", &[(b"", id as u64)]);
                 }
-                Err((_, medium)) => self.medium = Some(medium),
+                Err((_, medium)) => self.prefix_medium = Some(medium),
             }
         }
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Host control using the role's exact Rust backend and vendor object.
-use modelos_core::engine::cpu::{Expert, Format};
+use modelos_core::engine::cpu::{expert, Format};
 use std::{
     alloc::{alloc_zeroed, dealloc, Layout},
     fs,
@@ -65,10 +65,10 @@ fn main() {
     let mut hidden = vec![0.; format.hidden * tokens];
     let mut output = vec![0.; format.input * tokens];
     let rows: Vec<_> = (0..tokens).map(|token| (token, token)).collect();
-    unsafe { Expert::new(
+    unsafe { expert(
         format, l, blob.bytes(), input.as_ptr(), output.as_mut_ptr(), &rows, false,
         activation.bytes(), hidden_q.bytes(), &mut hidden,
-    ) }.run();
+    ); }
     let observed = raw(&output);
     let out = PathBuf::from(&args[7]);
     fs::create_dir_all(&out).unwrap();
@@ -95,10 +95,10 @@ fn main() {
     let mut scattered = vec![f32::NAN; format.input * tokens * 2];
     let rows: Vec<_> = (0..tokens).rev().map(|token| (token, token * 2 + 1)).collect();
     for partition in rows.chunks(tokens.div_ceil(2).max(1)) {
-        unsafe { Expert::new(
+        unsafe { expert(
             format, l, blob.bytes(), input.as_ptr(), scattered.as_mut_ptr(), partition, false,
             activation.bytes(), hidden_q.bytes(), &mut hidden,
-        ) }.run();
+        ); }
     }
     for token in 0..tokens {
         let first = token * 2 * format.input;

@@ -541,38 +541,6 @@ impl Resident {
         }
         Ok(true)
     }
-    /// The walk is drained: take the pool's addresses back from the model
-    /// before its maps retire (with no body, no model holds them).
-    fn take_pool_addresses(&mut self) {
-        let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else { return };
-        if !body.banks.pool_published { return; }
-        if let Some(pool) = body.banks.pool.as_ref() {
-            unsafe { body.model().set_ram_tier_mappings(&[]) };
-            if let Some(tier) = body.model().ram_tier() {
-                for index in 0..pool.count() { tier.set_gpu(index, 0); }
-            }
-        }
-        body.banks.pool_published = false;
-    }
-    /// RAM the stages hold now: the body's retained staging, the saved state
-    /// of Resources and Code's resident modules.
-    fn ram_held(&self) -> u64 {
-        let body = self
-            .body
-            .as_ref()
-            .map_or(0, |body| body.retained_ram());
-        let state = self
-            .resources
-            .as_ref()
-            .map_or(0, |resources| resources.retained_state_bytes());
-        // SAFETY: the serialized owner reads its own pinned Code, as `log` does.
-        let code = self
-            .code
-            .as_ref()
-            .and_then(|code| unsafe { code.resident_module_bytes() }.ok())
-            .unwrap_or(0);
-        body.saturating_add(state).saturating_add(code)
-    }
     /// Shed only an already-drained parked body's immutable staging. A new
     /// activation may queue meanwhile; it waits for this same retirement and
     /// then uses the returned original reader, never a partly freed body.
@@ -583,7 +551,10 @@ impl Resident {
         // What the wake will need back, measured before the first stage
         // sheds anything; an eviction spans passes.
         if self.wake_ram == 0 {
-            self.wake_ram = self.ram_held();
+            self.wake_ram = self.body.as_ref().map_or(0, Body::retained_ram)
+                .saturating_add(self.resources.as_ref().map_or(0, Resources::retained_state_bytes))
+                .saturating_add(self.code.as_ref()
+                    .and_then(|code| code.resident_module_bytes().ok()).unwrap_or(0));
         }
         // A refused cold Code constructor left the original joined Body
         // Step open. Drain that exact work before retiring any tensor or RAM.
@@ -611,7 +582,7 @@ impl Resident {
         if self.image.graph().is_some() {
             self.image.retire_graph_context()?;
         }
-        crate::engine::owner::registry::get(self.instance)?.release_prefix_ram()?;
+        crate::engine::owner::registry::get(self.instance)?.prefix_ram_grant = 0;
         self.down = None;
         self.log(b"ROLE_IMAGE ram_evicted instance=");
         Ok(true)
@@ -667,8 +638,17 @@ impl Resident {
             self.upload = None;
         }
         if matches!(self.down, Some(Down::Pressure | Down::Evicting)) {
-            self.take_pool_addresses();
             if let Some(body) = self.body.as_mut() {
+                // The drained model drops its aliases before their original maps retire.
+                if !body.is_native() && body.banks.pool_published {
+                    if let Some(pool) = body.banks.pool.as_ref() {
+                        body.model().set_ram_tier_mappings(&[]);
+                        if let Some(tier) = body.model().ram_tier() {
+                            for index in 0..pool.count() { tier.set_gpu(index, 0); }
+                        }
+                    }
+                    body.banks.pool_published = false;
+                }
                 if !body.banks.retire(space)? { return Ok(false); }
                 self.shrinking = None;
             }

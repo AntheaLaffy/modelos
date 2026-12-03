@@ -350,7 +350,7 @@ pub(crate) struct Observed {
 pub struct Gpu<'a> {
     pub native: Option<&'a mut dyn Runtime<'a>>,
     pub(crate) seen: Observed,
-    copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
+    pub(in crate::engine) copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
     placement: Option<Placement>,
     /// The single host table its policy last wrote, also read by Join.
@@ -361,7 +361,6 @@ pub struct Gpu<'a> {
     /// put it and dropped it with the model, so the rebuild found
     /// `self.channel` empty (`code=3 phase=body`).
     pub(crate) released: Option<crate::gpu::channel::Channel<'a>>,
-    pub(crate) mixed: bool,
     /// What the devices reported they were busy with in the last Step, by
     /// Op kind; 0 means none reported any. The owner reads the sum into
     /// `policy::Observation::busy_ns` and the parts into the round's profile
@@ -374,7 +373,7 @@ pub struct Gpu<'a> {
     /// What the model's disk fills had counted when the Step posted.
     fill_base: (u64, u64),
     pub(super) task: Option<ProgramStep<'a>>,
-    pub(crate) training: Option<super::training::Job<'a, 1>>,
+    pub(crate) training: Option<super::training::Job<'a>>,
     pub(crate) training_result: Option<(Status, u64)>,
     spare: Storage<'a>,
     pub(crate) program_demands: Vec<PassDemand>,
@@ -401,7 +400,6 @@ impl<'a> Gpu<'a> {
             placement: None,
             table: crate::engine::policy::abi::Placement::NONE,
             released: None,
-            mixed: false,
             busy: Busy { kernel_ns: 0, copy_ns: 0, cpu_ns: 0 },
             wait_ns: 0,
             wait_since: 0,
@@ -419,14 +417,6 @@ impl<'a> Gpu<'a> {
             batch: core::ptr::null_mut(),
             capacity: 0,
         }
-    }
-    /// Bind the one owner's original copy contexts before this Instance posts
-    /// work. Repeating the SAME binding leaves accepted work untouched.
-    /// # Safety
-    /// Pool and native Device address the same private Space and are driven
-    /// by the same serialized owner. Pool/channel backing outlives the Instance.
-    pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) {
-        self.copy_pool = Some(pool);
     }
     /// Bind the runtime and allocate its immutable architecture's planning capacity.
     pub fn bind_model(&mut self, native: &'a mut dyn Runtime<'a>) -> core::result::Result<(), (Error, &'a mut dyn Runtime<'a>)> {
@@ -451,17 +441,8 @@ impl<'a> Gpu<'a> {
         });
         self.planned_slot = None;
         self.seen = Observed::default();
-        self.mixed = native.mixed();
         self.native = Some(native);
         Ok(())
-    }
-    /// The bound model, for callers that read its per-Request state.
-    pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
-        self.native.as_deref()
-    }
-    /// Whether a model is bound.
-    pub fn is_native(&self) -> bool {
-        self.native.is_some()
     }
     /// Reset serving state; training keeps its cancelled task and operand
     /// pins until the original device fence drains.
@@ -610,7 +591,6 @@ impl<'a> Gpu<'a> {
         match native.detach() {
             Ok(channel) => {
                 self.planned_slot = None;
-                self.mixed = false;
                 self.seen = Observed::default();
                 Ok(Some(channel))
             }
@@ -627,13 +607,13 @@ impl<'a> Gpu<'a> {
     /// hand-back and dropped the channel with the model, so its rebuild found
     /// no channel to hand `Upload::new` (`code=3 phase=body` in
     /// `bench-activation-modelos-qwen-1795077432369153012`).
-    pub(crate) fn release_model(&mut self) -> Result<()> {
+    pub fn unload(&mut self) -> Result<()> {
+        self.prefix.invalidate()?;
         // A worker may still own its retained Context during a detach retry.
         // Keep the runtime and its channel until the exact detach succeeds.
         if self.native.is_some() {
             self.released = Some(self.detach_model()?.ok_or(Error::State)?);
         }
-        self.mixed = false;
         Ok(())
     }
 }

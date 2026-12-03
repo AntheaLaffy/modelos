@@ -74,10 +74,6 @@ impl Gpu<'_> {
     }
 
 
-    pub fn unload(&mut self) -> Result<()> {
-        self.prefix.invalidate()?;
-        self.release_model()
-    }
 }
 pub(crate) mod loading;
 pub use registry::instance_name;
@@ -106,15 +102,13 @@ pub unsafe fn first_instance() -> Option<u64> {
 /// activation completes. Runtime creation uses this same registration path.
 pub unsafe fn create_from_image(
     envelope: &crate::image::Envelope,
-    publishes_prefix: bool,
     name: &[u8],
     weights: u64,
     policy: Policy,
     copy: bool,
 ) -> Result<u64> {
-    let image = Image::declared(envelope, weights, publishes_prefix)?.named(name)?;
-    let key = image.key();
-    registry::prepare(key, policy, copy, |_| Ok((key, image)))
+    let image = Image::declared(envelope, weights)?.named(name)?;
+    registry::prepare(image, policy, copy)
 }
 
 

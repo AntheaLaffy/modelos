@@ -674,7 +674,7 @@ fn actual_image_projection(
         image_envelope.rows = *counts.iter().max().unwrap();
         image_envelope.batch = counts.len() as u32;
     }
-    let image = modelos_core::Image::declared(&image_envelope, h.weights().bytes, true)
+    let image = modelos_core::Image::declared(&image_envelope, h.weights().bytes)
         .unwrap()
         .named(model.binding.directory().name().unwrap())
         .unwrap();

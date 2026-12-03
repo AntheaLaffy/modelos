@@ -234,7 +234,6 @@ mod image_stage {
         // function happens to parse.
         let id = crate::engine::owner::create_from_image(
             &envelope,
-            true,
             name,
             disk_bytes,
             policy,

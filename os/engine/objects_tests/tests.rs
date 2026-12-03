@@ -519,7 +519,7 @@ fn a_park_posts_one_placement_and_the_wake_waits_for_its_fence() {
     assert_eq!(c.placement_request(), None);
     assert_eq!((c.accounting().host, c.accounting().device), (0, 0));
     assert_eq!(c.admit(admission(2, 20), &[3]), Err(Error::State));
-    c.release_prefix_ram().unwrap();
+    c.prefix_ram_grant = 0;
     // The wake posts the resident placement and reactivates only once its
     // own fence arrives: a binding built under another Step is refused and
     // handed back.
@@ -700,7 +700,7 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
 fn a_round_publishes_the_join_table_the_object_wrote() {
     // The sample routes nonresident keys to CPU and scans each layer.
     let mut joined = join_instance(Policy::Deadline, 2, 4, &[(0, 1), (1, 3)]);
-    assert!(joined.engine.model().unwrap().join_policy().is_some(), "the engine owns a bank");
+    assert!(joined.engine.native.as_deref().unwrap().join_policy().is_some(), "the engine owns a bank");
     let object = Box::new(
         crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
@@ -713,7 +713,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     assert_eq!(joined.poll_step(&mut [None; 4], 0), Ok(Some(2)));
     // Safety: the Step drained; preparation consumed the loaded policy's table.
     unsafe {
-        let bank = joined.engine.model().unwrap().join_policy().unwrap();
+        let bank = joined.engine.native.as_deref().unwrap().join_policy().unwrap();
         for layer in 0..2 {
             let table = bank.layer(layer);
             assert_eq!(
@@ -735,7 +735,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     // A model with no Join bank hands the object no table, and the bank it
     // has stays as it was.
     let mut plain = instance(Policy::Deadline, 4);
-    assert!(plain.engine.model().unwrap().join_policy().is_none());
+    assert!(plain.engine.native.as_deref().unwrap().join_policy().is_none());
     let object = Box::new(
         crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
@@ -744,7 +744,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     plain.engine.planned_slot = Some((Phase::Decode, 0, host::slots().reserve().unwrap()));
     plain.policy_round();
     assert!(plain.engine.planned_slot.is_none());
-    assert!(plain.engine.model().unwrap().join_policy().is_none());
+    assert!(plain.engine.native.as_deref().unwrap().join_policy().is_none());
 }
 
 #[test]
@@ -762,7 +762,7 @@ fn the_default_loaded_join_publishes_once_before_step_preparation() {
     assert_eq!(*knobs.join_at_prepare.borrow(), expected);
     assert_eq!(knobs.join_reads.get(), 1);
     for _ in 0..3 {
-        let bank = joined.engine.model().unwrap().join_policy().unwrap();
+        let bank = joined.engine.native.as_deref().unwrap().join_policy().unwrap();
         for layer in 0..2 {
             let table = unsafe { bank.layer(layer) };
             assert_eq!(table.strategy, crate::model::join::Strategy::Probe);

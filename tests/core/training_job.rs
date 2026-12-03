@@ -40,8 +40,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
     let maps = core::array::from_fn::<_, 5, _>(|i| owner.map_in(Tier::Ram, 0x10000 + i as u64 * 4096, 4096));
     {
         let mappings = maps.each_ref();
-        let parameters = [Parameter { weight: maps[0].object(), first_moment: maps[1].object(),
-            second_moment: maps[2].object(), gradient: maps[3].object() }];
+        let parameters = core::array::from_fn(|i| maps[i].object());
         let signal = UnsafeCell::new(9u32);
         let registers = Registers::new();
         let mut device = GpuDevice::new(unsafe { registers.channel() });
@@ -61,7 +60,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
                 assert_eq!(registers.entry((update as usize * 3 + phase) % 4),
                     (0x14000 + phase as u64 * 16) | (4 << 42) | (1 << 41));
                 assert!(slots.reserve().is_none());
-                assert_eq!(owner.memory.free(parameters[0].gradient), Err(MemoryError::Busy));
+                assert_eq!(owner.memory.free(parameters[3]), Err(MemoryError::Busy));
                 unsafe { core::ptr::write_volatile(signal.get(), 9); task.poll(&mut [&mut device]) }.unwrap();
                 let proof = unsafe { task.retirement() }.unwrap();
                 assert_eq!(proof.status(), Status::Complete);
@@ -81,21 +80,20 @@ fn cancellation_drains_the_accepted_program_without_posting_backward_or_optimize
     let maps = core::array::from_fn::<_, 5, _>(|i| owner.map_in(Tier::Ram, 0x10000 + i as u64 * 4096, 4096));
     {
         let mappings = maps.each_ref();
-        let p = Parameter { weight: maps[0].object(), first_moment: maps[1].object(),
-            second_moment: maps[2].object(), gradient: maps[3].object() };
+        let p = core::array::from_fn(|i| maps[i].object());
         let signal = UnsafeCell::new(0u32);
         let registers = Registers::new();
         let mut device = GpuDevice::new(unsafe { registers.channel() });
         let slots = slots(&maps[4]);
         let programs = core::array::from_fn(|_| (
             MappedRange::new(&maps[4], 0, 16), &signal, 7));
-        let mut job = Job::begin([p], programs, &mut owner.memory).unwrap();
+        let mut job = Job::begin(p, programs, &mut owner.memory).unwrap();
         let mut task = unsafe { job.bind_step(Step::open(40, &[]), slots.reserve().unwrap(), &mut device, &mappings) }.unwrap();
         unsafe { task.poll(&mut [&mut device]) }.unwrap();
         task.cancel();
         unsafe { task.poll(&mut [&mut device]) }.unwrap();
         assert!(unsafe { task.retirement() }.is_none());
-        assert_eq!(owner.memory.free(p.gradient), Err(MemoryError::Busy));
+        assert_eq!(owner.memory.free(p[3]), Err(MemoryError::Busy));
         unsafe { core::ptr::write_volatile(signal.get(), 7); task.poll(&mut [&mut device]) }.unwrap();
         let proof = unsafe { task.retirement() }.unwrap();
         assert_eq!(job.finish(&mut owner.memory, &proof).unwrap(), Some(Status::Cancelled));
@@ -112,13 +110,13 @@ fn failed_admission_releases_only_the_new_attempts_pins() {
     let maps = core::array::from_fn::<_, 4, _>(|i| owner.map_in(Tier::Ram, 0x10000 + i as u64 * 4096, 4096));
     let missing = owner.memory.allocate(crate::memory::Kind::Gradient, Tier::Ram, 1024, 64).unwrap();
     owner.memory.free(missing).unwrap();
-    let p = Parameter { weight: maps[0].object(), first_moment: maps[1].object(),
-        second_moment: maps[2].object(), gradient: missing };
+    let mut p = [maps[0].object(), maps[1].object(), maps[2].object(), missing];
     let signal = UnsafeCell::new(0u32);
     let programs = || core::array::from_fn(|_| (
         MappedRange::new(&maps[0], 0, 16), &signal, 1));
-    assert!(matches!(Job::begin([p], programs(), &mut owner.memory), Err(Error::Invalid)));
-    let mut job = Job::begin([Parameter { gradient: maps[3].object(), ..p }], programs(), &mut owner.memory).unwrap();
+    assert!(matches!(Job::begin(p, programs(), &mut owner.memory), Err(Error::Invalid)));
+    p[3] = maps[3].object();
+    let mut job = Job::begin(p, programs(), &mut owner.memory).unwrap();
     job.release(&mut owner.memory).unwrap();
     drop(job);
     for mapping in maps { owner.retire(mapping); }

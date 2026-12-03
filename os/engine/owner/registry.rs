@@ -15,7 +15,6 @@ struct Entry {
     workspace_bytes: u64,
     id: u64,
     image: u64,
-    publishes_prefix: bool,
     /// Whether the boot made this Instance in its own catalogue order, or a
     /// `copies/post` made it from a source the catalogue already published.
     /// A copy is reported as `native-copy-<id>`, which is the row a scene
@@ -29,10 +28,6 @@ struct Entry {
     vram_share_set: bool,
     next: *mut Entry,
     ready: bool,
-    // Public model identity belongs to the logical Instance, including its
-    // Retired state. It must not borrow the unloaded backend's directory.
-    name: [u8; 256],
-    failed: MaybeUninit<Gpu<'static>>,
     instance: MaybeUninit<Instance<'static>>,
 }
 static mut HEAD: *mut Entry = null_mut();
@@ -88,15 +83,10 @@ unsafe fn ready(id: u64) -> Result<*mut Entry> {
 pub(crate) unsafe fn object(id: u64) -> Result<ObjectId> {
     Ok((*find(id)?).owner)
 }
-/// The entry's stored model name up to its NUL.
-unsafe fn name_bytes(p: *mut Entry) -> &'static [u8] {
-    let stored = &(*p).name;
-    &stored[..stored.iter().position(|b| *b == 0).unwrap_or(stored.len())]
-}
-/// The model name as a `&str`, borrowed from the registry entry's own bytes;
-/// invalid after retirement, like every other read of it.
+/// The model name borrowed from the logical Instance's retained Image.
+/// It stays readable after retirement.
 pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
-    core::str::from_utf8(name_bytes(ready(id)?)).map_err(|_| Error::State)
+    core::str::from_utf8(get(id)?.image().name()).map_err(|_| Error::State)
 }
 /// The Image key the Instance was loaded from.
 pub unsafe fn image_key(id: u64) -> Result<u64> {
@@ -181,10 +171,9 @@ unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
 /// asked for: a copy binds the same Image, and the Image's own name is
 /// already the row of the Instance the boot made from it.
 pub unsafe fn prepare(
-    image_hint: u64,
+    image: Image,
     policy: Policy,
     copy: bool,
-    prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
     let id = *addr_of!(NEXT) + 1;
     let owner = crate::platform::objects::with_memory(|memory| memory.allocate(crate::memory::Kind::Program, crate::memory::Tier::Ram, size_of::<Entry>() as u64, align_of::<Entry>() as u64))
@@ -201,8 +190,7 @@ pub unsafe fn prepare(
         slot: 0,
     });
     addr_of_mut!((*p).workspace_bytes).write(0);
-    addr_of_mut!((*p).publishes_prefix).write(true);
-    addr_of_mut!((*p).image).write(image_hint);
+    addr_of_mut!((*p).image).write(image.key());
     addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).copy).write(copy);
     addr_of_mut!((*p).class).write(crate::engine::policy::schedule::Class::default());
@@ -210,40 +198,29 @@ pub unsafe fn prepare(
     addr_of_mut!((*p).vram_share_set).write(false);
     addr_of_mut!((*p).ready).write(false);
     addr_of_mut!(NEXT).write(id);
-    let mut engine = Gpu::new();
-    let prepared = prepare(&mut engine).and_then(|(key, image)| {
-        // The prefix fact and the name are the Image's own; nothing is asked
-        // of a context.
-        let publishes_prefix = image.publishes_prefix();
-        let name = image.name();
+    let prepared = (|| {
         let storage = workspace(p, &image)?;
-        // The policy every Instance starts with (`os/policy-default`).
         let loaded = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(
             crate::engine::policy::loaded::DEFAULT,
         )?);
-        Ok((key, image, name, publishes_prefix, storage, loaded))
-    });
-    let (image_key, image, name, publishes_prefix, storage, loaded) = match prepared {
+        Ok((storage, loaded))
+    })();
+    let (storage, loaded) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             if free_workspace(p).is_ok() && crate::platform::objects::with_memory(|memory| memory.free(owner)).is_ok() {
                 return Err(error);
             }
-            // Accepted/uncertain hardware still has an explicit owner even though
-            // no usable Instance was published. Management can see and retire it.
-            addr_of_mut!((*p).failed).write(MaybeUninit::new(engine));
+            // A refused free keeps the same metadata and workspace reachable.
             addr_of_mut!(HEAD).write(p);
             return Err(Error::Engine);
         }
     };
-    addr_of_mut!((*p).publishes_prefix).write(publishes_prefix);
-    addr_of_mut!((*p).image).write(image_key);
-    addr_of_mut!((*p).name).write(name);
     Instance::loaded_into(
         (*p).instance.as_mut_ptr(),
         id,
         image,
-        engine,
+        Gpu::new(),
         policy,
         loaded,
         storage,
@@ -275,7 +252,7 @@ pub unsafe fn id_by_name(name: &[u8]) -> Result<u64> {
                     }
                 }
             }
-            if name_bytes(p) == name {
+            if (*p).instance.assume_init_ref().image().name() == name {
                 return Ok((*p).id);
             }
         }

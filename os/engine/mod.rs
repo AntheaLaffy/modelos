@@ -36,23 +36,3 @@ pub use owner::{
     Management, Source, SOURCE_ROWS,
 };
 pub use owner_loop::{admit, pass_once, Live, EVENTS};
-
-/// Refresh the serving owner's buffered state demand for every registered
-/// Instance. This records data only and reserves no memory or Request.
-/// # Safety
-/// The one owner serializes registry access; the callback borrows only its
-/// connection metadata and must not reenter an Instance or registry.
-/// `tokens_for` gives an Instance's waiting demand and its largest single
-/// request's.
-pub unsafe fn update_state_demand(
-    mut tokens_for: impl FnMut(u64) -> (u64, u64),
-) -> crate::Result<()> {
-    for (info, _, instance) in owner::registry::entries() {
-        if let Some(instance) = instance {
-            let (pending, largest) = tokens_for(info.id);
-            instance.pending_state_tokens = pending;
-            instance.largest_pending_state_tokens = largest;
-        }
-    }
-    Ok(())
-}

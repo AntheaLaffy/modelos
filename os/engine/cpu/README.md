@@ -2,7 +2,7 @@
 
 ## What it is
 
-`cpu.rs` is the public interface. `Expert` borrows one packed weight blob,
+`cpu.rs` is the public interface. `expert` executes over one packed weight blob,
 routed input/output tensor ports and exclusive scratch. `Format::layout`
 derives byte spans and alignment from the admitted dimensions and vendor ABI.
 The build extracts Q2 scratch capacity and layout from the unchanged production headers;
@@ -18,13 +18,13 @@ wait; a pending kernel stays runnable. The bound also keeps other rings,
 registration stops and cache/TLB rendezvous serviced. An AP with no registered
 ring waits on the rendezvous request word instead of halting.
 
-`Expert::run` executes the admitted row pairs directly using the unchanged
+`expert` executes the admitted row pairs directly using the unchanged
 Strata or ggml production functions. Input quantization reads each pair's
 source row, and the down projection writes its destination row through the
 vendor pointer table. Results are unweighted; routing combine belongs to the
 caller. There is no temporary Expert table or opcode/index dispatch.
 
-The constructor retains whether the complete Expert group is a singleton.
+The call receives whether the complete Expert group is a singleton.
 For an IQ4_NL singleton group this selects the unchanged ggml dot, matching
 Strata's default dispatch; a group of several routed tokens keeps its
 multi-token entry, including a one-row scratch tail. The build links the
@@ -40,8 +40,8 @@ Flash's walk derives formats and layouts from the admitted Image and checks
 CPU capability once when it binds. `models/src/flash/cpu_layer.rs` consumes the
 existing grouped source intervals or window routing in bounded batches,
 without intermediate f32 input/output copies. Quantized rows and hidden
-activations retain their original scratch and arithmetic. `Expert::new` is an unsafe
-borrow of that admitted layout and its aligned buffers; it does not repeat
+activations retain their original scratch and arithmetic. `expert` is an unsafe
+call over of that admitted layout and its aligned buffers; it does not repeat
 capability or internal geometry checks for each batch.
 The retained three-window original final-layer receipt reports all 53,760 CPU
 output floats matching on all seven actual AP workers, bitwise against both the
@@ -55,7 +55,7 @@ limits; every-layer and full-model execution remain unqualified.
 ## Public interface
 
 `Format`/`Layout` (byte spans and alignment from admitted dimensions and the
-vendor ABI), `Expert` (one packed weight blob, routed tensor ports and exclusive
+vendor ABI), `expert` (one packed weight blob, routed tensor ports and exclusive
 scratch), and
 `available()`. `dispatch::{Assignment, online_workers, poll}` is the AP side.
 

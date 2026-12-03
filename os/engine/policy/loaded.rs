@@ -151,10 +151,8 @@ struct Loaded {
     /// policy's code lives in those segments, not in this module's.
     _object: RelocatedDylib<'static>,
     entry: abi::Entry,
-    version: u32,
     /// The `HOOK_*` bits the object serves.
     hooks: u32,
-    bytes: usize,
 }
 
 impl Loaded {
@@ -193,13 +191,10 @@ impl Loaded {
         let entry = unsafe { object.get::<abi::Entry>(abi::ENTRY) }
             .map(|symbol| *symbol)
             .ok_or(crate::Error::Invalid)?;
-        let bytes = object.map_len();
         Ok(Self {
             _object: object,
             entry,
-            version,
             hooks,
-            bytes,
         })
     }
     /// Whether the object serves `hook`.
@@ -248,11 +243,11 @@ impl Policy {
     }
     /// The ABI version the object was built for.
     pub fn version(&self) -> u32 {
-        self.object.version
+        abi::VERSION
     }
     /// Bytes the object's segments occupy.
     pub fn bytes(&self) -> usize {
-        self.object.bytes
+        self.object._object.map_len()
     }
     /// A newly bound model counts from zero, so the object starts over: a
     /// fresh mapping of the same bytes, with nothing it learned.

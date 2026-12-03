@@ -19,7 +19,6 @@ fn positions(flags: &[bool]) -> u32 {
 }
 
 pub struct Owner {
-    system_ptr: *mut crate::platform::system::System,
     disk_startup:
         Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
     disk_done: bool,
@@ -43,9 +42,7 @@ pub struct Owner {
         >,
     >,
     restore_done: bool,
-    schedule_table: crate::engine::policy::schedule::Table,
     images: crate::engine::image_activation::owner::Owner,
-    prefix: super::image_activation::PrefixCache,
 }
 
 impl Owner {
@@ -56,7 +53,6 @@ impl Owner {
     ) -> Self {
         let images = crate::engine::image_activation::owner::Owner::new(system_ptr, models);
         Self {
-            system_ptr,
             disk_startup: Some(crate::disk::nvme_device::Disk::begin(
                 envelope::role_now_ns(),
             )),
@@ -65,9 +61,7 @@ impl Owner {
             payloads_done: false,
             restore: None,
             restore_done: false,
-            schedule_table: crate::engine::policy::schedule::Table::configured(),
             images,
-            prefix: super::image_activation::PrefixCache::new(),
         }
     }
     /// Every stage each pass, in dependency order. A stage with nothing to
@@ -94,7 +88,7 @@ impl Owner {
         };
         self.images.poll(settled);
         let publication = super::image_activation::consume(&mut self.images);
-        self.prefix.poll(self.images.prefix_medium());
+        self.images.poll_prefix();
         let placed = self.images.finish_pass();
         moved(placed || requested || publication, before, self.progress())
     }
@@ -113,8 +107,7 @@ impl Owner {
     }
     /// Policy is consumed at bootstrap/new bindings; accepted owners keep their queues.
     pub fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
-        self.schedule_table = table;
-        self.images.set_schedule_table(table);
+        self.images.schedule_table = table;
     }
     /// ModelOS's own runlist schedule (`policy::schedule::Table::choose`), posted
     /// on the restored GPU's GSP queue once its initial schedule is ready
@@ -155,17 +148,17 @@ impl Owner {
                     crate::log::note(b"ROLE_STARTUP phase=image_metadata", &[]);
                     let capacity = disk.capacity();
                     let block_bytes = disk.block_bytes();
-                    self.system_ptr.write(crate::platform::system::System::open(
+                    self.images.system_ptr.write(crate::platform::system::System::open(
                         disk, capacity, block_bytes, envelope::role_now_ns(),
                     ).unwrap_or_else(|(_, failed)| failed));
                 }
             }
         }
-        match (&mut *self.system_ptr).poll(envelope::role_now_ns()) {
+        match (&mut *self.images.system_ptr).poll(envelope::role_now_ns()) {
             Ok(false) => {}
             Ok(true) => {
                 self.disk_done = true;
-                let catalogue = (&*self.system_ptr).catalogue();
+                let catalogue = (&*self.images.system_ptr).catalogue();
                 crate::log::note(b"ROLE_SYSTEM_IMAGE segments=", &[(b"", catalogue.segment_count() as u64), (b" arenas=", catalogue.arena_count() as u64), (b" bytes=", catalogue.capacity() as u64)]);
                 // The model disk the header selects, before
                 // any device is claimed: the ordinal is the
@@ -180,7 +173,7 @@ impl Owner {
                         crate::log::note(b"ROLE_MODEL_SOURCE none code=", &[(b"", code as u64)]);
                     }
                 }
-                match (&mut *self.system_ptr).take_parts(u32::MAX) {
+                match (&mut *self.images.system_ptr).take_parts(u32::MAX) {
                     Ok(parts) => {
                         self.initialization =
                             Some(crate::platform::system::Initialize::new(parts, 4))
@@ -248,7 +241,7 @@ impl Owner {
     unsafe fn gpu_restore(&mut self) {
         if !self.restore_done {
             match self.restore.as_mut() {
-                Some(Ok(gpu)) => match gpu.poll_with_preemption(self.schedule_table.preemption) {
+                Some(Ok(gpu)) => match gpu.poll_with_preemption(self.images.schedule_table.preemption) {
                     Ok(true) => {
                         self.restore_done = true;
                         crate::log::note(b"ROLE_GPU_BOOTSTRAP fenced_complete", &[]);

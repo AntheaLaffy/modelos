@@ -114,133 +114,72 @@ fn row(n: usize, block: usize, bytes: usize) -> Result<usize> {
     (n / block).checked_mul(bytes).ok_or(Error::Invalid)
 }
 
-/// One routed Expert with shared input/weights and exclusive output/workspace.
-pub struct Expert<'a> {
+/// Execute one routed Expert over shared weights and exclusive output/scratch.
+/// # Safety
+/// CPU capability, format/layout, lengths, alignments and vendor capacities
+/// were admitted at startup. Each row names valid retained input/output storage;
+/// output and scratch are exclusive and disjoint from input and weights.
+/// `singleton` describes the complete group, including across scratch batches.
+pub unsafe fn expert(
     format: Format,
     layout: Layout,
-    blob: &'a [u8],
-    input: *const f32,
-    activation: &'a mut [u8],
-    hidden_quantized: &'a mut [u8],
-    hidden: &'a mut [f32],
-    output: *mut f32,
-    rows: &'a [(usize, usize)],
+    blob: &[u8],
+    input_rows: *const f32,
+    output_rows: *mut f32,
+    rows: &[(usize, usize)],
     singleton: bool,
-}
-impl<'a> Expert<'a> {
-    /// # Safety
-    /// CPU capability was checked at startup. `layout` is format's admitted
-    /// geometry; blob and disjoint scratch slices have that layout's lengths
-    /// and alignments for every routed row, with vendor capacities respected.
-    /// Each (input, output) row is valid in the retained tensor ports for `'a`.
-    /// Output rows remain exclusive and disjoint from input, weights and scratch
-    /// for the Expert's lifetime. `singleton` describes the complete group.
-    pub unsafe fn new(
-        format: Format,
-        layout: Layout,
-        blob: &'a [u8],
-        input: *const f32,
-        output: *mut f32,
-        rows: &'a [(usize, usize)],
-        singleton: bool,
-        activation: &'a mut [u8],
-        hidden_quantized: &'a mut [u8],
-        hidden: &'a mut [f32],
-    ) -> Self {
-        Self {
-            format,
-            layout,
-            blob,
-            input,
-            activation,
-            hidden_quantized,
-            hidden,
-            output,
-            rows,
-            singleton,
-        }
-    }
-    /// Run the admitted routed rows in their original order.
-    pub fn run(&mut self) {
-        let end = self.rows.len();
-        self.quantize(false, 0, end);
-        self.project(false, 0, end, 0, self.format.hidden as i32);
-        self.quantize(true, 0, end);
-        self.project(true, 0, end, 0, self.format.input as i32);
-    }
-
-    fn quantize(&mut self, hidden: bool, first: usize, end: usize) {
-        for token in first..end {
-            // Safety: startup admitted lengths, alignments and vendor capacity.
-            // These are disjoint borrowed scratch buffers, retained for the Op.
-            unsafe {
-                if hidden {
-                    let x = self.hidden.as_ptr().add(token * self.format.hidden);
-                    let q = self
-                        .hidden_quantized
-                        .as_mut_ptr()
-                        .add(token * self.layout.hidden_bytes)
-                        .cast();
-                    if self.format.down == 42 {
-                        ffi::quantize_q2(x, self.format.hidden as i32, q);
-                    } else {
-                        ffi::quantize_q8_0(x, q, self.format.hidden as i64);
-                    }
-                } else {
-                    let x = self.input.add(self.rows[token].0 * self.format.input);
-                    let q = self
-                        .activation
-                        .as_mut_ptr()
-                        .add(token * self.layout.activation_bytes)
-                        .cast();
-                    if self.format.gate_up == 40 {
-                        ffi::quantize_q8_0(x, q, self.format.input as i64);
-                    } else {
-                        ffi::quantize_q8_k(x, q, self.format.input as i64);
-                    }
-                }
+    activation: &mut [u8],
+    hidden_quantized: &mut [u8],
+    hidden: &mut [f32],
+) {
+    // Eight is the production kernel's token width, not a model/batch cap.
+    const WIDTH: usize = 8;
+    for down in [false, true] {
+        let (quantized, quantized_bytes, width) = if down {
+            (hidden_quantized.as_mut_ptr(), layout.hidden_bytes, format.hidden)
+        } else {
+            (activation.as_mut_ptr(), layout.activation_bytes, format.input)
+        };
+        for (token, &(source, _)) in rows.iter().enumerate() {
+            let x = if down { hidden.as_ptr().add(token * width) }
+                else { input_rows.add(source * width) };
+            let q = quantized.add(token * quantized_bytes).cast();
+            if down && format.down == 42 {
+                ffi::quantize_q2(x, width as i32, q);
+            } else if down || format.gate_up == 40 {
+                ffi::quantize_q8_0(x, q, width as i64);
+            } else {
+                ffi::quantize_q8_k(x, q, width as i64);
             }
         }
-    }
-    fn project(&mut self, down: bool, first_token: usize, end_token: usize, r0: i32, r1: i32) {
-        // Eight is the production kernel's token width, not a model/batch cap.
-        const WIDTH: usize = 8;
-        for first in (first_token..end_token).step_by(WIDTH) {
-            let count = (end_token - first).min(WIDTH);
+        let (r0, r1) = (0, if down { format.input } else { format.hidden } as i32);
+        for first in (0..rows.len()).step_by(WIDTH) {
+            let count = (rows.len() - first).min(WIDTH);
             let mut input = [ptr::null::<c_void>(); WIDTH];
             let mut output = [ptr::null_mut::<f32>(); WIDTH];
-            // Safety: new borrows admitted byte spans; count <= vendor token width.
+            // Safety: the call borrows admitted byte spans; count <= vendor token width.
             // Each output pointer names a distinct token's exclusive row.
             unsafe {
                 for t in 0..count {
                     let token = first + t;
-                    if down {
-                        input[t] = self
-                            .hidden_quantized
-                            .as_ptr()
-                            .add(token * self.layout.hidden_bytes)
-                            .cast();
-                        output[t] = self.output.add(self.rows[token].1 * self.format.input);
+                    input[t] = quantized.add(token * quantized_bytes).cast();
+                    output[t] = if down {
+                        output_rows.add(rows[token].1 * format.input)
                     } else {
-                        input[t] = self
-                            .activation
-                            .as_ptr()
-                            .add(token * self.layout.activation_bytes)
-                            .cast();
-                        output[t] = self.hidden.as_mut_ptr().add(token * self.format.hidden);
-                    }
+                        hidden.as_mut_ptr().add(token * format.hidden)
+                    };
                 }
-                let up = self.layout.gate_up_row_bytes * self.format.hidden;
-                let blob = self.blob.as_ptr();
-                if self.format.gate_up == 40 {
-                    let tail = self.layout.blob_bytes - 4 * size_of::<f32>();
+                let up = layout.gate_up_row_bytes * format.hidden;
+                let blob = blob.as_ptr();
+                if format.gate_up == 40 {
+                    let tail = layout.blob_bytes - 4 * size_of::<f32>();
                     let scale =
                         |i: usize| ptr::read_unaligned(blob.add(tail + i * 4).cast::<f32>());
                     if down {
                         ffi::nvfp4_down(
                             blob.add(2 * up),
-                            self.layout.down_row_bytes,
-                            self.format.hidden as i32,
+                            layout.down_row_bytes,
+                            format.hidden as i32,
                             input.as_ptr(),
                             count as i32,
                             output.as_ptr(),
@@ -251,9 +190,9 @@ impl<'a> Expert<'a> {
                     } else {
                         ffi::nvfp4_gate(
                             blob,
-                            self.layout.gate_up_row_bytes,
+                            layout.gate_up_row_bytes,
                             up,
-                            self.format.input as i32,
+                            format.input as i32,
                             input.as_ptr(),
                             count as i32,
                             output.as_ptr(),
@@ -264,26 +203,26 @@ impl<'a> Expert<'a> {
                         );
                     }
                 } else if down {
-                    if self.format.down == 42 {
+                    if format.down == 42 {
                         ffi::q2_down(
                             false,
                             blob.add(2 * up),
-                            self.layout.down_row_bytes,
-                            (self.format.hidden / abi::Q2_BLOCK) as i32,
+                            layout.down_row_bytes,
+                            (format.hidden / abi::Q2_BLOCK) as i32,
                             input.as_ptr(),
                             count as i32,
                             output.as_ptr(),
                             r0,
                             r1,
                         );
-                    } else if self.singleton {
+                    } else if singleton {
                         for t in 0..count {
                             for r in r0..r1 {
                                 ffi::iq_down_one(
-                                    self.format.hidden as i32,
+                                    format.hidden as i32,
                                     output[t].add(r as usize),
                                     0,
-                                    blob.add(2 * up + r as usize * self.layout.down_row_bytes)
+                                    blob.add(2 * up + r as usize * layout.down_row_bytes)
                                         .cast(),
                                     0,
                                     input[t],
@@ -296,8 +235,8 @@ impl<'a> Expert<'a> {
                         ffi::iq_down(
                             0,
                             blob.add(2 * up),
-                            self.layout.down_row_bytes,
-                            self.format.hidden as i32,
+                            layout.down_row_bytes,
+                            format.hidden as i32,
                             input.as_ptr(),
                             count as i32,
                             output.as_ptr(),
@@ -305,13 +244,13 @@ impl<'a> Expert<'a> {
                             r1,
                         );
                     }
-                } else if count == 1 && self.format.gate_up != 23 {
+                } else if count == 1 && format.gate_up != 23 {
                     ffi::iq_gate_one(
-                        self.format.gate_up as i32,
+                        format.gate_up as i32,
                         blob,
-                        self.layout.gate_up_row_bytes,
+                        layout.gate_up_row_bytes,
                         up,
-                        self.format.input as i32,
+                        format.input as i32,
                         input[0],
                         output[0],
                         r0,
@@ -320,11 +259,11 @@ impl<'a> Expert<'a> {
                 } else {
                     ffi::iq_gate(
                         0,
-                        self.format.gate_up as i32,
+                        format.gate_up as i32,
                         blob,
-                        self.layout.gate_up_row_bytes,
+                        layout.gate_up_row_bytes,
                         up,
-                        self.format.input as i32,
+                        format.input as i32,
                         input.as_ptr(),
                         count as i32,
                         output.as_ptr(),

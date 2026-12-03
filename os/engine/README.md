@@ -128,10 +128,9 @@ that order without rescanning all demands or previously selected allocations.
 The owner borrows the completed plan directly after successful planning;
 allocation failures stop submission before selection or device posting.
 
-`update_state_demand` is the root data port for the serving pass's current
-unadmitted token demand. It grants no Request or allocation. The existing Image
-owner combines it with the Instance's still-owned Request ledger, reserves
-actual free backing, and advances the original quiesce/park/reactivate lifecycle.
+The serving pass writes unadmitted token demand into each Instance's retained
+fields. This grants no Request or allocation. The Image owner combines it with
+the still-owned Request ledger and advances the original placement lifecycle.
 
 Owner-loop service eligibility is separate from compute-channel occupancy.
 `owner_loop::Instance::needs_poll` includes a restoring admission or pending
@@ -203,3 +202,10 @@ Move errors enter the retained Image owner's existing Instance reset drain.
 The original BlockMove keeps its resources through accepted COPY and MMU
 fences, restores unpublished placement and retires its alias before releasing
 the hold. COPY leases return only after their native tickets are collected.
+
+Request capacity is the retained Request slice length. A pass has one event
+count for publication and progress. Training retains the four operand leases
+directly; its weight/moment/gradient IDs are admission inputs only.
+The activation owner also holds the prefix medium and its share observations.
+Startup and activation read one System pointer and scheduling table from the
+activation owner. Registration reads model names from the retained Image.

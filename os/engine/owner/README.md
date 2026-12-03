@@ -42,12 +42,9 @@ owns no socket.
 `./modelos test unit`; `registry_tests.rs` covers the table's states and
 `engine/objects_tests/` the Instance contract. The no-GPU guest is where a
 real Instance is registered and driven.
-The kernel registry allocates and frees through the canonical typed Rust
-ObjectMemory ports directly, without allocation/free forwarding helpers. Only
-host fixtures use injected C-name callbacks to exercise allocation/address/free
-failure ownership; production declares no
-registry allocation ABI. The original failure semantics and retained Entry
-remain in the same registry.
+The registry and its allocation/failure fixtures use the same typed
+ObjectMemory ports. Failed frees retain the original Entry and workspace;
+registration creates no runtime binding before those allocations succeed.
 
 Dynamic prefix hooks now delegate to the same Gpu-owned Store. Image enables
 it with the original logical Instance Object; no cache exists before binding.
@@ -63,3 +60,8 @@ C4 orders the full candidate set using the owner cursor, deadlines and phase
 fairness, with decode rows preceding prompt rows for native causal metadata.
 Batch and per-phase limits are charged alongside the physical pass budgets;
 Instance does not truncate or repack a provisional batch through its output table.
+
+Registration consumes the Image directly and constructs its unbound Gpu only
+after workspace and policy allocation succeed. The registry reads the name
+from that same Image, including after retirement; it stores no second name
+or prefix capability. Prefix support comes from the bound runtime codec.

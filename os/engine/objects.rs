@@ -16,7 +16,7 @@ pub enum InstanceState {
     Ready,
     /// Admission is closed; the last acknowledged Request publishes `Drained`.
     Quiescing,
-    /// No Request is live; `retire`, `retain` and `park` are legal here.
+    /// No Request is live; `retire` and `park` are legal here.
     Drained,
     /// The engine unloaded the Image; `load` is the only way back.
     Retired,
@@ -193,11 +193,6 @@ fn rotation(start: usize, slots: usize) -> impl Iterator<Item = usize> {
 pub struct Image {
     key: u64,
     bounds: Envelope,
-    /// Whether this Image publishes a KV prefix. A native Image keeps its
-    /// state in KV pages and does; a graph Image keeps a running bank per slot
-    /// and restores none (the model's own `restore`), so it serializes no Step
-    /// for one. Fixed when the Image is named, like its catalogue key.
-    publishes_prefix: bool,
     /// The model's own name, at most 255 bytes, as the Image directory
     /// spells it. A typed Instance is named from here, not from a context.
     name: [u8; 256],
@@ -208,7 +203,6 @@ impl Image {
         Self {
             key,
             bounds,
-            publishes_prefix: true,
             name: [0; 256],
         }
     }
@@ -217,7 +211,6 @@ impl Image {
     pub fn declared(
         envelope: &crate::image::Envelope,
         weights: u64,
-        publishes_prefix: bool,
     ) -> Result<Self> {
         let bounds = Envelope::declared(envelope, weights)?;
         // The catalogue key names the Image. Disk length and geometry are
@@ -228,18 +221,13 @@ impl Image {
             || b.vocab == 0
             || b.max_prompt == 0
             || b.max_output == 0
-            || b.max_sequence < b.max_prompt
             || b.prefill_quantum == 0
             || b.max_batch == 0
             || b.max_batch > u32::MAX as usize
-            || b.weights_host > b.host
-            || b.weights_device > b.device
         {
             return Err(Error::Invalid);
         }
-        let mut image = Self::candidate(envelope.key, bounds);
-        image.publishes_prefix = publishes_prefix;
-        Ok(image)
+        Ok(Self::candidate(envelope.key, bounds))
     }
     /// The catalogue key naming this Image.
     pub fn key(&self) -> u64 {
@@ -250,14 +238,10 @@ impl Image {
     pub fn bounds(&self) -> Envelope {
         self.bounds
     }
-    /// Whether this Image publishes a KV prefix, fixed when it was named.
-    pub fn publishes_prefix(&self) -> bool {
-        self.publishes_prefix
-    }
     /// The model's name, copied from the Image directory at load and held for
     /// the Instance's whole life, so retirement keeps it readable.
-    pub fn name(&self) -> [u8; 256] {
-        self.name
+    pub fn name(&self) -> &[u8] {
+        &self.name[..self.name.iter().position(|b| *b == 0).unwrap_or(self.name.len())]
     }
     /// Record the name the Image directory spells. Rejects an empty name or
     /// one that fills the buffer, the same two cases the C name read rejected.
@@ -450,7 +434,6 @@ pub struct InstanceWorkspace<'a> {
     ready: &'a mut [crate::engine::policy::batch::ReadyRequest],
     events: &'a mut [Option<Event>],
     posted: &'a mut [Work],
-    slots: usize,
 }
 impl<'a> InstanceWorkspace<'a> {
     /// # Safety
@@ -489,7 +472,6 @@ impl<'a> InstanceWorkspace<'a> {
             ),
             events: initialize(raw, l.events, l.slots, None),
             posted: initialize(raw, l.posted, l.slots, EMPTY_WORK),
-            slots: l.slots,
         })
     }
 }
@@ -538,7 +520,6 @@ pub struct Instance<'a> {
     ready: &'a mut [crate::engine::policy::batch::ReadyRequest],
     events: &'a mut [Option<Event>],
     admission_cursor: usize,
-    request_slots: usize,
     accounting: Accounting,
     pub(crate) pending_state_tokens: u64,
     /// The largest single waiting request's share of it.
@@ -554,7 +535,7 @@ pub struct Instance<'a> {
     /// while none is known.
     state_ceiling: u64,
     prefix_charged: u64,
-    prefix_ram_grant: Option<u64>,
+    pub(in crate::engine) prefix_ram_grant: u64,
 }
 
 
@@ -620,8 +601,7 @@ impl<'a> Instance<'a> {
             device: image.bounds.weights_device,
             ..Accounting::default()
         };
-        let request_slots = workspace.slots;
-        engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.slots);
+        engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.requests.len());
         engine.set_placement(policy.placement());
         core::ptr::addr_of_mut!((*storage).instance).write(instance);
         core::ptr::addr_of_mut!((*storage).image).write(image);
@@ -651,7 +631,6 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).ready).write(workspace.ready);
         core::ptr::addr_of_mut!((*storage).events).write(workspace.events);
         core::ptr::addr_of_mut!((*storage).admission_cursor).write(0);
-        core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).largest_pending_state_tokens).write(0);
@@ -659,7 +638,7 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).state_refusal).write(0);
         core::ptr::addr_of_mut!((*storage).state_ceiling).write(0);
         core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
-        core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(None);
+        core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(0);
     }
     /// The snapshot headroom this dynamic provider's RAM share leaves it,
     /// written by the owner each pass from the one ledger
@@ -681,14 +660,14 @@ impl<'a> Instance<'a> {
             .host
             .checked_add(bytes)
             .ok_or(Error::Capacity)?;
-        self.prefix_ram_grant = Some(bytes);
+        self.prefix_ram_grant = bytes;
         Ok(())
     }
     fn host_limit(&self) -> u64 {
         self.image
             .bounds
             .host
-            .saturating_add(self.prefix_ram_grant.unwrap_or(0))
+            .saturating_add(self.prefix_ram_grant)
     }
     fn refresh_prefix_charge(&mut self) {
         let bytes = self.engine.prefix.bytes();
@@ -724,12 +703,6 @@ impl<'a> Instance<'a> {
         );
         self.accounting.host = self.accounting.host - charged + self.prefix_charged;
         result
-    }
-    /// Image has drained and retired this idle Instance's original prefix
-    /// frames. Return its optional RAM ceiling.
-    pub(crate) fn release_prefix_ram(&mut self) -> Result<()> {
-        self.prefix_ram_grant = None;
-        Ok(())
     }
     /// Invalidate lookup only. Existing readers retain the immutable extent
     /// until release, so a concurrent cache miss cannot overwrite their KV.
@@ -955,18 +928,9 @@ impl<'a> Instance<'a> {
             self.engine.set_placement(next);
         }
     }
-    /// Park a drained Instance while retaining its existing memory/channels.
-    /// This first lifecycle keeps allocation reservations, not true eviction.
-    pub fn retain(&mut self) -> Result<()> {
-        if self.state != InstanceState::Drained || self.holds_requests() {
-            return Err(Error::State);
-        }
-        self.state = InstanceState::Retained;
-        Ok(())
-    }
     /// A live Request (admitted and not yet acknowledged) or a Step in
     /// flight. Every park, wake and RAM release asks this one question
-    /// (`retain`, `park_from`, `release_prefix_ram`, `placement_weights`,
+    /// (`park_from`, `placement_weights`,
     /// `detach_placement_channel`), so no park takes a live Request's state
     /// with it: the Request runs to its terminal event, then the Instance
     /// parks idle.
@@ -1202,11 +1166,11 @@ impl<'a> Instance<'a> {
     /// The most events one `poll_step` can return: the batch width, doubled for a
     /// mixed-step engine, capped by the slot count.
     pub fn event_capacity(&self) -> usize {
-        self.request_slots.min(
+        self.requests.len().min(
             self.image
                 .bounds
                 .max_batch
-                .saturating_mul(if self.engine.mixed { 2 } else { 1 }),
+                .saturating_mul(if self.engine.native.as_ref().is_some_and(|native| native.mixed()) { 2 } else { 1 }),
         )
     }
     /// A copy of the lifetime counters, including the bytes charged now.
@@ -1259,7 +1223,7 @@ impl<'a> Instance<'a> {
         if host > self.host_limit() || device > b.device {
             return Err(Error::Capacity);
         }
-        let limit = self.request_slots;
+        let limit = self.requests.len();
         let slot = rotation(self.admission_cursor, limit)
             .find(|i| self.requests[*i].is_none())
             .ok_or(Error::Capacity)?;
@@ -1330,7 +1294,7 @@ impl<'a> Instance<'a> {
         }
     }
     fn poll_prefix_restores(&mut self) -> Result<()> {
-        for slot in 0..self.request_slots {
+        for slot in 0..self.requests.len() {
             if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
                 match self.engine.prefix.poll_restore(ticket) {
                     Ok(result) => self.accept_prefix_restore(slot, result),
@@ -1375,7 +1339,7 @@ impl<'a> Instance<'a> {
     /// `cancel` does each; returns how many were asked to stop.
     pub fn cancel_session(&mut self, session: u64) -> Result<usize> {
         let mut cancelled = 0;
-        for slot in 0..self.request_slots {
+        for slot in 0..self.requests.len() {
             if let Some(h) = self.requests[slot].as_ref().filter(|r| r.admission.session == session
                 && !matches!(r.state, RequestState::Done | RequestState::Cancelling | RequestState::Cancelled))
                 .map(|r| r.handle)
@@ -1464,7 +1428,7 @@ impl<'a> Instance<'a> {
         let posted = unsafe { core::slice::from_raw_parts(self.engine.batch, flight.map_or(0, |f| f.count)) };
         let mut restoring = false;
         // Project N's accepted rows once into the existing candidate workspace.
-        for i in 0..self.request_slots {
+        for i in 0..self.requests.len() {
             if let Some(r) = requests[i] {
                 restoring |= r.restoring.is_some();
                 self.batch[i] = r.work();
@@ -1475,7 +1439,7 @@ impl<'a> Instance<'a> {
             w.position = if w.position < w.count { (w.position + previous.count).min(w.count) } else { w.position + 1 };
         }
         let mut n = 0;
-        for i in 0..self.request_slots {
+        for i in 0..self.requests.len() {
             let Some(r) = requests[i].as_ref() else { continue };
             if !r.ready() || !predecessor && !self.request_ready(r) { continue; }
             let w = self.batch[i];
@@ -1495,9 +1459,9 @@ impl<'a> Instance<'a> {
         }
         if restoring { return Ok(n != 0); }
         let order = crate::engine::policy::batch::RowPolicy {
-            cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.request_slots),
+            cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.requests.len()),
             policy: self.policy as u32,
-            last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: self.engine.mixed,
+            last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: self.engine.native.as_ref().is_some_and(|native| native.mixed()),
             max_batch: self.image.bounds.max_batch, budget: StepBudget {
                 prefill_tokens: self.image.bounds.prefill_quantum,
                 prefill_batch: self.image.bounds.max_batch, decode_batch: self.image.bounds.max_batch,
@@ -1629,7 +1593,7 @@ impl<'a> Instance<'a> {
             if events.len()
                 < self
                     .flight
-                    .map_or(usize::from(self.request_slots != 0), |f| f.count)
+                    .map_or(usize::from(self.requests.len() != 0), |f| f.count)
             {
                 return Err(Error::Capacity);
             }
@@ -1702,7 +1666,7 @@ impl<'a> Instance<'a> {
                 }
             }
             self.last_phase = Some(flight.phase);
-            self.cursor = (flight.first + 1) % self.request_slots;
+            self.cursor = (flight.first + 1) % self.requests.len();
             self.accounting.steps += n as u64;
             Ok(Some(emitted))
         })();
@@ -1725,14 +1689,14 @@ impl<'a> Instance<'a> {
         cancelled_only: bool,
         now: u64,
     ) -> Result<usize> {
-        let n = flight.map_or(self.request_slots, |f| f.count);
+        let n = flight.map_or(self.requests.len(), |f| f.count);
         let mut emitted = 0;
         for j in 0..n {
             let w = if flight.is_some() {
                 self.engine.posted_rows()[j]
             } else {
                 // Earlier committed answers need no empty Step or device queues.
-                let slot = (self.cursor + j) % self.request_slots;
+                let slot = (self.cursor + j) % self.requests.len();
                 let Some(r) = self.requests[slot].filter(|r| r.restoring.is_none()
                     && (r.ready() || r.state == RequestState::Cancelling)) else {
                     continue;
@@ -1798,7 +1762,7 @@ impl<'a> Instance<'a> {
             });
             emitted += 1;
             if flight.is_none() {
-                self.cursor = (w.handle.slot as usize + 1) % self.request_slots;
+                self.cursor = (w.handle.slot as usize + 1) % self.requests.len();
                 return Ok(emitted);
             }
         }
@@ -1836,7 +1800,7 @@ impl<'a> Instance<'a> {
         Ok(emitted)
     }
     /// Close admission and drain: `Drained` at once when nothing is live, else
-    /// `Quiescing` until the last `acknowledge`. Must precede `retire`, `retain` and
+    /// `Quiescing` until the last `acknowledge`. Must precede `retire` and
     /// `park`; a registered but never activated Instance drains here.
     pub fn quiesce(&mut self) -> Result<()> {
         if self.engine.training_active() || self.kv_placement { return Err(Error::State); }

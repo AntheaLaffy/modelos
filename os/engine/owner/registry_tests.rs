@@ -13,15 +13,12 @@ pub unsafe fn destroy(id: u64) -> Result<()> {
         if (*p).instance.assume_init_ref().state() != InstanceState::Retired {
             return Err(Error::State);
         }
-    } else {
-        (*p).failed.assume_init_mut().unload()?;
     }
     free_workspace(p)?;
     // The workspace may now be gone even if freeing the Entry is refused.
     // Reject get/reload rather than exposing retired tables that no longer
     // have backing. Retry destruction keeps this metadata-only owner reachable.
     (*p).ready = false;
-    (*p).failed = MaybeUninit::new(Gpu::new());
     let mut previous = null_mut::<Entry>();
     let mut at = *addr_of!(HEAD);
     while at != p {
@@ -92,9 +89,7 @@ fn image() -> Image {
 
 unsafe fn registered() -> u64 {
     let image = image();
-    prepare(1, Policy::Deadline, false, move |_| {
-        Ok((1, image))
-    }).unwrap()
+    prepare(image, Policy::Deadline, false).unwrap()
 }
 
 unsafe fn retire_fixture(id: u64) {
@@ -265,7 +260,6 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
                 .register(
                     op.operation,
                     &header,
-                    true,
                     b"runtime-image",
                     1 << 18,
                     Policy::Deadline,
@@ -341,9 +335,7 @@ fn workspace_charge_survives_a_refused_free() {
         assert_eq!((*p).workspace_bytes, 0);
         // Actual prepare/destroy: a live Instance's Entry is released whole.
         let img = self::image();
-        let id = prepare(1, Policy::Deadline, false, move |_| {
-            Ok((1, img))
-        })
+        let id = prepare(img, Policy::Deadline, false)
         .unwrap();
         let _p = find(id).unwrap();
         retire_fixture(id);
@@ -359,15 +351,11 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let key = img.key();
         let img = img.named(b"typed-image").unwrap();
-        assert!(img.publishes_prefix());
-        let id = prepare(0, Policy::Deadline, false, |_engine| Ok((key, img)))
+        let id = prepare(img, Policy::Deadline, false)
             .expect("a typed Instance must be creatable");
         let instance = get(id).expect("it is ready, not quarantined");
-        let entry = find(id).unwrap();
-        let name = core::slice::from_raw_parts(core::ptr::addr_of!((*entry).name) as *const u8, 12);
-        assert_eq!(name, b"typed-image\0");
+        assert_eq!(instance_name(id).unwrap(), "typed-image");
         // The registry is process-wide, so leave it as this test found it:
         // with no live Requests a typed Instance drains at once, then retires.
         let instance = get(id).unwrap();
@@ -411,7 +399,6 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         provision();
         let id = crate::engine::owner::create_from_image(
             &header,
-            true,
             b"typed-with-policy",
             1 << 18,
             Policy::Lru,
@@ -420,7 +407,6 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         .expect("the Image alone must be enough");
         let instance = get(id).unwrap();
         assert_eq!(instance.image().bounds().max_batch, 2);
-        assert!(instance.image().publishes_prefix());
         assert_eq!(instance.policy(), Policy::Lru);
         assert_eq!(instance.state(), InstanceState::Activating);
         let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::tests::sample())
@@ -639,7 +625,6 @@ pub(crate) unsafe fn discard_unbound_fixture(id: u64) -> Result<()> {
         }
         core::ptr::drop_in_place((*p).instance.as_mut_ptr());
         (*p).ready = false;
-        (*p).failed = MaybeUninit::new(Gpu::new());
     }
     destroy(id)
 }
@@ -702,7 +687,7 @@ fn create_from_image_refuses_a_bad_declaration_or_name_and_registers_nothing() {
         rows: 4,
     };
     let create = |header: &crate::image::Envelope, name: &[u8]| unsafe {
-        crate::engine::owner::create_from_image(header, false, name, 1 << 18, Policy::Deadline, false)
+        crate::engine::owner::create_from_image(header, name, 1 << 18, Policy::Deadline, false)
     };
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -746,10 +731,11 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
         knobs.fail_prepare.set(Some(Error::Engine));
         let engine = core::mem::replace(&mut held.engine, Gpu::new());
         let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |slot| {
-            *slot = engine;
-            Ok((1, img))
-        }).unwrap();
+        let id = prepare(img, Policy::Deadline, false).unwrap();
+        let instance = get(id).unwrap();
+        let mut engine = engine;
+        engine.bind_batch_storage(instance.engine.batch, instance.engine.capacity);
+        instance.engine = engine;
         get(id).unwrap().complete_activation();
         get(id).unwrap().admit(crate::engine::objects::Admission {
             session: 1, sharing_scope: 1, request: 1, output: 2,
@@ -760,7 +746,6 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
         let p = find(failed).unwrap();
         core::ptr::drop_in_place((*p).instance.as_mut_ptr());
         (*p).ready = false;
-        (*p).failed = MaybeUninit::new(Gpu::new());
         assert!(matches!(crate::engine::pass_once(&mut live, 100), Err((Error::Engine, _))));
         let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(0)) };
         // Clean up the same Instance before checking the observed attribution.

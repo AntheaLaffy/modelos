@@ -60,7 +60,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         100,
     )
     .unwrap();
-    assert_eq!((first.posted, first.polled, first.events, first.completed), (1, 0, 0, 0));
+    assert_eq!((first.posted, first.events, first.completed), (1, 0, 0));
     assert!(held[&7].step_in_flight());
     assert_eq!(candidates[0].in_flight, 1);
     held.insert(9, serving(1));
@@ -75,7 +75,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         130,
     )
     .unwrap();
-    assert_eq!((second.polled, second.events, second.completed), (1, 1, 1));
+    assert_eq!((second.events, second.completed), (1, 1));
     assert!(events[0].is_some());
     assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 0));
     let third = pass(
@@ -455,13 +455,11 @@ fn a_pass_reports_activity() {
     for moved in [
         Pass { activation: true, ..Pass::default() },
         Pass { completed: 1, ..Pass::default() },
-        Pass { polled: 1, ..Pass::default() },
+        Pass { events: 1, ..Pass::default() },
         Pass { posted: 1, ..Pass::default() },
     ] {
         assert!(moved.active());
     }
-    // Events alone are not movement: they come from a poll that counted.
-    assert!(!Pass { events: 1, ..Pass::default() }.active());
 }
 
 #[test]

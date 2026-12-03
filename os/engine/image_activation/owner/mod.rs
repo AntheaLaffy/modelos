@@ -7,7 +7,6 @@ use image::activation::resources::{resource_plan, ResourcePlan};
 mod copies;
 mod prefix;
 pub(crate) mod suspended;
-pub(in crate::engine) use prefix::PrefixCache;
 
 use crate::log::puts;
 
@@ -56,12 +55,12 @@ type Slot<X, E = crate::engine::objects::Error> = Option<core::result::Result<X,
 pub(crate) struct Owner {
     pending_room: Option<(Stage, suspended::Room)>,
     stages: Stages,
-    schedule_table: crate::engine::policy::schedule::Table,
+    pub(in crate::engine) schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     serving: bool,
     pub(crate) startup_failed: bool,
     /// Non-owning view of the driver's one pinned System; no copied catalogue.
-    system_ptr: *mut crate::platform::system::System,
+    pub(in crate::engine) system_ptr: *mut crate::platform::system::System,
     gpu_settled: bool,
     gpu_space: Slot<crate::gpu::device::space::Space<'static>, crate::resources::Error>,
     native_channels: Slot<crate::gpu::device::channels::Channels<'static>, crate::gpu::Error>,
@@ -77,6 +76,9 @@ pub(crate) struct Owner {
     next_activation_step: u64,
     pub(in crate::engine) retained_activations: Option<crate::engine::image_activation::Retained>,
     cache_probed: bool,
+    prefix_medium: Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
+    prefix_bytes: u64,
+    prefix_logged: [(u64, u64); 32],
     refused_activation: Option<crate::engine::image_activation::Resident>,
     native_catalogue_done: bool,
     native_image: Slot<image::activation::Activation>,
@@ -167,6 +169,9 @@ impl Owner {
             next_activation_step: 1,
             retained_activations: None,
             cache_probed: false,
+            prefix_medium: None,
+            prefix_bytes: 0,
+            prefix_logged: [(0, 0); 32],
             refused_activation: None,
             native_catalogue_done: false,
             native_image: None,
@@ -285,9 +290,6 @@ impl Owner {
     }
     pub(crate) fn set_copy_table(&self, table: crate::gpu::copy::Table) {
         self.copies.pool.set_table(table);
-    }
-    pub(crate) fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
-        self.schedule_table = table;
     }
 
     /// Every stage's position, as one number: which stages have started,
@@ -537,26 +539,15 @@ impl Owner {
         {
             return Err(crate::Error::State);
         }
-        let error = self
-            .body
-            .as_ref()
-            .and_then(|body| match body {
+        let error = [
+            self.body.as_ref().and_then(|body| match body {
                 Ok(body) => body.failed,
                 Err((error, _)) => Some(*error),
-            })
-            .or_else(|| {
-                self.native_upload
-                    .as_ref()
-                    .and_then(|u| u.as_ref().err())
-                    .map(|(e, _, _)| *e)
-            })
-            .or_else(|| {
-                self.native_code
-                    .as_ref()
-                    .filter(|_| self.stages.has(Stage::Uploaded))
-                    .and_then(|c| c.as_ref().err())
-                    .map(|(e, _)| *e)
-            });
+            }),
+            self.native_upload.as_ref().and_then(|u| u.as_ref().err()).map(|(e, _, _)| *e),
+            self.native_code.as_ref().filter(|_| self.stages.has(Stage::Uploaded))
+                .and_then(|c| c.as_ref().err()).map(|(e, _)| *e),
+        ].into_iter().flatten().next();
         let Some(error) = error else { return Ok(false) };
         self.retain_stages(None)?;
         crate::log::note(b"ROLE_IMAGE failed_native_retained instance=", &[
@@ -662,43 +653,16 @@ impl Owner {
         if self.restore_failed || (self.runtime_operation.is_none() && self.restoring.is_none()) {
             return None;
         }
-        let error = self
-            .native_image
-            .as_ref()
-            .and_then(|r| r.as_ref().err())
-            .map(|(e, _)| *e)
-            .or_else(|| {
-                self.body
-                    .as_ref()
-                    .and_then(|r| r.as_ref().err())
-                    .map(|(e, _)| *e)
-            })
-            .or_else(|| {
-                self.native_upload
-                    .as_ref()
-                    .and_then(|r| r.as_ref().err())
-                    .map(|(e, _, _)| *e)
-            })
-            .or_else(|| {
-                self.native_code
-                    .as_ref()
-                    .filter(|_| self.stages.has(Stage::Uploaded))
-                    .and_then(|r| r.as_ref().err())
-                    .map(|(e, _)| *e)
-            })
-            .or_else(|| {
-                self.native_resources
-                    .as_ref()
-                    .and_then(|r| r.as_ref().err())
-                    .map(|(e, _)| *e)
-            })
-            .or_else(|| {
-                self.native_acceptance
-                    .as_ref()
-                    .and_then(|r| r.as_ref().err())
-                    .map(|(e, _)| *e)
-            })
-            .or_else(|| self.startup_failed.then_some(crate::Error::State));
+        let error = [
+            self.native_image.as_ref().and_then(|r| r.as_ref().err()).map(|(e, _)| *e),
+            self.body.as_ref().and_then(|r| r.as_ref().err()).map(|(e, _)| *e),
+            self.native_upload.as_ref().and_then(|r| r.as_ref().err()).map(|(e, _, _)| *e),
+            self.native_code.as_ref().filter(|_| self.stages.has(Stage::Uploaded))
+                .and_then(|r| r.as_ref().err()).map(|(e, _)| *e),
+            self.native_resources.as_ref().and_then(|r| r.as_ref().err()).map(|(e, _)| *e),
+            self.native_acceptance.as_ref().and_then(|r| r.as_ref().err()).map(|(e, _)| *e),
+            self.startup_failed.then_some(crate::Error::State),
+        ].into_iter().flatten().next();
         let error = error?;
         if error == crate::Error::Capacity && unsafe { self.defer_code_capacity() }.unwrap_or(false)
         {
@@ -880,7 +844,7 @@ impl Owner {
         let mut graph = false;
         let parts = (|| {
             let instance = result?;
-            crate::engine::owner::registry::get(instance)?.engine.bind_copy_pool(self.copies.pool());
+            crate::engine::owner::registry::get(instance)?.engine.copy_pool = Some(self.copies.pool());
             let image = self
                 .native_image
                 .as_mut()
@@ -1622,7 +1586,7 @@ mod cold_tests {
     /// table holds for it: its charged Image frame and a fenced channel.
     unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Resident {
         use crate::engine::owner::registry;
-        let id = registry::prepare(source, crate::Policy::Deadline, false, |_| {
+        let id = registry::prepare({
             let bounds = crate::Envelope {
                 host: 2590,
                 device: 2590,
@@ -1638,8 +1602,8 @@ mod cold_tests {
                 prefill_quantum: 16,
             };
             let image = Image::candidate(source, bounds);
-            Ok((source, image))
-        })
+            image
+        }, crate::Policy::Deadline, false)
         .unwrap();
         entries.0.push(id);
         let instance = registry::get(id).unwrap();
@@ -1652,7 +1616,8 @@ mod cold_tests {
         }
         if stage == Stage::Waking {
             instance.quiesce().unwrap();
-            instance.retain().unwrap();
+            instance.park().unwrap();
+            instance.complete_model_park(instance.placement_request().unwrap().ticket).unwrap();
             instance.activate().unwrap();
             request = instance.placement_request().unwrap();
             assert_eq!(instance.state(), crate::InstanceState::Restoring);
@@ -1754,7 +1719,6 @@ mod cold_tests {
                     .register(
                         op.operation,
                         &header,
-                        true,
                         b"runtime-image",
                         1 << 18,
                         crate::Policy::Deadline,

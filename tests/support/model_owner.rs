@@ -88,11 +88,11 @@ fn drive_observe<'a>(
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
     let key = image.key();
     let mut gpu = Gpu::new();
-    assert!(!gpu.is_native());
+    assert!(!gpu.native.is_some());
     // The fixture retains the mapped preparation storage across every Flight.
     unsafe { Gpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     gpu.bind_model(binding).ok().unwrap();
-    assert!(gpu.is_native());
+    assert!(gpu.native.is_some());
     assert_eq!(gpu.channel(), 37);
     let hidden = !round.sampled;
     let mut scheduled = round.work.to_vec();
@@ -112,8 +112,8 @@ fn drive_observe<'a>(
         gpu.native.as_mut().unwrap().reserve(admission, &prompt, 1).unwrap();
         let owned = prompt.clone();
         prompt.fill(0);
-        assert_eq!(gpu.model().unwrap().prompt(*w).unwrap(), &owned);
-        assert_ne!(gpu.model().unwrap().prompt(*w).unwrap(), prompt.as_slice());
+        assert_eq!(gpu.native.as_deref().unwrap().prompt(*w).unwrap(), &owned);
+        assert_ne!(gpu.native.as_deref().unwrap().prompt(*w).unwrap(), prompt.as_slice());
     }
 
     let unrelated = (image.bounds().max_batch > round.work.len()).then_some(Work {
@@ -132,12 +132,12 @@ fn drive_observe<'a>(
     let initial: Vec<_> = round
         .work
         .iter()
-        .map(|w| gpu.model().unwrap().version(*w).unwrap())
+        .map(|w| gpu.native.as_deref().unwrap().version(*w).unwrap())
         .collect();
     let row_policy = modelos_core::engine::policy::batch::RowPolicy {
         cursor: scheduled[0].handle.slot as usize,
         policy: modelos_core::engine::objects::Policy::RoundRobin as u32, last_phase: 2,
-        mixed: gpu.model().unwrap().mixed(), max_batch: image.bounds().max_batch,
+        mixed: gpu.native.as_deref().unwrap().mixed(), max_batch: image.bounds().max_batch,
         budget: modelos_core::engine::objects::StepBudget {
             prefill_tokens: quantum, prefill_batch: image.bounds().max_batch, decode_batch: image.bounds().max_batch,
         },
@@ -162,7 +162,7 @@ fn drive_observe<'a>(
         assert_eq!(gpu.poll_batch(&mut out), Ok(false));
         assert!(out.iter().all(|&t| t == u32::MAX));
         for (w, v) in round.work.iter().zip(&initial) {
-            assert_eq!(gpu.model().unwrap().version(*w).unwrap(), *v);
+            assert_eq!(gpu.native.as_deref().unwrap().version(*w).unwrap(), *v);
         }
         assert_eq!(Gpu::unload(&mut gpu), Err(Error::State));
         assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 1);
@@ -188,7 +188,7 @@ fn drive_observe<'a>(
             assert!(out.iter().enumerate().all(|(i, &t)| t == u32::MAX || t == 17 + i as u32));
             assert_eq!(out[round.work.len() - 1], u32::MAX);
             for (w, v) in round.work.iter().zip(&initial) {
-                assert_eq!(gpu.model().unwrap().version(*w).unwrap(), *v);
+                assert_eq!(gpu.native.as_deref().unwrap().version(*w).unwrap(), *v);
             }
             out.fill(u32::MAX);
         } else {
@@ -204,10 +204,10 @@ fn drive_observe<'a>(
                 );
             }
             for (w, v) in round.work.iter().zip(&initial) {
-                let committed = gpu.model().unwrap().version(*w).unwrap();
+                let committed = gpu.native.as_deref().unwrap().version(*w).unwrap();
                 assert_eq!(committed.position, u64::from(w.position + w.count));
                 assert_eq!(committed.valid, 1);
-                let prompt = gpu.model().unwrap().prompt(*w).unwrap();
+                let prompt = gpu.native.as_deref().unwrap().prompt(*w).unwrap();
                 let n = (w.position + w.count) as usize;
                 let expected = if w.position as usize >= prompt.len() {
                     [v.history[1], w.token as i32]
@@ -224,7 +224,7 @@ fn drive_observe<'a>(
                         continue;
                     }
                     let layout = gpu
-                        .model().unwrap().checkpoint_layout(*w, StateCopy::Save)
+                        .native.as_deref().unwrap().checkpoint_layout(*w, StateCopy::Save)
                         .unwrap()
                         .unwrap();
                     assert_eq!(layout.version, committed);
@@ -233,7 +233,7 @@ fn drive_observe<'a>(
                         vec![Region::default(); layout.space.region_capacity as usize];
                     let short = schema.len() - 1;
                     assert_eq!(
-                        gpu.model().unwrap().checkpoint(
+                        gpu.native.as_deref().unwrap().checkpoint(
                             *w,
                             StateCopy::Save, layout,
                             &mut schema[..short],
@@ -244,7 +244,7 @@ fn drive_observe<'a>(
                     assert!(schema.iter().all(|&b| b == 0xa5));
                     assert!(regions.iter().all(|r| r.bytes == 0));
                     assert_eq!(
-                        gpu.model().unwrap().checkpoint(
+                        gpu.native.as_deref().unwrap().checkpoint(
                             *w,
                             StateCopy::Save, layout,
                             &mut schema,
@@ -263,9 +263,9 @@ fn drive_observe<'a>(
                     // A shorter reusable KV prefix is projected afterwards,
                     // without a second inference round or an earlier Commit.
                     let cut = (committed.position - 1) as u32;
-                    assert_eq!(gpu.model().unwrap().preferred_prefix_tokens(w.position, cut), Ok(None));
+                    assert_eq!(gpu.native.as_deref().unwrap().preferred_prefix_tokens(w.position, cut), Ok(None));
                     let prefix = gpu
-                        .model().unwrap().checkpoint_layout(*w, StateCopy::SavePrefix(cut))
+                        .native.as_deref().unwrap().checkpoint_layout(*w, StateCopy::SavePrefix(cut))
                         .unwrap()
                         .unwrap();
                     assert_eq!(prefix.version.position, u64::from(cut));
@@ -282,7 +282,7 @@ fn drive_observe<'a>(
                     let mut prefix_regions =
                         vec![Region::default(); prefix.space.region_capacity as usize];
                     assert_eq!(
-                        gpu.model().unwrap().checkpoint(
+                        gpu.native.as_deref().unwrap().checkpoint(
                             *w,
                             StateCopy::SavePrefix(cut), prefix,
                             &mut prefix_schema,
@@ -294,9 +294,9 @@ fn drive_observe<'a>(
                         prefix_regions.iter().map(|r| r.bytes).sum::<u64>(),
                         prefix.space.payload_bytes
                     );
-                    assert_eq!(gpu.model().unwrap().version(*w).unwrap(), committed);
+                    assert_eq!(gpu.native.as_deref().unwrap().version(*w).unwrap(), committed);
                     assert_eq!(
-                        gpu.model().unwrap().checkpoint_layout(*w, StateCopy::Restore(committed)),
+                        gpu.native.as_deref().unwrap().checkpoint_layout(*w, StateCopy::Restore(committed)),
                         Ok(Some(layout))
                     );
                     println!("actual Image checkpoint port: {} regions/{} KV bytes, committed position{}; no transfer/cache publication",layout.space.region_capacity,bytes,committed.position);
@@ -307,10 +307,10 @@ fn drive_observe<'a>(
     }
     for w in round.work {
         gpu.native.as_mut().unwrap().release(*w).unwrap();
-        assert!(gpu.model().unwrap().prompt(*w).unwrap().is_empty());
+        assert!(gpu.native.as_deref().unwrap().prompt(*w).unwrap().is_empty());
     }
     Gpu::unload(&mut gpu).unwrap();
-    assert!(!gpu.is_native());
+    assert!(!gpu.native.is_some());
     drop(gpu);
 }
 
@@ -461,7 +461,7 @@ fn drive_instance<'a>(
     };
     if automatic {
         let (first, _) = tick(&mut instance, 1);
-        assert_eq!((first.posted, first.polled, first.events), (1, 0, 0));
+        assert_eq!((first.posted, first.events), (1, 0));
         assert!(instance.step_in_flight());
     } else {
         assert_eq!(instance.submit_step(0), Ok(true));
@@ -477,7 +477,7 @@ fn drive_instance<'a>(
     let mut events = vec![None; round.work.len()];
     if automatic {
         let (p, e) = tick(&mut instance, 2);
-        assert_eq!((p.polled, p.posted), (0, 0));
+        assert_eq!((p.events, p.posted), (0, 0));
         events.copy_from_slice(&e[..round.work.len()]);
     } else {
         assert_eq!(instance.poll_step(&mut events, 0), Ok(None));
@@ -497,7 +497,7 @@ fn drive_instance<'a>(
     if automatic {
         let (p, e) = tick(&mut instance, 100);
         assert_eq!(
-            (p.polled, p.posted),
+            (p.events, p.posted),
             (1, 1),
             "fenced prefill posts its decode through same owner"
         );
@@ -519,7 +519,7 @@ fn drive_instance<'a>(
         // decode through the same scheduler.
         assert!(instance.step_in_flight());
         let (p, _) = tick(&mut instance, 101);
-        assert_eq!((p.polled, p.posted), (0, 0));
+        assert_eq!((p.events, p.posted), (0, 0));
         unsafe {
             // Writing only slot one proves the successor retained the other lease
             // while slot zero was pending; the old serial path cannot finish.
@@ -527,7 +527,7 @@ fn drive_instance<'a>(
             std::ptr::write_volatile(signal[1].get(), 1);
         }
         let (p, e) = tick(&mut instance, 102);
-        assert_eq!((p.polled, p.posted), (1, 0));
+        assert_eq!((p.events, p.posted), (1, 0));
         events.copy_from_slice(&e[..1]);
         let e = events[0].unwrap();
         assert_eq!(
@@ -944,8 +944,8 @@ pub fn drive_prefill_replays<'a>(
             .collect();
         gpu.native.as_mut().unwrap().reserve(work, &prompt, 1)
             .unwrap_or_else(|e| panic!("replay {index}, {count} prompt tokens: {e:?}"));
-        assert_eq!(gpu.model().unwrap().prompt(work).unwrap(), prompt.as_slice());
-        let before = gpu.model().unwrap().version(work).unwrap();
+        assert_eq!(gpu.native.as_deref().unwrap().prompt(work).unwrap(), prompt.as_slice());
+        let before = gpu.native.as_deref().unwrap().version(work).unwrap();
         let mut output = [u32::MAX];
         let mut ready = ready_batch(&[work], count);
         let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
@@ -967,7 +967,7 @@ pub fn drive_prefill_replays<'a>(
         assert_eq!(ready[0].ready_tokens, count);
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);
-        assert_eq!(gpu.model().unwrap().version(work).unwrap(), before);
+        assert_eq!(gpu.native.as_deref().unwrap().version(work).unwrap(), before);
         assert_eq!(Gpu::unload(&mut gpu), Err(Error::State));
         unsafe {
             std::ptr::write_volatile(tokens[0].get(), 17 + index as i64);
@@ -975,7 +975,7 @@ pub fn drive_prefill_replays<'a>(
         }
         assert_eq!(gpu.poll_batch(&mut output), Ok(true));
         assert_eq!(output, [17 + index as u32]);
-        let committed = gpu.model().unwrap().version(work).unwrap();
+        let committed = gpu.native.as_deref().unwrap().version(work).unwrap();
         assert_eq!(committed.position, u64::from(count));
         assert_eq!(committed.valid, 1);
         assert_eq!(
@@ -986,7 +986,7 @@ pub fn drive_prefill_replays<'a>(
             ]
         );
         gpu.native.as_mut().unwrap().release(work).unwrap();
-        assert!(gpu.model().unwrap().prompt(work).unwrap().is_empty());
+        assert!(gpu.native.as_deref().unwrap().prompt(work).unwrap().is_empty());
     }
     Gpu::unload(&mut gpu).unwrap();
 }

@@ -10,49 +10,31 @@ use crate::model::program::{BoundProgram, CompletedStep, ProgramBinding, Program
 use crate::step::{Node, Op, Status, Step};
 use crate::Result;
 
-/// One equally sized weight/moment/gradient group in the same ObjectMemory.
-#[derive(Clone, Copy, Debug)]
-pub struct Parameter {
-    pub weight: ObjectId,
-    pub first_moment: ObjectId,
-    pub second_moment: ObjectId,
-    pub gradient: ObjectId,
-}
-impl Parameter {
-    fn objects(self) -> [ObjectId; 4] {
-        [self.weight, self.first_moment, self.second_moment, self.gradient]
-    }
-}
 /// An update retains the original parameters through all three Program fences.
 /// Dropping an accepted Job keeps its operand pins until device recovery.
-pub struct Job<'a, const P: usize> {
-    parameters: [Parameter; P],
-    leases: [[Option<Lease>; 4]; P],
+pub struct Job<'a> {
+    leases: [Option<Lease>; 4],
     programs: core::array::IntoIter<(MappedRange<'a>, &'a UnsafeCell<u32>, u32), 3>,
 }
-impl<'a, const P: usize> Job<'a, P> {
+impl<'a> Job<'a> {
     pub fn begin<const O: usize, const R: usize>(
-        parameters: [Parameter; P], programs: [(MappedRange<'a>, &'a UnsafeCell<u32>, u32); 3],
+        objects: [ObjectId; 4], programs: [(MappedRange<'a>, &'a UnsafeCell<u32>, u32); 3],
         memory: &mut ObjectMemory<O, R>,
     ) -> Result<Self> {
-        let mut job = Self { parameters,
-            leases: core::array::from_fn(|_| core::array::from_fn(|_| None)),
+        let mut job = Self {
+            leases: core::array::from_fn(|_| None),
             programs: programs.into_iter() };
-        for i in 0..P {
-            for (j, object) in job.parameters[i].objects().into_iter().enumerate() {
-                match memory.pin(object) {
-                    Ok(lease) => job.leases[i][j] = Some(lease),
-                    Err(error) => { job.release(memory)?; return Err(error.into()); }
-                }
+        for (lease, object) in job.leases.iter_mut().zip(objects) {
+            match memory.pin(object) {
+                Ok(pin) => *lease = Some(pin),
+                Err(error) => { job.release(memory)?; return Err(error.into()); }
             }
         }
         Ok(job)
     }
     pub(crate) fn release<const O: usize, const R: usize>(&mut self, memory: &mut ObjectMemory<O, R>) -> Result<()> {
-        for row in &mut self.leases {
-            for lease in row {
-                if let Some(pin) = lease.take() { memory.unpin(pin)?; }
-            }
+        for lease in &mut self.leases {
+            if let Some(pin) = lease.take() { memory.unpin(pin)?; }
         }
         Ok(())
     }
@@ -164,9 +146,7 @@ pub(crate) unsafe fn submit(instance: u64, body: &[u8]) -> crate::Result<()> {
         *slot = Some((push, release, value));
     }
     instance.flush_prefix()?;
-    let job = crate::platform::objects::with_memory(|memory| Job::begin([Parameter {
-        weight: ids[0], first_moment: ids[1], second_moment: ids[2], gradient: ids[3],
-    }], programs.map(Option::unwrap), memory))?;
+    let job = crate::platform::objects::with_memory(|memory| Job::begin(ids, programs.map(Option::unwrap), memory))?;
     instance.engine.planned_slot = None;
     instance.engine.training = Some(job);
     instance.engine.training_result = None;

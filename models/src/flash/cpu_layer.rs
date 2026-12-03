@@ -27,7 +27,7 @@ pub(crate) unsafe fn routed(
     scratch: &mut super::walk::Scratch,
 ) {
     use super::walk::MAX_ROWS;
-    use modelos_core::engine::cpu::Expert;
+    use modelos_core::engine::cpu::expert;
     let singleton = rows.len() == 1;
     let mut batch = [(0usize, 0usize); MAX_ROWS];
     loop {
@@ -37,7 +37,7 @@ pub(crate) unsafe fn routed(
             k += 1;
         }
         if k == 0 { break; }
-        Expert::new(
+        expert(
             format,
             layout,
             blob,
@@ -48,7 +48,7 @@ pub(crate) unsafe fn routed(
             &mut scratch.activation,
             &mut scratch.quantized,
             &mut scratch.hidden,
-        ).run();
+        );
     }
 }
 
