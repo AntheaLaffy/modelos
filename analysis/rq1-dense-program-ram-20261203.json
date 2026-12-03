@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-03",
+  "runner": "modelos-g485",
+  "runs": [
+    {
+      "run_id": 47168761904,
+      "commit": "21adc406b8c83066da5b0d5172e066ee1b24d660",
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204",
+      "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+      "first_error_records": [
+        {
+          "line": 294,
+          "record": "ROLE_NATIVE_PREPARE stage=0000000000000006 code=0000000000000001"
+        },
+        {
+          "line": 298,
+          "record": "ROLE_NATIVE_PREPARE stage=0000000000000006 code=0000000000000001"
+        },
+        {
+          "line": 303,
+          "record": "ROLE_NATIVE_PREPARE stage=0000000000000006 code=0000000000000001"
+        }
+      ],
+      "windows": [
+        {
+          "file": "window-0.json",
+          "requests": 25,
+          "complete": 25,
+          "partial": false,
+          "planned_requests": null,
+          "scaled_slo": {
+            "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+            "requests": 25,
+            "met": 5,
+            "attainment": 0.2,
+            "models": 2,
+            "models_at_90pct": 0,
+            "scale": 1.0
+          }
+        },
+        {
+          "file": "window-1.json",
+          "requests": 33,
+          "complete": 33,
+          "partial": false,
+          "planned_requests": null,
+          "scaled_slo": {
+            "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+            "requests": 33,
+            "met": 5,
+            "attainment": 0.15151515151515152,
+            "models": 4,
+            "models_at_90pct": 0,
+            "scale": 1.0
+          }
+        },
+        {
+          "file": "window-2.json",
+          "requests": 20,
+          "complete": 20,
+          "partial": true,
+          "planned_requests": 42,
+          "scaled_slo": {
+            "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+            "requests": 20,
+            "met": 8,
+            "attainment": 0.4,
+            "models": 4,
+            "models_at_90pct": 1
+          }
+        }
+      ],
+      "error_source": "Prior retained failure-summary.json for this same run; the new artifact contains the guest and window records."
+    },
+    {
+      "run_id": 47180108217,
+      "commit": "9c2ba258d06c32b20856b378ce19d69d08f66ef8",
+      "job": "/workspaces/modelos/jobs/bench-rq1-large-count-8-modelos-sample20-1796324412952748290",
+      "error": "RuntimeError('RuntimeError(\\'Copy setup failed: [{\"model\": \"rq1-flash-01\", \"operation\": 1, \"state\": \"failed\", \"status\": 1, \"instance\": 3}, {\"model\": \"rq1-flash-02\", \"operation\": 2, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-03\", \"operation\": 3, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-04\", \"operation\": 4, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-05\", \"operation\": 5, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-06\", \"operation\": 6, \"state\": \"failed\", \"status\": 3, \"instance\": 0}]\\')')",
+      "first_error_records": [
+        {
+          "line": 69,
+          "record": "ROLE_NATIVE_ACCEPTANCE prepare_error code=0000000000000001"
+        }
+      ],
+      "windows": []
+    }
+  ],
+  "diagnosis": {
+    "small_observation": "The active small job first logs dense stage 6 Capacity at guest line 294, after the earlier windows. The two supplied runs predate the inner stage 61-64 diagnostics.",
+    "small_inference": "Template source growth is incorrectly conditional on cache_room(owner, 0, 0). The recorded small Instance surplus drops below one new command source. The original recorder test reproduces Capacity with physical RAM available and no surplus share; deleting only that condition makes the same recordings succeed.",
+    "large_observation": "The active large job logs Acceptance prepare_error Capacity while initializing the first Flash copy; it contains no dense stage 6 record.",
+    "large_existing_fix": "e7e26d547 includes the Acceptance metadata RAM ask in room admission. No second change to that path is made here.",
+    "repair": "Allocate the original Kind::Program RAM Object directly. The canonical ledger charges its Instance, and write_shares already includes non-prefix RAM in the execution floor. Keep physical allocation failures, original C7 ownership, source lifetime and retirement."
+  },
+  "host_verification": {
+    "base_commit": "9c8350fcfcba00565fe75a2d2ff83a3b6b7fb8c4",
+    "baseline_dense": "Original four-Image unequal_prefill_rows_rebind_retained_shapes_in_both_slots passes.",
+    "regression_before_fix": "Same test with no surplus RAM cache share fails with Capacity before the production change.",
+    "regression_after_fix": "Four original dense Images, retained shape changes and both slots pass with no surplus cache share. The initial source arena uses the declared size rather than a fourfold test-only expansion.",
+    "physical_refusal": "The existing packed-region test rejects a 2 MiB allocation against its 1 MiB host pool, then allocates a smaller source and verifies ownership, retained bytes and retirement.",
+    "test_lines_delta": -2,
+    "production_rust_lines_delta": -3,
+    "checks_log": "Retained in the Workspace analysis directory with individual command logs and checks.json.",
+    "main_baseline": {
+      "run_id": 47211668537,
+      "commit": "efb204fd9",
+      "conclusion": "success",
+      "relation": "os and models match the worktree base 9c8350fcf; the intervening commit records RQ3 results only."
+    },
+    "passed": {
+      "os_and_models_lib_tests_no_run_configurations": 4,
+      "x86_64_unknown_none_release_role": true,
+      "os_prepare_tests_per_configuration": 6,
+      "dense_four_image_test_per_configuration": 1,
+      "qwen_native_program_tests": 21,
+      "new_failures": 0
+    }
+  },
+  "device_followup": {
+    "policy": "Use the next existing RQ1-small and RQ1-large schedule with the same frozen configuration; no additional device run was triggered.",
+    "requested_observations": [
+      "Dense inner stage diagnostics and completion of all planned windows",
+      "Flash copy readiness after the existing Acceptance room fix",
+      "Original scaled_slo requests, met and attainment for each completed window"
+    ],
+    "new_device_slo_available": false
+  },
+  "raw_data": "Original job files, downloaded ZIPs, extracted artifacts and all host logs remain retained. The partial third small window is reported with its recorded boundary and planned count."
+}

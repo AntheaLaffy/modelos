@@ -39,7 +39,7 @@ impl<'a> TemplateSources<'a> {
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())) }
     }
     /// Retain a disjoint source range before its first binding. The existing
-    /// activation grant owns the initial range; growth uses the ledger's RAM room.
+    /// activation grant owns the initial range; new Program Objects join its RAM floor.
     /// # Safety
     /// The C7 owner acts for its Instance and retains Objects and CPU aliases
     /// through every installed template and Step, excluding concurrent allocation.
@@ -270,12 +270,9 @@ impl PrepareBackings {
     }
 }
 
-// C7 owns initial and additional RAM in this same region list. Fixed asks
-// already passed admission; additional regions use the current Instance room.
+// C7 owns initial and additional execution RAM in this same region list.
+// Program sources are charged Objects, rather than optional prefix/tier caches.
 unsafe fn allocate_region(ram: &mut Vec<Option<MemoryRegion<CoherentRam>>>, index: usize, bytes: u64, alignment: u64) -> Result<crate::memory::ObjectId> {
-    if index >= PREPARE_BACKINGS && bytes > objects::with_memory(|m| m.cache_room(m.acting(), 0, 0)) {
-        return Err(Error::Capacity);
-    }
     let buffer = MemoryRegion::allocate(Kind::Program, bytes, alignment)?;
     if index < PREPARE_BACKINGS {
         ptr::write_bytes(buffer.pointer(), 0, bytes as usize);
@@ -416,8 +413,7 @@ mod tests {
         let second = unsafe { handoff.template.allocate((256, 16, 1)) }.unwrap();
         assert_ne!(first.descriptors.as_ptr(), second.descriptors.as_ptr());
         unsafe { objects::with_memory(|m| m.set_ram_share(1, m.owned(1, Tier::Ram).1)) }.unwrap();
-        assert!(matches!(unsafe { handoff.template.allocate((256, 16, 1)) }, Err(Error::Capacity)));
-        unsafe { objects::with_memory(|m| m.set_ram_share(1, m.owned(1, Tier::Ram).1 + 4096)) }.unwrap();
+        assert!(matches!(unsafe { handoff.template.allocate((2 << 20, 16, 1)) }, Err(Error::Capacity)));
         let third = unsafe { handoff.template.allocate((256, 16, 1)) }.unwrap();
         assert!(first.descriptors.iter().all(|&byte| byte == 0x6c));
         let objects: alloc::vec::Vec<_> = unsafe { &*handoff.template.ram.get() }.iter().flatten().map(|r| r.object()).collect();

@@ -98,8 +98,10 @@ two-slot template arena through that same layout.
 
 C7 retains each prepared shape's immutable CPU command source. The initial
 charged arena supplies its first ranges; further shapes allocate exact RAM
-regions in the same C7 RAM owner as the initial backing, within ObjectMemory's
-current Instance RAM share, free RAM and wake holds through `cache_room`. Only the selected
+regions in the same C7 RAM owner as the initial backing. These Program Objects
+join the Instance's execution RAM floor; an optional cache's surplus share does
+not gate a new execution shape. The physical allocator still supplies or refuses
+the backing. Only the selected
 source is copied into the fixed binding slot. Existing sources survive capacity
 refusals. C7 owns the shape index as well as the immutable bytes, so dense
 park/wake reissues only the binding slots and keeps those sources and their

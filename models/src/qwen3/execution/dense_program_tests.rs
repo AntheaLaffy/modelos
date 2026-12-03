@@ -65,12 +65,10 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let step_bytes = crate::activation::preparation::StepStorage::new::<model::ForwardConfig>().bytes;
     let mut staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());
     staging.push_words += 3 * CopySlot::WORDS;
-    let mut layout = crate::activation::preparation::preparation_layout(
+    let layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,
         (step_bytes+7*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64,9).unwrap();
-    for region in [&mut layout.template_descriptors, &mut layout.template_push, &mut layout.template_relocations] {
-        *region = core::alloc::Layout::from_size_align(region.size()*4, region.align()).unwrap();
-    }
+    modelos_core::platform::objects::act_for(1);
     let map = owner.map_in(Tier::Ram,0xf100000000,charged::capacity(layout));
     let alignment = charged::alignment(layout);
     let mut cpu = vec![0;map.bytes() as usize+alignment];
@@ -86,6 +84,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let (mut handoff,_,_,_) = unsafe { charged::handoff(layout,&map,cpu) };
         handoff.template = sources.clone();
         let preparation = Preparation::new(weights.object(), handoff).unwrap();
+        unsafe { modelos_core::platform::objects::with_memory(|m| m.set_ram_share(1, m.owned(1, Tier::Ram).1)) }.unwrap();
         let config = workspace_layout.bind(&model,workspace.virtual_address(),64,11,1).unwrap();
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();

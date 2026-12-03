@@ -162,3 +162,5 @@ the common Runtime validates readback and commits its reserved inputs.
 Dense preparation errors retain stage 6 at the caller. The inner recording
 site also logs 61 (input COPY), 62 (forward lowering), 63 (template sealing), or
 64 (template retention), so a saved device receipt identifies the failing call.
+The four-Image retained-shape fixture also runs with no optional RAM cache share:
+new Program sources remain charged execution Objects, including across both slots.
