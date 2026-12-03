@@ -411,7 +411,6 @@ impl<'a, 'b> Builder<'a, 'b> {
         let chunk_shape = [chunks,s.prog.k(vh.into()),one];
         let addresses = ["PromptG","PromptCumulative","prompt.indptr","prompt.chunk_indices"].map(|n| s.input(n));
         self.prefill_call(&mut s,3,&[tokens],&addresses,chunk_shape,&specs);
-        let matrix = s.input("PromptA"); let bytes = s.prog.mulk(tokens,i64::from(vh)*i64::from(specs[4].constants()[3])*2); s.clear(always,matrix,bytes);
         for (stage,names) in [
             (4, &["PromptKNorm","PromptCumulative","PromptBeta","PromptA","prompt.indptr","prompt.chunk_indices"][..]),
             (5, &["PromptKNorm","PromptV","PromptBeta","PromptW","PromptU","PromptA","PromptCumulative","prompt.indptr","prompt.chunk_indices"][..]),
@@ -447,6 +446,15 @@ impl<'a, 'b> Builder<'a, 'b> {
         let (residual, hidden) = (s.input("Residual"), s.input("Hidden"));
         if name == "input_norm" {
             let first = s.input("first_layer");
+            // Every layer overwrites the same lower tiles; upper tiles stay zero
+            // until this round drains. Reset once before any GDN consumes them.
+            if rows > 16 {
+                let (matrix, tokens) = (s.input("PromptA"), s.input("prompt.tokens"));
+                let vh = self.schema.linear_geometry().unwrap()[1];
+                let chunk = self.schema.compiled().unique(Op::PrefillKkt).unwrap().constants()[3];
+                let bytes = s.prog.mulk(tokens, i64::from(vh) * i64::from(chunk) * 2);
+                s.clear(first, matrix, bytes);
+            }
             let weight = s.input("input_norm");
             // The first layer reads the embedding; later layers add the residual.
             let before = s.launches.len();

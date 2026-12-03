@@ -41,7 +41,7 @@ impl Model<'_, Hybrid<'_>> {
             * u64::from(vh))
             * u64::from(chunk))
             * 2);
-        let resets = (clear_copies(matrix)? * counts[0] as usize);
+        let resets = clear_copies(matrix)?;
         let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
         let tails =
             (clear_copies(f.rows.min(super::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2)?

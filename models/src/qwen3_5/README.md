@@ -334,10 +334,15 @@ attention plan must obtain its actual larger layout before use. A maximum
 this maximum once through its existing workspace port; each round takes views
 inside that same Mapping.
 
-`prompt::Gdn` composes seventeen original kernels: projection, BA multiply and
+`forward::Wave` lowers the prompt GDN stage to seventeen original kernels: projection, BA multiply and
 reduction, convolution, QKV materialization, two L2 calls, gating, cumulative
 sum, KKT, recomputation, recurrent state, output, gated normalization and output
-projection. The source BA order is `[b,a]`. Physical matrix padding creates no
+projection. The source BA order is `[b,a]`. The first input norm clears only
+the live PromptA tensor once per round. All GDN layers use the same varlen
+layout: KKT overwrites each lower tile, and the unmodified upper tiles remain
+zero until the round drains. The next round initializes its own live layout
+before any KKT consumer, including after scratch shape changes.
+Physical matrix padding creates no
 Request or state row; ordered CE copies clear unused normalized rows before
 quantization. `prompt::gather_head` copies each actual final token's normalized
 hidden row into the existing head view and zeros unused head lanes. The caller

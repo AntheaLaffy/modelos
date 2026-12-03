@@ -8,8 +8,9 @@ use modelos_core::{
 };
 use modelos_models::qwen::binding::Model;
 use modelos_models::qwen3_5::{
-    binding::Mixing,
     layers::Scratch,
+    forward::{self, Wave},
+    plan as attention_plan, sampling,
     prompt,
     prompt_tables::{Plan, Request, Tables},
     state,
@@ -26,42 +27,58 @@ mod support;
 /// The original KKT's ten stored16x16 blocks are marked with a sentinel; no
 /// model arithmetic is emulated. Its consumer must see zero in every block
 /// that that original producer deliberately leaves unwritten.
-fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
+fn verify_kkt_reset(recipe: &Wave<'_, '_>, requests: &[Request]) {
     let chunk = recipe.model.compiled().unique(Op::PrefillKkt).unwrap().constants()[3] as usize;
     let heads = recipe.model.schema().linear_geometry().unwrap()[1] as usize;
     let a = recipe.scratch.get(B::PromptA);
     let zeros = recipe.scratch.get(B::Zeros);
     let row_bytes = heads * chunk * 2;
-    let live = recipe.shape.tokens as usize * row_bytes;
+    let live = requests.iter().map(|r| r.tokens as usize).sum::<usize>() * row_bytes;
     let mut data = vec![0xa5; a.bytes() as usize];
+    let stored = 0x3f80u16.to_le_bytes().repeat(chunk);
+    let zero = vec![0; chunk * 2];
     for poison in [0xa5, 0x5b] {
         data.fill(poison);
         let (mut producer, mut consumer) = (0, 0);
-        recipe.build(&mut |command|{match command{
+        hybrid_input::walk(recipe, true, |command|{match command{
             Step::Copy{source,destination,bytes}if a.address()<=destination&&destination<a.address()+a.bytes()=>{
+                assert_eq!(producer,0,"only the first layer initializes shared KKT scratch");
                 let d=(destination-a.address())as usize;let n=bytes as usize;assert!(d+n<=live);
                 if source==zeros.address(){assert!(bytes as u64<=zeros.bytes());data[d..d+n].fill(0);}
                 else{let s=source.checked_sub(a.address()).unwrap()as usize;assert!(s+n<=d,"zeroing copies must consume an already initialized nonoverlapping prefix");data.copy_within(s..s+n,d);}
             },
             Step::Kernel { role: (_, op), parameters, .. }if op==Op::PrefillKkt=>{
                 assert_eq!(u64::from_le_bytes(parameters[24..32].try_into().unwrap()),a.address());
-                assert!(data[..live].iter().all(|&b|b==0),"KKT reuses a matrix with unwritten upper tiles: each invocation needs the original wrapper's zero initialization");
+                if producer == 0 { assert!(data[..live].iter().all(|&b|b==0)); }
                 assert!(data[live..].iter().all(|&b|b==poison),"only the live logical tensor is initialized");producer+=1;
                 let mut bos=0;
-                for request in requests{for row in 0..request.tokens as usize{for head in 0..heads{for column in 0..chunk{
-                    if column/16<=(row%chunk)/16{
-                        let at=((bos+row)*heads+head)*chunk*2+column*2;data[at..at+2].copy_from_slice(&0x3f80u16.to_le_bytes());
+                for request in requests {
+                    for row in 0..request.tokens as usize {
+                        let at = (bos + row) * row_bytes;
+                        let prefix = (row % chunk / 16 + 1) * 32;
+                        for cell in data[at..at + row_bytes].chunks_exact_mut(chunk * 2) {
+                            cell[..prefix].copy_from_slice(&stored[..prefix]);
+                        }
                     }
-                }}}bos+=request.tokens as usize;}
+                    bos += request.tokens as usize;
+                }
             },
             Step::Kernel { role: (_, op), .. }if op==Op::PrefillRecompute=>{
-                assert_eq!(producer,1);let mut bos=0;
-                for request in requests{for row in 0..request.tokens as usize{for head in 0..heads{for column in 0..chunk{
-                    let at=((bos+row)*heads+head)*chunk*2+column*2;
-                    let expected=if column/16<=(row%chunk)/16{0x3f80u16}else{0};assert_eq!(&data[at..at+2],&expected.to_le_bytes());
-                }}}bos+=request.tokens as usize;}consumer+=1;
+                assert_eq!(producer,consumer+1);let mut bos=0;
+                for request in requests {
+                    for row in 0..request.tokens as usize {
+                        let at = (bos + row) * row_bytes;
+                        let prefix = (row % chunk / 16 + 1) * 32;
+                        for cell in data[at..at + row_bytes].chunks_exact(chunk * 2) {
+                            assert_eq!(&cell[..prefix], &stored[..prefix]);
+                            assert_eq!(&cell[prefix..], &zero[prefix..]);
+                        }
+                    }
+                    bos += request.tokens as usize;
+                }
+                consumer += 1;
             },_=>{},}Ok(())}).unwrap();
-        assert_eq!((producer, consumer), (1, 1));
+        assert_eq!((producer, consumer), (48, 48));
     }
 }
 #[test]
@@ -147,10 +164,6 @@ fn exercise(record: bool, whole: bool) {
         },
     ];
     let model = Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
-    let layer = model.layer(0).unwrap();
-    let Mixing::GatedDelta(w) = &layer.mixing else {
-        unreachable!()
-    };
     let state_layout = state::Layout::for_tokens(model.schema(), 4096).unwrap();
     let state = owner.map(0x2000000000, state_layout.bytes());
     let metadata = owner.map(0x3000000000, 262144);
@@ -264,7 +277,7 @@ fn exercise(record: bool, whole: bool) {
         bytes_per_thread: 16,
         tpc_slots: 512,
     };
-    for (tokens, requests) in [(125, 1), (2048, 16)] {
+    for (tokens, requests) in [(125, 1), (2048, 1), (2048, 16)] {
         let req: Vec<_> = (0..requests)
             .map(|slot| Request {
                 slot,
@@ -316,22 +329,112 @@ fn exercise(record: bool, whole: bool) {
             chunk_indices: at(256, shape.chunks as u64 * 8),
             chunk_offsets: at(1024, (requests as u64 + 1) * 8),
         };
-        let (conv, recurrent) = state_layout
-            .gdn(
-                model.schema(),
-                0,
-                MappedRange::new(&state, 0, state_layout.bytes()),
-            )
-            .unwrap();
-        let recipe = prompt::Gdn {
-            model: &model,
-            scratch: &scratch,
-            weights: w,
-            state: [conv, recurrent],
-            tables,
-            shape,
+        let positions: Vec<_> = req.iter().map(|r| u32::from(r.has_initial)).collect();
+        let mut next = 1;
+        let pages: Vec<Vec<u32>> = req
+            .iter()
+            .zip(&positions)
+            .map(|(r, &p)| {
+                let v = (next..next + r.tokens + p).collect();
+                next += r.tokens + p;
+                v
+            })
+            .collect();
+        let seqs: Vec<_> = req
+            .iter()
+            .zip(&pages)
+            .map(|(r, p)| attention_plan::Sequence {
+                queries: r.tokens,
+                pages: p,
+                last_page: 1,
+            })
+            .collect();
+        let mut q = vec![0; requests as usize + 1];
+        let mut kv = q.clone();
+        let mut output = q.clone();
+        let mut merge = vec![0; tokens as usize + 1];
+        let mut indices = vec![0; 4096];
+        let mut last = vec![0; requests as usize];
+        let mut rq = vec![0; 1024];
+        let mut qt = rq.clone();
+        let mut kt = rq.clone();
+        let mut valid = vec![0; 1024];
+        let (mut chunk, mut total) = (0, 0);
+        let summary = attention_plan::Configuration {
+            query_heads: model.schema().facts().query_heads,
+            kv_heads: model.schema().facts().kv_heads,
+            query_tile: model.compiled().attention(true).unwrap().1,
+            page_size: 1,
+            kv_chunk: None,
+        }
+        .stage(
+            &seqs,
+            attention_plan::Tables {
+                query_indptr: &mut q,
+                kv_indptr: &mut kv,
+                indices: Some(&mut indices),
+                last_page: &mut last,
+                requests: &mut rq,
+                query_tiles: &mut qt,
+                kv_tiles: &mut kt,
+                output_indptr: &mut output,
+                merge_indptr: &mut merge,
+                valid: &mut valid,
+                chunk_size: &mut chunk,
+                total_rows: &mut total,
+            },
+        )
+        .unwrap();
+        assert_eq!((summary.rows, total), (tokens, tokens));
+        assert_eq!(q.last(), Some(&tokens));
+        assert_eq!(summary.partial_rows, tokens);
+        let attention = forward::Tables {
+            query_indptr: at(131072, 256),
+            kv_indptr: at(131328, 256),
+            indices: at(132096, 16384),
+            last_page: at(148480, 256),
+            requests: at(149504, 4096),
+            query_tiles: at(153600, 4096),
+            kv_tiles: at(157696, 4096),
+            merge_indptr: at(162048, 16384),
+            output_indptr: at(178432, 256),
+            valid: at(179456, 1024),
+            chunk_size: at(180480, 4),
+            total_rows: at(180484, 4),
         };
-        verify_kkt_reset(&recipe, &req);
+        let inputs = forward::Inputs {
+            causal: true,
+            requests: &[],
+            verification: None,
+            ids: at(4096, rows as u64 * 8),
+            positions: at(32768, rows as u64 * 24),
+            gdn_indices: tables.indices,
+            store_indices: at(98304, rows as u64 * 8),
+            expert_mask: at(180488, 4),
+            tables: attention,
+            summary,
+        };
+        let fresh: Vec<_> = req
+            .iter()
+            .filter(|r| !r.has_initial)
+            .map(|r| r.slot)
+            .collect();
+        let device = sampling::Device {
+            compute_units: 170,
+            max_threads_per_sm: 512,
+        };
+        let full = forward::Wave {
+            model: &model,
+            layers: &layers,
+            scratch: Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes())),
+            state_layout,
+            state: MappedRange::new(&state, 0, state_layout.bytes()),
+            inputs,
+            device,
+            initialize_slots: &fresh,
+            round: forward::Round::Prompt(plan, tables),
+        };
+        verify_kkt_reset(&full, &req);
         if requests == 16 {
             let mixed: Vec<_> = (0..16)
                 .map(|slot| Request {
@@ -343,13 +446,10 @@ fn exercise(record: bool, whole: bool) {
             let plan = Plan::new(&mixed, 64);
             let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()));
             verify_kkt_reset(
-                &prompt::Gdn {
-                    model: &model,
-                    scratch: &mixed_scratch,
-                    weights: w,
-                    state: [conv, recurrent],
-                    tables,
-                    shape: plan.shape(),
+                &Wave {
+                    scratch: mixed_scratch,
+                    round: forward::Round::Prompt(plan, tables),
+                    ..full
                 },
                 &mixed,
             );
@@ -376,8 +476,9 @@ fn exercise(record: bool, whole: bool) {
             )
         });
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);
-        recipe
-            .build(&mut |command| {
+        hybrid_input::walk_mask(&full, 1 << modelos_models::qwen::arch::segment::PROMPT_MIXING, |op, layer, operands| {
+            if layer != 0 { return Ok(()); }
+            full.lower(op, layer, operands, &mut |command| {
                 if let Some(s) = sequence.as_mut() {
                     modelos_models::qwen3_5::commands::record(&command, directory, registry, s)?;
                 }
@@ -421,7 +522,7 @@ fn exercise(record: bool, whole: bool) {
                 }
                 Ok(())
             })
-            .unwrap();
+        }).unwrap();
         assert_eq!(
             ops,
             [
@@ -448,7 +549,7 @@ fn exercise(record: bool, whole: bool) {
                 Op::Fp8Nvjet
             ]
         );
-        assert!(resets > 0);
+        assert_eq!(resets, 0);
         assert_eq!(copies, resets + if tokens == 125 { 5 } else { 0 });
         if let Some(mut s) = sequence {
             let r = s.finish().unwrap();
@@ -483,119 +584,12 @@ fn exercise(record: bool, whole: bool) {
             );
         }
         println!("parallel_GDN tokens={tokens} physical_rows={rows} live_requests={requests} chunks={} kernels=17 copies={copies} kkt_reset_copies={resets} scratch_bytes={} head_rows={}; same Model/Mapping, no GPU math",shape.chunks,layout.bytes(),head.rows());
-        drop(recipe);
         drop(head);
         drop(scratch);
         if let Some(m) = descriptors {
             owner.retire(m);
         }
         if whole {
-            use modelos_models::qwen3_5::{forward, plan as attention_plan, sampling};
-            let positions: Vec<_> = req.iter().map(|r| u32::from(r.has_initial)).collect();
-            let mut next = 1;
-            let pages: Vec<Vec<u32>> = req
-                .iter()
-                .zip(&positions)
-                .map(|(r, &p)| {
-                    let v = (next..next + r.tokens + p).collect();
-                    next += r.tokens + p;
-                    v
-                })
-                .collect();
-            let seqs: Vec<_> = req
-                .iter()
-                .zip(&pages)
-                .map(|(r, p)| attention_plan::Sequence {
-                    queries: r.tokens,
-                    pages: p,
-                    last_page: 1,
-                })
-                .collect();
-            let mut q = vec![0; requests as usize + 1];
-            let mut kv = q.clone();
-            let mut output = q.clone();
-            let mut merge = vec![0; tokens as usize + 1];
-            let mut indices = vec![0; 4096];
-            let mut last = vec![0; requests as usize];
-            let mut rq = vec![0; 1024];
-            let mut qt = rq.clone();
-            let mut kt = rq.clone();
-            let mut valid = vec![0; 1024];
-            let (mut chunk, mut total) = (0, 0);
-            let summary = attention_plan::Configuration {
-                query_heads: model.schema().facts().query_heads,
-                kv_heads: model.schema().facts().kv_heads,
-                query_tile: model.compiled().attention(true).unwrap().1,
-                page_size: 1,
-                kv_chunk: None,
-            }
-            .stage(
-                &seqs,
-                attention_plan::Tables {
-                    query_indptr: &mut q,
-                    kv_indptr: &mut kv,
-                    indices: Some(&mut indices),
-                    last_page: &mut last,
-                    requests: &mut rq,
-                    query_tiles: &mut qt,
-                    kv_tiles: &mut kt,
-                    output_indptr: &mut output,
-                    merge_indptr: &mut merge,
-                    valid: &mut valid,
-                    chunk_size: &mut chunk,
-                    total_rows: &mut total,
-                },
-            )
-            .unwrap();
-            assert_eq!((summary.rows, total), (tokens, tokens));
-            assert_eq!(q.last(), Some(&tokens));
-            assert_eq!(summary.partial_rows, tokens);
-            let attention = forward::Tables {
-                query_indptr: at(131072, 256),
-                kv_indptr: at(131328, 256),
-                indices: at(132096, 16384),
-                last_page: at(148480, 256),
-                requests: at(149504, 4096),
-                query_tiles: at(153600, 4096),
-                kv_tiles: at(157696, 4096),
-                merge_indptr: at(162048, 16384),
-                output_indptr: at(178432, 256),
-                valid: at(179456, 1024),
-                chunk_size: at(180480, 4),
-                total_rows: at(180484, 4),
-            };
-            let inputs = forward::Inputs {
-                causal: true,
-                requests: &[],
-                verification: None,
-                ids: at(4096, rows as u64 * 8),
-                positions: at(32768, rows as u64 * 24),
-                gdn_indices: tables.indices,
-                store_indices: at(98304, rows as u64 * 8),
-                expert_mask: at(180488, 4),
-                tables: attention,
-                summary,
-            };
-            let fresh: Vec<_> = req
-                .iter()
-                .filter(|r| !r.has_initial)
-                .map(|r| r.slot)
-                .collect();
-            let device = sampling::Device {
-                compute_units: 170,
-                max_threads_per_sm: 512,
-            };
-            let full = forward::Wave {
-                model: &model,
-                layers: &layers,
-                scratch: Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes())),
-                state_layout,
-                state: MappedRange::new(&state, 0, state_layout.bytes()),
-                inputs,
-                device,
-                initialize_slots: &fresh,
-                round: forward::Round::Prompt(plan, tables),
-            };
             let (
                 mut kernels,
                 mut copies,
