@@ -66,7 +66,7 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
         let heads:Vec<_>=[0,1].iter().map(|pdl| {
             let name=std::format!("_ZN6strata7kernels44_GLOBAL__N__4a361e29_11_fused_gr_cu_ba228eea17gr_down_v4_kernelILi{}ELb1ELb{}ELi2EEEvNS1_7GrMultiEPfS4_",t.rows(),pdl);
             let entry=cubin.kernel(&name).unwrap();
-            let at=entry.program_offset().unwrap();
+            let at=cubin.section_offset(entry.text.index).unwrap().checked_add(entry.entry_offset).unwrap();
             &loaded[at..at+96]
         }).collect();
         // PDL and ordinary entries share this argument ABI. This fixture

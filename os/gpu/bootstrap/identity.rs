@@ -2,7 +2,7 @@
 //! Channel INST descriptors from actual posted NV_CHANNEL_ALLOC_PARAMS and
 //! matching live RM acknowledgements. This posts no additional control.
 use crate::gpu::gsp::{wide, word};
-use super::Contexts;
+use super::Context;
 use crate::gpu::{fault::Binding, gsp::Frame, page_tables::Hardware, runlist::Runlists};
 use crate::memory::{Error, Location, Result, Tier};
 /// The existing channel allocation ABI: alloc/alloc_channel.h, eight
@@ -97,7 +97,7 @@ pub(super) struct Trace {
 impl Trace {
     /// Actual accepted request only. Typed declared parameters may extend
     /// past RM's logical 64-byte header into the submitted original pages.
-    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &Contexts) {
+    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &[Context]) {
         let p = &frame.bytes()[24..];
         if frame.payload().len() < 64 || word(p, 12) != 0x67 || word(p, 44) != 0xc96f {
             return;
@@ -105,7 +105,7 @@ impl Trace {
         let client = word(p, 32);
         let channel = word(p, 40);
         let Some(index) = (0..contexts.len().min(Runlists::MAX)).find(|&index| {
-            contexts.get(index).is_ok_and(|context| {
+            contexts.get(index).is_some_and(|context| {
                 context.channel() == channel && context.words[1] == client as u64
             })
         }) else {

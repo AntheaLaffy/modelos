@@ -131,7 +131,7 @@ impl<'c> Resources<'c> {
     /// A VRAM KV laid out with a tail (`KvLayout`) parks without a Move:
     /// no Request survives a park and a restore starts the pool's token
     /// range empty, so no row is read before a Step writes it again, the
-    /// rule a placed extent already follows (`Declared::place`). Its tail
+    /// rule a placed extent already follows (`Tail::fault`). Its tail
     /// and heads are released and its extents freed (`park_tail`); the
     /// restore reserves its split again and maps fresh heads.
     fn kv_parks_unmoved(&self) -> bool {

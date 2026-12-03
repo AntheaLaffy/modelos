@@ -218,7 +218,7 @@ impl<'a> Mapped<'a> {
             // its base before the first actual TX/RX. Check the actual live host
             // cursors are still zero; a used ring is never silently reset.
             let queue =
-                unsafe { Queue::after_ring_init(ram.reborrow(), Shared(self.bar), offset, 0, 0) }
+                unsafe { Queue::after_ring_init(Ram { ..*ram }, Shared(self.bar), offset, 0, 0) }
                     .map_err(|(e, _, _)| e)?;
             self.queue = Some(queue);
         }

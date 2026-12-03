@@ -2,7 +2,7 @@
 //! Execute the existing producer tape as one Engine Op. Each poll advances one
 //! operation or at most 4 KiB of a store/copy. No sleep, allocation, recorded RX
 //! injection, independent owner loop or model-Ready shortcut exists here.
-use super::{domain::Domain, record, Contexts};
+use super::{domain::Domain, record, Context};
 use crate::{
     engine::{Completion, Device, Op, Posted, Ticket},
     gpu::{
@@ -92,7 +92,7 @@ impl Owner {
 /// Fully checked immutable tape; owns no hardware readiness or physical memory.
 pub struct Program<'a> {
     tape: &'a [u8],
-    contexts: Contexts,
+    contexts: alloc::vec::Vec<Context>,
     tx: usize,
     rx: usize,
     owner: Owner,
@@ -103,7 +103,7 @@ impl<'a> Program<'a> {
     /// Read scratch sizes and owner metadata from the original producer tape.
     /// The executor dispatches its operations and checks actual device replies.
     pub fn parse(tape: &'a [u8]) -> Result<Self> {
-        let contexts = Contexts::parse(tape)?;
+        let contexts = Context::from_tape(tape)?;
         let (mut at, mut tx, mut rx) = (0, 0, 0);
         let (mut owner, mut domain, mut hardware) = (None, None, None);
         while at < tape.len() {
@@ -134,7 +134,7 @@ impl<'a> Program<'a> {
         (self.tx, self.rx)
     }
     /// Dynamic original native queue metadata; still no channel readiness.
-    pub fn contexts(&self) -> &Contexts {
+    pub fn contexts(&self) -> &[Context] {
         &self.contexts
     }
     /// Original typed hardware identity, absent on diagnostic tapes.
@@ -580,14 +580,12 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// replies are in (`replace_schedule`).
     pub fn runlists(&self) -> crate::gpu::runlist::Runlists {
         let order = crate::gpu::runlist::Runlists::of(
-            (0..self.program.contexts.len())
-                .filter_map(|at| self.program.contexts.get(at).ok().map(|c| c.role())),
+            self.program.contexts.iter().map(Context::role),
         );
         self.levels().unwrap_or(order).with_preemption(|at| {
             self.program
                 .contexts
                 .get(at)
-                .ok()
                 .and_then(|c| self.preemption.mode(c.channel()))
         })
     }
@@ -606,7 +604,7 @@ impl<'a, H: Hardware> Booted<'a, H> {
         self.program.owner
     }
     /// Same tape's actual native contexts, for subsequent exact resource handoff.
-    pub fn contexts(&self) -> &Contexts {
+    pub fn contexts(&self) -> &[Context] {
         &self.program.contexts
     }
     /// The next sequence after actually posted original RPCs, for this GSP owner.

@@ -3,8 +3,8 @@
 `PageTables` maps retained Memory Objects into the GPU address space. The one
 `Hardware` interface supplies table access and asynchronous MMU completion.
 `mmu` implements it over the actual BAR and charged RAM tables. `bar` retains
-an independently qualified peer aperture; `demand` validates initialized backing
-before first-touch mapping/replay.
+an independently qualified peer aperture; `demand` maps owner-initialized backing
+before first-touch replay.
 
 Dependencies are Memory Objects, the GPU fault descriptor and the hardware
 register interface. This module neither schedules Requests nor creates another
@@ -38,3 +38,9 @@ has an MMU fence. ObjectMemory publishes the new tier and releases the old
 physical range only after all of them; the Object id and original pin remain.
 The unaligned-tail test covers this sequence with delayed MMU completion,
 including partial replacement failure and restoration before Move abort.
+
+`demand::Tail` owns its declaration and placed bitmap directly. Faults use the
+ordinary `map_part` pin, large-page selection and MMU fence path; replay reads
+that PageTables root. Initialized input aliases retain their original source
+Mapping through replay and retirement. `map_part` requires the serialized
+owner to exclude prior users or hold absent-translation faults for replay.

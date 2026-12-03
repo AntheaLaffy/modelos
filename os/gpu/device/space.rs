@@ -21,52 +21,9 @@ use crate::{
 };
 use core::mem::{align_of, size_of};
 type ActualMmu<'a> = Mmu<'a, ArenaRam<'a>, Shared<'a>>;
-/// Keep one original VA ledger while avoiding retained small-leaf directories
-/// for an aligned large Object. There are no PTE writes or physical grants.
-fn reserve_mapping<
-    const A: usize,
-    const T: usize,
-    const O: usize,
-    const R: usize,
-    H: crate::gpu::page_tables::Hardware,
->(
-    addresses: &mut AddressReservations<A>,
-    tables: &mut PageTables<T>,
-    memory: &mut crate::memory::ObjectMemory<O, R>,
-    hw: &mut H,
-    object: crate::memory::Object,
-    alignment: u64,
-) -> memory::Result<AddressLease> {
-    const LARGE: u64 = 2 << 20;
-    let mut minimum = 0;
-    loop {
-        let lease = addresses.reserve_from(object.bytes, alignment, minimum)?;
-        if alignment < LARGE || object.bytes < LARGE || object.location.address & (LARGE - 1) != 0 {
-            return Ok(lease);
-        }
-        let conflict = tables.large_slot_conflict(
-            memory,
-            hw,
-            lease.range.address,
-            object.bytes & !(LARGE - 1),
-        );
-        match conflict {
-            Ok(None) => return Ok(lease),
-            other => {
-                // This was an unposted VA candidate only. Return its SAME
-                // ticket before searching or propagating the read refusal.
-                addresses.release(lease.ticket)?;
-                minimum = other?
-                    .unwrap()
-                    .checked_add(LARGE)
-                    .ok_or(memory::Error::NoSpace)?;
-            }
-        }
-    }
-}
 /// One VA range for `objects` in order, each starting where the one before
 /// it ends: a KV built from several extents reads as one contiguous range.
-/// Each Object keeps `reserve_mapping`'s large-leaf check at its own offset;
+/// Each Object keeps the large-leaf topology check at its own offset;
 /// a refusal returns every lease it took.
 pub(crate) fn reserve_run<
     const A: usize,
@@ -257,25 +214,20 @@ mod tests {
             let mut object = memory.get(arena).unwrap();
             object.location.address += part.offset;
             object.bytes = part.bytes;
-            let lease = reserve_mapping(
-                &mut addresses,
-                &mut tables,
-                &mut memory,
-                &mut hw,
-                object,
-                part.alignment(),
-            )
+            let lease = {
+                let mut leases = [None];
+                reserve_run(&mut addresses, &mut tables, &mut memory, &mut hw, &[object], part.alignment(), &mut leases)
+                    .map(|()| leases[0].take().unwrap())
+            }
             .unwrap();
-            let mapped = tables
+            let mapped = unsafe { tables
                 .map_part(
                     &mut memory,
                     &mut hw,
                     arena,
                     part.offset,
                     part.bytes,
-                    lease.range.address,
-                    &quiet,
-                )
+                    lease.range.address) }
                 .unwrap()
                 .finish(&mut tables, &mut hw)
                 .ok()
@@ -433,14 +385,11 @@ mod tests {
         let mut hw = Mmu::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
         let object = memory.get(id).unwrap();
-        let lease = reserve_mapping(
-            &mut addresses,
-            &mut tables,
-            &mut memory,
-            &mut hw,
-            object,
-            2 << 20,
-        )
+        let lease = {
+            let mut leases = [None];
+            reserve_run(&mut addresses, &mut tables, &mut memory, &mut hw, &[object], 2 << 20, &mut leases)
+                .map(|()| leases[0].take().unwrap())
+        }
         .unwrap();
         let mapping = tables
             .map(&mut memory, &mut hw, id, lease.range.address, &quiet)
@@ -568,14 +517,11 @@ mod tests {
             "unpublished table admission rolled back every temporary reservation"
         );
         addresses.release(naive.ticket).unwrap();
-        let chosen = reserve_mapping(
-            &mut addresses,
-            &mut tables,
-            &mut memory,
-            &mut hw,
-            object,
-            2 << 20,
-        )
+        let chosen = {
+            let mut leases = [None];
+            reserve_run(&mut addresses, &mut tables, &mut memory, &mut hw, &[object], 2 << 20, &mut leases)
+                .map(|()| leases[0].take().unwrap())
+        }
         .unwrap();
         assert!(chosen.range.address > old_va.range.address);
         let live_words = hw.words.clone();
@@ -660,14 +606,11 @@ mod tests {
             ..Mmu::default()
         };
         assert_eq!(
-            reserve_mapping(
-                &mut addresses,
-                &mut tables,
-                &mut memory,
-                &mut hw,
-                object,
-                2 << 20
-            )
+            {
+                    let mut leases = [None];
+                    reserve_run(&mut addresses, &mut tables, &mut memory, &mut hw, &[object], 2 << 20, &mut leases)
+                        .map(|()| leases[0].take().unwrap())
+                }
             .err(),
             Some(memory::Error::Uncertain)
         );
@@ -900,7 +843,7 @@ impl<'a> Space<'a> {
         pool: &crate::memory::state::kv::KvPool<P>,
         fault: crate::gpu::fault::Fault,
     ) -> memory::Result<crate::gpu::page_tables::demand::Served> {
-        let context = self.fault_context(fault)?;
+        let context = self.fault_binding(fault)?;
         let s = &mut *self.state;
         objects::with_memory(|memory| {
             tail.fault(
@@ -913,11 +856,11 @@ impl<'a> Space<'a> {
             )
         })
     }
-    unsafe fn fault_context(&self, fault: crate::gpu::fault::Fault)
-        -> memory::Result<crate::gpu::page_tables::demand::Context<'static>> {
+    unsafe fn fault_binding(&self, fault: crate::gpu::fault::Fault)
+        -> memory::Result<&'static crate::gpu::fault::Binding> {
         let s = &mut *self.state;
         // The Space's own binding, in its metadata for the domain's life,
-        // which the pending demand's context keeps until its replay.
+        // retained by this Space through fault replay and original work completion.
         let binding: &'static crate::gpu::fault::Binding = &*(s
             .bindings
             .iter()
@@ -927,18 +870,13 @@ impl<'a> Space<'a> {
             })
             .ok_or(memory::Error::Invalid)?
             as *const _);
-        let (address, aperture) = s.domain.root();
-        let root = Location {
-            tier: if aperture == 0 { Tier::Ram } else { Tier::Vram },
-            address,
-        };
-        Ok(crate::gpu::page_tables::demand::Context::inherit(binding, root))
+        Ok(binding)
     }
     /// # Safety
     /// The input's GPU read follows its producer semaphore in this Space.
     pub unsafe fn place_input(&mut self, input: &mut crate::gpu::page_tables::demand::Input,
         fault: crate::gpu::fault::Fault) -> memory::Result<crate::gpu::page_tables::demand::Served> {
-        let context = self.fault_context(fault)?;
+        let context = self.fault_binding(fault)?;
         let s = &mut *self.state;
         objects::with_memory(|memory| input.fault(s.tables.as_mut().unwrap(), memory,
             s.mmu.as_mut().unwrap(), context, fault))
@@ -1165,14 +1103,11 @@ impl<'a> Space<'a> {
                     object.location.address += offset;
                     object.bytes = bytes;
                 }
-                reserve_mapping(
-                    s.addresses.as_mut().unwrap(),
-                    s.tables.as_mut().unwrap(),
-                    memory,
-                    s.mmu.as_mut().unwrap(),
-                    object,
-                    alignment,
-                )
+                {
+                    let mut leases = [None];
+                    reserve_run(s.addresses.as_mut().unwrap(), s.tables.as_mut().unwrap(), memory, s.mmu.as_mut().unwrap(), &[object], alignment, &mut leases)
+                        .map(|()| leases[0].take().unwrap())
+                }
             })
         }?;
         Ok(Reservation { lease })
@@ -1265,7 +1200,6 @@ impl<'a> Space<'a> {
         if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
             s.counter = s.counter.on(CounterEvent::Remap);
         }
-        let quiet = Quiescent::after_work_fence();
         match objects::with_memory(|m| {
             s.tables.as_mut().unwrap().map_part(
                 m,
@@ -1273,9 +1207,7 @@ impl<'a> Space<'a> {
                 id,
                 offset,
                 reservation.lease.range.bytes,
-                reservation.lease.range.address,
-                &quiet,
-            )
+                reservation.lease.range.address)
         }) {
             Ok(mapping) => Ok(Pending {
                 mapping,

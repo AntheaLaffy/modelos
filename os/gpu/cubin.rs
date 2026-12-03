@@ -634,12 +634,6 @@ impl<'a> Kernel<'a> {
         }
         Err(Error::Missing)
     }
-    pub fn program_offset(self) -> Result<usize> {
-        self.cubin
-            .section_offset(self.text.index)?
-            .checked_add(self.entry_offset)
-            .ok_or(Error::Bounds)
-    }
     /// Keep the compiler's constant bytes; write each supplied argument at its
     /// .nv.info offset, preserving padding instead of guessing pointer widths.
     /// Initialize the compiler-declared constant bank, including ABI padding.
@@ -933,7 +927,7 @@ mod tests {
         let p: Vec<_> = k.parameters().collect::<Result<_>>().unwrap();
         assert_eq!(p, [Parameter { ordinal: 0, offset: 0, bytes: 8 }]);
         assert_eq!(cubin.kernel("missing").err(), Some(Error::Missing));
-        assert_eq!(k.program_offset(), Ok(cubin.section_offset(4).unwrap() + 16));
+        assert_eq!(crate::gpu::entry::requirements(cubin, k, cubin.image_bytes().unwrap()).unwrap().program, (cubin.section_offset(4).unwrap() + 16) as u64);
     }
 
     #[test]

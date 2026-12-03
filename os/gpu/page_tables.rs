@@ -369,17 +369,20 @@ impl<const TABLES: usize> PageTables<TABLES> {
         hw: &mut H,
         id: ObjectId,
         va: u64,
-        quiescent: &Quiescent,
+        _quiescent: &Quiescent,
     ) -> Result<PendingMap<H::Fence>, Error> {
         let bytes = memory.get(id)?.bytes;
-        self.map_part(memory, hw, id, 0, bytes, va, quiescent)
+        unsafe { self.map_part(memory, hw, id, 0, bytes, va) }
     }
     /// Map `bytes` of an Object, starting `offset` bytes into it, at `va`.
     /// A graph Image's banks share one class arena and each appears at its
     /// own alias VA, so one Object carries several part mappings. The part
     /// starts on a page inside the Object; the lease pins the whole Object.
     #[allow(clippy::too_many_arguments)]
-    pub fn map_part<const O: usize, const R: usize, H: Hardware>(
+    /// # Safety
+    /// This owner excludes other writers and holds prior users drained, or
+    /// maps an absent first-touch extent whose faulted users await replay.
+    pub unsafe fn map_part<const O: usize, const R: usize, H: Hardware>(
         &mut self,
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
@@ -387,7 +390,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         offset: u64,
         bytes: u64,
         va: u64,
-        _quiescent: &Quiescent,
     ) -> Result<PendingMap<H::Fence>, Error> {
         let object = memory.get(id)?;
         let location = Location {
@@ -659,15 +661,20 @@ impl<F> PendingMap<F> {
         _tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Mapping, (Error, Self)> {
-        let mut update = PendingUpdate { root: self.mapping.root, fence: self.fence.take() };
-        let result = update.poll(hw);
-        self.fence = update.fence;
+        let result = self.poll(hw);
         match result {
             Ok(true) => Ok(self.mapping),
             Ok(false) => Err((Error::Busy, self)),
             Err(error) => Err((error, self)),
         }
     }
+    fn poll<H: Hardware<Fence = F>>(&mut self, hw: &mut H) -> Result<bool, Error> {
+        let mut update = PendingUpdate { root: self.mapping.root, fence: self.fence.take() };
+        let result = update.poll(hw);
+        self.fence = update.fence;
+        result
+    }
+
 }
 
 #[cfg(test)]
@@ -883,7 +890,7 @@ mod tests {
         use super::{setup, Device};
         use crate::gpu::fault::{Binding, Fault};
         use crate::gpu::page_tables::demand::{
-            Context, Declared, KvTail, Placed, Progress, Replays, Touch,
+            KvTail, Served, Tail, Touch,
         };
         use crate::gpu::page_tables::{at, PageTables, PAGE};
         use crate::memory::state::kv::{KvBacking, KvPool};
@@ -928,8 +935,8 @@ mod tests {
                 ..Fault::default()
             }
         }
-        fn context() -> Context<'static> {
-            unsafe { Context::inherit(&BINDING, at(Tier::Vram, 0x80000)) }
+        fn context() -> &'static Binding {
+            &BINDING
         }
         /// The KV pool the tail belongs to: its two backed 12 KiB heads.
         fn pool(m: &mut ObjectMemory<32, 64>) -> KvPool<4> {
@@ -939,6 +946,12 @@ mod tests {
         /// KV blocks besides the pool's own extent.
         fn blocks(m: &ObjectMemory<32, 64>) -> usize {
             m.objects().filter(|o| o.kind == Kind::KvBlock).count() - 1
+        }
+        fn declared(range: KvTail) -> Tail<1> {
+            let slots = |n| (0..n).map(|_| None).collect::<std::vec::Vec<_>>().leak();
+            let mapped = slots(range.extents() as usize);
+            let run = (0..mapped.len()).map(|_| None).collect::<std::vec::Vec<_>>().leak();
+            Tail::new(range, mapped, &mut [], run).unwrap()
         }
         #[test]
         fn the_kv_tail_is_every_plane_beyond_the_startup_tokens() {
@@ -989,7 +1002,7 @@ mod tests {
             assert_eq!(t.head_bytes(), 0xe000);
             assert_eq!(t.touch(VA + 0x8000), None);
             assert_eq!(t.touch(VA + 0x28000).unwrap().bytes, 0x1000);
-            assert_eq!(Declared::<0>::new(t).err(), Some(Error::Capacity));
+            assert!(matches!(Tail::<0>::new(t, &mut [], &mut [], &mut []), Err(Error::Capacity)));
         }
         #[test]
         fn planes_that_are_not_whole_pages_share_a_boundary_page_with_the_next_head() {
@@ -1029,9 +1042,9 @@ mod tests {
             let (mut m, mut pt, mut hw, _) = setup();
             hw.ready = true;
             let pool = pool(&mut m);
-            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let mut declared = declared(tail());
             let placed = unsafe {
-                declared.place(
+                declared.fault(
                     &pool,
                     &mut pt,
                     &mut m,
@@ -1040,20 +1053,13 @@ mod tests {
                     fault(VA + 0x18000),
                 )
             };
-            let Ok(Placed::Mapped(demand)) = placed else {
+            let Ok(Served::Mapped) = placed else {
                 panic!("not mapped");
             };
             assert_eq!(blocks(&m), 1);
-            assert!(declared.placed(VA + 0x1a000) && !declared.placed(VA + 0x1c000));
-            let mut demands = [demand];
-            let mut replays = Replays::new(at(Tier::Vram, 0x80000));
-            let mut progress = Progress::Pending;
-            for _ in 0..4 {
-                progress = replays.poll(demands.iter_mut(), &mut pt, &mut hw).unwrap();
-            }
-            assert_eq!(progress, Progress::Replayed);
-            let [demand] = demands;
-            let mapping = demand.into_mapping().ok().unwrap();
+            assert!(declared.is_placed(VA + 0x1a000) && !declared.is_placed(VA + 0x1c000));
+            assert_eq!((0..4).map(|_| declared.poll(&mut pt, &mut hw).unwrap()).sum::<usize>(), 1);
+            let mapping = declared.mapping(VA + 0x18000).unwrap();
             assert_eq!(
                 (
                     mapping.virtual_address(),
@@ -1080,30 +1086,30 @@ mod tests {
         fn a_fault_outside_the_tail_is_reported_and_places_nothing() {
             let (mut m, mut pt, mut hw, _) = setup();
             let pool = pool(&mut m);
-            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let mut declared = declared(tail());
             for address in [VA - PAGE, VA + 0x1000, VA + 0x11000, VA + 0x20000] {
                 let placed = unsafe {
-                    declared.place(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
+                    declared.fault(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
                 };
-                assert!(matches!(placed, Ok(Placed::Outside)));
+                assert!(matches!(placed, Ok(Served::Outside)));
             }
             // A protection fault inside the tail is no first touch either.
             let mut protection = fault(VA + 0x4000);
             protection.info = 0xc0000081;
             let placed =
-                unsafe { declared.place(&pool, &mut pt, &mut m, &mut hw, context(), protection) };
+                unsafe { declared.fault(&pool, &mut pt, &mut m, &mut hw, context(), protection) };
             assert!(matches!(placed, Err(Error::Invalid)));
             assert_eq!((blocks(&m), hw.writes), (0, 0));
-            assert!(!declared.placed(VA + 0x4000));
+            assert!(!declared.is_placed(VA + 0x4000));
         }
         #[test]
         fn a_repeated_fault_in_a_placed_extent_allocates_and_maps_nothing_again() {
             let (mut m, mut pt, mut hw, _) = setup();
             hw.ready = true;
             let pool = pool(&mut m);
-            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let mut declared = declared(tail());
             let placed = unsafe {
-                declared.place(
+                declared.fault(
                     &pool,
                     &mut pt,
                     &mut m,
@@ -1112,20 +1118,20 @@ mod tests {
                     fault(VA + 0x3000),
                 )
             };
-            let Ok(Placed::Mapped(first)) = placed else {
+            let Ok(Served::Mapped) = placed else {
                 panic!("not mapped");
             };
             let (writes, records) = (hw.writes, m.objects().count());
             for address in [VA + 0x3000, VA + 0x3fff] {
                 let placed = unsafe {
-                    declared.place(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
+                    declared.fault(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
                 };
-                assert!(matches!(placed, Ok(Placed::Repeated)));
+                assert!(matches!(placed, Ok(Served::Repeated)));
             }
             assert_eq!((hw.writes, m.objects().count()), (writes, records));
             // The neighbouring extent is a second block; one replay serves both.
             let placed = unsafe {
-                declared.place(
+                declared.fault(
                     &pool,
                     &mut pt,
                     &mut m,
@@ -1134,28 +1140,18 @@ mod tests {
                     fault(VA + 0x7000),
                 )
             };
-            let Ok(Placed::Mapped(second)) = placed else {
+            let Ok(Served::Mapped) = placed else {
                 panic!("not mapped");
             };
             assert_eq!(blocks(&m), 2);
-            let mut demands = [first, second];
-            let mut replays = Replays::new(at(Tier::Vram, 0x80000));
-            let mut progress = Progress::Pending;
-            for _ in 0..4 {
-                progress = replays.poll(demands.iter_mut(), &mut pt, &mut hw).unwrap();
-            }
-            assert_eq!(progress, Progress::Replayed);
-            let [first, second] = demands;
-            let (first, second) = (
-                first.into_mapping().ok().unwrap(),
-                second.into_mapping().ok().unwrap(),
-            );
+            assert_eq!((0..4).map(|_| declared.poll(&mut pt, &mut hw).unwrap()).sum::<usize>(), 2);
+            let (first, second) = (declared.mapping(VA + 0x3000).unwrap(), declared.mapping(VA + 0x7000).unwrap());
             assert_eq!(
                 (first.virtual_address(), second.virtual_address()),
                 (VA + 0x3000, VA + 0x4000)
             );
             let placed = unsafe {
-                declared.place(
+                declared.fault(
                     &pool,
                     &mut pt,
                     &mut m,
@@ -1164,7 +1160,7 @@ mod tests {
                     fault(VA + 0x3000),
                 )
             };
-            assert!(matches!(placed, Ok(Placed::Repeated)));
+            assert!(matches!(placed, Ok(Served::Repeated)));
             assert_eq!(blocks(&m), 2);
         }
         #[test]
@@ -1191,9 +1187,9 @@ mod tests {
             let pool = pool(&mut m);
             let rest = m.stats(Tier::Vram).free_bytes - PAGE;
             m.allocate(Kind::Tensor, Tier::Vram, rest, PAGE).unwrap();
-            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let mut declared = declared(tail());
             let placed = unsafe {
-                declared.place(
+                declared.fault(
                     &pool,
                     &mut pt,
                     &mut m,
@@ -1202,14 +1198,11 @@ mod tests {
                     fault(VA + 0x18000),
                 )
             };
-            let Ok(Placed::Mapped(demand)) = placed else {
+            let Ok(Served::Mapped) = placed else {
                 panic!("not mapped");
             };
-            let mut demands = [demand];
-            let mut replays = Replays::new(at(Tier::Vram, 0x80000));
-            while replays.poll(demands.iter_mut(), &mut pt, &mut hw).unwrap() != Progress::Replayed {}
-            let [demand] = demands;
-            let mapping = demand.into_mapping().ok().unwrap();
+            while declared.poll(&mut pt, &mut hw).unwrap() == 0 {}
+            let mapping = declared.mapping(VA + 0x18000).unwrap();
             let block = m.get(mapping.object()).unwrap();
             // VRAM had no 16 KiB extent, and one touch takes no pieces: the
             // block is in RAM, its leaves SYS_COH.

@@ -404,7 +404,7 @@ impl<const R: usize> KvPool<R> {
         self.extents.objects[0].location.tier
     }
     /// One first-touch extent of this pool's declared tail
-    /// (`gpu::page_tables::demand::Declared::place`): `bytes` from the
+    /// (`gpu::page_tables::demand::Tail::fault`): `bytes` from the
     /// pool's tier, else RAM, by the rule every extent of the pool follows
     /// (`split`, `Extents::reserve_from`), limited to one extent per touch.
     pub fn place<const O: usize, const A: usize>(

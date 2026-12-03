@@ -216,16 +216,6 @@ impl<'a> Ram<'a> {
         }
         Ok(())
     }
-    // Reborrow the SAME original pin for the sole serialized GSP transport.
-    // This cannot outlive the retained RAM owner or introduce another writer.
-    pub(super) fn reborrow(&self) -> Ram<'_> {
-        Ram {
-            _lease: self._lease,
-            physical: self.physical,
-            cpu: self.cpu,
-            object: self.object,
-        }
-    }
     pub(crate) fn flush_bytes(&self, offset: usize, bytes: usize) -> Result<()> {
         let end = offset + bytes;
         #[cfg(target_arch = "x86_64")]
@@ -304,11 +294,6 @@ impl<'a> Doorbell<'a> {
         })
     }
 }
-/// Native context metadata decoded once from the original operation framing.
-/// This neither executes other operations nor publishes GPU Ready.
-pub struct Contexts {
-    entries: Vec<Context>,
-}
 fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> {
     let rest = bytes.get(offset..).ok_or(Error::Bounds)?;
     let head = rest.get(..24).ok_or(Error::Bounds)?;
@@ -322,10 +307,10 @@ fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> 
         offset + 24 + n,
     ))
 }
-impl Contexts {
+impl Context {
     /// Validate every record boundary and decode each native context once.
     /// Metadata follows the tape; no fixed channel/model/Request array is created.
-    pub fn parse(tape: &[u8]) -> Result<Self> {
+    pub fn from_tape(tape: &[u8]) -> Result<Vec<Self>> {
         let mut entries = Vec::new();
         let mut offset = 0;
         while offset < tape.len() {
@@ -338,19 +323,7 @@ impl Contexts {
             }
             offset = next;
         }
-        Ok(Self { entries })
-    }
-    /// Number of actual native handoffs, independent of model count.
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-    /// No native channel record was present; this is never a Ready fallback.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-    /// Decoded value; no tape scan, hardware or Memory owner is acquired.
-    pub fn get(&self, index: usize) -> Result<Context> {
-        self.entries.get(index).copied().ok_or(Error::Bounds)
+        Ok(entries)
     }
 }
 

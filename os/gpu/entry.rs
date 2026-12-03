@@ -56,7 +56,7 @@ pub fn requirements(c: Cubin<'_>, k: Kernel<'_>, image_bytes: usize) -> Result<P
         }
     }
     Ok(Prepared {
-        program: k.program_offset()? as u64,
+        program: c.section_offset(k.text.index)?.checked_add(k.entry_offset).ok_or(Error::Bounds)? as u64,
         image_bytes,
         constant0_bytes,
         code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,

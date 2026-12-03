@@ -83,7 +83,7 @@ impl<'a> Channels<'a> {
     }
     unsafe fn prepare<S: BlockQueue>(&mut self, restore: &Restore<'a, S>) -> gpu::Result<()> {
         for at in 0..self.count {
-            let context = restore.booted().unwrap().contexts().get(at)?;
+            let context = &restore.booted().unwrap().contexts()[at];
             let entries = context
                 .fifo_entries()
                 .checked_sub(1)

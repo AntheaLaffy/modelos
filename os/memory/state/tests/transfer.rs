@@ -360,14 +360,14 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let second = world.map_object_at(base + 8192, backing.extents()[1].id);
     let alias = base + (2 << 20);
     let quiet = unsafe { Quiescent::after_work_fence() };
-    let shifted_first = world
+    let shifted_first = unsafe { world
         .tables
-        .map_part(&mut world.memory, &mut world.hw, first.object(), 4096, 4096, alias, &quiet)
+        .map_part(&mut world.memory, &mut world.hw, first.object(), 4096, 4096, alias) }
         .unwrap()
         .finish(&mut world.tables, &mut world.hw)
         .ok()
         .unwrap();
-    let shifted_second = world
+    let shifted_second = unsafe { world
         .tables
         .map_part(
             &mut world.memory,
@@ -375,9 +375,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
             second.object(),
             4096,
             4096,
-            alias + 4096,
-            &quiet,
-        )
+            alias + 4096) }
         .unwrap()
         .finish(&mut world.tables, &mut world.hw)
         .ok()

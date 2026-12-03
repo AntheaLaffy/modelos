@@ -82,7 +82,7 @@ still incomplete. CPU Object/PTE/command/Step checks do not qualify physical
 GPU copies, faults, counters, peer NVMe, or new serving outputs. Historical C
 runtime measurements do not qualify this Rust runtime.
 
-`bootstrap::Contexts` reads the existing paired-producer NativeContext v2 ABI,
+`bootstrap::Context::from_tape` reads the existing paired-producer NativeContext v2 ABI,
 including dynamic queue counts and actual engine roles. It is metadata only.
 `Context::inherit` requires actual bootstrap/idle/MMU fences, exact pinned RAM
 CPU aliases and the actual retained doorbell BAR mapping. Channel's lifetime

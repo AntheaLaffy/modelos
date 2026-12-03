@@ -109,7 +109,7 @@ impl Owner {
     /// A class arena's existing bank alias, backed by a part of its Object.
     pub fn part(&mut self, m: &Mapping, offset: u64, bytes: u64, va: u64) -> Mapping {
         self.hw.ready = true;
-        let pending = self
+        let pending = unsafe { self
             .tables
             .map_part(
                 &mut self.memory,
@@ -117,9 +117,7 @@ impl Owner {
                 m.object(),
                 offset,
                 bytes,
-                va,
-                &self.q,
-            )
+                va) }
             .unwrap();
         pending.finish(&mut self.tables, &mut self.hw).ok().unwrap()
     }

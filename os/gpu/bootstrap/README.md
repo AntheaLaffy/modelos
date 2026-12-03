@@ -4,7 +4,7 @@ Executes the original paired producer's boot tape without RM linkage or new
 GPU code. Native context parsing alone grants no device readiness.
 
 The public execution interface is `execution::Executor`, an Engine `Device`.
-`Contexts::parse` validates the operation boundaries and decodes native
+`Context::from_tape` validates the operation boundaries and decodes native
 contexts into one metadata table at input. Runlist refresh and acknowledgement
 observation index that table without scanning the boot tape again. The four
 provisioned contexts occupy 1,152 bytes in the existing allocator; no per-pass

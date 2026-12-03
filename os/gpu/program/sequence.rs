@@ -45,7 +45,9 @@ impl Run {
         let address = base + qmd as u64;
         if let Some(tail) = self.last {
             if native {
-                launch::chain_inputs(words, false);
+                // Reuse Program/CB uploads while retaining input data invalidation.
+                words[14] &= !((1 << 28) | (1 << 29));
+                words[19] |= 2 << 16;
             }
             launch::chain(stage[tail..tail + 384].as_chunks_mut::<4>().0, address);
         }
@@ -138,13 +140,6 @@ impl CopySlot {
     /// Ordinal of a COPY emitted by on_stream, for the driver's graph update.
     pub fn stream_index(&self) -> usize { self.at }
 
-    fn packets(&self, operands: CopyOperands) -> ([u32; 17], [u32; 6]) {
-        (
-            operands.with_release(self.release, self.value).packet(false),
-            launch::acquire_words(self.release, self.value, self.external),
-        )
-    }
-
     pub(super) fn bind(self, signal: u64, flag: Option<&CoherentFlag<'_>>) -> Self {
         let (release, value) = flag.map_or((signal, self.value), |flag| {
             (flag.range().address(), flag.value())
@@ -153,7 +148,8 @@ impl CopySlot {
     }
 
     pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) {
-        let (copy, wait) = self.packets(operands);
+        let copy = operands.with_release(self.release, self.value).packet(false);
+        let wait = launch::acquire_words(self.release, self.value, self.external);
         let packet = &mut push[self.at..self.at + Self::WORDS];
         let (command, acquire) = packet.split_at_mut(copy.len());
         command.copy_from_slice(&copy);
@@ -674,7 +670,7 @@ struct Invocation {
 
     use super::*;
     fn assert_written(slot: &CopySlot, operands: CopyOperands, push: &[u32]) {
-        let (copy, wait) = slot.packets(operands);
+        let (copy, wait) = (operands.with_release(slot.release, slot.value).packet(false), launch::acquire_words(slot.release, slot.value, slot.external));
         assert!(push[slot.at..slot.at + CopySlot::WORDS].iter().copied().eq(copy.into_iter().chain(wait)));
     }
     use crate::gpu::launch::{ConstantBank, LocalStorage};

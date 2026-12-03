@@ -142,8 +142,8 @@ impl Plan {
             }
             Ok(())
         })?;
-        for i in 0..program.contexts().len() {
-            let r = program.contexts().get(i)?.doorbell();
+        for context in program.contexts() {
+            let r = context.doorbell();
             p.include(&bars, r.address, r.bytes, false)?;
         }
         Ok(p)

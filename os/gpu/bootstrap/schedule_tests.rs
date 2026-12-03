@@ -11,7 +11,7 @@ mod paths {
 fn original() -> Vec<u8> {
     fs::read(paths::present(paths::boot_asset("compiled/plan.bin"))).unwrap()
 }
-fn request(trace: &mut Trace, contexts: &Contexts, p: &[u8]) {
+fn request(trace: &mut Trace, contexts: &[Context], p: &[u8]) {
     let mut frame = vec![0; 4096];
     trace.request(Frame::encode(0x25, p, &mut frame).unwrap(), contexts);
 }
@@ -22,7 +22,7 @@ fn reply(p: &[u8], result: u32) -> Vec<u8> {
     ack[16..20].copy_from_slice(&result.to_le_bytes());
     ack
 }
-fn allocation(tape: &[u8], contexts: &Contexts, class: u32) -> Vec<u8> {
+fn allocation(tape: &[u8], contexts: &[Context], class: u32) -> Vec<u8> {
     let mut at = 0;
     while at < tape.len() {
         let (kind, address, _, bytes, next) = super::super::record(tape, at).unwrap();
@@ -46,7 +46,7 @@ fn allocation(tape: &[u8], contexts: &Contexts, class: u32) -> Vec<u8> {
 #[test]
 fn original_native_groups_and_subdevice_follow_the_recorded_allocation_transactions() {
     let tape = original();
-    let contexts = Contexts::parse(&tape).unwrap();
+    let contexts = Context::from_tape(&tape).unwrap();
     let first = contexts.get(0).unwrap();
     let mut trace = Trace::default();
     let mut expected = BTreeMap::new();

@@ -474,8 +474,7 @@ mod tier {
                         let part = tier.target(i).unwrap();
                         let mapping = objects::with_memory(|m| tables.map_part(
                             m, &mut mmu, target.unwrap(), if i == 1 { LARGE } else { 0 },
-                            part.0, if i == 0 { 0x4800000 } else { 0x4000000 }, &quiet,
-                        )).ok().unwrap().finish(&mut tables, &mut mmu).ok().unwrap();
+                            part.0, if i == 0 { 0x4800000 } else { 0x4000000 })).ok().unwrap().finish(&mut tables, &mut mmu).ok().unwrap();
                         mappings.push(mapping);
                     }
                     let refs: std::vec::Vec<_> = mappings.iter().collect();

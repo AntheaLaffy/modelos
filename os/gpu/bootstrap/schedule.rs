@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Scheduling identities from the same posted RM allocations and live replies.
 //! This observes original objects; it allocates/posts no firmware resource.
-use super::Contexts;
+use super::Context;
 use crate::gpu::{
     gsp::{word, Frame},
     runlist::Runlists,
@@ -51,12 +51,12 @@ pub(super) struct Trace {
 }
 impl Trace {
     /// Call only after the exact frame was accepted by the original GSP queue.
-    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &Contexts) {
+    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &[Context]) {
         let p = frame.payload();
         if p.len() < 64 || word(p, 12) != 0x67 {
             return;
         }
-        let Ok(first) = contexts.get(0) else {
+        let Some(first) = contexts.first() else {
             return;
         };
         let (client, parent, object, class) = (word(p, 32), word(p, 36), word(p, 40), word(p, 44));
@@ -80,7 +80,7 @@ impl Trace {
                 let Some(at) = (0..contexts.len().min(Runlists::MAX)).find(|&at| {
                     contexts
                         .get(at)
-                        .is_ok_and(|c| c.channel() == object && c.words[1] == client as u64)
+                        .is_some_and(|c| c.channel() == object && c.words[1] == client as u64)
                 }) else {
                     return;
                 };

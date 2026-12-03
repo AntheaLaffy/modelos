@@ -199,16 +199,6 @@ pub(super) fn chain(qmd: &mut [[u8; 4]], consumer: u64) {
     qmd[9][0] &= !1;
 }
 
-/// Reuse immutable Program/CB uploads after their first root refresh. Data
-/// invalidation and final SYS releases remain intact; RAM producers keep
-/// system-scope CWD ordering.
-pub fn chain_inputs(qmd: &mut [u32; 96], system_dependency: bool) {
-    qmd[14] &= !((1 << 28) | (1 << 29));
-    if !system_dependency {
-        qmd[19] |= 2 << 16;
-    }
-}
-
 pub(super) const ROOT_WORDS: usize = 10;
 
 /// A root launch on an already initialized compute subchannel 1. Owner must

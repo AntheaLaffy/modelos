@@ -520,7 +520,7 @@ mod kv_layout_tests {
     fn a_head_only_kv_places_its_tail_on_faults_and_parks_and_retires_with_it() {
         extern crate std;
         use crate::gpu::fault::{Binding, Fault};
-        use crate::gpu::page_tables::demand::{Context, Declared, Served, Tail};
+        use crate::gpu::page_tables::demand::{Served, Tail};
         use crate::gpu::page_tables::PageTables;
         use crate::gpu::simulated::Mmu;
         use crate::memory::{Location, ObjectMemory, Range};
@@ -573,7 +573,7 @@ mod kv_layout_tests {
                 .map(|_| None)
                 .collect::<Vec<Option<&'static Mapping>>>()
                 .leak();
-            Tail::<TAIL_WORDS>::new(Declared::new(range).unwrap(), mapped, heads, run)
+            Tail::<TAIL_WORDS>::new(range, mapped, heads, run).unwrap()
         };
         let fault = |address: u64| Fault {
             address,
@@ -633,7 +633,7 @@ mod kv_layout_tests {
         // A fault past plane 1's head places its extent in the Instance's VRAM.
         memory.act_for(5);
         let served = unsafe {
-            let context = Context::inherit(&BINDING, ROOT);
+            let context = &BINDING;
             tail.fault(
                 &pool,
                 &mut tables,
@@ -687,7 +687,7 @@ mod kv_layout_tests {
         assert_eq!(tail.mappings().len(), 2);
         assert_eq!(mmu.translate(ROOT, VA + 24 * MIB), None);
         let served = unsafe {
-            let context = Context::inherit(&BINDING, ROOT);
+            let context = &BINDING;
             tail.fault(
                 &pool,
                 &mut tables,
@@ -1416,7 +1416,7 @@ impl<'c> Resources<'c> {
     /// tail lives in its own RAM with one Mapping slot for each extent it
     /// can place and each piece of the heads, and the run of them.
     unsafe fn declare_tail(&mut self) -> Result<()> {
-        use crate::gpu::page_tables::demand::{Declared, Tail};
+        use crate::gpu::page_tables::demand::Tail;
         let Some(laid) = self.kv_layout.tail() else {
             return Ok(());
         };
@@ -1427,7 +1427,6 @@ impl<'c> Resources<'c> {
             .range()
             .address;
         let range = laid.at(va);
-        let declared = Declared::<TAIL_WORDS>::new(range).map_err(|_| Error::Capacity)?;
         let extents = usize::try_from(range.extents()).map_err(|_| Error::Capacity)?;
         let heads =
             usize::try_from(range.head_pieces(self.kv_count)).map_err(|_| Error::Capacity)?;
@@ -1463,11 +1462,11 @@ impl<'c> Resources<'c> {
             listed.add(i).write(None);
         }
         let value = Tail::new(
-            declared,
+            range,
             core::slice::from_raw_parts_mut(slots, extents),
             core::slice::from_raw_parts_mut(slots.add(extents), heads),
             core::slice::from_raw_parts_mut(listed, extents + heads),
-        );
+        ).map_err(|_| Error::Capacity)?;
         let at = buffer.pointer().add(tail).cast();
         ptr::write(at, value);
         self.tail = Some(&mut *at);

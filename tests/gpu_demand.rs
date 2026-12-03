@@ -117,48 +117,23 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
         let mut tables = tables();
         let mut hw = Mmu::default();
         let binding = binding();
-        let context = Context::inherit(
-            &binding,
-            Location {
-                tier: Tier::Ram,
-                address: 0x1000,
-            },
-        );
+        let context = &binding;
         let first = memory
             .allocate(Kind::KvBlock, Tier::Vram, 0x200000, 0x200000)
             .unwrap();
         let second = memory
             .allocate(Kind::KvBlock, Tier::Vram, 0x200000, 0x200000)
             .unwrap();
-        let ready = DataReady::after_data_fence(&memory, first).unwrap();
-        let first = match tables.first_touch(
-            &mut memory,
-            &mut hw,
-            context,
-            fault(0x40003000),
-            ready,
-            0x40000000,
-        ) {
+        let first = match tables.first_touch(&mut memory, &mut hw, context, fault(0x40003000), first, 0, 0x200000, 0x40000000) {
             Ok(d) => d,
-            Err((e, _)) => panic!("{e:?}"),
+            Err(e) => panic!("{e:?}"),
         };
-        let ready = DataReady::after_data_fence(&memory, second).unwrap();
-        let second = match tables.first_touch(
-            &mut memory,
-            &mut hw,
-            context,
-            fault(0x40200000),
-            ready,
-            0x40200000,
-        ) {
+        let second = match tables.first_touch(&mut memory, &mut hw, context, fault(0x40200000), second, 0, 0x200000, 0x40200000) {
             Ok(d) => d,
-            Err((e, _)) => panic!("{e:?}"),
+            Err(e) => panic!("{e:?}"),
         };
         let mut demands = [first, second];
-        let mut replays = Replays::new(Location {
-            tier: Tier::Ram,
-            address: 0x1000,
-        });
+        let mut replays = Replays::new();
         assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
         assert_eq!(hw.replays, 0);
         hw.maps_ready = true;
@@ -169,7 +144,7 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
         assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
         hw.replay_ready = true;
         assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Replayed));
-                assert_eq!(hw.replays, 1);
+        assert_eq!(hw.replays, 1);
         for demand in demands {
             let mapping = match demand.into_mapping() {
                 Ok(m) => m,
@@ -186,44 +161,22 @@ fn rejected_binding_does_not_map_or_pin_and_partial_publication_is_retained() {
         let mut tables = tables();
         let mut hw = Mmu::default();
         let binding = binding();
-        let context = Context::inherit(
-            &binding,
-            Location {
-                tier: Tier::Ram,
-                address: 0x1000,
-            },
-        );
+        let context = &binding;
         let kv = memory
             .allocate(Kind::KvBlock, Tier::Vram, 4096, 4096)
             .unwrap();
-        let ready = DataReady::after_data_fence(&memory, kv).unwrap();
         let mut alien = fault(0x40000000);
         alien.instance += 4096;
-        let ready = match tables.first_touch(
-            &mut memory,
-            &mut hw,
-            context,
-            alien,
-            ready,
-            0x40000000,
-        ) {
-            Err((Error::Missing, r)) => r,
+        match tables.first_touch(&mut memory, &mut hw, context, alien, kv, 0, 4096, 0x40000000) {
+            Err(Error::Missing) => {},
             _ => panic!("foreign instance admitted"),
         };
         assert!(hw.words.is_empty());
         hw.fail_write = true;
         let error = tables
-            .first_touch(
-                &mut memory,
-                &mut hw,
-                context,
-                fault(0x40000000),
-                ready,
-                0x40000000,
-            )
+            .first_touch(&mut memory, &mut hw, context, fault(0x40000000), kv, 0, 4096, 0x40000000)
             .err()
-            .unwrap()
-            .0;
+            .unwrap();
         assert_eq!(error, Error::Uncertain);
         assert_eq!(memory.free(kv), Err(Error::Busy));
 
@@ -241,39 +194,22 @@ fn replay_post_error_retains_every_mapping_and_never_marks_original_work_complet
             ..Mmu::default()
         };
         let binding = binding();
-        let context = Context::inherit(
-            &binding,
-            Location {
-                tier: Tier::Ram,
-                address: 0x1000,
-            },
-        );
+        let context = &binding;
         let id = memory
             .allocate(Kind::KvBlock, Tier::Vram, 4096, 4096)
             .unwrap();
-        let ready = DataReady::after_data_fence(&memory, id).unwrap();
-        let demand = match tables.first_touch(
-            &mut memory,
-            &mut hw,
-            context,
-            fault(0x40000000),
-            ready,
-            0x40000000,
-        ) {
+        let demand = match tables.first_touch(&mut memory, &mut hw, context, fault(0x40000000), id, 0, 4096, 0x40000000) {
             Ok(d) => d,
-            Err((e, _)) => panic!("{e:?}"),
+            Err(e) => panic!("{e:?}"),
         };
         let mut demands = [demand];
-        let mut replays = Replays::new(Location {
-            tier: Tier::Ram,
-            address: 0x1000,
-        });
+        let mut replays = Replays::new();
         replays.poll(demands.iter_mut(), &mut tables, &mut hw).unwrap();
         assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Err(Error::Uncertain));
         // The owner discards the failed batch before any further device work.
         assert!(!hw.replay_ready);
         assert_eq!(hw.replays, 1);
-                assert_eq!(memory.free(id), Err(Error::Busy));
+        assert_eq!(memory.free(id), Err(Error::Busy));
         assert!(demands.into_iter().next().unwrap().into_mapping().is_err());
     }
 }
