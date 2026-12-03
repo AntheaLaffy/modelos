@@ -273,43 +273,29 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         assert_eq!(prompt_inputs.tokens(), &std::vec![17; 157]);
         let shared_tokens = prompt_inputs.live(crate::flash::vocabulary::PROMPT_TOKENS).unwrap().unwrap();
         let shared_positions = prompt_inputs.live(crate::flash::vocabulary::PROMPT_POSITIONS).unwrap().unwrap();
-        let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let layers = model.experts().layers() as usize;
         let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
-        body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
-        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
         let nodes = completed_nodes(&mut step);
         let helpers = slot.cpu.as_ref().unwrap().helpers();
-        let reset_moves = usize::from(prelude.declared.list().1 != 0);
-        assert!(matches!(nodes[0].op, Op::Gpu));
-        assert!(reset_moves == 0 || matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
-            if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
-        assert!(matches!(nodes[1 + reset_moves], Node { device: 1,
-            op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
-        assert_eq!(nodes.len(), 2 + reset_moves + helpers + layers);
-        assert!(nodes[2 + reset_moves..2 + reset_moves + helpers].iter().enumerate().all(|(j, node)| matches!(node,
+        assert!(matches!(nodes[1], Node { device: 1,
+            op: Op::Cpu { kernel: crate::flash::walk::PROMPT, producer: Producer::NONE, .. }, .. }));
+        assert_eq!(nodes.len(), 2 + helpers);
+        assert!(nodes[2..].iter().enumerate().all(|(j, node)| matches!(node,
             Node { device: 1, op: Op::Cpu { kernel: crate::flash::walk::ASSIST, args, .. }, .. }
                 if *args == (j as u64) << 48 | u64::from(slot.walk_round) << 16 | layers as u64)));
-        assert!(nodes[2 + reset_moves + helpers..].iter().all(|node| matches!(node,
-            Node { device: 2, op: Op::Move { plan }, .. }
-                if !core::ptr::eq(*plan, &prelude.declared))));
-        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), reset_moves as u32);
-        let Op::Move { plan } = nodes[2 + reset_moves + helpers].op else { unreachable!() };
-        plan.set_list_len(1);
+        assert!(slot.devices_mut().2.is_none(), "only the worker can access the leased device");
         body.advance(layers as u32);
-        let mut round = slot.native.take().unwrap();
+        slot.release_copy().unwrap();
+        let round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(100, &prefill);
-        let (layers, seq, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
-        slot.prompt_body(&mut round, &mut step, layers, seq, flag, &mut || unsafe { pool.take(false) }).unwrap();
-        assert_eq!((body.progress(), body.asked.load(core::sync::atomic::Ordering::Acquire), plan.list().1), ((0, layers as u32), 0, 1));
+        let (layers, _, flag) = slot.prompt_program(&mut step, false, &mut || unsafe { pool.take(false) }).unwrap();
+        slot.prompt_body(round.inputs.rows(), &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
+        assert_eq!(body.progress(), (0, layers as u32));
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
-        body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
-        assert_eq!(nodes.len(), 2 + helpers + layers);
-        assert!(nodes[2 + helpers..].iter().all(|node|
-            matches!(node, Node { device: 2, op: Op::Move { .. }, .. })));
+        assert_eq!(nodes.len(), 2 + helpers);
         slot.device.as_mut().unwrap().clear_prepared().unwrap();
         drop(bound);
         unsafe { filler.finish_prompt_inputs() }.unwrap();
@@ -388,17 +374,6 @@ fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
     assert!(step.is_drained());
     (0..step.node_count()).map(|i| step.completed_node(i as u16).unwrap()).collect()
 }
-struct CopyDevice(Option<Ticket>);
-impl Device for CopyDevice {
-    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
-        assert!(matches!(op, Op::Move { .. }));
-        self.0 = Some(ticket);
-        Ok(Posted::Accepted)
-    }
-    fn poll(&mut self) -> Result<Option<Completion>> {
-        Ok(self.0.take().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
-    }
-}
 #[test]
 fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
     std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
@@ -447,13 +422,13 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let (_, plan) = composition.prelude_copies(|_| Ok(0)).unwrap();
             let nodes = [Node { device: 0, op: Op::Move { plan: unsafe { &*plan } }, after: 0 }];
             let mut step = Step::new(92, &nodes, &[]).unwrap();
-            assert_eq!(step.post_ready(&mut [slot.copy.as_mut().unwrap()]), Ok(1));
+            assert_eq!(step.post_ready(&mut [unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap()]), Ok(1));
             assert_eq!(slot.release_copy(), Err(Error::State));
             assert!(unsafe { pool.take(false) }.is_none());
-            step.complete(0, slot.copy.as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
+            step.complete(0, unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
             let proof = unsafe { step.retirement() }.unwrap();
             assert_eq!(slot.retire(proof, &mut []), Err(Error::State));
-            assert!(slot.copy.is_none());
+            assert!(unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().is_none());
             assert!(slot.copy_lease.is_none());
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies: [_; MAX_COPIES] = core::array::from_fn(|i| CopyOperands {
@@ -526,7 +501,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
             let mut step = Step::open(94, &[]);
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
+            slot.prompt_program(&mut step, true, &mut || unsafe { pool.take(false) }).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 2);
             assert!(matches!(nodes[0].op, Op::Gpu));
@@ -534,7 +509,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             slot.release_copy().unwrap();
             composition.prelude_copies(|_| Ok(0)).unwrap();
             let mut step = Step::open(95, &[]);
-            slot.prompt_program(&mut step, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
+            slot.prompt_program(&mut step, true, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 1);
             assert!(matches!(nodes[0].op, Op::Gpu));
@@ -563,14 +538,26 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 assert_eq!(push, modelos_core::gpu::launch::acquire_words(
                     flag.range().address(), u32::from(count != 0), true));
                 if count != 0 {
-                    let nodes = [Node { device: 0, op: Op::Move { plan: unsafe { &*plan } }, after: 0 }];
-                    let mut step = Step::new(91, &nodes, &[]).unwrap();
-                    let mut device = CopyDevice(None);
-                    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-                    assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
-                    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-                    assert!(step.is_drained());
+                    let mut step = Step::open(91, &[]);
+                    let (layers, _, flag) = slot.prompt_program(&mut step, false, &mut || unsafe { pool.take(false) }).unwrap();
+                    slot.prompt_body(0, &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
+                    let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
+                    let cursor = unsafe { userd.as_ptr().add(0x8c / 4) } as usize;
+                    let put = (unsafe { core::ptr::read_volatile(cursor as *const u32) } + 1) % 4;
+                    let signal = unsafe { composition.host_pointer(HostBuffer::CopyCommands)
+                        .add(composition.host(HostBuffer::CopyCommands).bytes() as usize - 4) } as usize;
+                    std::thread::scope(|scope| {
+                        scope.spawn(move || { for put in [put, (put + 1) % 4] {
+                            while unsafe { core::ptr::read_volatile(cursor as *const u32) } != put { core::hint::spin_loop(); }
+                            unsafe { core::ptr::write_volatile(signal as *mut u32, 1); }
+                        } });
+                        unsafe { body.prepare().unwrap(); body.copy(&prelude.declared).unwrap(); }
+                    });
+                    let nodes = completed_nodes(&mut step);
+                    assert_eq!(nodes.len(), 2);
+                    assert!(matches!(nodes[1].op, Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }));
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
+                    slot.release_copy().unwrap();
                 }
             }
             drop(slot);

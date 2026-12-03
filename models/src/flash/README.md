@@ -54,7 +54,7 @@ Dependencies are OS Image views, Memory schema/Object/Mapping ports, GPU
 Program recording and the Engine Step/CPU queue contract. The CPU layer uses
 original recorded routing and Image-derived Expert formats over the production
 backend, including the same owner port over per-AP rings. No model-owned
-allocator, transport, polling loop or replacement arithmetic lives here.
+allocator, transport or replacement arithmetic lives here.
 
 Run `flash_binding`, `flash_program`, `flash_linear` and `flash_mmq` through
 `models/Cargo.toml`. CPU command/schema cases emulate device completion.
@@ -113,7 +113,7 @@ Join policy publishes available sources, the PCIe fraction and staging quota;
 Probe prepares grouped routed misses; Scan prepares the complete layer
 source dictionary, including keys without routed rows. Both use the same
 capacity-bounded source batches and work board. Kept PCIe sources use the
-existing Move and StreamRing beside the retained Program's compute.
+leased COPY device and StreamRing beside the retained Program's compute.
 Adaptive Probe reads these counts to keep routed outgoing slots untouched.
 Probe tail skip visits each missed Expert's grouped original pairs, retaining router
 ranks and weights without renormalization.
@@ -154,9 +154,10 @@ and `array`. Runtime appends align parts to 256 bytes; state and live appends
 retain each part's alignment.
 
 Round preparation consumes the Planner's frozen target and draft pass rows.
-Prompt and native windows share layer/flag initialization, GPU/prelude Step
-nodes and one worker's PLE/seq/flag handshake. PROMPT and ROUND select their
-layer work and progress storage inside that worker.
+Prompt and native windows share layer/flag initialization, the GPU Step node
+and one worker's PLE/seq/flag handshake. The prompt worker drives its reset
+and layer COPY; windows retain their prelude Move. PROMPT and ROUND select
+their layer work and progress storage inside that worker.
 Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
 separate bounds, position and bank bindings for each row. The head
@@ -191,7 +192,7 @@ int64 target variants come from the same unchanged upstream template.
 The runtime holds its model, composition, native frame, resident sources,
 worker context and recording storage directly from activation. Device and
 COPY channel ownership move out after their real readers drain. A Step borrows
-COPY only when appending a nonempty prelude or a prompt PCIe Move.
+COPY for a nonempty prelude or its prompt PCIe share.
 The slot takes its request capacity from the retained execution layout at construction.
 Activation lends the original runtime directly as `&mut dyn Runtime`.
 
@@ -299,13 +300,15 @@ MTP stage only kernel row records, without a second retained Work copy.
 Record staging uses admitted tokens, selected batches and parsed head counts
 directly; the native and E-9 writers do not repeat admission checks.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
-nonempty preludes acquire one after their COPY Move completes.
-Prompt workers and per-layer PCIe Moves append after that prelude Move,
-so the first prompt keeps its state reset in the same Step.
-
-Reset and prelude lists use the same `CopyOperands` records and actual lengths.
-A prompt worker publishes each Move's length before `asked`; the list stays
-unchanged until `copied`. Preludes stage their known count without an extra slot.
+nonempty preludes acquire one after the original COPY device completes.
+The prompt source worker drives the reset prelude before waiting for layer 0,
+then encodes and posts each layer's COPY list through the same Mover and
+exclusive lease. It collects the original device completion before publishing
+`flag_a`; its CPU Op completion covers every COPY. The owner exposes no COPY
+device during that prompt Step. Windows retain their prelude Move.
+The original Step retains the lease, sources, commands and flags through
+worker, COPY and compute drainage. Reset and layer lists use the same
+`CopyOperands` records and actual lengths, without per-layer Move nodes.
 
 Miss assignment and release load only the published `count` prefix; the
 request and completion release/acquire protocol still orders its cells.

@@ -863,15 +863,18 @@ impl Walk<'_> {
     /// Pending keeps the AP available to its other registered queues.
     fn walk_round(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         use core::task::Poll;
-        match unsafe { &*self.fills }.poll_ple() {
-            Poll::Ready(Ok(())) => {}
-            other => return other,
-        }
         // Safety: the owner retains the prompt body in charged scratch until
         // this Op drains; ROUND instead encodes its ticket and layer count.
         let body = (kernel == PROMPT).then(|| unsafe {
             &*(args as *const super::runtime::PromptBody<'_>)
         });
+        if let Some(body) = body {
+            if let Err(error) = unsafe { body.prepare() } { return Poll::Ready(Err(error)); }
+        }
+        match unsafe { &*self.fills }.poll_ple() {
+            Poll::Ready(Ok(())) => {}
+            other => return other,
+        }
         let round = args & !0xffff;
         let fills = unsafe { &*self.fills };
         let (k, steps) = if let Some(body) = body {

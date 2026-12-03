@@ -65,7 +65,7 @@ impl<'a> FlashSlot<'a> {
             native_execution,
             state_banks: [None; MAX_REQUESTS],
             model,
-            device: None, #[cfg(target_os = "linux")] vendor: None, #[cfg(target_os = "linux")] vendor_copy: None,
+            device: None, #[cfg(target_os = "linux")] vendor: None,
             queue_id: 0,
             requests: [const { None }; MAX_REQUESTS],
             sequences: core::array::from_fn(|index| {
@@ -83,7 +83,6 @@ impl<'a> FlashSlot<'a> {
             prefill: false,
             alone_windows: 0,
             cpu: None,
-            copy: None,
             copy_lease: None,
             workers,
             walk_round: filler.last_round(),

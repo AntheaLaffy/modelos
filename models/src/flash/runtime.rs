@@ -93,8 +93,6 @@ pub(crate) struct FlashSlot<'a> {
     device: Option<GpuDevice<'a, 'a>>,
     #[cfg(target_os = "linux")]
     pub(crate) vendor: Option<crate::linux::Vendor<'a>>,
-    #[cfg(target_os = "linux")]
-    vendor_copy: Option<crate::linux::VendorCopy<'a>>,
     queue_id: u32,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// Vacant request entries own disjoint slices of the charged token bank.
@@ -110,9 +108,6 @@ pub(crate) struct FlashSlot<'a> {
     /// (`flash::walk`), and the helpers', which compute the CPU share with
     /// it (`walk::ASSIST`).
     cpu: Option<CpuRings<'a>>,
-    /// The current Step's COPY checkout, retained through its final fence.
-    /// Device 2 executes the declared Moves on that original channel.
-    copy: Option<modelos_core::gpu::device::mover::Mover<'a, 'a>>,
     copy_lease: Option<modelos_core::gpu::copy::Lease<'a>>,
     workers: &'a crate::activation::FlashContext<'a>,
     /// Rounds with walks this slot has prepared: each round's walk and
@@ -247,8 +242,6 @@ impl<'a> FlashSlot<'a> {
             device,
             #[cfg(target_os = "linux")]
             vendor: None,
-            #[cfg(target_os = "linux")]
-            vendor_copy: None,
             queue_id,
             requests: [const { None }; MAX_REQUESTS],
             sequences: core::array::from_fn(|index| {
@@ -266,7 +259,6 @@ impl<'a> FlashSlot<'a> {
             prefill: false,
             alone_windows: 0,
             cpu,
-            copy: None,
             copy_lease: None,
             workers,
             // Rounds go on from the walk's last one: its helpers stop at a
@@ -278,7 +270,10 @@ impl<'a> FlashSlot<'a> {
     #[cfg(target_os = "linux")]
     pub(crate) fn bind_vendor(&mut self, driver: &'a crate::linux::Driver) {
         self.vendor = Some(crate::linux::Vendor::new(driver, true));
-        self.vendor_copy = Some(crate::linux::VendorCopy::new(driver));
+        unsafe {
+            let body = &*self.composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>();
+            *body.vendor_copy.get() = Some(crate::linux::VendorCopy::new(driver));
+        }
     }
     pub(super) fn clear_program(&mut self) -> Result<()> {
         #[cfg(target_os = "linux")]
@@ -363,10 +358,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Option<&mut dyn modelos_core::engine::Device>,
         Option<&mut dyn modelos_core::engine::Device>,
     ) {
+        // Prompt's source worker is the sole COPY driver until its Op drains.
+        let prompt = self.native.as_ref().is_some_and(|round| round.window.is_none());
+        let body = unsafe { &*self.composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
         #[cfg(target_os = "linux")]
         if let Some(vendor) = self.vendor.as_mut() {
             return (vendor, self.cpu.as_mut().map(|c| c as &mut dyn modelos_core::Device),
-                self.vendor_copy.as_mut().map(|c| c as &mut dyn modelos_core::Device));
+                if prompt { None } else { unsafe { &mut *body.vendor_copy.get() }.as_mut().map(|c| c as &mut dyn modelos_core::Device) });
         }
         (
             self.device
@@ -375,9 +373,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             self.cpu
                 .as_mut()
                 .map(|c| c as &mut dyn modelos_core::engine::Device),
-            self.copy
-                .as_mut()
-                .map(|c| c as &mut dyn modelos_core::engine::Device),
+            if prompt { None } else { unsafe { &mut *body.copy.get() }.as_mut().map(|c| c as &mut dyn modelos_core::Device) },
         )
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {

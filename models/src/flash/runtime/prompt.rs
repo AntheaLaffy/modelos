@@ -24,7 +24,7 @@ pub(super) struct PromptRound<'a> {
     device_plan: bool,
     operands: &'a [&'a Mapping],
     inputs: NativeInputFrame<'a>,
-    window: Option<NativeWindowFrame<'a>>,
+    pub(super) window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
@@ -259,9 +259,9 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&mut r, slot, key, cached)
             .and_then(|bound| {
-                let appended = self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
+                let appended = self.prompt_program(step, r.window.is_some(), checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() { self.native_body(&mut r, step, layers, seq, flag) }
-                    else { self.prompt_body(&mut r, step, layers, seq, flag, checkout) }
+                    else { self.prompt_body(r.inputs.rows(), step, layers, flag, checkout) }
                 });
                 match appended {
                     Ok(()) => Ok(bound),
@@ -570,6 +570,7 @@ impl<'a> FlashSlot<'a> {
     fn prompt_program(
         &mut self,
         step: &mut Step<'a>,
+        owner_copy: bool,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
         let layers = self.model.experts().layers() as usize;
@@ -585,7 +586,7 @@ impl<'a> FlashSlot<'a> {
             op: Op::Gpu,
             after: 0,
         })?;
-        if prelude.declared.list().1 != 0 {
+        if owner_copy && prelude.declared.list().1 != 0 {
             self.borrow_copy(checkout)?;
             step.append(Node {
                 device: 2,
