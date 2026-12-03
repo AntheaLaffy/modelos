@@ -398,7 +398,6 @@ fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
     // 2 MiB + 512, class TENSOR - the shape the plan produces for a
     // tensor bank whose payload does not start at its own offset.
     let mut reads = [Read {
-        kind: None,
         buffer: None,
         bytes: 4096,
         arena: TENSOR,
@@ -443,7 +442,6 @@ unsafe fn one_read(
     transfer: u64,
 ) -> Read {
     Read {
-        kind: None,
         buffer: Some(buffer),
         bytes: transfer,
         arena: PROGRAM,
@@ -602,12 +600,12 @@ mod metadata_admission_tests {
                 Ok(body)=>body,
                 Err((error,_))=>panic!("read-table Capacity must wait with the original cold Body, not fail it: {error:?}"),
             };
-            assert!(body.failed().is_none());
+            assert!(body.failed.is_none());
             assert!(body.metadata.is_none() && body.reads.is_null());
             assert_eq!(body.prepared, 0);
             assert!(body.step.is_none());
             assert_eq!(body.source.object(), source_id);
-            assert_eq!(body.instance(), 2);
+            assert_eq!(body.instance, 2);
             assert!(body.waiting_ram.is_some());
             assert!(!body.reserve_ram().unwrap());
             let asks = body.staging_room_asks().unwrap();
@@ -632,7 +630,7 @@ mod metadata_admission_tests {
                 Ok(false),
                 "unposted read-table admission does not quarantine device work"
             );
-            assert!(body.failed().is_none());
+            assert!(body.failed.is_none());
             // Return only the needed original neighbour record, then reserve
             // exactly the original read table. No disk lane can accept I/O.
             let peer = peers.pop().unwrap();
@@ -664,7 +662,7 @@ mod metadata_admission_tests {
             }
             assert!(objects::with_memory(|m| m.occupancy().0) == before.1.0,
                 "the Program table shares the original read-table record");
-            assert!(body.failed().is_none());
+            assert!(body.failed.is_none());
             assert!(body.step.is_none());
             assert_eq!(body.prepared, 0);
             let next = body.next_step_id().unwrap();

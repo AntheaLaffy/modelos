@@ -12,6 +12,8 @@ two GPU mappings and module-upload Op are removed for both Image formats.
 The tensor Step/channel continues to Resources' initial local/KV Move.
 
 Model, mapping references and Uploaded have stable disjoint charged storage.
+One ordered RAM layout computes the offsets and maximum alignment. Native
+binding keeps those exact part/reference offsets for first activation and wake.
 Failed and pending objects, map tickets, channel and work are retained.
 Templates, local/KV/input resources and the final Instance binding follow.
 

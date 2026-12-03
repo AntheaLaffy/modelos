@@ -66,7 +66,7 @@ impl<'a> TemplateSources<'a> {
 }
 
 #[must_use = "Retain every preparation Object and Mapping through its last user"]
-pub(super) struct PrepareBackings {
+pub(crate) struct PrepareBackings {
     requirements: PrepareRequirements,
     ram: Regions,
     allocations: &'static mut [Allocation; PREPARE_BACKINGS],
@@ -167,7 +167,7 @@ impl PrepareBackings {
     /// Borrow the exact fenced regions represented by this realized grant.
     /// The serialized activation owner keeps this backing and every other CPU
     /// writer excluded through the returned model Binding's full lifetime.
-    pub(super) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
+    pub(crate) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
         if let Some(sources) = &self.sources { sources.retire()?; }
         self.sources = None;
         let mappings = core::array::from_fn(|index| {
@@ -216,14 +216,14 @@ impl PrepareBackings {
     /// One retained Mapping per charged backing, independent of how many
     /// logical preparation regions borrow it. These are the exact mappings a
     /// retained Program submission must keep alongside its other resources.
-    pub(super) fn mapping_count(&self) -> usize {
+    pub(crate) fn mapping_count(&self) -> usize {
         self.requirements.backings.iter().flatten().count()
     }
 
     /// Borrow every actual fenced backing Mapping once, in backing order.
     /// Empty backing slots remain empty so the caller can preserve the grant's
     /// canonical indices without duplicating coallocated logical regions.
-    pub(super) unsafe fn mappings(
+    pub(crate) unsafe fn mappings(
         &self,
     ) -> Result<[Option<&'static crate::gpu::page_tables::Mapping>; PREPARE_BACKINGS]> {
         let mut mappings = [None; PREPARE_BACKINGS];

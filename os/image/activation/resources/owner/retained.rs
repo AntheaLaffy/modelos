@@ -18,15 +18,15 @@ pub(super) enum Phase {
     Restoring,
 }
 #[derive(Clone, Copy, Debug, Default)]
-struct Span {
-    slot: usize,
+pub(super) struct Span {
+    pub(super) slot: usize,
     offset: u64,
     bytes: u64,
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Layout {
-    spans: [Span; SPANS],
-    count: usize,
+    pub(super) spans: [Span; SPANS],
+    pub(super) count: usize,
     pub bytes: u64,
     pub copies: usize,
 }
@@ -135,9 +135,9 @@ impl<'c> Resources<'c> {
     /// and heads are released and its extents freed (`park_tail`); the
     /// restore reserves its split again and maps fresh heads.
     fn kv_parks_unmoved(&self) -> bool {
-        self.kv_tier != Tier::Ram && self.laid_tail().is_some()
+        self.kv_tier != Tier::Ram && self.kv_layout.tail().is_some()
     }
-    fn state_layout(&self) -> Result<Layout> {
+    pub(super) fn state_layout(&self) -> Result<Layout> {
         Layout::new_extents(
             &self.local_extents[..self.local_count],
             if self.kv_tier == Tier::Ram || self.kv_parks_unmoved() {
@@ -193,7 +193,6 @@ impl<'c> Resources<'c> {
         space: &mut Space<'_>,
         channel: &mut Option<Taken<'c>>,
         next: &mut u64,
-        now: u64,
     ) -> Result<bool> {
         if self.state_phase == Phase::Parked {
             return Ok(true);
@@ -227,7 +226,6 @@ impl<'c> Resources<'c> {
             self.mapped = MAPS + 1;
             self.done = false;
             self.state_phase = Phase::Saving;
-            self.started = now;
         }
         let plan = self.state_layout()?;
         let mut slots = SlotDevice { inflight: &mut self.parking, space: &mut *space };
@@ -333,13 +331,12 @@ impl<'c> Resources<'c> {
         &mut self,
         code: &mut Code<'c>,
         space: &mut Space<'_>,
-        now: u64,
     ) -> Result<()> {
         let model = code.model()?;
         self.model = model;
         self.uploaded = code.uploaded()?;
         self.upstream = code.mappings()?;
-        self.tensors = code.tensors();
+        self.tensors = code.operands;
         if self.kv_tier == Tier::Ram {
             // The quiesced RAM pool and its original Mappings survived park.
         } else {
@@ -406,37 +403,7 @@ impl<'c> Resources<'c> {
         self.activation = None;
         self.step = None;
         self.state_phase = Phase::Restoring;
-        self.started = now;
         Ok(())
-    }
-    pub(super) unsafe fn advance_restore(
-        &mut self,
-        body: &mut crate::image::activation::body::Body,
-        space: &mut Space<'_>,
-    ) -> Result<bool> {
-        // The map and the Move nodes come first, once.
-        if !self.appended {
-            let plan = self.state_layout()?;
-            let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
-            if !self.map.map(batch, space).map_err(|_| Error::Engine)? {
-                return Ok(false);
-            }
-            // A declared tail's heads map over the KV's extents.
-            if self.tail.is_some() {
-                if !self.map_kv(space)? {
-                    return Ok(false);
-                }
-            }
-            self.append_state_moves(body)?;
-        }
-        body.step_pass()?;
-        let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
-        self.device = Some(device);
-        self.activation = Some(step.id());
-        self.attach_model_views()?;
-        self.state_phase = Phase::Active;
-        self.done = true;
-        Ok(true)
     }
     /// Park and restore as Memory Moves: one a state span, between the state
     /// object and its place in the RAM backup (`ObjectMemory::copy_range`),
@@ -465,7 +432,7 @@ impl<'c> Resources<'c> {
     /// The restore's Moves as nodes of the body's activation Step, after
     /// the pieces its Upload copied there, on the same copy engine; the
     /// Step seals with them.
-    unsafe fn append_state_moves(
+    pub(super) unsafe fn append_state_moves(
         &mut self,
         body: &mut crate::image::activation::body::Body,
     ) -> Result<()> {

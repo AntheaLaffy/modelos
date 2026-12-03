@@ -23,6 +23,9 @@ using Resources' original command backing, then seals the same activation Step. 
 from the same Requirements that admission consumed.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
 Empty regions keep their existing empty slice representation.
+Cold initialization and retained restore share one completed-Step handoff and
+model-view attachment. Preparation aliases and mappings come directly from
+their original PrepareBackings owner after its fences.
 The initialization Step fences before the model views become available.
 KV access observation walks the retained range's mappings, including heads and
 replayed demand extents, rather than the original allocation slots alone.

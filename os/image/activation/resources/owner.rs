@@ -809,7 +809,7 @@ pub(crate) struct Resources<'c> {
     native_arena: Option<MemoryRegion<CoherentRam>>,
     pool: *mut Option<Pool>,
     reserved: Option<ReservedState>,
-    kv_bytes: u64,
+    pub(crate) kv_bytes: u64,
     kv_tier: Tier,
     /// The KV's extent sizes in VA order (`kv_slot`), as reserved: a park's
     /// backup and a restore's room check and allocation follow them.
@@ -820,7 +820,7 @@ pub(crate) struct Resources<'c> {
     kv_count: usize,
     /// How the KV is laid out and backed (`KvLayout`): with a tail, its
     /// VA, stride and tokens are the envelope's and its backing the heads.
-    kv_layout: KvLayout,
+    pub(crate) kv_layout: KvLayout,
     /// The KV tail this activation declared, in `tail_buffer` beside one
     /// Mapping slot for each extent it can place and each head piece.
     tail: Option<&'static mut crate::gpu::page_tables::demand::Tail<TAIL_WORDS>>,
@@ -831,26 +831,26 @@ pub(crate) struct Resources<'c> {
     entries: *mut Entry<'static>,
     functions: *mut Function<'static>,
     copies: *mut CopyOperands,
-    model: &'static dyn Model<'static>,
+    pub(crate) model: &'static dyn Model<'static>,
     uploaded: &'static Uploaded<'static, 'static>,
     upstream: &'static [&'static Mapping],
     tensors: &'static [&'static Mapping],
     entry_count: usize,
     function_count: usize,
     local_thread: u32,
-    local_bytes: u64,
+    pub(crate) local_bytes: u64,
     local_extents: [u64; LOCAL_EXTENTS],
     local_count: usize,
     copy_capacity: usize,
     backup: Option<MemoryRegion<CoherentRam>>,
     state_phase: StatePhase,
-    id: u64,
+    pub(crate) id: u64,
     requirements: Requirements,
     expert_grant: [Option<MemoryRegion<CoherentRam>>; POOL_BACKINGS],
     expert_step: u64,
     /// Fixed compiler preparation storage when the model declares it.
-    prepare_backings: Option<prepare::PrepareBackings>,
-    instance: u64,
+    pub(crate) prepare_backings: Option<prepare::PrepareBackings>,
+    pub(crate) instance: u64,
     queue: u32,
     rm_handle: u32,
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
@@ -872,21 +872,14 @@ pub(crate) struct Resources<'c> {
     /// Whether the initial copy is a node of the body's activation Step.
     appended: bool,
     failed: Option<Error>,
-    map_waiting: Option<Tier>,
+    pub(crate) map_waiting: Option<Tier>,
     map: SlotStep,
     done: bool,
-    started: u64,
 }
 impl<'c> Resources<'c> {
     pub(crate) fn admission_quiet(&self) -> bool {
         self.map_waiting.is_none()
             || (!self.appended && self.step.is_none() && self.mover.is_none())
-    }
-    /// The unposted map wait owns no device timeout budget while suspended.
-    pub(crate) fn resume_admission(&mut self, now: u64) {
-        if self.map_waiting.is_some() && self.admission_quiet() && self.failed.is_none() {
-            self.started = now;
-        }
     }
 
     /// One shader-local geometry for cache preview, tier selection and allocation.
@@ -935,7 +928,6 @@ impl<'c> Resources<'c> {
     pub(crate) unsafe fn new_for_tokens(
         code: &mut Code<'c>,
         space: &mut Space<'_>,
-        now: u64,
         tokens: u32,
         pending: u64,
         reserved: &mut Option<ReservedState>,
@@ -947,9 +939,9 @@ impl<'c> Resources<'c> {
         let upstream = code.mappings().map_err(|e| (e, None))?;
         let (local_thread, local_bytes) = Self::local_layout(model, uploaded.layout().local_bytes)
             .map_err(|e| (e, None))?;
-        let share = crate::engine::owner::registry::vram_share(code.instance()).unwrap_or(0);
+        let share = crate::engine::owner::registry::vram_share(code.instance).unwrap_or(0);
         let held = objects::with_memory(|memory| held_vram(memory,
-            upstream.iter().chain(code.tensors()).map(|mapping| mapping.object())));
+            upstream.iter().chain(code.operands).map(|mapping| mapping.object())));
         let first = |state: KvLayout| -> Result<Tier> {
             let [kv, local, metadata] = Self::device_bytes(state, local_bytes, false)?;
             Ok(if kv_over_room(kv.bytes, [held, local.bytes, metadata.bytes], share) {
@@ -1017,7 +1009,7 @@ impl<'c> Resources<'c> {
                 .and_then(|n| n.checked_add(state.metadata_bytes.div_ceil(ZERO_BYTES)))
                 .and_then(|n| usize::try_from(n).ok())
                 .ok_or(Error::Capacity)?;
-            let retained = code.mappings()?.len() + code.tensors().len() + SLOTS
+            let retained = code.mappings()?.len() + code.operands.len() + SLOTS
                 + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
             let metadata = Metadata::new(retained, layout.entries, layout.functions,
                 copy_capacity)?;
@@ -1048,16 +1040,16 @@ impl<'c> Resources<'c> {
             asks.state = Some(kv.requirements(kv_tier, held)?);
             if let Some(shape) = model.eager_preparation_shape() {
                 if let Some(preparation) = model.preparation_layout(shape, state, layout.largest_constant)? {
-                    asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
+                    asks.prepare = Some(PrepareRequirements::from_layout(preparation)?);
                 }
             }
             let ram = asks.room_asks().filter(|(tier, _)| *tier == Tier::Ram)
                 .map(|(_, ask)| ask.bytes).sum::<u64>();
             let room = objects::with_memory(|m|
-                m.cache_room(code.instance(), memory::tier::POOL_RESERVE, 0)).saturating_sub(ram);
+                m.cache_room(code.instance, memory::tier::POOL_RESERVE, 0)).saturating_sub(ram);
             let room = if model.ram_tier().is_some_and(|tier| tier.ready()) { 0 } else { room };
             if let Some(experts) = model.expert_requirements(room)? {
-                asks = asks.with_experts(experts);
+                asks.expert = Some(experts);
             }
             Ok((asks, metadata))
         })().map_err(|error| (error, None))?;
@@ -1066,7 +1058,7 @@ impl<'c> Resources<'c> {
         }
         // A joined native Code left the channel's copy engine in the body's
         // activation Step: the initial copy follows Code's node there.
-        let (queue, rm_handle, compute) = code.channel_facts();
+        let (queue, rm_handle, compute) = (code.queue, code.rm_handle, code.compute);
         let mut this = Self {
             metadata: None,
             templates: None,
@@ -1093,7 +1085,7 @@ impl<'c> Resources<'c> {
             model,
             uploaded,
             upstream,
-            tensors: code.tensors(),
+            tensors: code.operands,
             entry_count: 0,
             function_count: 0,
             local_thread,
@@ -1108,7 +1100,7 @@ impl<'c> Resources<'c> {
             expert_grant: [const { None }; POOL_BACKINGS],
             expert_step: 0,
             prepare_backings: None,
-            instance: code.instance(),
+            instance: code.instance,
             queue,
             rm_handle,
             compute,
@@ -1125,7 +1117,6 @@ impl<'c> Resources<'c> {
             map_waiting: None,
             map: SlotStep::default(),
             done: false,
-            started: now,
         };
         match this.prepare(space, metadata) {
             Ok(()) => Ok(Some(this)),
@@ -1277,7 +1268,7 @@ impl<'c> Resources<'c> {
             slot.id = Some(id);
             slot.reservation = Some(space.reserve_object(id, align).map_err(|_| Error::Capacity)?);
         }
-        if let Some(requirements) = self.requirements.prepare() {
+        if let Some(requirements) = self.requirements.prepare {
             match prepare::PrepareBackings::allocate(requirements, space, &mut *self.slots.add(SLOTS).cast()) {
                 Ok(owner) => self.prepare_backings = Some(owner),
                 Err((error, owner)) => {
@@ -1401,7 +1392,7 @@ impl<'c> Resources<'c> {
             (*self.slots.add(kv_slot(k))).adopt(extent.id);
         }
         self.kv_count = extents.len();
-        if self.laid_tail().is_some() {
+        if self.kv_layout.tail().is_some() {
             let bytes = self.kv_layout.va_bytes()?;
             let reservation = space.reserve(bytes, ZERO_BYTES).map_err(|_| Error::Capacity)?;
             (*self.slots.add(4)).reservation = Some(reservation);
@@ -1416,11 +1407,6 @@ impl<'c> Resources<'c> {
         }
         Ok(())
     }
-    /// The KV tail this activation lays its pool out with (`KvLayout`), at
-    /// VA 0: none by default.
-    fn laid_tail(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
-        self.kv_layout.tail()
-    }
     /// The KV tail this activation declared, at the KV's VA.
     fn declared(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
         self.tail.as_deref().map(|tail| tail.range())
@@ -1431,7 +1417,7 @@ impl<'c> Resources<'c> {
     /// can place and each piece of the heads, and the run of them.
     unsafe fn declare_tail(&mut self) -> Result<()> {
         use crate::gpu::page_tables::demand::{Declared, Tail};
-        let Some(laid) = self.laid_tail() else {
+        let Some(laid) = self.kv_layout.tail() else {
             return Ok(());
         };
         let va = (*self.slots.add(4))
@@ -1565,7 +1551,7 @@ impl<'c> Resources<'c> {
     /// The KV's one range over its Mappings, from its first: its extents' in
     /// VA order, or with a declared tail the KV's whole laid-out VA over the
     /// heads' and each placed extent's Mapping (`MappedRange::over`).
-    unsafe fn kv_mapped(&self) -> Result<MappedRange<'static>> {
+    pub(crate) unsafe fn kv_mapped(&self) -> Result<MappedRange<'static>> {
         if let Some(tail) = self.tail.as_deref() {
             let (first, more) = tail.mappings().split_first().ok_or(Error::State)?;
             return Ok(MappedRange::over(*first, more, 0, self.kv_layout.va_bytes()?));
@@ -1625,50 +1611,63 @@ impl<'c> Resources<'c> {
         if self.done {
             return Ok(true);
         }
-        let r = unsafe {
-            if self.state_phase == StatePhase::Restoring {
-                self.advance_restore(body, space)
-            } else {
-                self.advance(body, space)
-            }
-        };
+        let r = unsafe { self.advance(body, space) };
         if let Err(e) = r {
             self.failed = Some(e);
         }
         r
     }
     unsafe fn advance(&mut self, body: &mut Body, space: &mut Space<'_>) -> Result<bool> {
-        if let Some(owner) = self.prepare_backings.as_mut() {
-            if !owner.poll(space)? {
-                return Ok(false);
+        if self.state_phase == StatePhase::Restoring {
+            // The map and the Move nodes come first, once.
+            if !self.appended {
+                let plan = self.state_layout()?;
+                let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
+                if !self.map.map(batch, space).map_err(|_| Error::Engine)? {
+                    return Ok(false);
+                }
+                // A declared tail's heads map over the KV's extents.
+                if self.tail.is_some() {
+                    if !self.map_kv(space)? {
+                        return Ok(false);
+                    }
+                }
+                self.append_state_moves(body)?;
             }
-        }
-        while self.mapped < MAPS {
-            if self.absent(self.mapped) {
+        } else {
+            if let Some(owner) = self.prepare_backings.as_mut() {
+                if !owner.poll(space)? {
+                    return Ok(false);
+                }
+            }
+            while self.mapped < MAPS {
+                if self.absent(self.mapped) {
+                    self.mapped += 1;
+                    continue;
+                }
+                let index = self.mapped;
+                let step = if index == 1 {
+                    let first = MAPS + KV_EXTENTS;
+                    let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
+                    self.map.map(batch.headed(local_slot(0)), space)
+                } else if index == 4 {
+                    self.map_kv(space)
+                } else {
+                    self.map.map(SlotBatch::new(self.slots, index, index + 1), space)
+                };
+                if !mapping_progress(&mut self.map_waiting, step)? {
+                    return Ok(false);
+                }
                 self.mapped += 1;
-                continue;
             }
-            let index = self.mapped;
-            let step = if index == 1 {
-                let first = MAPS + KV_EXTENTS;
-                let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
-                self.map.map(batch.headed(local_slot(0)), space)
-            } else if index == 4 {
-                self.map_kv(space)
-            } else {
-                self.map.map(SlotBatch::new(self.slots, index, index + 1), space)
-            };
-            if !mapping_progress(&mut self.map_waiting, step)? {
-                return Ok(false);
-            }
-            self.mapped += 1;
+            if !self.appended { self.prepare_step(body)?; }
         }
-        if !self.appended { self.prepare_step(body)?; }
         body.step_pass()?;
         let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
         self.device = Some(device);
         self.activation = Some(step.id());
         self.attach_model_views()?;
+        self.state_phase = StatePhase::Active;
         self.done = true;
         Ok(true)
     }
@@ -1827,10 +1826,6 @@ impl<'c> Resources<'c> {
                 functions: core::slice::from_raw_parts(self.functions, self.function_count),
             })
         }
-    }
-    /// Exact original model; this reference creates no Instance or admission.
-    pub fn model(&self) -> &'static dyn Model<'static> {
-        self.model
     }
     /// Original immutable Mapping references for final Binding validation:
     /// the format roles, then the KV's extents after its first.
@@ -2205,35 +2200,6 @@ impl<'c> Resources<'c> {
         let held = self.fixed_vram_bytes();
         Ok(kv_over_room(kv, [held, 0, 0], share))
     }
-    /// The tokens this backing holds at activation, which a later wake
-    /// backs again: its usable token capacity, or with a tail laid out at
-    /// the envelope (whose token range is the pool's) the heads' tokens.
-    pub(crate) fn kv_tokens(&self) -> u32 {
-        self.kv_layout.backed_tokens()
-    }
-    /// The model's token reservation granule for owner demand accounting.
-    pub(crate) fn kv_page_tokens(&self) -> u32 {
-        self.kv_layout.state.page_tokens
-    }
-    /// Physical rows including native slot-zero, within the Image's own limit.
-    pub fn kv_slots(&self) -> u32 {
-        self.kv_layout.state.kv_tokens + 1
-    }
-    /// Actual private initialized KV range over its extents' Mappings, one
-    /// VA range from slot 4's, borrowed only after its full Step. With a
-    /// declared tail it is the KV's laid-out VA over its heads and the
-    /// extents its faults placed so far (`kv_mapped`).
-    pub fn kv_range(&self) -> Result<MappedRange<'static>> {
-        unsafe { self.kv_mapped() }
-    }
-    /// Model-requested per-layer K or V stride in that same range.
-    pub fn kv_stride(&self) -> u64 {
-        self.kv_layout.state.kv_stride
-    }
-    /// Exact charged KV bytes, not a completed Request or prefix claim.
-    pub fn kv_bytes(&self) -> u64 {
-        self.kv_bytes
-    }
     /// The KV this activation holds in VRAM, for the VRAM budget's held
     /// bytes (`policy::budget::Measured::vram_bytes`): its charged KV while
     /// reserved in VRAM and not parked, plus independently placed tail blocks
@@ -2260,43 +2226,6 @@ impl<'c> Resources<'c> {
         });
         held.saturating_add(placed)
     }
-    /// Same logical Core registry Instance, retained from the one Image reader.
-    pub fn instance(&self) -> u64 {
-        self.instance
-    }
-    /// Borrow the fixed preparation storage after every actual Mapping and
-    /// initialization fence. Models without fixed preparation return `None`.
-    ///
-    /// # Safety
-    /// The caller retains this pinned owner until the model's Binding detaches,
-    /// then retires that Binding before Acceptance and this Resources owner.
-    /// No device/CPU writer may access the returned aliases in between. The
-    /// static lifetime matches the other pinned activation views; it does not
-    /// permit the owner to retire early.
-    pub unsafe fn preparation_handoff(
-        &mut self,
-    ) -> Result<Option<crate::model::PreparationHandoff<'static>>> {
-        self.prepare_backings
-            .as_mut()
-            .map(|owner| owner.handoff())
-            .transpose()
-    }
-    /// Number of actual fixed-preparation backing Mappings retained by this
-    /// owner. Coallocated logical regions count their backing only once.
-    pub(crate) fn preparation_mapping_count(&self) -> usize {
-        self.prepare_backings
-            .as_ref()
-            .map_or(0, prepare::PrepareBackings::mapping_count)
-    }
-    /// Exact fenced preparation backing Mappings in canonical backing order.
-    pub(crate) unsafe fn preparation_mappings(
-        &self,
-    ) -> Result<[Option<&'static crate::gpu::page_tables::Mapping>; PREPARE_BACKINGS]> {
-        self.prepare_backings
-            .as_ref()
-            .map(|owner| owner.mappings())
-            .unwrap_or(Ok([None; PREPARE_BACKINGS]))
-    }
     /// The activation's proof, which the Instance's binding names: this
     /// owner's own initialization or restore Step, or the activation Step a
     /// joined native Resources took from the body once it fenced. Never a
@@ -2306,20 +2235,6 @@ impl<'c> Resources<'c> {
             return Ok(step.id());
         }
         self.activation.ok_or(Error::State)
-    }
-    /// The id the next Step continues after: past this owner's own id and
-    /// its proof's.
-    pub fn completed_id(&self) -> Result<u64> {
-        Ok(self.completed_step()?.max(self.id))
-    }
-    /// Charged local byte footprint for serial accounting; not readiness.
-    pub fn local_bytes(&self) -> u64 {
-        self.local_bytes
-    }
-    /// An unposted map is waiting for the existing RAM reclaim path to
-    /// free Object records. Its original reserved KV and VA remain owned.
-    pub(crate) fn map_waiting(&self) -> Option<Tier> {
-        self.map_waiting
     }
     /// Live static-GR geometry retained with this exact inherited Channel.
     pub fn compute_units(&self) -> Result<u32> {

@@ -48,20 +48,22 @@ pub struct Code<'c> {
     modules: &'static [ModuleInfo<'static>],
     key: u64,
     pub(super) native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
+    bound: usize,
+    tensor_refs: usize,
     slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
     uploaded: *mut Option<Uploaded<'static, 'static>>,
     /// The model's tensor mappings: a native Image's two parts, or a graph
     /// Image's banks at their alias VAs.
-    operands: &'static [&'static gpu::page_tables::Mapping],
-    layout: Layout,
+    pub(crate) operands: &'static [&'static gpu::page_tables::Mapping],
+    pub(crate) layout: Layout,
     mapped: usize,
     map: SlotStep,
     id: u64,
-    queue: u32,
-    instance: u64,
-    rm_handle: u32,
-    compute: Option<crate::gpu::bootstrap::topology::Compute>,
+    pub(crate) queue: u32,
+    pub(crate) instance: u64,
+    pub(crate) rm_handle: u32,
+    pub(crate) compute: Option<crate::gpu::bootstrap::topology::Compute>,
     device: Option<GpuDevice<'static, 'c>>,
     failed: Option<Error>,
     done: bool,
@@ -73,49 +75,27 @@ pub struct Code<'c> {
 }
 /// Metadata and temporary relocation scratch allocated before Code binding.
 struct RamLayout {
-    count: usize,
-    slots: usize,
-    refs: usize,
-    uploaded: usize,
+    offsets: [usize; 6],
     asks: [(u64, u64); 2],
 }
 impl RamLayout {
     fn new(layout: Layout, model_layout: core::alloc::Layout) -> Result<Self> {
-        let count = layout.modules;
-        let (_, end) = region(0, 1, model_layout.size(), model_layout.align())?;
-        let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
-        let (_, end) = region(
-            end,
-            super::upload::MAX_TARGETS,
-            size_of::<&gpu::page_tables::Mapping>(),
-            align_of::<&gpu::page_tables::Mapping>(),
-        )?;
-        let (slots, end) = region(
-            end,
-            count,
-            size_of::<Allocation>(),
-            align_of::<Allocation>(),
-        )?;
-        let (refs, end) = region(
-            end,
-            count,
-            size_of::<&gpu::page_tables::Mapping>(),
-            align_of::<&gpu::page_tables::Mapping>(),
-        )?;
-        let (uploaded, end) = region(
-            end,
-            1,
-            size_of::<Option<Uploaded>>(),
-            align_of::<Option<Uploaded>>(),
-        )?;
-        let align = align_of::<Allocation>()
-            .max(model_layout.align())
-            .max(align_of::<Uploaded>());
+        let regions = [
+            (1, model_layout.size(), model_layout.align()),
+            (2, size_of::<MappedPart>(), align_of::<MappedPart>()),
+            (super::upload::MAX_TARGETS, size_of::<&gpu::page_tables::Mapping>(), align_of::<&gpu::page_tables::Mapping>()),
+            (layout.modules, size_of::<Allocation>(), align_of::<Allocation>()),
+            (layout.modules, size_of::<&gpu::page_tables::Mapping>(), align_of::<&gpu::page_tables::Mapping>()),
+            (1, size_of::<Option<Uploaded>>(), align_of::<Option<Uploaded>>()),
+        ];
+        let mut offsets = [0; 6];
+        let (mut end, mut align) = (0, 1);
+        for (offset, (count, bytes, alignment)) in offsets.iter_mut().zip(regions) {
+            (*offset, end) = region(end, count, bytes, alignment)?;
+            align = align.max(alignment);
+        }
         Ok(Self {
-            count,
-            slots,
-            refs,
-            uploaded,
+            offsets,
             asks: [
                 (end as u64, align as u64),
                 (layout.scratch_bytes.next_multiple_of(4096) as u64, 4096),
@@ -181,7 +161,7 @@ impl<'c> Code<'c> {
         admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let key = body.programs().map_err(|e| (e, None))?.key;
-        let native = body.is_native().then(|| body.native_directory())
+        let native = body.is_native().then(|| body.native_directory.ok_or(Error::State))
             .transpose().map_err(|e| (e, None))?;
         let (layout, requests, modules) = body.code_requests().map_err(|e| (e, None))?;
         let native = native.map(|directory| {
@@ -197,8 +177,8 @@ impl<'c> Code<'c> {
             return Ok(None);
         }
         let id = body.step.as_ref().map(|step| step.id()).ok_or((Error::State, None))?;
-        let channel = tensors.channel_facts();
-        let instance = body.instance();
+        let channel = (tensors.queue, tensors.rm_handle, tensors.compute);
+        let instance = body.instance;
         let (queue, rm_handle, compute) = channel;
         let mut code = Self {
             metadata: None,
@@ -208,6 +188,8 @@ impl<'c> Code<'c> {
             modules,
             key,
             native,
+            bound: 0,
+            tensor_refs: 0,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             uploaded: ptr::null_mut(),
@@ -255,13 +237,10 @@ impl<'c> Code<'c> {
         if !admitted? {
             return Err(Error::Capacity);
         }
-        let count = ram.count;
-        let RamLayout {
-            slots,
-            refs,
-            uploaded,
-            ..
-        } = ram;
+        let count = self.layout.modules;
+        let [_, bound, tensor_refs, slots, refs, uploaded] = ram.offsets;
+        self.bound = bound;
+        self.tensor_refs = tensor_refs;
         let base = self.metadata.as_ref().unwrap().pointer();
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
@@ -334,17 +313,6 @@ impl<'c> Code<'c> {
             .filter(|n| *n < u64::MAX)
             .ok_or(Error::Capacity)
     }
-    /// The channel's queue, handle and compute, for a stage joining
-    /// the activation Step instead of taking the channel.
-    pub(crate) fn channel_facts(
-        &self,
-    ) -> (
-        u32,
-        u32,
-        Option<crate::gpu::bootstrap::topology::Compute>,
-    ) {
-        (self.queue, self.rm_handle, self.compute)
-    }
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.
     pub fn model(&self) -> Result<&'static dyn Model<'static>> {
@@ -359,15 +327,6 @@ impl<'c> Code<'c> {
             return Err(Error::State);
         }
         unsafe { (&*self.uploaded).as_ref().ok_or(Error::State) }
-    }
-    /// Same logical Instance created by the selected Image's metadata owner.
-    /// Completion/readiness still requires the later exact resource binding.
-    pub fn instance(&self) -> u64 {
-        self.instance
-    }
-    /// Metadata requirements, never a completion receipt.
-    pub fn layout(&self) -> Layout {
-        self.layout
     }
     /// Original exact upload Step, required to compose final activation binding.
     /// The fence the next stage continues after: the module upload's Step,
@@ -387,11 +346,6 @@ impl<'c> Code<'c> {
                 self.layout.modules,
             ))
         }
-    }
-    /// Exact original initialized tensor Mapping references, not new aliases:
-    /// a native Image's two parts, or a graph Image's banks at their alias VAs.
-    pub fn tensors(&self) -> &'static [&'static gpu::page_tables::Mapping] {
-        self.operands
     }
     pub(crate) fn unposted_capacity(&self) -> bool {
         self.failed == Some(Error::Capacity) && !self.appended
@@ -489,17 +443,9 @@ impl<'c> Code<'c> {
         }
         let parts = tensors.tensor_parts()?;
         let (directory, layout) = self.native.ok_or(Error::State)?;
-        let (model, end) = region(0, 1, layout.size(), layout.align())?;
-        let (bound, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
-        let (refs, _) = region(
-            end,
-            super::upload::MAX_TARGETS,
-            size_of::<&gpu::page_tables::Mapping>(),
-            align_of::<&gpu::page_tables::Mapping>(),
-        )?;
         let base = self.metadata.as_ref().ok_or(Error::State)?.pointer();
-        let bound = base.add(bound).cast::<MappedPart>();
-        let refs = base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
+        let bound = base.add(self.bound).cast::<MappedPart>();
+        let refs = base.add(self.tensor_refs).cast::<&'static gpu::page_tables::Mapping>();
         let mut count = 0;
         for (i, p) in parts.iter().enumerate() {
             bound.add(i).write(MappedPart {
@@ -518,7 +464,7 @@ impl<'c> Code<'c> {
         let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2));
         self.model = Some(self.factory.bind_native(
             binding,
-            core::slice::from_raw_parts_mut(base.add(model), layout.size()),
+            core::slice::from_raw_parts_mut(base, layout.size()),
         )?);
         self.operands = core::slice::from_raw_parts(refs, count);
         Ok(())

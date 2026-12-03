@@ -538,7 +538,7 @@ impl super::body::Body {
                 // residency waits for it. With no idle neighbour left, the
                 // groups go as far as VRAM reaches now.
                 let room = core::cell::Cell::new(share_room(
-                    crate::engine::owner::registry::vram_share(self.instance()).unwrap_or(0),
+                    crate::engine::owner::registry::vram_share(self.instance).unwrap_or(0),
                     reserve,
                 ));
                 if let Ok((sizes, groups)) = vram_groups(&classes, |_, _, _, _| {}) {

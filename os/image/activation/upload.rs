@@ -130,14 +130,13 @@ pub struct Upload<'c> {
     device: Option<GpuDevice<'static, 'c>>,
     mapped: usize,
     id: u64,
-    queue: u32,
-    rm_handle: u32,
-    compute: Option<crate::gpu::bootstrap::topology::Compute>,
+    pub(crate) queue: u32,
+    pub(crate) rm_handle: u32,
+    pub(crate) compute: Option<crate::gpu::bootstrap::topology::Compute>,
     failed: Option<Error>,
-    map_waiting: Option<Tier>,
+    pub(crate) map_waiting: Option<Tier>,
     map: SlotStep,
     done: bool,
-    started: u64,
     first_post: Option<u64>,
     posted: bool,
     bytes_uploaded: u64,
@@ -149,8 +148,6 @@ pub struct Upload<'c> {
     moves: alloc::vec::Vec<memory::Move>,
     /// Each Move's node in the body's Step.
     nodes: alloc::vec::Vec<u16>,
-    /// Pieces appended to the body's Step.
-    appended: usize,
     /// The fence the next stage continues after, once every Move fenced.
     fence: Option<u64>,
 }
@@ -166,16 +163,10 @@ impl<'c> Upload<'c> {
         let tiers = Self::part_tiers(bytes, Self::share(body));
         Ok(core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE))))
     }
-    /// Only an unposted map refusal with a quiet original Body may pause.
-    pub(crate) fn resume_admission(&mut self, now: u64) {
-        if self.map_waiting.is_some() && self.failed.is_none() {
-            self.started = now;
-        }
-    }
     /// The Instance's VRAM share (`registry::vram_share`, design.md 6, quote
     /// 186); 0, no cap, when the registry names none.
     fn share(body: &Body) -> u64 {
-        unsafe { crate::engine::owner::registry::vram_share(body.instance()) }.unwrap_or(0)
+        unsafe { crate::engine::owner::registry::vram_share(body.instance) }.unwrap_or(0)
     }
     /// Where each device part, the weights and then the rotary table, goes
     /// under the Instance's VRAM `share`: VRAM while the part fits in what the
@@ -205,7 +196,6 @@ impl<'c> Upload<'c> {
         body: &Body,
         taken: Taken<'c>,
         space: &mut Space<'_>,
-        now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let id = match body.next_step_id() {
             Ok(id) => id,
@@ -302,14 +292,12 @@ impl<'c> Upload<'c> {
             map_waiting: None,
             map: SlotStep::default(),
             done: false,
-            started: now,
             first_post: None,
             posted: false,
             bytes_uploaded: 0,
             disk_outstanding_at_posts: 0,
             moves: alloc::vec::Vec::new(),
             nodes: alloc::vec::Vec::new(),
-            appended: 0,
             fence: None,
         };
         let result = (|| {
@@ -364,35 +352,24 @@ impl<'c> Upload<'c> {
             .and_then(|n| n.checked_add(4095))
             .map(|n| n & !4095)
             .ok_or(Error::Capacity)?;
-        let (slots, end) = region(
-            0,
-            self.map_count,
-            size_of::<Allocation>(),
-            align_of::<Allocation>(),
-        )?;
-        let (refs, end) = region(
-            end,
-            self.map_count + external.len(),
-            size_of::<&Mapping>(),
-            align_of::<&Mapping>(),
-        )?;
-        let (copies, end) = region(
-            end,
-            count,
-            size_of::<CopyOperands>(),
-            align_of::<CopyOperands>(),
-        )?;
-        let (sources, end) = region(
-            end,
-            self.source_count,
-            size_of::<LoadedPart>(),
-            align_of::<LoadedPart>(),
-        )?;
+        let regions = [
+            (self.map_count, size_of::<Allocation>(), align_of::<Allocation>()),
+            (self.map_count + external.len(), size_of::<&Mapping>(), align_of::<&Mapping>()),
+            (count, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
+            (self.source_count, size_of::<LoadedPart>(), align_of::<LoadedPart>()),
+        ];
+        let mut offsets = [0; 4];
+        let (mut end, mut alignment) = (0, 1);
+        for (offset, (count, bytes, align)) in offsets.iter_mut().zip(regions) {
+            (*offset, end) = region(end, count, bytes, align)?;
+            alignment = alignment.max(align);
+        }
+        let [slots, refs, copies, sources] = offsets;
         self.metadata = Some(
             MemoryRegion::allocate(
                 crate::memory::Kind::Program,
                 end as u64,
-                align_of::<Allocation>() as u64,
+                alignment as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -417,7 +394,7 @@ impl<'c> Upload<'c> {
                     crate::log::note(
                         b"ROLE_NATIVE_UPLOAD_RAM instance=",
                         &[
-                            (b"", body.instance()),
+                            (b"", body.instance),
                             (b" part=", i as u64),
                             (b" bytes=", ask.bytes),
                             (b" share=", Self::share(body)),
@@ -492,33 +469,12 @@ impl<'c> Upload<'c> {
     fn base_maps(&self) -> usize {
         self.target_counts.iter().sum::<usize>() + 1
     }
-    /// Exact hardware-fence failure, separate from the Step-level error.
-    /// As Resources, an unposted page-table Capacity refusal retains the
-    /// exact reservation and asks the original RAM reclaim path for records.
-    pub(crate) fn map_waiting(&self) -> Option<Tier> {
-        self.map_waiting
-    }
-    /// Explicit original OS queue identity; not an RM handle or model ordinal.
-    pub fn queue_id(&self) -> u32 {
-        self.queue
-    }
     /// The final original completed Step, after every prior piece drained,
     /// for composing the remaining activation.
     /// The fence the next stage continues after: a native upload's own id
     /// once its Moves fenced in the body's Step, a cache upload's last Step.
     pub fn completed_step(&self) -> Result<u64> {
         self.fence.ok_or(Error::State)
-    }
-    /// The channel's queue, handle and compute, for a stage that
-    /// joins the body's Step instead of taking the channel.
-    pub(crate) fn channel_facts(
-        &self,
-    ) -> (
-        u32,
-        u32,
-        Option<crate::gpu::bootstrap::topology::Compute>,
-    ) {
-        (self.queue, self.rm_handle, self.compute)
     }
     /// Return the same inherited Channel only after all actual accepted work.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
@@ -707,7 +663,6 @@ impl Upload<'static> {
         let plan: &'static memory::Move = &*self.moves.as_ptr().add(self.moves.len() - 1);
         let node = body.append_gpu(plan)?;
         self.nodes.push(node);
-        self.appended += 1;
         Ok(node)
     }
     pub fn poll(&mut self, body: &mut Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
@@ -789,11 +744,11 @@ impl Upload<'static> {
             self.first_post.get_or_insert(now);
             self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());
         }
-        while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
+        while self.copied < self.moves.len() && body.gpu_node_done(self.nodes[self.copied]) {
             self.bytes_uploaded += self.moves[self.copied].object().bytes;
             self.copied += 1;
         }
-        if self.source_appended < self.source_count || self.copied < self.appended {
+        if self.source_appended < self.source_count || self.copied < self.moves.len() {
             return Ok(false);
         }
         // The channel's copy engine stays in the body's Step: Code appends
@@ -806,7 +761,7 @@ impl Upload<'static> {
         crate::log::note(
             b"ROLE_NATIVE_UPLOAD dma_complete instance=",
             &[
-                (b"", body.instance()),
+                (b"", body.instance),
                 (b" bytes=", self.bytes_uploaded),
                 (b" first_post_ns=", self.first_post.unwrap_or(now)),
                 (b" last_fenced_ns=", now),

@@ -3,8 +3,9 @@
 `Body::new` consumes `Activation::take_parts` once for either parsed Image
 format. The same original reader, source pin, DiskDevice and Move/Step load
 the native extents or graph banks into canonical pinned RAM. `poll` performs
-one bounded owner action. `part` and `program_payload` become available only
-after all exact Steps and original module-bound/ELF parsing succeed.
+one bounded owner action. `program_payload` reads the native Program piece
+through the same `fenced_part` lookup Upload uses; both borrow the original
+RAM owner after its disk fence. Graph payloads retain their admitted directory.
 
 Depends on original Image ActivationPlan, Move/Step and the retained selected
 virtio namespace. No queue, allocator, transport, data codec or owner loop is

@@ -262,7 +262,7 @@ impl Resident {
                     self.growth_wait = None;
                     if let Some(resources) = self.resources.as_ref() {
                         match resources.reserve_growth(
-                            instance.reserved_state_tokens(resources.kv_page_tokens())?,
+                            instance.reserved_state_tokens(resources.kv_layout.state.page_tokens)?,
                             pending,
                             instance.largest_pending_state_tokens(),
                         )? {
@@ -328,7 +328,7 @@ impl Resident {
                 && (self
                     .acceptance
                     .as_ref()
-                    .is_some_and(|a| instance.engine.native.is_none() && a.is_prepared() && !a.has_binding())
+                    .is_some_and(|a| instance.engine.native.is_none() && a.is_prepared() && a.binding.is_none())
                     || instance.state() == crate::InstanceState::Retired))
         {
             // Retirement allocates its own MMU/VA serials above `next`, and
@@ -351,7 +351,7 @@ impl Resident {
             // rebuild that follows an unload.
             if self.released_meta.is_none() && instance.engine.released.is_some() {
                 if let Some(code) = self.code.as_ref() {
-                    let (id, rm_handle, compute) = code.channel_facts();
+                    let (id, rm_handle, compute) = (code.queue, code.rm_handle, code.compute);
                     self.released_meta = Some((id, rm_handle, compute));
                 }
             }
@@ -372,8 +372,8 @@ impl Resident {
             return Ok((progress || budget, budget));
         }
         if self.operation.is_none() {
-            let (id, rm_handle, compute) =
-                self.code.as_ref().ok_or(Error::State)?.channel_facts();
+            let code = self.code.as_ref().ok_or(Error::State)?;
+            let (id, rm_handle, compute) = (code.queue, code.rm_handle, code.compute);
             let Some(channel) = instance.detach_placement_channel()? else { return Ok((progress || budget, budget)); };
             self.operation = Some(request);
             self.next = request.ticket;
@@ -637,7 +637,6 @@ impl Resident {
                 space,
                 &mut self.channel,
                 &mut self.next,
-                crate::platform::envelope::role_now_ns(),
             )? {
                 return Ok(false);
             }
@@ -881,8 +880,8 @@ impl Retained {
             };
             let Ok(fixed) = registry::explicit_vram_share(owner.instance) else { continue };
             let bounds = instance.image().bounds();
-            let kv = resources.kv_bytes();
-            let one_request = (kv / u64::from(resources.kv_slots().max(1)))
+            let kv = resources.kv_bytes;
+            let one_request = (kv / u64::from((resources.kv_layout.state.kv_tokens + 1).max(1)))
                 .saturating_mul(u64::from(bounds.max_sequence))
                 .min(kv);
             vram_ids[vram_found] = owner.instance;

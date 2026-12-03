@@ -79,7 +79,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             modules: &[],
             key: 0,
             native: Some((directory, core::alloc::Layout::new::<u8>())),
-            slots: &mut allocation,
+            bound: 0, tensor_refs: 0, slots: &mut allocation,
             refs: ptr::null_mut(),
             uploaded: ptr::null_mut(),
             operands: &[],
@@ -121,7 +121,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         code.park().unwrap();
         assert!(code.parked());
         assert!(code.model().is_err());
-        assert!(code.tensors().is_empty());
+        assert!(code.operands.is_empty());
         assert_eq!(
             code.completed_step().unwrap(),
             7,

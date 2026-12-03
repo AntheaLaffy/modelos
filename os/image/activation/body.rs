@@ -53,9 +53,6 @@ struct Arena {
 
 /// One load's retained owners, from its plan to its drained Step.
 struct Read {
-    /// Which of a native Image's three extents this read stages, when the
-    /// Image is native; a graph read names banks instead.
-    kind: Option<NativePart>,
     /// Native and disposable graph reads own their backing; retained graph
     /// reads land in an arena. Only one destination is set.
     pub(super) buffer: Option<MemoryRegion<CoherentRam>>,
@@ -120,7 +117,7 @@ impl Body {
         // Only weights are opaque bytes. A chunk is bounded by the original
         // large-page leaf span, so a model never needs one enormous contiguous
         // RAM Object. Modules/rotary retain their existing complete CPU views.
-        self.count = Self::native_pieces(self.header_of()).try_fold(0usize, |n, piece| {
+        self.count = Self::native_pieces(self.bag_header.unwrap()).try_fold(0usize, |n, piece| {
             piece?;
             n.checked_add(1).ok_or(Error::Capacity)
         })?;
@@ -166,7 +163,7 @@ impl Body {
                 Err(error) => return Err(error),
             }
         }
-        let asks = Self::native_staging_asks(self.header_of());
+        let asks = Self::native_staging_asks(self.bag_header.unwrap());
         Self::reserve_pieces(
             &mut self.reserved_ram,
             &mut self.waiting_ram,
@@ -218,7 +215,7 @@ impl Body {
             let layout = self.metadata_layout()?.layout;
             asks.push((Tier::Ram, (layout.size() as u64, layout.align() as u64).into()));
         }
-        for ask in Self::native_staging_asks(self.header_of()) {
+        for ask in Self::native_staging_asks(self.bag_header.unwrap()) {
             asks.push((Tier::Ram, ask?.into()));
         }
         Ok(asks)
@@ -266,7 +263,7 @@ impl Body {
     /// different record cannot mutate the Move borrowed by the current Step.
     unsafe fn prepare_native_read_impl(&mut self) -> Result<bool> {
         let index = self.prepared;
-        let (kind, source) = Self::native_pieces(self.header_of()).nth(index).ok_or(Error::State)??;
+        let (_, source) = Self::native_pieces(self.bag_header.unwrap()).nth(index).ok_or(Error::State)??;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
         let (leading, transfer, backing, alignment) = Self::staging(source);
         let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
@@ -288,7 +285,6 @@ impl Body {
         };
         self.waiting_ram = None;
         self.reads.add(index).write(Read {
-            kind: Some(kind),
             source,
             buffer: Some(buffer),
             leading,
@@ -389,11 +385,6 @@ impl Body {
         self.done = true;
         Ok(true)
     }
-    /// Initialized logical data only after ALL actual part Steps and original
-    /// module-source bounds/ELF parsing. This is not upload or model readiness.
-    pub fn part(&self, kind: NativePart) -> Result<LoadedPart> {
-        self.part_at(kind, 0)
-    }
     /// An original disk Move still owns accepted DMA. Observation only;
     /// it grants no access to a source that has not passed `fenced_part`.
     pub fn disk_in_flight(&self) -> bool {
@@ -433,41 +424,18 @@ impl Body {
     /// Original complete logical Image extent, independent of staging pieces.
     pub fn source(&self, kind: NativePart) -> FileRange {
         match kind {
-            NativePart::Weights => self.header_of().weights(),
-            NativePart::Rotary => self.header_of().rotary(),
-            NativePart::Programs => self.header_of().programs(),
+            NativePart::Weights => self.bag_header.unwrap().weights(),
+            NativePart::Rotary => self.bag_header.unwrap().rotary(),
+            NativePart::Programs => self.bag_header.unwrap().programs(),
         }
-    }
-    /// Same immutable charged source, never a fabricated contiguous CPU view.
-    pub fn part_at(&self, kind: NativePart, index: usize) -> Result<LoadedPart> {
-        let i = (0..self.prepared)
-            .filter(|&i| unsafe { (*self.reads.add(i)).kind == Some(kind) })
-            .nth(index)
-            .ok_or(Error::Invalid)?;
-        let r = unsafe { &*self.reads.add(i) };
-        let owner = r.buffer.as_ref().ok_or(Error::State)?;
-        Ok(LoadedPart {
-            source: r.source,
-            owner,
-            payload: owner.slice(r.leading as u64, r.logical as u64),
-        })
     }
     /// The original program container for either Image format.
     pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
         if self.is_native() {
-            ProgramPayload::new(self.source(NativePart::Programs), self.part(NativePart::Programs)?.bytes())
+            ProgramPayload::new(self.source(NativePart::Programs), self.fenced_part(NativePart::Programs, 0)?.ok_or(Error::State)?.bytes())
         } else {
             self.directory().program_payload()
         }.map_err(|_| Error::Invalid)
-    }
-    /// Logical Instance registered at the one metadata handoff. Identity is
-    /// retained on failure; it never supplies a resource or Ready capability.
-    pub fn instance(&self) -> u64 {
-        self.instance
-    }
-    /// Same admitted directory for the subsequent binding factory.
-    pub fn native_directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
-        self.native_directory.ok_or(Error::State)
     }
     /// Both Image formats retain their Program list in the same charged frame.
     /// Code and the residency demand preview borrow this exact immutable table.
@@ -749,11 +717,11 @@ pub struct Body {
     prepared: usize,
     /// The backing admission a native read is waiting on, so the Engine can
     /// shed a drained parked body's RAM and retry.
-    waiting_ram: Option<core::alloc::Layout>,
+    pub(crate) waiting_ram: Option<core::alloc::Layout>,
     /// Original native staging backings, reserved before the first read and
     /// consumed by the existing one-ahead read cursor in source order.
     reserved_ram: alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
-    failed: Option<Error>,
+    pub(crate) failed: Option<Error>,
     /// Loads the plan names from the weight source.
     weight: u32,
     done: bool,
@@ -783,7 +751,7 @@ pub struct Body {
     bag_header: Option<NativeHeader>,
     /// A native body's own retained directory, which `Upload` and `Code`
     /// bind against; a graph body reads its own `directory`.
-    native_directory: Option<NativeDirectory<'static>>,
+    pub(crate) native_directory: Option<NativeDirectory<'static>>,
     programs: Option<ProgramTable>,
     /// The first and last accepted native DMA, and the read wall time.
     first_dma: Option<u64>,
@@ -794,7 +762,7 @@ pub struct Body {
     /// The Image's own directory: it names each bank's CUBIN, length and
     /// alias VA, which is everything a registry binding needs from the Image.
     directory: Option<crate::image::Directory<'static>>,
-    instance: u64,
+    pub(crate) instance: u64,
 }
 
 /// The cache fill's reads through the body's Step.
@@ -877,18 +845,7 @@ impl Body {
     pub fn is_native(&self) -> bool {
         self.bag_header.is_some()
     }
-    /// The exact failed backing admission, before any new DMA was posted.
-    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
-        self.waiting_ram
-    }
 
-    /// The native header this body was built from.
-    fn header_of(&self) -> NativeHeader {
-        match self.bag_header {
-            Some(header) => header,
-            None => unsafe { core::mem::zeroed() },
-        }
-    }
 
     /// A body with every read field empty and nothing planned.
     fn empty(
@@ -1101,7 +1058,6 @@ impl Body {
             };
             let arena = slot(load.bank, tensor_banks);
             self.reads.add(count).write(Read {
-                kind: None,
                 buffer: None,
                 bytes: load.bytes,
                 arena,
@@ -1446,9 +1402,6 @@ impl Body {
         )
     }
 
-    pub fn failed(&self) -> Option<Error> {
-        self.failed
-    }
     unsafe fn prepare_streamed_read(&mut self, index: usize) -> Result<bool> {
         let read = &mut *self.reads.add(index);
         if self.arenas[read.arena].buffer.is_none() && read.buffer.is_none() {

@@ -161,7 +161,7 @@ pub struct Requirements {
     pub(super) ram: [Ask; RAM_ROLES],
     device: [Ask; DEVICE_ROLES],
     pub(super) state: Option<StateRequirements>,
-    prepare: Option<PrepareRequirements>,
+    pub(super) prepare: Option<PrepareRequirements>,
     pub(super) expert: Option<ModelExpertRequirements>,
 }
 
@@ -179,19 +179,8 @@ impl Requirements {
         }
     }
 
-    pub(super) fn with_prepare(mut self, prepare: PrepareRequirements) -> Self {
-        self.prepare = Some(prepare);
-        self
-    }
 
-    pub(super) const fn prepare(&self) -> Option<PrepareRequirements> {
-        self.prepare
-    }
 
-    pub(super) fn with_experts(mut self, expert: ModelExpertRequirements) -> Self {
-        self.expert = Some(expert);
-        self
-    }
 
     pub(crate) fn room_asks(self) -> impl Iterator<Item = (Tier, Ask)> + Clone {
         self.ram
@@ -343,8 +332,8 @@ mod tests {
         }, 0, None).unwrap();
         expert.backings[..backings.len()].copy_from_slice(&backings);
         expert.len = backings.len();
-        let asks = requirements(EMPTY)
-            .with_experts(expert);
+        let mut asks = requirements(EMPTY);
+        asks.expert = Some(expert);
 
         assert_eq!(memory.owned(0, Tier::Ram).1, 16 * MIB);
         assert_eq!(asks.room_asks().filter(|(_, ask)| ask.bytes != 0).collect::<alloc::vec::Vec<_>>(),

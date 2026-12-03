@@ -63,18 +63,18 @@ pub(crate) struct Acceptance {
     arguments: usize,
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
-    compute_units: u32,
+    pub(crate) compute_units: u32,
     mapped: usize,
     map: SlotStep,
     prepare_mappings: usize,
     preparation_initialized: bool,
     upstream: &'static [&'static Mapping],
     pub(crate) execution: ExecutionLayout,
-    binding: Option<&'static mut dyn Runtime<'static>>,
+    pub(crate) binding: Option<&'static mut dyn Runtime<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
-    instance: u64,
-    image_key: u64,
+    pub(crate) instance: u64,
+    pub(crate) image_key: u64,
     image_object: crate::memory::ObjectId,
     done: bool,
     weights_done: bool,
@@ -132,7 +132,7 @@ impl Acceptance {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let execution = execution.map_err(|e| (e, None))?;
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
-        let prepare_mappings = resources.preparation_mapping_count();
+        let prepare_mappings = resources.prepare_backings.as_ref().map_or(0, |owner| owner.mapping_count());
         let mut this = Self {
             metadata: None,
             arguments: 0,
@@ -148,8 +148,8 @@ impl Acceptance {
             binding: None,
             refused_channel: None,
             failed: None,
-            instance: resources.instance(),
-            image_key: resources.model().facts().key,
+            instance: resources.instance,
+            image_key: resources.model.facts().key,
             image_object,
             done: false,
             weights_done: false,
@@ -189,14 +189,14 @@ impl Acceptance {
         // A zero-sized frame is a model with no argument block of its own
         // (Flash: its views are the Live port's arrays), so nothing to fill.
         if self.execution.frame.size() != 0 {
-            resources.model().initialize_arguments(
+            resources.model.initialize_arguments(
                 resources.registry()?,
                 core::slice::from_raw_parts_mut(
                     cpu.add(backing.arguments),
                     self.execution.frame.size(),
                 ),
-                resources.kv_range()?,
-                resources.kv_stride(),
+                resources.kv_mapped()?,
+                resources.kv_layout.state.kv_stride,
             )?;
         }
         for i in 0..MAPS {
@@ -247,7 +247,7 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
-            if !self.prepare_weights(|| resources.model().poll_weights())? {
+            if !self.prepare_weights(|| resources.model.poll_weights())? {
                 return Ok(false);
             }
             self.advance(resources, space)
@@ -283,7 +283,7 @@ impl Acceptance {
                 map_count += 1;
             }
         }
-        let preparation_mappings = resources.preparation_mappings()?;
+        let preparation_mappings = resources.prepare_backings.as_ref().map(|owner| owner.mappings()).transpose()?.unwrap_or_default();
         for mapping in preparation_mappings.into_iter().flatten() {
             self.refs.add(map_count).write(mapping);
             map_count += 1;
@@ -295,14 +295,14 @@ impl Acceptance {
                     self.arguments as u64,
                     self.execution.frame.size() as u64,
                 );
-            resources.model().bind_argument_mapping(arguments)?;
+            resources.model.bind_argument_mapping(arguments)?;
             if !cfg!(feature = "no-demand-paging") && self.input.is_none() {
-                if let Some(range) = resources.model().argument_demand() {
+                if let Some(range) = resources.model.argument_demand() {
                     let source = arguments.sub(range.address, range.bytes);
                     let reserved = space.reserve(range.bytes, 4096)?;
                     crate::log::note(b"ROLE_GPU_FAULT input_range instance=", &[(b"", self.instance),
                         (b" address=", reserved.range().address), (b" bytes=", range.bytes)]);
-                    resources.model().bind_argument_demand(source.alias(reserved.range().address));
+                    resources.model.bind_argument_demand(source.alias(reserved.range().address));
                     self.input = Some(crate::gpu::page_tables::demand::Input::new(source, reserved.range().address));
                     self.input_va = Some(reserved);
                 }
@@ -313,24 +313,13 @@ impl Acceptance {
         let scratch = MappedRange::new(self.mapping(0)?, 0, self.execution.workspace_bytes);
         let windows = resources.windows()?;
         let local = resources.local()?;
-        self.bind_prepared(resources, windows, local, maps, scratch)
-    }
-    /// Finish the original prepared handoff after all command/MMU mappings.
-    unsafe fn bind_prepared(
-        &mut self,
-        resources: &mut Resources<'static>,
-        windows: crate::gpu::entry::DriverWindows,
-        local: crate::gpu::launch::LocalStorage,
-        maps: &'static [&'static Mapping],
-        scratch: MappedRange<'static>,
-    ) -> Result<bool> {
         let registry = resources.registry()?;
-        let model = resources.model();
-        let kv_slots = resources.kv_slots();
+        let model = resources.model;
+        let kv_slots = resources.kv_layout.state.kv_tokens + 1;
         let preparation = if self.preparation_initialized {
             None
         } else {
-            resources.preparation_handoff()?
+            resources.prepare_backings.as_mut().map(|owner| owner.handoff()).transpose()?
         };
         let Taken { id, channel, .. } = resources.take_channel()?;
         let activation = match resources.completed_step() {
@@ -396,27 +385,6 @@ impl Acceptance {
     /// This resource owner prepared the binding; only Engine may publish Ready.
     pub fn is_prepared(&self) -> bool {
         self.done && self.failed.is_none()
-    }
-    /// Whether this stage still holds the binding it prepared. A completed
-    /// stage whose binding a previous activation took is prepared but cannot
-    /// hand one out again.
-    pub fn has_binding(&self) -> bool {
-        self.binding.is_some()
-    }
-    /// The actual Image identity bound to this same registered Instance.
-    pub fn image_key(&self) -> u64 {
-        self.image_key
-    }
-    /// Logical scratch extent covered by this activation's actual Mapping.
-    /// Actual live GSP compute count used by the original library recipes.
-    pub fn compute_units(&self) -> u32 {
-        self.compute_units
-    }
-    pub fn workspace_bytes(&self) -> u64 {
-        self.execution.workspace_bytes
-    }
-    pub fn instance(&self) -> u64 {
-        self.instance
     }
     pub(crate) unsafe fn serve_fault(&mut self, space: &mut Space<'_>, fault: crate::gpu::fault::Fault)
         -> crate::memory::Result<crate::gpu::page_tables::demand::Served> {

@@ -219,7 +219,7 @@ pub(crate) fn bind_to(
 unsafe fn bind(
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
-    let id = prepared.acceptance.instance();
+    let id = prepared.acceptance.instance;
     let instance = super::owner::registry::get(id)?;
     bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.
