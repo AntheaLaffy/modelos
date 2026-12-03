@@ -290,7 +290,8 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let table = schema.compiled();
     let conv_program = table.unique(Op::Convolution).unwrap().program;
     let mtp_program = schema.mtp().gdn(&schema).unwrap().0;
-    let recipe = schema.recipe().unwrap();
+    let recipe_bytes = recipe::hybrid(header.bind(&directory).unwrap());
+    let recipe = Recipe::parse(&recipe_bytes).unwrap();
     let s = f.spec;
     assert_eq!((s.key_dim, s.value_dim), (128, 128));
     let mut owner = support::Owner::new();
@@ -338,6 +339,11 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             previous: 1,
         },
     ];
+    let mut copies = Vec::new();
+    let mut copy = |source, destination| copies.push(modelos_core::gpu::program::CopyOperands { source, destination, bytes: cell as u32 });
+    for q in requests { copy(histories.address() + (u64::from(q.slot) * 3 + u64::from(q.previous - 1)) * cell, state.address() + u64::from(q.slot) * cell); }
+    for q in requests { for column in 0..q.tokens { copy(state.address() + u64::from(q.slot) * cell, histories.address() + (u64::from(q.slot) * 3 + u64::from(column)) * cell); } }
+    for q in requests { copy(histories.address() + u64::from(q.slot) * 3 * cell, state.address() + u64::from(q.slot) * cell); }
     let verification = MtpVerification {
         requests: &requests,
         conv: ConvolutionBuffers {
@@ -351,7 +357,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             b,
             a,
         },
-        histories,
+        copies: &copies,
         gdn: MtpBuffers {
             mixed_qkv: qkv,
             a,
@@ -376,11 +382,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     verification
         .build(&recipe, |c| {
             events.push(match c {
-                Step::Copy {
-                    source,
-                    destination,
-                    bytes,
-                } => Event::Copy(source, destination, bytes),
+                Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
                 Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
             });
             Ok(())
@@ -388,17 +390,8 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         .unwrap();
     assert_eq!(events.len(), 15);
     for (i, (slot, bank)) in [(1, 1), (0, 0)].into_iter().enumerate() {
-        match events[i] {
-            Event::Copy(source, destination, bytes) => assert_eq!(
-                (source, destination, bytes),
-                (
-                    histories.address() + (slot * 3 + bank) * cell,
-                    state.address() + slot * cell,
-                    cell as u32
-                )
-            ),
-            _ => panic!("all old selections must restore first"),
-        }
+        assert_eq!(events[i], Event::Copy(histories.address() + (slot * 3 + bank) * cell,
+            state.address() + slot * cell, cell as u32), "all old selections must restore first");
     }
     let pointer = |p: &[u8], offset| u64::from_le_bytes(p[offset..offset + 8].try_into().unwrap());
     let mut row = 0;
@@ -434,17 +427,8 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         }
     }
     for (i, q) in requests.iter().enumerate() {
-        match events[12 + i] {
-            Event::Copy(source, destination, bytes) => assert_eq!(
-                (source, destination, bytes),
-                (
-                    histories.address() + q.slot as u64 * 3 * cell,
-                    state.address() + q.slot as u64 * cell,
-                    cell as u32
-                )
-            ),
-            _ => panic!("canonical history must match the first published input"),
-        }
+        assert_eq!(events[12 + i], Event::Copy(histories.address() + q.slot as u64 * 3 * cell,
+            state.address() + q.slot as u64 * cell, cell as u32), "canonical history matches the first published input");
     }
     match events.last().unwrap() {
         Event::Kernel(program, grid, p) => {
@@ -468,7 +452,9 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let mut fresh = requests;
     fresh[1].previous = 0;
     let mut fresh_events = Vec::new();
-    MtpVerification { requests: &fresh, ..verification }
+    let mut fresh_copies = copies.clone();
+    fresh_copies[1].source = fresh_copies[1].destination;
+    MtpVerification { requests: &fresh, copies: &fresh_copies, ..verification }
         .build(&recipe, |c| {
             fresh_events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),

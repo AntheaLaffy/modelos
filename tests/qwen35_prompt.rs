@@ -478,7 +478,7 @@ fn exercise(record: bool, whole: bool) {
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);
         hybrid_input::walk_mask(&full, 1 << modelos_models::qwen::arch::segment::PROMPT_MIXING, |op, layer, operands| {
             if layer != 0 { return Ok(()); }
-            full.lower(op, layer, operands, &mut |command| {
+            hybrid_input::lower(&full, op, layer, operands, &mut |command| {
                 if let Some(s) = sequence.as_mut() {
                     modelos_models::qwen3_5::commands::record(&command, directory, registry, s)?;
                 }
@@ -662,7 +662,7 @@ fn exercise(record: bool, whole: bool) {
             let mut picks = 0;
             hybrid_input::walk_mask(
                 &draft, 1 << modelos_models::qwen::arch::segment::DECODE_SAMPLE,
-                |op, layer, operands| draft.lower(op, layer, operands, &mut |command| {
+                |op, layer, operands| hybrid_input::lower(&draft, op, layer, operands, &mut |command| {
                     match command {
                         Step::Copy { source, destination, bytes }
                             if hidden.address() <= source

@@ -21,11 +21,19 @@ mod paths {
     extern crate std;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
 }
+fn current_image() -> (modelos_core::image::NativeHeader, Vec<u8>, Vec<u8>) {
+    let (mut header, mut directory, payload) = support::current(paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin").to_str().unwrap());
+    if let Some(root) = std::env::var_os("MODELOS_HYBRID_PREVIEW") {
+        let root = std::path::PathBuf::from(root);
+        let page = std::fs::read(root.join("header.bin")).unwrap();
+        header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        directory = std::fs::read(root.join("directory.bin")).unwrap();
+    }
+    (header, directory, payload)
+}
+
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map, 0, map.bytes()) }
 
-// Follow the submitted roots and dependent QMDs. Recorder padding may retain
-// bytes from a wider shape; only each live kernel's declared parameter span
-// can name a device operand.
 fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) -> Vec<&'b [u8]> {
     let root = gpu::launch::pushbuffer(0);
     let mut parameters = Vec::new();
@@ -54,8 +62,7 @@ fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) ->
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
 fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
-    let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
-    let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
+    let (header, directory, payload_bytes) = current_image();
     let directory = header.bind(&directory).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, header.weights().bytes);
@@ -313,8 +320,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let bound = step.retire().ok().unwrap().unwrap();
     drop(bound);
 
-    // Reuse the same production binding for Runtime facts, planner budgets and
-    // owner submission instead of rebuilding the identical Image/MMU fixture.
     for w in fresh { native.compiler.inputs.release(w).unwrap(); }
     native.compiler.inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
     native.compiler.inputs.set_speculation(work, Speculation {
@@ -393,8 +398,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(count, request_count * shape.passes.len());
         assert!(demands[..count].iter().all(|d| d.target_rows == if d.pass == 2 { 1 } else { 2 }));
     }
-    // Drive the actual owner, loaded default policy, C4 and retained Program.
-    // Only MMU, GPU samples/timestamps and the final device release are emulated.
     runtime.compiler.inputs.set_speculation(work, Speculation {
         drafts_at: work.position, draft_input: work.token, drafts: [101, 102], draft_count: 2,
         ..Speculation::EMPTY
@@ -465,8 +468,7 @@ fn verification_row_distributions_share_the_original_recording() {
     }
 }
 fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> Vec<(usize, Vec<u8>, Vec<u32>)> {
-    let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
-    let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
+    let (header, directory, payload_bytes) = current_image();
     let directory = header.bind(&directory).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, header.weights().bytes);

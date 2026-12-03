@@ -281,7 +281,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                     let input = usize::from(op == "feed_forward");
                     rebound[input].value += 16;
                     let mut first = None;
-                    wave.lower(op, layer, &rebound, &mut |step| {
+                    hybrid_input::lower(&wave, op, layer, &rebound, &mut |step| {
                         if let Step::Kernel { parameters, .. } = step {
                             first.get_or_insert(u64::from_le_bytes(parameters[..8].try_into().unwrap()));
                         }
@@ -429,7 +429,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 Ok(())
             };
             hybrid_input::walk_mask(&draft, modelos_models::qwen::arch::draft_mask(true), |op, layer, o| {
-                draft.lower(op, layer, o, &mut sink)
+                hybrid_input::lower(&draft, op, layer, o, &mut sink)
             })
             .unwrap();
             if let Some(dir) = std::env::var_os("MODELOS_OP_RECORDS") { std::fs::write(std::path::Path::new(&dir).join("draft.bin"), &raw_draft).unwrap(); }

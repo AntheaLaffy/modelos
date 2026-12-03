@@ -77,6 +77,15 @@ sys.stdout.buffer.write(payload)
     );
     output.stdout
 }
+pub fn lower(
+    wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>, op: &str, layer: u32,
+    operands: &[modelos_core::model::graph::Resolved],
+    sink: &mut impl FnMut(Step<'_, (u32, modelos_models::qwen3_5::Op)>) -> modelos_core::gpu::Result<()>,
+) -> modelos_core::gpu::Result<()> {
+    let mut storage = vec![core::mem::MaybeUninit::uninit(); 4096];
+    let mut ports = wave.copy_ports(true, &mut storage)?;
+    wave.lower(op, layer, operands, &mut ports, &mut |command, _| sink(command))
+}
 /// Walk one round's composed stages without a Sequence; `lower` emits each.
 pub fn walk_mask(
     wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>,
@@ -107,7 +116,9 @@ pub fn walk(
     let layout = wave.scratch.layout();
     let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), true, sample);
     let mut bytes = Vec::new();
-    let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut |command| {
+    let mut storage = vec![core::mem::MaybeUninit::uninit(); 4096];
+    let mut ports = wave.copy_ports(sample, &mut storage)?;
+    let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut ports, &mut |command, _| {
         match &command {
             Step::Copy { source, destination, bytes: count } => {
                 bytes.push(0); bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes()); bytes.extend(count.to_le_bytes());

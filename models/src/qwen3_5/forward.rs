@@ -3,7 +3,8 @@
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
 //! Runtime order comes from `arch` through the OS composer.
-use modelos_core::gpu::program::Step;
+use modelos_core::gpu::program::{CopyOperands, Step};
+use core::{mem::MaybeUninit, ops::Range};
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::{Layer, Mixing},
@@ -80,7 +81,106 @@ pub struct Wave<'m, 'a> {
     pub initialize_slots: &'m [u32],
     pub round: Round<'a>,
 }
+/// The dynamic COPY ports, in the same order as their recorded commands.
+pub struct CopyPorts<'a> {
+    pub operands: &'a [CopyOperands],
+    initialize: Range<usize>,
+    histories: Range<usize>,
+    hidden: Range<usize>,
+    head: Range<usize>,
+}
+impl CopyPorts<'_> {
+    fn emit(&self, range: Range<usize>, sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>) -> Result<()> {
+        for port in range {
+            let CopyOperands { source, destination, bytes } = self.operands[port];
+            sink(Step::Copy { source, destination, bytes }, Some(port))?;
+        }
+        Ok(())
+    }
+}
 impl Wave<'_, '_> {
+    /// Bind operands once. Recording consumes these ports; replay only patches
+    /// the retained COPY slots and never walks a graph or evaluates a recipe.
+    pub fn copy_ports<'p>(&self, sample: bool, storage: &'p mut [MaybeUninit<CopyOperands>]) -> Result<CopyPorts<'p>> {
+        let mut count = 0;
+        let mut write = |command: Step<'_, (u32, Op)>| -> Result<()> {
+            let Step::Copy { source, destination, bytes } = command else { unreachable!() };
+            storage[count].write(CopyOperands { source, destination, bytes });
+            count += 1;
+            Ok(())
+        };
+        self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots, matches!(self.round, Round::Prompt(..)), self.state,
+            self.scratch.get(B::Zeros), &mut write)?;
+        let initialize = 0..count;
+        let mut count = initialize.end;
+        if self.inputs.verification.is_some() && !matches!(self.round, Round::Prompt(..)) {
+            let cell = self.state_layout.cell_bytes()[0];
+            for layer in 0..self.model.schema().facts().layers {
+                if !matches!(self.layers[layer as usize].mixing, Mixing::GatedDelta(_)) { continue; }
+                let (conv, _) = self.state_layout.gdn(self.model.schema(), layer, self.state)?;
+                let histories = self.state_layout.convolution_histories(self.model.schema(), layer, self.state)?;
+                let addresses = |q: &Request, column: u32| {
+                    (conv.address() + u64::from(q.slot) * cell,
+                     histories.address() + (u64::from(q.slot) * u64::from(self.state_layout.mtp_columns()) + u64::from(column)) * cell)
+                };
+                let mut copy = |source, destination| {
+                    storage[count].write(CopyOperands { source, destination, bytes: cell as u32 });
+                    count += 1;
+                };
+                for q in self.inputs.requests {
+                    let (canonical, history) = addresses(q, q.previous.saturating_sub(1));
+                    copy(if q.previous == 0 { canonical } else { history }, canonical);
+                }
+                for q in self.inputs.requests { for column in 0..q.tokens {
+                    let (canonical, history) = addresses(q, column);
+                    copy(canonical, history);
+                } }
+                for q in self.inputs.requests {
+                    let (canonical, history) = addresses(q, 0);
+                    copy(history, canonical);
+                }
+            }
+        }
+        let histories = initialize.end..count;
+        let mut write = |command: Step<'_, (u32, Op)>| -> Result<()> {
+            let Step::Copy { source, destination, bytes } = command else { unreachable!() };
+            storage[count].write(CopyOperands { source, destination, bytes });
+            count += 1;
+            Ok(())
+        };
+        if self.state_layout.has_mtp() && !matches!(self.round, Round::Draft { .. }) {
+            let target = self.scratch.get(B::MtpTarget);
+            let bytes = self.state_layout.hidden_row_bytes();
+            write(Step::Copy { source: self.scratch.get(B::Hidden).address(), destination: target.address(),
+                bytes: (u64::from(self.inputs.summary.rows) * bytes) as u32 })?;
+            let mut row = 0;
+            for q in self.inputs.requests {
+                for column in 0..if self.inputs.verification.is_some() { q.tokens } else { 1 } {
+                    let index = row + if self.inputs.verification.is_some() { column } else { q.tokens - 1 };
+                    let hidden = self.state_layout.mtp_hidden(self.state, q.slot - 1, column)?;
+                    write(Step::Copy { source: target.address() + u64::from(index) * bytes,
+                        destination: hidden.address(), bytes: hidden.bytes() as u32 })?;
+                }
+                row += q.tokens;
+            }
+        }
+        let hidden = histories.end..count;
+        if sample && self.scratch.layout().is_prompt() {
+            let prompt = match &self.round { Round::Prompt(plan, _) => Some(plan), _ => None };
+            let sequences = prompt.map_or(1, |plan| plan.shape().sequences);
+            let rows = if self.inputs.requests.is_empty() { self.inputs.summary.rows }
+                else { self.inputs.requests.iter().map(|q| q.tokens).sum() };
+            prompt::gather_head(self.model, &self.scratch,
+                [self.scratch.get(B::Hidden), self.scratch.get(B::HeadHidden)],
+                (0..sequences).map(|i| prompt.map_or(rows - 1, |plan| plan.last_row(i))),
+                &mut |command| {
+                    let Step::Copy { source, destination, bytes } = command else { unreachable!() };
+                    storage[count].write(CopyOperands { source, destination, bytes }); count += 1; Ok(())
+                })?;
+        }
+        let head = hidden.end..count;
+        Ok(CopyPorts { operands: unsafe { storage[..count].assume_init_ref() }, initialize, histories, hidden, head })
+    }
     /// Requests in this round: the prompt plan's sequences, the verified
     /// Requests, or one per row.
     fn requests(&self, prompt: Option<&super::prompt_tables::Plan>) -> u32 {
@@ -90,14 +190,18 @@ impl Wave<'_, '_> {
             (None, None) => self.scratch.rows(),
         }
     }
-    fn verify_gdn(&self, i: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
+    fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
         let Mixing::GatedDelta(w) = &self.layers[i as usize].mixing else { return Err(Error::Invalid); };
         let v = self.inputs.verification.unwrap();
         let state = self.stage_state(o)?;
         let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, state)?;
-        self.recipe_stage(b"gdn_projections", i, s, o, sink)?;
+        self.recipe_stage(b"gdn_projections", i, s, o, &mut |c| sink(c, None))?;
+        let start = ports.histories.start;
+        let count = self.inputs.requests.len() * 2 + self.inputs.requests.iter().map(|q| q.tokens as usize).sum::<usize>();
+        let mut port = start;
+        ports.histories.start += count;
         super::gdn::MtpVerification {
             requests: self.inputs.requests,
             conv: super::gdn::ConvolutionBuffers {
@@ -105,15 +209,18 @@ impl Wave<'_, '_> {
                 state: conv, weight: w.convolution.range(), indices: modelos_core::memory::state::transfer::MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes),
                 qkv: s.at(&o[3])?, z: s.get(B::Z), b: s.get(B::B), a: s.get(B::A),
             },
-            histories: self.state_layout.convolution_histories(m.schema(), i, state)?,
+            copies: &ports.operands[start..start + count],
             gdn: super::gdn::MtpBuffers {
                 mixed_qkv: s.at(&o[3])?, a: s.get(B::A), b: s.get(B::B),
                 a_log: w.a_log.range(), dt_bias: w.dt_bias.range(),
                 state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
                 state: recurrent, gate: s.get(B::Z), norm_weight: w.norm.range(), output: s.at(&o[5])?,
             },
-        }.build(&m.schema().recipe()?, &mut *sink)?;
-        self.recipe_stage(b"gdn_output", i, s, o, sink)?;
+        }.build(&m.schema().recipe()?, &mut |command: Step<'_, (u32, Op)>| {
+            let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };
+            sink(command, copy)
+        })?;
+        self.recipe_stage(b"gdn_output", i, s, o, &mut |c| sink(c, None))?;
         Ok(())
     }
     fn stage_state(&self, o: &[Resolved]) -> Result<MappedRange<'_>> {
@@ -230,52 +337,7 @@ impl Wave<'_, '_> {
         super::commands::stage(&self.model.schema().recipe()?, name, scratch.rows(), self.device.compute_units, input, &addresses[..o.len()], sink)
     }
 
-    fn final_norm(
-        &self,
-        o: &[Resolved],
-        target: Option<MappedRange<'_>>,
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let s = &self.scratch;
-        let hidden = s.at(&o[1])?;
-        self.recipe_stage(b"final_norm", 0, s, &o[..2], sink)?;
-        if let Some(target_rows) = target {
-            // vLLM passes the target's final normalized hidden rows to its
-            // MTP proposer. Keep every live row before the shared scratch is
-            // reused for prompt KV priming and the two draft passes.
-            sink(Step::Copy {
-                source: hidden.address(),
-                destination: target_rows.address(),
-                bytes: ((self.inputs.summary.rows * m.schema().facts().hidden) * 2),
-            })?;
-            let mut row = 0u32;
-            for request in self.inputs.requests {
-                let lease = request.slot - 1;
-                let columns = if self.inputs.verification.is_some() {
-                    request.tokens
-                } else {
-                    1
-                };
-                for column in 0..columns {
-                    let source_row = if self.inputs.verification.is_some() {
-                        row + column
-                    } else {
-                        row + request.tokens - 1
-                    };
-                    let target = self.state_layout.mtp_hidden(self.state, lease, column)?;
-                    sink(Step::Copy {
-                        source: target_rows.address()
-                            + source_row as u64 * self.state_layout.hidden_row_bytes(),
-                        destination: target.address(),
-                        bytes: target.bytes() as u32,
-                    })?;
-                }
-                row = row + request.tokens;
-            }
-        }
-        Ok(())
-    }
+
 }
 impl Wave<'_, '_> {
     /// Lower one composed stage; its buffer operands are the composer's
@@ -285,36 +347,35 @@ impl Wave<'_, '_> {
         op: &str,
         layer: u32,
         o: &[Resolved],
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
+        ports: &mut CopyPorts<'_>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>,
     ) -> Result<()> {
         let s = &self.scratch;
-        let v = |i: usize| s.at(o.get(i).ok_or(Error::Invalid)?);
         let prompt = match &self.round {
             Round::Prompt(plan, tables) => Some((plan, *tables)),
             _ => None,
         };
         match op {
             "embedding" => {
-                self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots, matches!(self.round, Round::Prompt(..)),
-                    self.stage_state(o)?, s.get(B::Zeros), &mut *sink)?;
-                self.recipe_stage(b"embedding", 0, s, o, sink)
+                ports.emit(ports.initialize.clone(), sink)?;
+                self.recipe_stage(b"embedding", 0, s, o, &mut |c| sink(c, None))
             },
-            "input_norm" => self.recipe_stage(b"input_norm", layer, s, o, sink),
-            "gated_delta" if prompt.is_some() => self.recipe_stage(b"gdn_prompt", layer, s, o, sink),
-            "gated_delta" if self.inputs.verification.is_some() => self.verify_gdn(layer, o, sink),
-            "gated_delta" | "attention" => self.recipe_stage(op.as_bytes(), layer, s, o, sink),
-            "feed_forward" => self.recipe_stage(b"feed_forward", layer, s, o, sink),
-            "final_norm" => self.final_norm(o, o.get(2).map(|_| v(2)).transpose()?, sink),
-            "draft" => self.recipe_stage(b"draft", 0, s, o, sink),
+            "input_norm" => self.recipe_stage(b"input_norm", layer, s, o, &mut |c| sink(c, None)),
+            "gated_delta" if prompt.is_some() => self.recipe_stage(b"gdn_prompt", layer, s, o, &mut |c| sink(c, None)),
+            "gated_delta" if self.inputs.verification.is_some() => self.verify_gdn(layer, o, ports, sink),
+            "gated_delta" | "attention" => self.recipe_stage(op.as_bytes(), layer, s, o, &mut |c| sink(c, None)),
+            "feed_forward" => self.recipe_stage(b"feed_forward", layer, s, o, &mut |c| sink(c, None)),
+            "final_norm" => {
+                self.recipe_stage(b"final_norm", 0, s, &o[..2], &mut |c| sink(c, None))?;
+                if o.get(2).is_some() { ports.emit(ports.hidden.clone(), sink)?; }
+                Ok(())
+            },
+            "draft" => self.recipe_stage(b"draft", 0, s, o, &mut |c| sink(c, None)),
             "sample" if s.layout().is_prompt() => {
-                let sequences = prompt.map_or(1, |(plan, _)| plan.shape().sequences);
-                let tails = (0..sequences).map(|i| {
-                    prompt.map_or_else(|| self.inputs.summary.rows - 1, |(plan, _)| plan.last_row(i))
-                });
-                prompt::gather_head(self.model, s, [v(0)?, v(1)?], tails, &mut *sink)?;
-                self.recipe_stage(b"sample", 0, &s.sample(), &o[..8], sink)
+                ports.emit(ports.head.clone(), sink)?;
+                self.recipe_stage(b"sample", 0, &s.sample(), &o[..8], &mut |c| sink(c, None))
             }
-            "sample" => self.recipe_stage(b"sample", 0, s, o, sink),
+            "sample" => self.recipe_stage(b"sample", 0, s, o, &mut |c| sink(c, None)),
             _ => Err(Error::Invalid),
         }
     }

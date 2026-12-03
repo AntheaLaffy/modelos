@@ -540,27 +540,21 @@ pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut
 /// temporal row. The Rust caller supplies row identities, never launch arguments.
 pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
     let conv = schema.compiled().unique(Op::Convolution).unwrap();
-    let [kh, vh, _, _, cw] = schema.linear_geometry().unwrap();
+    let [kh, vh, _, _, _] = schema.linear_geometry().unwrap();
     let (mtp_program, recurrence) = schema.mtp().gdn(schema).unwrap();
     let mut out = vec![];
     for name in ["gdn_verify_begin","gdn_verify_row","gdn_verify_end","gdn_verify_finish"] {
         let mut s = Stage::new(name,&[],0);
         let always = s.prog.k(1);
-        let [kh,vh,cw,cols] = [kh,vh,cw,recurrence.state_columns].map(|v| s.prog.k(v.into()));
-        let slot = s.input("slot");
+        let [kh,vh,cols] = [kh,vh,recurrence.state_columns].map(|v| s.prog.k(v.into()));
         let values = s.prog.mulk(vh,128); let keys = s.prog.mulk(kh,256); let channels = s.prog.add(keys,values);
-        let history_width = s.prog.addk(cw,-1); let cell = s.prog.mul(channels,history_width); let cell = s.prog.mulk(cell,2);
-        let state = s.input("conv_state"); let histories = s.input("histories");
-        let slot_offset = s.prog.mul(slot,cell); let canonical = s.prog.add(state,slot_offset);
-        let first = s.prog.mul(slot,cols); let first_offset = s.prog.mul(first,cell); let first = s.prog.add(histories,first_offset);
+        let state = s.input("conv_state");
+        let copy = |s: &mut Stage| {
+            let [source, destination, bytes] = ["copy.source", "copy.destination", "copy.bytes"].map(|n| s.input(n));
+            s.launch(s.mark(),2,always,R::K(0),&[bytes],&[source,destination],"");
+        };
         match name {
-            "gdn_verify_begin" => {
-                let previous = s.input("previous"); let has_previous = s.prog.ltk(0,previous); let previous = s.prog.addk(previous,-1);
-                let offset = s.prog.mul(previous,cell); let history = s.prog.add(first,offset);
-                let source = s.prog.sel(has_previous,history,canonical);
-                s.launch(s.mark(),2,always,R::K(0),&[cell],&[source,canonical],"");
-            }
-            "gdn_verify_end" => { s.launch(s.mark(),2,always,R::K(0),&[cell],&[first,canonical],""); }
+            "gdn_verify_begin" | "gdn_verify_end" => { copy(&mut s); }
             "gdn_verify_row" => {
                 let token = s.input("token"); let ba = s.prog.mulk(vh,2); let packed = s.prog.add(channels,values);
                 let widths = [packed,ba,channels,values,vh,vh];
@@ -574,8 +568,7 @@ pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> 
                 let args = [one,grid_y,one,threads,one,one,zero];
                 let e = s.prog.k(entry("gdn_convolution"));
                 s.launch(s.mark(),0,always,e,&args,&[views[2],views[3],views[4],views[5],views[0],views[1],state,weight,indices],"").role = conv.program.to_le_bytes().into_iter().chain((Op::Convolution as u32).to_le_bytes()).collect();
-                let column = s.input("column"); let offset = s.prog.mul(column,cell); let destination = s.prog.add(first,offset);
-                s.launch(s.mark(),2,always,R::K(0),&[cell],&[canonical,destination],"");
+                copy(&mut s);
             }
             _ => {
                 let requests = s.input("requests"); let one = s.prog.k(1); let zero = s.prog.k(0); let threads = s.prog.k(256);

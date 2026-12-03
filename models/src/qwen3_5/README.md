@@ -9,6 +9,12 @@ verification visits the same data stages for every Request and candidate,
 restoring all prior selections before replacing histories. Leaf frame
 serializers also use `Recipe::launch_frame` through `gate::frame`.
 
+Each wave binds its dynamic COPY operands once: fresh state clears, convolution
+history ports, saved target hidden rows and prompt head gathers. Recording
+consumes that table's explicit port order, including the verification recipe's
+`copy.source`, `copy.destination` and `copy.bytes` inputs. Cached replay patches
+the retained slots from the table without evaluating recipes or recording commands.
+
 The Image's records (`Schema`, `specialization::Table`,
 `mtp::Descriptor`, the shape templates) are checked only for their own header
 and record bounds; their fields are not cross-checked against each other or

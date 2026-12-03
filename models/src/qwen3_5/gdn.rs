@@ -211,8 +211,8 @@ impl Mtp {
 pub struct MtpVerification<'a, 'r> {
     pub requests: &'r [super::forward::Request],
     pub conv: ConvolutionBuffers<'a>,
-    /// [source convolution slot, temporal column, original history cell].
-    pub histories: MappedRange<'a>,
+    /// Restore, per-column snapshot and canonical restore ports in recipe order.
+    pub copies: &'r [modelos_core::gpu::program::CopyOperands],
     pub gdn: MtpBuffers<'a>,
 }
 impl MtpVerification<'_, '_> {
@@ -233,35 +233,40 @@ impl MtpVerification<'_, '_> {
             (b"projected_qkvz" as &[u8], b.projected_qkvz), (b"projected_ba", b.projected_ba),
             (b"conv_state", b.state), (b"conv_weight", b.weight), (b"indices", b.indices),
             (b"conv.qkv", b.qkv), (b"conv.z", b.z), (b"conv.b", b.b), (b"conv.a", b.a),
-            (b"histories", self.histories), (b"qkv", g.mixed_qkv), (b"a", g.a), (b"b", g.b),
+            (b"qkv", g.mixed_qkv), (b"a", g.a), (b"b", g.b),
             (b"a_log", g.a_log), (b"dt_bias", g.dt_bias), (b"state_indices", g.state_indices),
             (b"cu_seqlens", g.cu_seqlens), (b"accepted", g.accepted), (b"recurrent_state", g.state),
             (b"z", g.gate), (b"norm_weight", g.norm_weight), (b"normalized", g.output),
         ];
-        let mut run = |name: &[u8], request: usize, q: &super::forward::Request, token: u32, column: u32| {
+        let mut port = 0;
+        let mut run = |name: &[u8], request: usize, token: u32| {
+            let copy = self.copies.get(port);
             let input = |name: &[u8]| -> Result<i64> {
                 if let Some((_,v)) = pointers.iter().find(|(n,_)| *n == name) { return Ok(v.address() as i64); }
                 Ok(match name {
-                    b"slot" => q.slot.into(), b"previous" => q.previous.into(), b"column" => column.into(),
+                    b"copy.source" => copy.unwrap().source as i64, b"copy.destination" => copy.unwrap().destination as i64,
+                    b"copy.bytes" => copy.unwrap().bytes.into(),
                     b"token" => token.into(), b"request" => request as i64, b"requests" => self.requests.len() as i64,
                     _ => return Err(modelos_core::gpu::Error::Invalid),
                 })
             };
-            recipe.stage(name, 0, input, &[], &mut |step| super::commands::emit_recipe(step, &mut sink))
+            recipe.stage(name, 0, input, &[], &mut |step| {
+                if matches!(step, Step::Copy { .. }) { port += 1; }
+                super::commands::emit_recipe(step, &mut sink)
+            })
         };
         // Restore every prior selection before replacing any history bank.
-        for (i, q) in self.requests.iter().enumerate() {
-            run(b"gdn_verify_begin", i, q, 0, 0)?;
+        for i in 0..self.requests.len() {
+            run(b"gdn_verify_begin", i, 0)?;
         }
         let mut token = 0;
         for (i, q) in self.requests.iter().enumerate() {
             for column in 0..q.tokens {
-                run(b"gdn_verify_row", i, q, token + column, column)?;
+                run(b"gdn_verify_row", i, token + column)?;
             }
             token += q.tokens;
         }
-        for (i,q) in self.requests.iter().enumerate() { run(b"gdn_verify_end",i,q,0,0)?; }
-        let empty = super::forward::Request { slot: 0, tokens: 0, previous: 0 };
-        run(b"gdn_verify_finish",0,self.requests.first().unwrap_or(&empty),0,0)
+        for i in 0..self.requests.len() { run(b"gdn_verify_end",i,0)?; }
+        run(b"gdn_verify_finish",0,0)
     }
 }

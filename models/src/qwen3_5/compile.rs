@@ -4,7 +4,7 @@
 use modelos_core::gpu::program::Step;
 use crate::qwen::arch;
 use crate::qwen::binding::{Model, Hybrid};
-use super::{Op, forward::{Round, Wave}, workspace::Buffer};
+use super::{Op, forward::{CopyPorts, Round, Wave}};
 use core::mem::MaybeUninit;
 use modelos_core::{
     gpu::{
@@ -106,8 +106,9 @@ impl<'image> Model<'image, Hybrid<'image>> {
         upload: Option<CopyOperands>,
         readback: modelos_core::memory::state::transfer::MappedRange<'a>,
         copies: &mut [MaybeUninit<CopySlot>],
-    ) -> Result<usize> {
-        let mut copy_count = 0;
+        mut ports: CopyPorts<'_>,
+    ) -> Result<()> {
+        let copy_count = usize::from(upload.is_some());
         if let Some(data) = upload {
             let copy = sequence.copy(
                 data.source,
@@ -115,48 +116,15 @@ impl<'image> Model<'image, Hybrid<'image>> {
                 data.bytes,
                 None,
             )?;
-            if let Some(port) = copies.first_mut() {
-                port.write(copy);
-                copy_count = 1;
-            }
+            copies[0].write(copy);
         }
-        let histories = if !wave.state_layout.has_mtp() || copies.is_empty() {
-            None
-        } else {
-            Some(wave.scratch.get(Buffer::MtpTarget))
-        };
-        let history_count = if histories.is_none() { 0 } else if wave.inputs.verification.is_some() {
-            work.iter().map(|w| w.count as usize).sum()
-        } else {
-            work.len()
-        };
-        let patch_state = !copies.is_empty() && wave.inputs.verification.is_some();
-        let mut state_copies = 0;
         let mut convolution = 0;
-        let mut clear_count = 0;
-        let mut head_copies = 0;
-        let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, op: &str| -> Result<()> {
-            let history = if let Step::Copy { source, .. } = command {
-                histories.is_some_and(|range| range.address() <= source && source - range.address() < range.bytes())
-            } else {
-                false
-            };
+        let history_count: usize = work.iter().map(|w| w.count as usize).sum();
+        let patch_state = wave.inputs.verification.is_some();
+        let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, port: Option<usize>| -> Result<()> {
             let copied = super::commands::record(&command, *self.binding.directory(), registry, sequence)?;
-            if history || (op == "embedding" && copied.is_some() && !copies.is_empty()) {
-                copies[copy_count].write(copied.unwrap());
-                copy_count += 1;
-                clear_count += usize::from(!history);
-            } else if patch_state && op == "gated_delta" && matches!(command, Step::Copy { source, destination, .. }
-                if [source, destination].into_iter().all(|address|
-                    address >= wave.state.address() && address - wave.state.address() < wave.state.bytes())) {
-                copies[1 + clear_count + history_count + state_copies].write(copied.unwrap());
-                state_copies += 1;
-            }
-            if op == "sample" && !copies.is_empty() && matches!(command, Step::Copy { source, .. }
-                if wave.scratch.get(Buffer::Hidden).address() <= source
-                    && source - wave.scratch.get(Buffer::Hidden).address() < wave.scratch.get(Buffer::Hidden).bytes()) {
-                copies[copy_count + state_copies + head_copies].write(copied.unwrap());
-                head_copies += 1;
+            if let Some(port) = port {
+                copies[copy_count + port].write(copied.unwrap());
             }
             if let Step::Kernel { role: (_, op), .. } = command {
                 if patch_state && op == super::Op::Convolution {
@@ -183,9 +151,9 @@ impl<'image> Model<'image, Hybrid<'image>> {
         let layers = 0..wave.model.schema().facts().layers;
         sequence.append(|sequence| {
             compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {
-                wave.lower(op, layer, o, &mut |command| record(sequence, command, op))
+                wave.lower(op, layer, o, &mut ports, &mut |command, port| record(sequence, command, port))
             })
         })?;
-        Ok(copy_count + state_copies + head_copies)
+        Ok(())
     }
 }
