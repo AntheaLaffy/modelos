@@ -1056,6 +1056,16 @@ tolerance = "function/refusals reported; no timing or output gate"
 backs = "docs/osdi/experiments.md RQ3 priority row, quote445"
 baseline = "XSchedv1.2.0 HPF/Lv1, ShareGPT0.6B priority1 beside full-context27B AgentX priority0; CUDA graphs unchanged. Installed build; realpriority1queues created butvLLM0.32 segfaults atgraphcapture underr2preloadandr3documentedCUDAalias. No functioningpair/RQ3 result; receipt eval/bench/evidence/xsched-function-r3.json. Arrival-only control still lacks closed-session tool-gap enforcement."
 
+[experiment.rq1-count-2-aegaeon]
+claim = "RQ1 baselines on the unchanged count-2 workload"
+kind = "perf"
+case = "bench-rq1-count-2-aegaeon"
+runtime = "600 s replay plus serial native preparation and observed-cost function; suite cap shares the RQ1 budget"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; quote 445; exact count-2 requests and targets"
+baseline = "Aegaeon's policy, reimplemented on vLLM 0.30 with kvcached 0.1.6"
+note = "Single GPU serial logical prefill/decode phases. Startup retains raw native step, KV and weights restore observations; singleton decode/switch costs are constant estimates, prefill scales from the observed prompt. Host preparation only; scheduled RQ1 device batch supplies function and replay results."
+
 [experiment.rq1-count-2-kvcached]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"

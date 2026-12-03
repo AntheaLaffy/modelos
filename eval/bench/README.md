@@ -43,6 +43,18 @@ are split into 20 and 25 minutes; RQ4 has 25 minutes, the other parts 15 each.
 Each CI job stops at 30 minutes including setup. The frozen full-suite invocation
 and `docs/osdi/experiments.md` remain unchanged.
 
+`rq1-count-2-aegaeon` runs "Aegaeon's policy, reimplemented" on the existing
+vLLM 0.30/kvcached stack, with serial logical prefill/decode phases on one GPU.
+The original count-2 requests, model IDs and SLO are shared with ModelOS. Before
+replay, parked workers generate four native output tokens per model, crossing KV-only
+and weights park/restore. The job keeps `lifecycle/model-0/costs.jsonl` with raw
+RPC timings/outputs and `costs.json` with the resulting estimates. Decode and
+switch costs use singleton observations; prefill scales from one observed
+prompt, without batch/context fitting. These are preparation/function inputs,
+separate from replay/SLO measurements. The scene runs in `RQ1-large` with a
+300-second cap before batch scaling; the large-model job gets 660 seconds so
+RQ1's total caps stay within 2700 seconds. Existing baseline receipts are reused.
+
 Hourly batches keep every figure point and original request length. They shorten
 arrival windows, use one repeat, and proportionally shorten job caps where needed.
 RQ4 replays AgentX and the W2 Poisson rates directly, without the old fixed-shape

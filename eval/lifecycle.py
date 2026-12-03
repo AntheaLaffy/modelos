@@ -53,7 +53,7 @@ class Backend:
         self.disk_mount=mount if isinstance(mount,str) else str(job/'lifecycle/model')
 
     def expand(self,value):
-        return value.replace('{job}',str(self.job)).replace('{backend}',str(self.root)).replace('{model_disk}',self.disk_mount)
+        return value.replace('{job}',str(self.job)).replace('{backend}',str(self.root)).replace('{model_disk}',self.disk_mount).replace('{repository}',str(ROOT))
 
     def start(self):
         from eval.baselines import command
@@ -402,8 +402,9 @@ def recorded_together(job,cfg,activation):
     from urllib.parse import urlsplit,quote
     from eval.result import save
     mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
-    routes={m['model_id']:dict(url=f"http://{host}:{m['port']}/v1/"+('chat/completions' if m.get('api')=='chat' else 'completions'),
-        model=m['served_model'],engine=m['engine'],protocol='openai-chat' if m.get('api')=='chat' else 'openai')for m in mode['models']}
+    routes={key:dict(url=f"http://{host}:{m['port']}/v1/"+('chat/completions' if m.get('api')=='chat' else 'completions'),
+        model=served,engine=m['engine'],protocol='openai-chat' if m.get('api')=='chat' else 'openai')
+        for m in mode['models'] for key,served in m.get('served_models',{m['model_id']:m['served_model']}).items()}
     if not mode.get('together'):
         for key,route in routes.items():
             api=route['url'].split('/v1/',1)[1]

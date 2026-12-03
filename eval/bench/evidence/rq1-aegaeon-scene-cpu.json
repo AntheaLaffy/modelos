@@ -1,0 +1,44 @@
+{
+  "scope": "Host preparation of the RQ1 Aegaeon scene; no device execution or performance measurement",
+  "scene": "eval/bench/experiments/rq1/rq1-count-2-aegaeon.json",
+  "comparison_name": "Aegaeon's policy, reimplemented",
+  "deployment": "Existing vLLM 0.30/kvcached 0.1.6 controller, native workers and HTTP frontend; one GPU with serial logical prefill/decode phases",
+  "workload": {
+    "source": "eval/bench/experiments/rq1/rq1-count-2-modelos.json",
+    "corpus": "eval/bench/corpora/rq1-count-2.jsonl",
+    "models": [
+      "rq1-m00",
+      "rq1-m01"
+    ],
+    "slo": "Original per-model TTFT 2000 ms / TPOT 100 ms, scale 1; original arrival timestamps and request lengths"
+  },
+  "scheduling": {
+    "batch": "RQ1-large",
+    "scene_cap_seconds": 300,
+    "total_rq1_caps_seconds": 2700,
+    "large_model_job_cap_seconds": 660,
+    "existing_baselines": "Reuse existing receipts; do not rerun"
+  },
+  "native_function": "Before replay, observe four output tokens per model across KV-only and weights park/restore. Keep raw RPC timings/outputs in lifecycle/model-0/costs.jsonl and derived coefficients in costs.json. No supplied/example fallback.",
+  "estimates": "Single observed prompt gives prompt-linear prefill; singleton decode and switch observations give constant estimates. No fitted batch/context scaling.",
+  "cpu_validation": {
+    "focused_tests": {
+      "origin_main": 53,
+      "changed": 53,
+      "new_failures": 0
+    },
+    "installed_native_api_tests": {
+      "origin_main": 33,
+      "changed": 33,
+      "new_failures": 0
+    },
+    "shared_http_routes": 2,
+    "source_requests": 600,
+    "ten_second_prefix_requests": 27,
+    "delayed_restore_step_cases": 6,
+    "owned_worker_cleanup_on_function_failure": true
+  },
+  "dry_run": "RQ1-large configurations resolve, including Aegaeon; gpu_started=false. Overall dry exit 1 retains missing historical sleep1 outputs and the dry-run missing-measurement entry.",
+  "raw_logs": "/workspaces/.agent-state/coordinator/pod-agents/t-0812-rq1-aegaeon/evidence/",
+  "remaining_validation": "Scheduled RQ1-large batch must record actual native startup, function outputs, observed costs and replay/SLO results. CPU fixtures are not device measurements."
+}

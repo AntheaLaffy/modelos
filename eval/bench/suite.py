@@ -111,11 +111,12 @@ def plan(history):
             + [f"rq1-slo-{s}{fixed}-modelos" for s in ("0_5", "0_3")]
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
     add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)]
-        + [f"rq3-budget-large-{state}-sample20" for state in ("off", "on")], 1140, window=None)
+        + [f"rq3-budget-large-{state}-sample20" for state in ("off", "on")], 660, window=None)
     for item in jobs['RQ1']:
         item['independent_boot_timings'] = {name: timing([name], history) for name in item['names']}
     for vendor in ("kvcached", "sleep1", "sleep2", "sllm-native", "mps", "resident-timeslice"):
         add("RQ1", f"rq1-count-2-{vendor}", 90, vendor=True)
+    add("RQ1", "rq1-count-2-aegaeon", 300, vendor=True)
 
     for model in ("27b", "flash"):
         add("RQ4", [f"agentx-{model}-modelos-sample20"], 900 if model == 'flash' else 540, window=None)
@@ -158,7 +159,8 @@ def prepare(item, out, real_traffic=False):
     windows = []
     for name in names:
         point = scene(name)
-        if not point.get("scene"):
+        mode=point.get('scene') or point.get('lifecycle')
+        if not mode:
             continue
         source = Path(absolute(point["corpus"]))
         rows = [json.loads(line) for line in source.read_text().split('\n') if line.strip()]
@@ -167,14 +169,17 @@ def prepare(item, out, real_traffic=False):
         target = out / (name+".jsonl")
         target.write_text("".join(json.dumps(r)+"\n" for r in rows))
         cfg.setdefault("artifacts", []).append(dict(path=str(target), immutable=True))
-        windows.append(dict(label=name, corpus=str(target), slo=point["scene"].get("slo"),
+        windows.append(dict(label=name, corpus=str(target), slo=mode.get("slo"),
                             timeout_ms=point.get('request_timeout_ms', 120000)))
         if len(names) > 1:
             windows[-1]['instances'] = {key: point['scene'].get(key) or {} for key in
                 ('model_names', 'model_instances', 'source_copies', 'instance_classes', 'vram_shares')}
     if windows:
         cfg["corpus"] = windows[0]["corpus"]
-        cfg["scene"]["windows"] = windows
+        if cfg.get('lifecycle'):
+            cfg['lifecycle']['corpus']=windows[0]['corpus']
+        else:
+            cfg["scene"]["windows"] = windows
         if len(names) > 1:
             cfg['scene'].pop('model_instances', None)
     if item.get('sessions'):
@@ -534,7 +539,7 @@ def main():
                   runner=os.environ.get('RUNNER_NAME'), time=datetime.now(timezone.utc).isoformat(),
                   run_url=(f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
                            if os.environ.get('GITHUB_RUN_ID') else None), receipt=str(args.out),
-                  unavailable=["RQ1 Aegaeon: no bench scene", "RQ3 LithOS: no bench scene",
+                  unavailable=["RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
                                "RQ3 access-counter block placement, Flash replayable faults and TLB miss collection: runtime backends incomplete"])
     for part, baseline, filename, key, kind in (

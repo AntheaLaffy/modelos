@@ -32,7 +32,7 @@ class ModelProcess:
                 self.process=subprocess.Popen(
                     ['/workspaces/venvs/perf-kvcached-vllm030/bin/python','-m',
                      'eval.bench.aegaeon_worker','--config',str(Path(config_path).resolve()),'--fd',str(child.fileno())],
-                    cwd='/workspaces/repository',env=worker_environment(os.environ),
+                    cwd=Path(__file__).resolve().parents[2],env=worker_environment(os.environ),
                     pass_fds=(child.fileno(),),stdin=subprocess.DEVNULL,
                     stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         except Exception:

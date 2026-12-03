@@ -83,9 +83,9 @@ class StartupTests(unittest.TestCase):
     def test_dry_reads_relative_inputs_without_constructing_service(self):
         with TemporaryDirectory() as raw:
             root=Path(raw)
-            (root/'model.json').write_text(json.dumps({'model_id':'a','engine_args':{'model':'/declared/model','max_model_len':8192}}))
+            model={'model_id':'a','engine_args':{'model':'/declared/model','max_model_len':8192}}
             (root/'costs.json').write_text(json.dumps(fixture()))
-            config={'models':[{'config':'model.json','log':'model.log'}],'costs':'costs.json',
+            config={'models':[{'config':'model.json','model':model,'log':'model.log'}],'costs':'costs.json',
                     'rpc_timeout_seconds':33,'deadline_seconds':.1,'listen':{'host':'127.0.0.1','port':0}}
             path=root/'server.json';path.write_text(json.dumps(config));output=io.StringIO()
             with patch('sys.argv',['server','--config',str(path),'--dry']),patch('eval.bench.aegaeon_server.start_service') as start,contextlib.redirect_stdout(output):main()

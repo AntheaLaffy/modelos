@@ -1,0 +1,173 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "vllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "served_model": "perf",
+ "port": 8001,
+ "corpus": "bench/corpora/rq1-count-2.jsonl",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 240,
+ "request_timeout_ms": 120000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq1-count-2.jsonl",
+  "replay_time_scale": 1.0,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "aegaeon",
+    "model_id": "rq1-m00",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8001,
+    "served_model": "rq1-m00",
+    "served_models": {
+     "rq1-m00": "rq1-m00",
+     "rq1-m01": "rq1-m01"
+    },
+    "api": "completions",
+    "argv": [
+     "{data:venv_sglang}/bin/python",
+     "-m",
+     "eval.bench.aegaeon_server",
+     "--config",
+     "{backend}/server.json"
+    ],
+    "env": {
+     "PYTHONPATH": "{repository}",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "models": [
+      {
+       "config": "rq1-m00.json",
+       "log": "rq1-m00.log",
+       "model": {
+        "model_id": "rq1-m00",
+        "engine_args": {
+         "model": "{data:qwen3-0_6b_hf}",
+         "dtype": "bfloat16",
+         "max_model_len": 8192,
+         "max_num_seqs": 128,
+         "max_num_batched_tokens": 8192
+        }
+       }
+      },
+      {
+       "config": "rq1-m01.json",
+       "log": "rq1-m01.log",
+       "model": {
+        "model_id": "rq1-m01",
+        "engine_args": {
+         "model": "{data:qwen3-8b-hf}",
+         "dtype": "bfloat16",
+         "max_model_len": 8192,
+         "max_num_seqs": 128,
+         "max_num_batched_tokens": 8192
+        }
+       }
+      }
+     ],
+     "rpc_timeout_seconds": 180,
+     "deadline_seconds": 0.1,
+     "listen": {
+      "host": "0.0.0.0",
+      "port": 8001
+     },
+     "profile": {
+      "corpus": "bench/corpora/rq1-count-2.jsonl",
+      "output": "{backend}/costs.json"
+     }
+    },
+    "health": "/health"
+   }
+  ],
+  "slo": {
+   "scale": 1.0,
+   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  }
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_kvcached}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-2.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-vllm",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "Aegaeon's policy, reimplemented",
+  "diagnostic": true,
+  "original_point": "bench/experiments/rq1/rq1-count-2-modelos.json",
+  "cpu_preparation_receipt": "eval/bench/evidence/rq1-aegaeon-scene-cpu.json"
+ },
+ "boundary": "Aegaeon's policy, reimplemented on vLLM 0.30 with kvcached 0.1.6. Single GPU serial logical prefill/decode phases, rather than physical disaggregated pools. The original count-2 corpus, model IDs, arrivals and SLO are retained. Startup observes native prefill, singleton decode, live KV-only and weights park/restore before replay; raw RPC costs and completions stay in the job. Constant singleton decode/switch estimates and prompt-linear prefill from one observed prompt per model; no fitted batch/context scaling or capacity claim. The hourly suite uses its original arrival prefix and reports budget censoring.",
+ "slo": {
+  "scale": 1.0,
+  "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+  "models": {
+   "rq1-m00": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m01": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   }
+  }
+ }
+}

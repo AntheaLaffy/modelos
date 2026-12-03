@@ -118,13 +118,12 @@ class LifecycleReplay(unittest.TestCase):
             self.assertEqual(started[0][2],started[1][2])
 
     def test_recorded_client_carries_the_scene_slo_and_agent_pacing(self):
-        # RQ1's baselines (rq1-*-kvcached and the shared-GPU controls) keep the scene's slo block in
-        # `lifecycle`; the recorded client judged them by its fixed tiers until it was passed on.
+        # One scheduler endpoint can serve multiple logical models with their own SLOs.
         slo=dict(scale=0.5,targets={'rq1-m00':dict(ttft_ms=2000,tpot_ms=100)})
         for where in ('lifecycle','top'):
             with self.subTest(where=where),tempfile.TemporaryDirectory() as root:
                 job=Path(root);(job/'lifecycle').mkdir()
-                models=[dict(model_id='rq1-m00',port=8100,served_model='perf',engine='vllm',name='0')]
+                models=[dict(model_id='rq1-m00',port=8100,served_model='perf',engine='vllm',name='0',served_models={'rq1-m00':'rq1-m00','rq1-m01':'rq1-m01'})]
                 mode=dict(models=models,together=True,corpus='original.jsonl',closed_clients=True,think_s=2.0)
                 cfg=dict(request_timeout_ms=120000,lifecycle=mode)
                 if where=='lifecycle':mode['slo']=slo
@@ -136,6 +135,7 @@ class LifecycleReplay(unittest.TestCase):
                     recorded_together(job,cfg,dict(base='http://guest:8000'))
                 config=json.loads((job/'requests-config.json').read_text())
                 self.assertEqual(config['slo'],slo)
+                self.assertEqual({k:(r['url'],r['model']) for k,r in config['model_map'].items()},{k:('http://guest:8100/v1/completions',k) for k in models[0]['served_models']})
                 self.assertIs(config['closed_clients'],True)
                 self.assertEqual(config['think_s'],2.0)
 
