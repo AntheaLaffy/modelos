@@ -20,6 +20,10 @@ jobs:
       - name: Host-only dependencies
         run: sudo apt-get update && sudo apt-get install -y g++ pkg-config libcurl4-openssl-dev libjson-c-dev
       - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy --component rust-src
+      - name: Production CPU headers
+        run: |
+          sudo install -d -o "$USER" /workspaces/modelos/baselines/strata
+          curl --fail --location https://codeload.github.com/sergqwer/strata-nvfp4/tar.gz/586dc5e4611bee21b695098921807b71bb4785b3 | tar -xz --strip-components=1 -C /workspaces/modelos/baselines/strata
       - run: ./modelos test unit --output "${{ runner.temp }}/unit"
       - uses: actions/upload-artifact@v4
         if: always()
