@@ -27,8 +27,9 @@ are inherited unchanged. VER3 entry presence follows the valid/PTE bit and
 directory aperture fields. Invalid firmware entries may retain nonzero PCF
 bits; those are free slots, while either valid PD0 directory stays reserved.
 
-Mapping tests exercise retained backing through `ObjectMemory::free` and pool
-retirement, including release and remapping after the MMU fence.
+Heads and drained Snapshot destinations share one pending map and MMU-fence
+completion. Mapping tests exercise retained backing through `ObjectMemory::free`
+and pool retirement, including release and remapping after the MMU fence.
 
 A placed demand block can keep its original Mapping through relocation.
 The Move retains a destination alias; COPY completes before the original VA

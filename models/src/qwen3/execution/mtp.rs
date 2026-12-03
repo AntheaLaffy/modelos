@@ -503,13 +503,13 @@ impl<'a> Binding<'a> {
             #[cfg(target_os = "linux")]
             let at = if at.is_none() && self.vendor.is_some() {
                 let at = cache.len();
-                cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: alloc::vec::Vec::new() }));
+                cache.push((key, ProgramImage::Vendor(alloc::vec::Vec::new())));
                 Some(at)
             } else { at };
             let (cached, vendor_image): (_, Option<(usize, bool)>) = match at.map(|at| (at, &cache[at].1)) {
                 Some((_, ProgramImage::Native(program))) => (Some(&**program), None),
                 #[cfg(target_os = "linux")]
-                Some((at, ProgramImage::Vendor { key, .. })) => (None, Some((at, self.vendor.as_mut().unwrap().select(*key, None)?))),
+                Some((at, ProgramImage::Vendor(_))) => (None, Some((at, self.vendor.as_mut().unwrap().select(at as u64 + 1, None)?))),
                 _ => (None, None),
             };
             let mut recording = if cached.is_none() && vendor_image.is_none() {
@@ -677,7 +677,7 @@ impl<'a> Binding<'a> {
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
             #[cfg(target_os = "linux")]
             if let Some((at, ready)) = vendor_image {
-                let ProgramImage::Vendor { copies, .. } = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
+                let ProgramImage::Vendor(copies) = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
                 if let Some(sequence) = sequence {
                     sequence.finish_stream()?;
                     copies.clear();

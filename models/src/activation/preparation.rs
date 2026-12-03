@@ -83,7 +83,7 @@ pub struct Preparation<'a> {
 /// executable graph; native command bytes stay in the charged source Object.
 pub(crate) enum ProgramImage<'a> {
     Native(alloc::boxed::Box<ProgramTemplate<'a>>),
-    Vendor { key: u64, copies: Vec<CopySlot> },
+    Vendor(Vec<CopySlot>),
 }
 
 /// Regions owned by a prepared Program.

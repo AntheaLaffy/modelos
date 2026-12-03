@@ -24,8 +24,8 @@ through the driver seam; the serving shape cache retains that command image's
 key and COPY port ordinals. Replay patches those COPY nodes from the current
 operands, including the growing causal indices. Serial Requests reuse one
 slot, so kernel argument address ports keep the same managed allocations.
-After the actual stream fence, the original Runtime reads the managed readback
-and publishes only its successfully retired output. No separate target-only
+Both devices seal their Step and retain the same Flight/writers through the
+actual fence, then the original Runtime reads and publishes the retired output. No separate target-only
 lowering, output read loop or model-side CUDA command cache remains.
 
 While a Step runs, the Planner prepares dense and hybrid successor rows,

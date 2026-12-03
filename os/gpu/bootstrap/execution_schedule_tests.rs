@@ -239,7 +239,8 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     let mut hw = bar::Mmu { ready: true, ..bar::Mmu::default() };
     let pending = unsafe { tables.prepare_bar(&mut hw, Range { address: 0, bytes: 4 << 20 }) }.unwrap();
     let window = bar::finish(pending, &mut memory, &mut tables, &mut hw);
-    let mut peer = unsafe { PeerDma::bind(&window, 0xc000000000, &mut b) };
+    let mut peer = PeerDma::new();
+    unsafe { peer.bind(&window, 0xc000000000, &mut b) };
     let vram = Location { tier: Tier::Vram, address: 0x3000 };
     let ram = Location { tier: Tier::Ram, address: 0x3000 };
     assert_eq!(peer.bus(ram, 4096, true), Ok(0x3000));

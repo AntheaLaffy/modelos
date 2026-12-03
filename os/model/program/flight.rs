@@ -11,7 +11,7 @@ use core::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
+impl<'s: 'd, 'a, 'd> ProgramBinding<'s, 'a, 'd> {
     /// Seal the owner's already appended Step, which holds exactly one
     /// compute submission.
     /// # Safety
@@ -32,11 +32,15 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         mut step: Step<'d>,
         output: Option<&'d [UnsafeCell<i64>]>,
     ) -> StepTicket<'d, ProgramBinding<'s, 'a, 'd>> {
+        let image = match &self {
+            Self::Native(bound) => Some(&bound.slot.slot.image),
+            Self::Vendor(_) => None,
+        };
         step.seal();
         StepTicket {
             step,
-            image: Some(&self.slot.slot.image),
-            resources: ManuallyDrop::new(ProgramBinding::Native(self)),
+            image,
+            resources: ManuallyDrop::new(self),
             output,
         }
     }

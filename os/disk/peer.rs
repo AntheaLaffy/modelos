@@ -10,29 +10,29 @@ use crate::{
     memory::{Location, Tier},
     Error, Result,
 };
-pub struct PeerDma<'a> {
-    window: &'a Window,
-    bar_bus: u64,
-    coherence: *mut Booted<'a, Mapped<'a>>,
+/// The boot queue and GPU owner share the optional qualified route directly.
+pub struct PeerDma<'a>(alloc::rc::Rc<core::cell::RefCell<Option<(
+    &'a Window, u64, *mut Booted<'a, Mapped<'a>>,
+)>>>);
+impl Clone for PeerDma<'_> {
+    fn clone(&self) -> Self { Self(self.0.clone()) }
 }
 impl<'a> PeerDma<'a> {
+    pub fn new() -> Self { Self(alloc::rc::Rc::new(core::cell::RefCell::new(None))) }
     /// # Safety
     /// `bar_bus` is this GPU BAR1 in the NVMe device's qualified DMA domain.
     /// Retain the peer route/IOMMU mapping and the original boxed GPU owner
     /// through every transfer. Only its serialized owner may advance fences.
-    pub unsafe fn bind(window: &'a Window, bar_bus: u64, coherence: *mut Booted<'a, Mapped<'a>>) -> Self {
-        Self {
-            window,
-            bar_bus,
-            coherence,
-        }
+    pub unsafe fn bind(&self, window: &'a Window, bar_bus: u64, coherence: *mut Booted<'a, Mapped<'a>>) {
+        *self.0.borrow_mut() = Some((window, bar_bus, coherence));
     }
     fn visibility(&mut self, location: Location, bytes: u32, writes: bool, before: bool) -> Result<bool> {
-        match location.tier {
-            Tier::Ram => Ok(true),
-            Tier::Vram => unsafe { (*self.coherence).peer_fence((location.address, bytes, writes, before)) }
+        match (location.tier, self.0.borrow_mut().as_mut()) {
+            (Tier::Ram, _) => Ok(true),
+            (Tier::Vram, Some((_, _, owner))) => unsafe { (**owner).peer_fence((location.address, bytes, writes, before)) }
                 .map_err(|_| Error::Engine),
-            Tier::Disk => Err(Error::Invalid),
+            (_, None) => Ok(false),
+            (Tier::Disk, _) => Err(Error::Invalid),
         }
     }
 }
@@ -40,17 +40,19 @@ impl DmaAddress for PeerDma<'_> {
     fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
         match location.tier {
             Tier::Ram => Ok(location.address),
-            Tier::Vram => self
-                .window
-                .bus(self.bar_bus, location.address, bytes)
-                .map_err(|_| Error::Invalid),
+            Tier::Vram => {
+                let route = self.0.borrow();
+                let (window, bus, _) = route.as_ref().ok_or(Error::Invalid)?;
+                window.bus(*bus, location.address, bytes).map_err(|_| Error::Invalid)
+            }
             Tier::Disk => Err(Error::Invalid),
         }
     }
     fn max_bytes(&self, location: Location, bytes: u32) -> u32 {
         match location.tier {
             Tier::Ram => bytes,
-            Tier::Vram => self.window.max_bytes(location.address, bytes as u64) as u32,
+            Tier::Vram => self.0.borrow().as_ref().map_or(0,
+                |(window, _, _)| window.max_bytes(location.address, bytes as u64) as u32),
             Tier::Disk => 0,
         }
     }
@@ -59,37 +61,5 @@ impl DmaAddress for PeerDma<'_> {
     }
     fn finish(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
         self.visibility(location, bytes, device_writes, false)
-    }
-}
-
-/// The one x86 NVMe DMA mapper, shared only to connect its GPU after bootstrap.
-/// RAM keeps the platform's identity DMA domain before the BAR window is ready.
-pub(crate) type Binding = alloc::rc::Rc<core::cell::RefCell<Option<PeerDma<'static>>>>;
-impl DmaAddress for Binding {
-    fn bus(&self, location: Location, bytes: u64, writes: bool) -> Result<u64> {
-        match self.borrow().as_ref() {
-            Some(peer) => peer.bus(location, bytes, writes),
-            None if location.tier == Tier::Ram => Ok(location.address),
-            None => Err(Error::Invalid),
-        }
-    }
-    fn max_bytes(&self, location: Location, bytes: u32) -> u32 {
-        match self.borrow().as_ref() {
-            Some(peer) => peer.max_bytes(location, bytes),
-            None if location.tier == Tier::Ram => bytes,
-            None => 0,
-        }
-    }
-    fn prepare(&mut self, location: Location, bytes: u32, writes: bool) -> Result<bool> {
-        match self.borrow_mut().as_mut() {
-            Some(peer) => peer.prepare(location, bytes, writes),
-            None => Ok(location.tier == Tier::Ram),
-        }
-    }
-    fn finish(&mut self, location: Location, bytes: u32, writes: bool) -> Result<bool> {
-        match self.borrow_mut().as_mut() {
-            Some(peer) => peer.finish(location, bytes, writes),
-            None => Ok(location.tier == Tier::Ram),
-        }
     }
 }

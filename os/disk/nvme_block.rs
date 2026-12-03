@@ -170,16 +170,15 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
 
 #[cfg(test)]
 mod conversion_tests {
-    use super::{nvme, Error};
+    use super::{nvme, DmaAddress, Error};
     #[test]
     fn controller_failures_cross_as_their_class_and_a_status_is_an_engine_failure() {
         assert_eq!(Error::from(nvme::Error::Invalid), Error::Invalid);
         assert_eq!(Error::from(nvme::Error::Capacity), Error::Capacity);
         assert_eq!(Error::from(nvme::Error::Uncertain), Error::Engine);
         assert_eq!(Error::from(nvme::Error::Io(0x81)), Error::Engine);
-        use super::DmaAddress;
         use crate::memory::{Location, Tier};
-        let dma: crate::disk::peer::Binding = alloc::rc::Rc::new(core::cell::RefCell::new(None));
+        let dma = crate::disk::PeerDma::new();
         assert_eq!(dma.bus(Location { tier: Tier::Ram, address: 4096 }, 4096, true), Ok(4096));
         for tier in [Tier::Vram, Tier::Disk] {
             assert_eq!(dma.bus(Location { tier, address: 4096 }, 4096, true), Err(Error::Invalid));

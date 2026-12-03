@@ -646,10 +646,8 @@ pub struct Tail<const WORDS: usize> {
     heads: &'static mut [Option<Mapping>],
     run: &'static mut [Option<&'static Mapping>],
     listed: usize,
-    /// A head's map waiting for its MMU fence (`map_heads`).
-    pending: Option<PendingMap<u64>>,
-    /// A drained Snapshot destination being backed before its COPY posts.
-    restoring: Option<(Touch, PendingMap<u64>)>,
+    /// A head or drained Snapshot destination waiting for its MMU fence.
+    pending: Option<(Option<Touch>, PendingMap<u64>)>,
     /// The unmap in flight while the tail is released, and the placed
     /// extent it frees once it fences (`release`).
     unmapping: Option<(PendingMap<u64>, Option<ObjectId>)>,
@@ -676,7 +674,6 @@ impl<const WORDS: usize> Tail<WORDS> {
             run,
             listed: 0,
             pending: None,
-            restoring: None,
             unmapping: None,
             freeing: None,
         }
@@ -727,22 +724,27 @@ impl<const WORDS: usize> Tail<WORDS> {
                 .chain(self.heads.iter())
                 .all(Option::is_none)
             && self.pending.is_none()
-            && self.restoring.is_none()
             && self.unmapping.is_none()
     }
-    fn finish_backing<const T: usize, H: Hardware<Fence = u64>>(
+    fn finish_mapping<const T: usize, H: Hardware<Fence = u64>>(
         &mut self, tables: &mut PageTables<T>, hw: &mut H,
     ) -> Result<bool, Error> {
-        let Some((touch, pending)) = self.restoring.take() else { return Ok(true); };
+        let Some((touch, pending)) = self.pending.take() else { return Ok(true); };
         match pending.finish(tables, hw) {
             Ok(mapping) => {
-                let kept = self.mapped[touch.index as usize].insert(mapping) as *const Mapping;
-                self.declared.placed[(touch.index / 64) as usize] |= 1 << (touch.index % 64);
+                let slot = if let Some(touch) = touch {
+                    self.declared.placed[(touch.index / 64) as usize] |= 1 << (touch.index % 64);
+                    &mut self.mapped[touch.index as usize]
+                } else {
+                    let done = self.head_count();
+                    &mut self.heads[done]
+                };
+                let kept = slot.insert(mapping) as *const Mapping;
                 unsafe { self.list(kept)?; }
                 Ok(true)
             }
             Err((error, pending)) => {
-                self.restoring = Some((touch, pending));
+                self.pending = Some((touch, pending));
                 if error == Error::Busy { Ok(false) } else { Err(error) }
             }
         }
@@ -756,7 +758,7 @@ impl<const WORDS: usize> Tail<WORDS> {
         &mut self, pool: &KvPool<P>, tables: &mut PageTables<T>,
         memory: &mut ObjectMemory<O, R>, hw: &mut H, address: u64, bytes: u64,
     ) -> Result<bool, Error> {
-        if !self.finish_backing(tables, hw)? { return Ok(false); }
+        if !self.finish_mapping(tables, hw)? { return Ok(false); }
         let range = self.range();
         for plane in 0..range.planes() {
             let (start, end) = range.tail(plane);
@@ -768,10 +770,10 @@ impl<const WORDS: usize> Tail<WORDS> {
                     let alignment = if touch.bytes >= LARGE && touch.va & (LARGE - 1) == 0 { LARGE } else { PAGE };
                     let id = pool.place(memory, touch.bytes, alignment)?;
                     match tables.map_part(memory, hw, id, 0, touch.bytes, touch.va, &Quiescent::after_work_fence()) {
-                        Ok(pending) => self.restoring = Some((touch, pending)),
+                        Ok(pending) => self.pending = Some((Some(touch), pending)),
                         Err(error) => { let _ = memory.free(id); return Err(error); }
                     }
-                    if !self.finish_backing(tables, hw)? { return Ok(false); }
+                    if !self.finish_mapping(tables, hw)? { return Ok(false); }
                 }
                 at = touch.va + touch.bytes;
             }
@@ -799,27 +801,8 @@ impl<const WORDS: usize> Tail<WORDS> {
     ) -> Result<bool, Error> {
         let range = self.declared.range();
         loop {
-            let done = self.heads.iter().take_while(|head| head.is_some()).count();
-            if let Some(pending) = self.pending.take() {
-                match pending.finish(tables, hw) {
-                    Ok(mapping) => {
-                        let Some(slot) = self.heads.get_mut(done) else {
-                            return Err(Error::Capacity);
-                        };
-                        let kept = slot.insert(mapping) as *const Mapping;
-                        self.list(kept)?;
-                        continue;
-                    }
-                    Err((error, pending)) => {
-                        self.pending = Some(pending);
-                        return if error == Error::Busy {
-                            Ok(false)
-                        } else {
-                            Err(error)
-                        };
-                    }
-                }
-            }
+            if !self.finish_mapping(tables, hw)? { return Ok(false); }
+            let done = self.head_count();
             let Some(piece) = range.pieces(pool.extents()).nth(done) else {
                 return Ok(true);
             };
@@ -827,15 +810,9 @@ impl<const WORDS: usize> Tail<WORDS> {
                 return Err(Error::Capacity);
             }
             let quiet = Quiescent::after_work_fence();
-            self.pending = Some(tables.map_part(
-                memory,
-                hw,
-                piece.id,
-                piece.offset,
-                piece.bytes,
-                piece.va,
-                &quiet,
-            )?);
+            self.pending = Some((None, tables.map_part(
+                memory, hw, piece.id, piece.offset, piece.bytes, piece.va, &quiet,
+            )?));
         }
     }
     /// Release everything this tail maps: each placed extent's Mapping and
@@ -859,26 +836,10 @@ impl<const WORDS: usize> Tail<WORDS> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
     ) -> Result<bool, Error> {
-        if !self.finish_backing(tables, hw)? { return Ok(false); }
+        if !self.finish_mapping(tables, hw)? { return Ok(false); }
         if self.next.iter().chain(&self.flight).any(Option::is_some) {
             self.poll(tables, hw)?;
             return Ok(false);
-        }
-        if let Some(pending) = self.pending.take() {
-            match pending.finish(tables, hw) {
-                Ok(mapping) => {
-                    let done = self.heads.iter().take_while(|head| head.is_some()).count();
-                    *self.heads.get_mut(done).ok_or(Error::Capacity)? = Some(mapping);
-                }
-                Err((error, pending)) => {
-                    self.pending = Some(pending);
-                    return if error == Error::Busy {
-                        Ok(false)
-                    } else {
-                        Err(error)
-                    };
-                }
-            }
         }
         // Nothing reads the run once release starts; its entries go next.
         for entry in self.run.iter_mut() {

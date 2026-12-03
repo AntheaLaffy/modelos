@@ -80,8 +80,8 @@ uses the guest PCI address space. Space::new connects that same queue's mapper
 to the retained Restore's actual claimed PCI BAR1 bus address in that domain. Space binds `PeerDma`
 only after the existing BAR Window has completed MMU mapping and readback. Contiguous slices end at BAR
 segment boundaries, so PRP construction never spans an inherited BAR gap.
-The Ram-only wrapper is removed; the queue, PRPs and Move completion path stay
-shared. The physical queue's admitted depth reaches DiskDevice too.
+The same shared `PeerDma` holds the optional route from boot onward; no outer
+DMA adapter forwards the same calls. Queue, PRPs, depth and Move completion stay shared.
 
 `PeerDma` directly uses the original retained GSP owner and acknowledged client
 and subdevice handles. Before NVMe publication and after CQ, it issues

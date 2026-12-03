@@ -131,29 +131,26 @@ fn bank(
 pub(crate) struct Vendor<'a> {
     driver: &'a Driver,
     key: u64,
-    recorded: bool,
     capturing: bool,
-    pending: Option<Ticket>,
-    failed: bool,
+    pending: Option<(Ticket, Result<()>)>,
     asynchronous: bool,
 }
 impl<'a> Vendor<'a> {
     pub(crate) fn new(driver: &'a Driver, asynchronous: bool) -> Self {
-        Self { driver, key: 0, recorded: false, capturing: false, pending: None, failed: false, asynchronous }
+        Self { driver, key: 0, capturing: false, pending: None, asynchronous }
     }
     pub(crate) unsafe fn select(&mut self, key: u64, wait: Option<&gpu::program::CoherentFlag<'_>>) -> Result<bool> {
         self.key = key;
-        self.failed = false;
-        self.recorded = match (self.driver.program)(4, key) {
+        let recorded = match (self.driver.program)(4, key) {
             0 => true, 1 => false, code => { status(code)?; unreachable!() },
         };
-        if self.recorded {
+        if recorded {
             if let Some(flag) = wait { status((self.driver.flag)(key, flag.range().address(), flag.value(), 2))?; }
         } else {
             status((self.driver.program)(1, key))?;
             self.capturing = true;
         }
-        Ok(self.recorded)
+        Ok(recorded)
     }
     pub(crate) unsafe fn patch(&mut self, port: usize, copy: gpu::program::CopyOperands) -> Result<()> {
         status((self.driver.patch)(self.key, port as u32, copy.source, copy.destination, copy.bytes))
@@ -209,21 +206,20 @@ impl Device for VendorCopy<'_> {
 }
 impl Device for Vendor<'_> {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-        self.pending = Some(ticket);
         // API failure after launch still needs the stream fence before retirement.
-        self.failed = unsafe { (self.driver.program)(if self.recorded { 0 } else { 2 }, self.key) } != 0;
+        let result = status(unsafe { (self.driver.program)(if self.capturing { 2 } else { 0 }, self.key) });
+        self.pending = Some((ticket, result));
         self.capturing = false;
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        let Some(ticket) = self.pending else { return Ok(None); };
+        let Some((ticket, result)) = self.pending else { return Ok(None); };
         if self.asynchronous {
             let code = unsafe { (self.driver.query)() };
             if code == 1 { return Ok(None); }
             status(code)?;
         } else { status(unsafe { (self.driver.sync)() })?; }
         self.pending = None;
-        let result = if self.failed { Err(Error::Engine) } else { Ok(()) };
         Ok(Some(Completion { ticket, result, busy_ns: 0 }))
     }
 }
@@ -272,13 +268,9 @@ pub unsafe fn run(
     ];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), schema)?;
     let facts = model.schema().facts();
-    let capacity = requests
-        .iter()
-        .map(|r| r.count.checked_add(r.outputs).ok_or(Error::Capacity))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .max()
-        .ok_or(Error::Invalid)?;
+    let capacity = requests.iter().try_fold(None, |largest, r| {
+        r.count.checked_add(r.outputs).map(|n| Some(largest.unwrap_or(0).max(n))).ok_or(Error::Capacity)
+    })?.ok_or(Error::Invalid)?;
     // This is request admission against the Image's compiled envelope.
     if capacity > facts.sequence || requests.iter().any(|r| r.count == 0 || r.outputs == 0) {
         return Err(Error::Capacity);

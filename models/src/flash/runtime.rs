@@ -641,13 +641,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .inspect_err(|error| {
                 note(b"ROLE_FLASH_PREPARE site=", &[(b"", 1), (b" code=", *error as u64)]);
             })?;
-        match bound {
-            os_model::program::ProgramBinding::Native(bound) => Ok(unsafe { bound.prepare_step(step, None) }),
-            os_model::program::ProgramBinding::Vendor(slot) => {
-                step.seal();
-                Ok(os_model::program::StepTicket::new(step, os_model::program::ProgramBinding::Vendor(slot), None))
-            }
-        }
+        Ok(unsafe { bound.prepare_step(step, None) })
     }
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.

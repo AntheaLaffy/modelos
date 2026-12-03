@@ -194,12 +194,10 @@ impl<'a> Binding<'a> {
         }
         self.retained = Some(retained);
         let output = sampled.then_some(&output[..batch.len()]);
-        if let Some(bound) = bound { return Ok(unsafe { bound.prepare_step(step, output) }); }
+        if let Some(bound) = bound { return Ok(unsafe { modelos_core::model::program::ProgramBinding::Native(bound).prepare_step(step, output) }); }
         #[cfg(target_os = "linux")]
         {
-            step.seal();
-            Ok(modelos_core::model::program::StepTicket::new(step,
-                modelos_core::model::program::ProgramBinding::Vendor(slot.take().unwrap()), output))
+            Ok(unsafe { modelos_core::model::program::ProgramBinding::Vendor(slot.take().unwrap()).prepare_step(step, output) })
         }
         #[cfg(not(target_os = "linux"))]
         { unreachable!() }

@@ -349,11 +349,10 @@ impl<'a> FlashSlot<'a> {
             let cache = unsafe { &mut *preparation.cache.get() };
             let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
                 let at = cache.len();
-                cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: Vec::new() }));
+                cache.push((key, ProgramImage::Vendor(Vec::new())));
                 at
             });
-            let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
-            vendor_image = Some((at, unsafe { vendor.select(*key, copied) }?));
+            vendor_image = Some((at, unsafe { vendor.select(at as u64 + 1, copied) }?));
         }
         let mut batches = Vec::new();
         let copies = unsafe { core::slice::from_raw_parts_mut(
@@ -540,7 +539,7 @@ impl<'a> FlashSlot<'a> {
             )).map_err(retention_error)?;
             if let Some((at, _)) = vendor_image {
                 sequence.finish_stream().map_err(retention_error)?;
-                let crate::activation::preparation::ProgramImage::Vendor { copies: bindings, .. } =
+                let crate::activation::preparation::ProgramImage::Vendor(bindings) =
                     &mut unsafe { &mut *preparation.cache.get() }[at].1 else { unreachable!() };
                 bindings.extend_from_slice(&compiled[..copies.len()]);
                 None
@@ -553,7 +552,7 @@ impl<'a> FlashSlot<'a> {
         #[cfg(target_os = "linux")]
         if let Some((at, ready)) = vendor_image {
             if ready {
-                let crate::activation::preparation::ProgramImage::Vendor { copies: bindings, .. } =
+                let crate::activation::preparation::ProgramImage::Vendor(bindings) =
                     &unsafe { &*preparation.cache.get() }[at].1 else { unreachable!() };
                 for (binding, copy) in bindings.iter().zip(copies) {
                     unsafe { self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy) }?;

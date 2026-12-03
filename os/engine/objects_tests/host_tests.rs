@@ -306,7 +306,7 @@ impl Runtime<'static> for Host {
             },
             after: 0,
         })?;
-        Ok(unsafe { bound(plan.1).prepare_step(step, None) })
+        Ok(unsafe { program::ProgramBinding::Native(bound(plan.1)).prepare_step(step, None) })
     }
     fn retire(
         &mut self,

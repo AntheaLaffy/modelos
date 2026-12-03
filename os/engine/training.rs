@@ -6,7 +6,7 @@
 use crate::gpu::{execution::GpuDevice, page_tables::Mapping};
 use core::cell::UnsafeCell;
 use crate::memory::{state::transfer::MappedRange, Lease, ObjectId, ObjectMemory};
-use crate::model::program::{BoundProgram, CompletedStep, ProgramStep, SlotLease};
+use crate::model::program::{BoundProgram, CompletedStep, ProgramBinding, ProgramStep, SlotLease};
 use crate::step::{Node, Op, Status, Step};
 use crate::Result;
 
@@ -68,7 +68,7 @@ impl<'a, const P: usize> Job<'a, P> {
         let bound = BoundProgram::image(slot, push, release, value);
         step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
         device.prepare(bound.submission(mappings))?;
-        Ok(bound.prepare_step(step, None))
+        Ok(ProgramBinding::Native(bound).prepare_step(step, None))
     }
     /// Every phase uses the owner's real completion proof. Only the final
     /// successful fence, or a drained failure/cancellation, releases operands.

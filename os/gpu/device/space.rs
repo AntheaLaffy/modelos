@@ -148,7 +148,7 @@ struct State<'a> {
     bar_tables: Option<PageTables<{ objects::OBJECTS }>>,
     bar_pending: Option<crate::gpu::page_tables::bar::PendingWindow<u64>>,
     bar_window: Option<&'static crate::gpu::page_tables::bar::Window>,
-    peer: Option<(crate::disk::peer::Binding, u64, *mut Booted<'static, ports::Mapped<'static>>)>,
+    peer: Option<(crate::disk::PeerDma<'static>, u64, *mut Booted<'static, ports::Mapped<'static>>)>,
     bar_cpu: Option<crate::platform::mmio::Mapping>,
     channels:
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
@@ -819,7 +819,7 @@ impl<'a> Space<'a> {
                 // Window and BAR tables remain with the permanent GPU owner.
                 let window = alloc::boxed::Box::leak(alloc::boxed::Box::new(window));
                 if let Some((binding, bus, visible)) = s.peer.take() {
-                    *binding.borrow_mut() = Some(crate::disk::PeerDma::bind(window, bus, visible));
+                    binding.bind(window, bus, visible);
                     crate::log::note(b"ROLE_NVME_PEER_BOUND bar_bus=", &[(b"", bus)]);
                 }
                 s.bar_window = Some(window);

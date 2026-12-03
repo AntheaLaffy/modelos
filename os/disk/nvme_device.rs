@@ -21,8 +21,6 @@ use crate::platform::boot::PAGE_BYTES;
 use crate::platform::mmio::{Mmio, Registers};
 use crate::resources;
 use crate::{memory::Location, step::Posted, Result};
-use alloc::rc::Rc;
-use core::cell::RefCell;
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
@@ -81,7 +79,7 @@ unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
 
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
-    pub(crate) queue: NvmeBlockQueue<'static, Bar, super::peer::Binding>,
+    pub(crate) queue: NvmeBlockQueue<'static, Bar, super::PeerDma<'static>>,
     /// Original CPU-only queue/transfer metadata borrowed by the queue.
     _held: [MemoryRegion<CoherentRam>; 3],
     namespace_bytes: u64,
@@ -140,7 +138,7 @@ impl Startup {
         let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH);
         let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
-        let queue = NvmeBlockQueue::new(controller, namespace, prps, Rc::new(RefCell::new(None)), transfers);
+        let queue = NvmeBlockQueue::new(controller, namespace, prps, super::PeerDma::new(), transfers);
         crate::log::note(b"ROLE_NVME_READY namespace_bytes=", &[(b"", namespace_bytes), (b" block_bytes=", block_bytes as u64)]);
         Ok(Some(Disk {
             queue,

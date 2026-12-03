@@ -6,8 +6,8 @@ retain their typed views inside that same charged context. Engine schedules the
 original compiler/device through an exclusive runtime borrow. Model builders
 seal their complete prepared node list with a charged SlotLease before posting.
 Each leased slot holds its device ranges and CPU aliases together; C7 retains
-their resources. Each ProgramStep retains its native BoundProgram or vendor slot through device completions;
-pure Step callers retain their resources in the generic StepTicket.
+their resources. `ProgramBinding::prepare_step` seals and retains either the native
+BoundProgram or vendor slot through completion; other Steps use generic StepTicket.
 
 The public interface is the root `Factory`/`Model`, followed by
 `Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.
