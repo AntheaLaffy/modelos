@@ -112,3 +112,7 @@ it again in a rotating host-test directory.
 In-place publication holds the existing GPU lease only while writing the Image
 and manifest, excluding active guests that reference the immutable inode.
 Record derivation and equal-record reuse do not hold that lease.
+
+The Flash cold-parts refresh and host fixtures share `directory_footer`: the
+original encoder declares graph and fresh State records over unchanged payload
+bytes. Refresh replaces the prior State suffix in place and keeps one Image.

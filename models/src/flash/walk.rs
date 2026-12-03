@@ -481,7 +481,7 @@ pub(crate) struct Walk<'a> {
 
     /// The hidden width (`x` and `ymiss` rows) and the Experts' inner width.
     width: usize,
-    #[cfg(all(feature = "kernel", target_os = "none"))]
+    #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
     formats: [Option<(modelos_core::engine::cpu::Format, modelos_core::engine::cpu::Layout)>; MAX_LAYERS],
     fills: *const Fills,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
@@ -568,15 +568,15 @@ impl<'a> Walk<'a> {
         {
             return Err(Error::Invalid);
         }
-        #[cfg(all(feature = "kernel", target_os = "none"))]
+        #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
         if !modelos_core::engine::cpu::available() { return Err(Error::Engine); }
-        #[cfg(all(feature = "kernel", target_os = "none"))]
+        #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
         let mut formats = [None; MAX_LAYERS];
         let (mut width, mut inner) = (0usize, 0usize);
         for layer in 0..residency.layers {
             let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
             (width, inner) = (f.n as usize, f.ff as usize);
-            #[cfg(all(feature = "kernel", target_os = "none"))]
+            #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
             {
                 let format = modelos_core::engine::cpu::Format {
                     input: width, hidden: inner, gate_up: f.gu_type, down: f.down_type,
@@ -623,7 +623,7 @@ impl<'a> Walk<'a> {
             cap,
 
             width,
-            #[cfg(all(feature = "kernel", target_os = "none"))]
+            #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
             formats,
             fills: &filler.fills,
             tier: &filler.fills.source.tier,
@@ -786,7 +786,7 @@ impl<'a> Walk<'a> {
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
     /// through the layer's CPU half (`cpu_layer::routed`).
-    #[cfg(all(feature = "kernel", target_os = "none"))]
+    #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
     fn compute(&self, step: u32, slot: usize, expert: i32, rows: Share) -> Result<()> {
         let (format, layout) = self.formats[step as usize].unwrap();
         let blob = unsafe {
@@ -801,8 +801,8 @@ impl<'a> Walk<'a> {
         ) };
         Ok(())
     }
-    /// The production CPU kernels link into the kernel image only.
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    /// Host fixtures without the production math binding cannot compute Experts.
+    #[cfg(not(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor")))]
     fn compute(&self, _step: u32, _slot: usize, _expert: i32, _rows: Share) -> Result<()> {
         Err(Error::Engine)
     }

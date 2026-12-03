@@ -143,7 +143,11 @@ instead of preventing later N windows from running.
 
 RQ5 source controls retain their capability-only configuration: suite repeat and
 window fields belong to serving replays. This keeps Linux/CUDA Image inference
-independent of a ModelOS runtime build. Baseline reuse reads both runners' reports,
+independent of a ModelOS runtime build. Flash attaches the original parts Image
+and its original source pack read-only and reads its tokenizer from the Image.
+Both controls record per-request token timing, owner-thread hardware cycles,
+observed process threads and guest interrupt deltas; missing measurements remain
+missing in the per-model RQ5 report. Baseline reuse reads both runners' reports,
 retaining original commits, outcomes, censoring and missing files.
 
 M1 reuses each measured stage, including the original loader components and
@@ -157,7 +161,8 @@ The missing stage attempt runs once per baseline, across both runners' history.
 Each scheduled RQ5-M1 batch gives its first remaining M1 baseline 840 seconds,
 with the existing 60-second margin. The next scheduled batch advances to the
 next baseline even if the attempt is censored. After those three attempts, the
-Linux control again gets 840 seconds. Engine argv, readiness timeout, request
+same-Image 27B and Flash Linux controls share the unchanged 840 seconds
+(660 and 180 seconds). Engine argv, readiness timeout, request
 lengths and request timeout stay frozen. No manual device job is required.
 
 The supplementary runtime observer in `observer/` is loaded beside the existing

@@ -21,6 +21,7 @@ pub trait Stream {
     fn kernel(&mut self, entry: u32, parameters: &[u8], grid: [u32; 3],
         block: [u32; 3], shared: u32, cluster: Option<launch::Cluster>) -> Result<()>;
     fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()>;
+    fn flag(&mut self, _address: u64, _value: u32, _publish: bool) -> Result<()> { Err(Error::Unsupported) }
 }
 
 // Private state for the current dependent compute run. Only Sequence owns
@@ -509,8 +510,8 @@ impl<'a> Sequence<'a> {
     ) -> Result<CopySlot> {
         self.append(|sequence| {
             if let Some(stream) = sequence.stream.as_mut() {
-                if flag.is_some() { return Err(Error::Unsupported); }
                 stream.copy(source, destination, bytes)?;
+                if let Some(flag) = flag { stream.flag(flag.range().address(), flag.value(), true)?; }
                 let at = sequence.copies as usize;
                 sequence.copies += 1;
                 return Ok(CopySlot { at, release: 0, value: 0, external: false,
@@ -551,7 +552,9 @@ impl<'a> Sequence<'a> {
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
-            if sequence.stream.is_some() { return Err(Error::Unsupported); }
+            if let Some(stream) = sequence.stream.as_mut() {
+                return stream.flag(flag.range().address(), flag.value(), true);
+            }
             let port = sequence.worker_port(flag)?;
             let at = sequence.list.last.ok_or(Error::Invalid)?;
             let tail = sequence.stage[at..at + 384].as_chunks_mut::<4>().0;
@@ -566,7 +569,9 @@ impl<'a> Sequence<'a> {
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
-            if sequence.stream.is_some() { return Err(Error::Unsupported); }
+            if let Some(stream) = sequence.stream.as_mut() {
+                return stream.flag(flag.range().address(), flag.value(), false);
+            }
             let port = sequence.worker_port(flag)?;
             let wait = launch::acquire_words(flag.range().address(), flag.value(), true);
             sequence.flush(true)?;

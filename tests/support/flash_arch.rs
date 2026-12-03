@@ -5,7 +5,7 @@ use std::{string::String, vec::Vec};
 pub fn declare(data: &mut Vec<u8>, parts: &std::path::Path) {
     let output = std::process::Command::new("python3")
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
-        .args(["-c", "import sys; from tests.support.flash_image import architecture_footer; sys.stdout.buffer.write(architecture_footer(sys.argv[1]))"])
+        .args(["-c", "import sys; from tools.arch.flash import directory_footer; sys.stdout.buffer.write(directory_footer(sys.argv[1]))"])
         .arg(parts)
         .output()
         .unwrap();

@@ -153,6 +153,8 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
     ) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if self.vendor_copy.is_some() { return Ok(()); }
         if self.copy.is_some() {
             return Ok(());
         }

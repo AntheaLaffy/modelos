@@ -2386,7 +2386,7 @@ case = "rq5-27b-linux-image-sample20"
 runtime = "RQ5-M1 shared 900 second budget; 180 second job cap"
 tolerance = "report original complete request lengths, token timings and missing observations"
 backs = "docs/osdi/experiments.md"
-note = "Read the exact native Image selected by models/qwen3_5/boot.json on Linux/CUDA; production graph, metadata, target kernels and Commit. Flash source-worker binding remains unavailable."
+note = "Read the exact native Image selected by models/qwen3_5/boot.json on Linux/CUDA; production graph, metadata, target kernels and Commit. Flash uses the corresponding source-worker binding in its own scene."
 
 [experiment.rq3-counters-27b-off-sample20]
 claim = "RQ3: one mechanism off/on on the large models"
@@ -2436,3 +2436,12 @@ case = "rq3-counters-flash-on-sample20"
 runtime = "RQ3 shared 900 second budget; suite divides point caps within it"
 tolerance = "report completion, timing, counter samples and block COPY/remap receipts"
 backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq5-flash-linux-image-sample20]
+claim = "RQ5: OS cost on27B andFlash"
+kind = "gpu"
+case = "rq5-flash-linux-image-sample20"
+runtime = "RQ5-M1 shared 900 second budget; 180 second job cap"
+tolerance = "report original complete request lengths, token timings and missing observations"
+backs = "docs/osdi/experiments.md"
+note = "Read the same Flash parts Image and its read-only source pack on Linux/CUDA; shared Request/Step/Commit, original graph/composer, CPU Walk/Join and production kernels."

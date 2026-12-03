@@ -664,66 +664,116 @@ def catalogue(graphs, origin):
     return table
 
 
-def refresh(parts, manifest):
-    """Replace derived graph records in the one cold-parts Image in place.
+def directory_footer(parts):
+    """Current graph/State suffix over the original unchanged tensor/program payload.
 
-    Original programs, tensors and captured payload bytes stay at their offsets.
+    Return its retained prefix length followed by the original producer's
+    suffix. Publication and host fixtures consume this same declaration.
+    """
+    from kernels.capture.image.flash_descriptor import ROOT, LOCATOR, CONTEXT_FIELDS, encode
+    from tools.arch.flash import catalogue, from_weights
+    with open(parts, 'rb') as stream:
+        header = stream.read(512)
+        if header.startswith(b'MOSFLC01'):
+            base, size = struct.unpack_from('<QQ', header, 48)
+        else:
+            base, size = 0, stream.seek(0, 2)
+        stream.seek(base + size - LOCATOR.size)
+        magic, origin, extent, version, reserved = LOCATOR.unpack(stream.read(LOCATOR.size))
+        if magic != b'MOSFLEND' or version != 1 or reserved or origin + extent > size - LOCATOR.size:
+            raise ValueError('Missing Flash Image directory')
+        stream.seek(base + origin)
+        directory = bytearray(stream.read(extent))
+        root = list(ROOT.unpack_from(directory))
+        if root[:3] != [b'MOSFLS01', 11, ROOT.size]:
+            raise ValueError('Unsupported Flash Image directory')
+        prompt_at, prompt_bytes = struct.unpack_from('<QQ', directory, root[18])
+        if prompt_at + prompt_bytes > origin:
+            raise ValueError('Flash prompt exceeds original payload')
+        stream.seek(base + prompt_at)
+        prompt_header = stream.read(96)
+        weights_at, weights_size = struct.unpack_from('<QQ', prompt_header, 80)
+        if weights_at + weights_size > prompt_bytes:
+            raise ValueError('Flash weights record exceeds prompt')
+        stream.seek(base + prompt_at + weights_at)
+        weights = stream.read(weights_size)
+        block = struct.unpack_from('<Q', directory, root[20] + 32 + 6 * 8)[0]
+        templates = struct.unpack_from('<I', directory, root[15])[0]
+        pooled = root[5] // block + 2
+        if templates:
+            state_at, _ = struct.unpack_from('<QQ', directory, root[16])
+            stream.seek(base + state_at + 96 + 36)
+            pooled = struct.unpack('<I', stream.read(4))[0]
+    if not templates:
+        # Composition's State is the last payload, appended by the same encoder.
+        # Replace it at its own offset so every refresh keeps one declaration.
+        if root[16]:
+            origin = struct.unpack_from('<Q', directory, root[16])[0]
+        def source(at):
+            _,pack,initialized,nb,ns,na,ba,sa,aa=struct.unpack_from('<QQQIIIIII',directory,at)
+            banks=[]
+            for i in range(nb):
+                size,first,count,alias,aliases,tier,keep=struct.unpack_from('<QIIIIII',directory,ba+i*32)
+                banks.append(dict(bytes=size,first=first,count=count,alias=alias,aliases=aliases,tier=tier,keep_staging=keep))
+            spans=[dict(zip(('offset','bytes','source','kind','reserved'),struct.unpack_from('<QQQII',directory,sa+i*32))) for i in range(ns)]
+            aliases=[dict(bank=struct.unpack_from('<I',directory,aa+i*16)[0],va=struct.unpack_from('<Q',directory,aa+i*16+8)[0]) for i in range(na)]
+            return dict(pack_bytes=pack,initialized_bytes=initialized,banks=banks,spans=spans,aliases=aliases)
+        def part(at):
+            offset,size=struct.unpack_from('<QQ',directory,at)
+            return dict(offset=offset,bytes=size)
+        context=dict(zip(CONTEXT_FIELDS,struct.unpack_from('<5Q8I',directory,struct.unpack_from('<I',directory,root[15]+8)[0])))
+        footer=encode(payload_bytes=origin,key=root[4],context=root[5],vocab=root[6],
+            name=directory[root[7]:].split(b'\0',1)[0].decode(),programs=None,
+            data=source(root[13]),controls=source(root[14]),graphs=dict(context=context,templates=[]),
+            text=part(root[17]),prompt=part(root[18]),catalog=part(root[19]),
+            live=directory[root[20]:root[21]],experts=directory[root[21]:root[7]],
+            architecture_weights=weights,architecture_chunk=struct.unpack_from('<I',prompt_header,72)[0])
+        return struct.pack('<Q',origin)+footer
+    insertion = root[22] or root[20]
+    live = directory[root[20]:root[21]]
+    graphs = from_weights(weights, pooled, block, chunk=struct.unpack_from('<I', prompt_header, 72)[0], live=live, captured=struct.unpack_from('<I', directory, root[15] + 12)[0] == 1)
+    table = catalogue(graphs, insertion)
+    delta = len(table) - (root[20] - insertion)
+    directory = directory[:insertion] + table + directory[root[20]:]
+    for key in (7, 20, 21):
+        if root[key]:
+            root[key] += delta
+    root[22] = insertion
+    ROOT.pack_into(directory, 0, *root)
+    total = (origin + len(directory) + LOCATOR.size + 511) & ~511
+    for offset in (root[13], root[14]):
+        struct.pack_into('<Q', directory, offset, total)
+    return (struct.pack('<Q', origin) + directory
+            + bytes(total - origin - len(directory) - LOCATOR.size)
+            + LOCATOR.pack(b'MOSFLEND', origin, len(directory), 1, 0))
+
+
+def refresh(parts, manifest):
+    """Refresh the original graph/State records at the sole cold-parts path.
+
     The caller holds the canonical builder's exclusive Image leases.
+    Original programs and tensors stay at their offsets.
     """
     import json
     import zlib
     import fcntl
     from tools.paths import paths
     from pathlib import Path
-    from kernels.capture.image.flash_descriptor import ROOT, LOCATOR
-    from models.flash.prompt import HEADER as PROMPT
 
     path = Path(parts["path"])
-    base, size = (parts["parts"]["8"][key] for key in ("offset", "bytes"))
+    base = parts["parts"]["8"]["offset"]
+    footer = directory_footer(path)
+    offset = struct.unpack_from('<Q', footer)[0]
+    footer = footer[8:]
+    total = offset + len(footer)
     with path.open("r+b") as stream:
-        stream.seek(base + size - LOCATOR.size)
-        magic, at, count, version, reserved = LOCATOR.unpack(stream.read(LOCATOR.size))
-        if magic != b"MOSFLEND" or version != 1 or reserved or at + count > size - LOCATOR.size:
-            raise ValueError("Missing Flash Image directory")
-        stream.seek(base + at)
-        directory = bytearray(stream.read(count))
-        root = list(ROOT.unpack_from(directory))
-        if root[:3] != [b"MOSFLS01", 11, ROOT.size]:
-            raise ValueError("Unsupported Flash Image directory")
-        arch, live_at, experts_at = root[22], root[20], root[21]
-        first, _ = struct.unpack_from("<II", directory, arch + 4)
-        pooled = struct.unpack_from("<I", directory, first + 32 + 15 * 4)[0]
-        prompt_at, prompt_bytes = struct.unpack_from("<QQ", directory, root[18])
-        if prompt_at + prompt_bytes > at:
-            raise ValueError("Flash prompt exceeds original payload")
-        stream.seek(base + prompt_at)
-        prompt = PROMPT.unpack(stream.read(PROMPT.size))
-        if prompt[18] + prompt[19] > prompt_bytes:
-            raise ValueError("Flash weights record exceeds prompt")
-        stream.seek(base + prompt_at + prompt[18])
-        weights = stream.read(prompt[19])
-        live = directory[live_at:experts_at or root[7]]
-        block = struct.unpack_from("<Q", live, 80)[0]
-        captured = struct.unpack_from("<I", directory, root[15] + 12)[0] == 1
-        records = catalogue(from_weights(weights, pooled, block, chunk=prompt[16],
-                                        live=live, captured=captured), arch)
-        if directory[arch:live_at] == records:
+        stream.seek(base + offset)
+        if stream.read() == footer:
             return parts
         with paths['gpu_lock'].open('a') as guard:
             fcntl.flock(guard, fcntl.LOCK_EX)
-            delta = len(records) - (live_at - arch)
-            directory[arch:live_at] = records
-            for index in (7, 20, 21):
-                if root[index]:
-                    root[index] += delta
-            ROOT.pack_into(directory, 0, *root)
-            total = (at + len(directory) + LOCATOR.size + 511) & ~511
-            for index in (13, 14):
-                struct.pack_into("<Q", directory, root[index], total)
-            stream.seek(base + at)
-            stream.write(directory)
-            stream.write(bytes(total - at - len(directory) - LOCATOR.size))
-            stream.write(LOCATOR.pack(magic, at, len(directory), version, reserved))
+            stream.seek(base + offset)
+            stream.write(footer)
             stream.truncate(base + total)
             stream.flush()
             stream.seek(base)

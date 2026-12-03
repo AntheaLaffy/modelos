@@ -39,17 +39,22 @@ pub fn tsc() -> u64 {
 }
 
 /// The clock in nanoseconds since boot, for the figures a log line carries;
-/// zero off the guest, where no boot calibrated the TSC.
+/// Linux vendor execution uses CLOCK_MONOTONIC; other uncalibrated hosts return zero.
 pub fn now_ns() -> u64 {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
         // Safety: the boot calibrated the TSC before any caller runs.
         unsafe { role_now_ns() }
     }
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    #[cfg(all(feature = "linux-vendor", target_os = "linux"))]
     {
-        0
+        extern "C" { fn clock_gettime(clock: i32, time: *mut i64) -> i32; }
+        let mut time = [0i64; 2];
+        if unsafe { clock_gettime(1, time.as_mut_ptr()) } != 0 { return 0; }
+        time[0] as u64 * 1_000_000_000 + time[1] as u64
     }
+    #[cfg(not(any(all(feature = "kernel", target_os = "none"), all(feature = "linux-vendor", target_os = "linux"))))]
+    { 0 }
 }
 
 /// The clock, in nanoseconds since boot, from the calibrated TSC.

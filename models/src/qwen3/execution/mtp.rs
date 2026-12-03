@@ -487,7 +487,7 @@ impl<'a> Binding<'a> {
                     at
                 });
                 let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
-                vendor_image = Some((at, vendor.select(*key)?));
+                vendor_image = Some((at, vendor.select(*key, None)?));
             }
             let cached = preparation.cached(&key);
             let mut recording = if cached.is_none() && vendor_image.is_none() {

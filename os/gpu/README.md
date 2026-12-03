@@ -19,8 +19,10 @@ fence or storage lifetime; source/target mappings stay with the owner.
 `Sequence::on_stream` emits those same original entries and COPYs through the
 vendor driver seam, without native descriptors or a second model composer.
 Its COPY slots retain driver-node ordinals for shared preparation replay.
-This stream binding currently handles GPU-only hybrid Programs; CPU worker
-flags still require their coherent Linux allocation and stream-memory binding.
+The same stream emits Flash worker flag publication and GEQ waits. The Linux
+binding retains pinned coherent UVA words and records these dependencies as
+vendor graph memory-operation nodes; replay rebinds the current prelude wait
+value after the preceding Step drains. The enclosing Step still owns CPU results.
 
 `channel` owns one inherited exclusive GPFIFO, dynamic charged pending metadata,
 FIFO credit and direct doorbell/release access. A release, rather than a cursor

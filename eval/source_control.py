@@ -29,7 +29,7 @@ def execute(job, config):
         'modprobe virtio_blk\nexec env LD_LIBRARY_PATH=/usr/lib PYTHONDONTWRITEBYTECODE=1 PYTHONPATH='+
         shlex.quote(str(Path(__file__).resolve().parents[1]))+' '+shlex.join(argv)+'\n')
     stock.prepare(root, external_roots=[config['inputs']['library']] if config['inputs'].get('library') else [])
-    with launch(stock.payload(root), root, profile='small', no_disk=True,
+    with launch(stock.payload(root), root, profile=config['inputs'].get('profile', 'small'), no_disk=True,
                 data_disks=[row['path'] for row in config['inputs'].get('data_disks', [])]) as vm:
         vm.wait(timeout=600)
     log = (root/'eval-boot.log').read_text(errors='replace')

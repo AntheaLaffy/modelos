@@ -14,19 +14,25 @@ U64, U32, PTR, SIZE = C.c_uint64, C.c_uint32, C.c_void_p, C.c_size_t
 ALLOC = C.CFUNCTYPE(U64, U64)
 UPLOAD = C.CFUNCTYPE(C.c_int, U64, PTR, SIZE)
 LOAD = C.CFUNCTYPE(C.c_int, U32, PTR, SIZE, PTR, SIZE)
-KERNEL = C.CFUNCTYPE(C.c_int, U32, PTR, SIZE, C.POINTER(U32), C.POINTER(U32), U32)
+KERNEL = C.CFUNCTYPE(C.c_int, U32, PTR, SIZE, C.POINTER(U32), C.POINTER(U32), U32, C.POINTER(U32))
 COPY = C.CFUNCTYPE(C.c_int, U64, U64, U32)
 SYNC = C.CFUNCTYPE(C.c_int)
 PROGRAM = C.CFUNCTYPE(C.c_int, U32, U64)
 EVENT = C.CFUNCTYPE(C.c_int, U32, U32, U32, U32)
 PATCH = C.CFUNCTYPE(C.c_int, U64, U32, U64, U64, U32)
+FLAG = C.CFUNCTYPE(C.c_int, U64, U64, U32, U32)
+MOVEMENT = C.CFUNCTYPE(C.c_int, U32, U64, U64, U32)
+SOURCE_READ = C.CFUNCTYPE(C.c_int, U64, PTR, SIZE)
+AVAILABLE = C.CFUNCTYPE(U64)
 
 
 class Driver(C.Structure):
     _fields_ = [('allocate', ALLOC), ('upload', UPLOAD), ('load', LOAD),
                 ('kernel', KERNEL), ('copy', COPY), ('sync', SYNC),
                 ('program', PROGRAM), ('event', EVENT), ('compute_units', U32), ('max_threads_per_sm', U32),
-                ('patch', PATCH)]
+                ('patch', PATCH), ('coherent', ALLOC), ('flag', FLAG), ('query', SYNC),
+                ('movement', MOVEMENT), ('workers', U32),
+                ('source_read', SOURCE_READ), ('source_bytes', U64), ('available', AVAILABLE)]
 
 
 class Memcpy3D(C.Structure):
@@ -35,6 +41,15 @@ class Memcpy3D(C.Structure):
                  ('MemoryType', C.c_int), ('Host', PTR), ('Device', U64), ('Array', PTR),
                  ('Reserved', PTR), ('Pitch', SIZE), ('Height', SIZE))] + [
                 ('WidthInBytes', SIZE), ('Height', SIZE), ('Depth', SIZE)]
+
+
+class KernelNode(C.Structure):
+    _fields_ = [('function', PTR), *[(name, U32) for name in ('gx', 'gy', 'gz', 'bx', 'by', 'bz', 'shared')],
+                ('parameters', C.POINTER(PTR)), ('extra', C.POINTER(PTR))]
+
+
+class MemOpNode(C.Structure):
+    _fields_ = [('context', PTR), ('count', U32), ('operations', PTR), ('flags', U32)]
 
 
 class Request(C.Structure):
@@ -46,16 +61,27 @@ def freeze(config, storage):
     # file read-only, as source_control already does for component controls.
     root = Path(__file__).resolve().parents[1]
     model_inputs = json.loads((root/config['model_inputs']).read_text())
-    selected = model_inputs['native_models'][config.get('model_index', 0)]
-    from kernels.capture.image.model_disk import describe, tokenizer_input
-    manifest = json.loads((Path(selected['directory'])/'image.json').read_text())
-    image = Path(describe(selected, manifest)['path'])
-    corpus = Path(config['corpus']).resolve()
-    tokenizer = Path(tokenizer_input(dict(model=selected, manifest=manifest))).resolve()
-    for path in (image, corpus, tokenizer):
+    from tools.paths import paths, build_locks
+    disks = []
+    if config.get('graph_model'):
+        selected = model_inputs['graph_models'][config.get('model_index', 0)]
+        from tools.build import graph_images
+        with build_locks(paths['build'], exclusive=True):
+            graph_images(dict(graph_models=[selected]), [], refresh=True)
+        image = Path(selected['parts_disk'])
+        disks.append(dict(path=str(Path(selected['weights_disk']))))
+        tokenizer = None
+    else:
+        selected = model_inputs['native_models'][config.get('model_index', 0)]
+        from kernels.capture.image.model_disk import describe, tokenizer_input
+        manifest = json.loads((Path(selected['directory'])/'image.json').read_text())
+        image = Path(describe(selected, manifest)['path'])
+        tokenizer = Path(tokenizer_input(dict(model=selected, manifest=manifest))).resolve()
+    corpus = Path(config['corpus'])
+    corpus = (root/'eval'/corpus if corpus.parts[0] == 'bench' else root/corpus).resolve()
+    for path in (image, corpus, *([tokenizer] if tokenizer else []), *(Path(d['path']) for d in disks)):
         if not path.is_file():
             raise FileNotFoundError(path)
-    from tools.paths import paths
     from eval.build import state, reusable, metadata
     published = paths['build']/'linux-image.so'
     published.parent.mkdir(parents=True, exist_ok=True)
@@ -63,17 +89,19 @@ def freeze(config, storage):
     current = state(root, root/config['model_inputs'])
     previous = json.loads(receipt.read_text()) if receipt.is_file() else {}
     if not reusable(previous, current):
+        subprocess.run(['python3', 'kernels/capture/cpu.py', '--linux'], cwd=root, check=True)
         subprocess.run(['cargo', 'rustc', '--release', '--manifest-path', str(root/'models/Cargo.toml'),
-                        '--example', 'linux-image', '--', '--emit=link='+str(published)],
+                        '--example', 'linux-image', '--features', 'linux-vendor', '--',
+                        '-C', 'link-arg='+str(paths['build']/'offload/cpu-linux/production.o'), '--emit=link='+str(published)],
                        cwd=root, check=True, env={**os.environ, 'CARGO_BUILD_JOBS': '4'})
         receipt.write_text(json.dumps(dict(pass_=True, reuse_state=current,
                                           reuse_outputs=[metadata(published)]), indent=2)+'\n')
     library = str(published)
-    return dict(image=str(image), corpus=str(corpus), tokenizer=str(tokenizer), library=library,
+    return dict(image=str(image), corpus=str(corpus), tokenizer=str(tokenizer) if tokenizer else None, library=library,
                 image_metadata=dict(bytes=image.stat().st_size, modified_ns=image.stat().st_mtime_ns),
-                data_disks=[dict(path=str(image))],
+                data_disks=[dict(path=str(image)), *disks], profile=config.get('profile', 'small'),
                 bench=config.get('bench'),
-                boundary='Original raw Image, read-only /dev/vda; production Rust Image/graph/recipes and original CUDA kernels; shared serving target/draft/acceptance/promotion; retained CUDA graphs with current COPY bindings')
+                boundary='Original raw Image, read-only /dev/vda; production Rust Image/graph/recipes and original CUDA kernels; shared serving target/draft/acceptance/promotion and Flash Walk/Join; retained CUDA graphs with current COPY bindings')
 
 
 class Cycles:
@@ -194,14 +222,18 @@ class Cuda:
     def __init__(self):
         self.driver = C.CDLL('libcuda.so.1')
         self.modules, self.functions, self.graphs = {}, {}, {}
+        self.recording, self.host_allocations = None, []
         self.error = None
         self.context = PTR()
         self.api('cuInit', [U32], 0)
         device = C.c_int()
         self.api('cuDeviceGet', [C.POINTER(C.c_int), C.c_int], C.byref(device), 0)
-        self.api('cuCtxCreate_v2', [C.POINTER(PTR), U32, C.c_int], C.byref(self.context), 0, device)
+        self.api('cuCtxCreate_v2', [C.POINTER(PTR), U32, C.c_int], C.byref(self.context), 8, device)
         self.stream = PTR()
         self.api('cuStreamCreate', [C.POINTER(PTR), U32], C.byref(self.stream), 0)
+        self.copy_stream, self.copy_event = PTR(), PTR()
+        self.api('cuStreamCreate', [C.POINTER(PTR), U32], C.byref(self.copy_stream), 1)
+        self.api('cuEventCreate', [C.POINTER(PTR), U32], C.byref(self.copy_event), 2)
         self.version = C.c_int()
         self.api('cuDriverGetVersion', [C.POINTER(C.c_int)], C.byref(self.version))
         self.units = self.attribute(device, 16)
@@ -239,22 +271,92 @@ class Cuda:
                  C.byref(function), self.modules[key], C.string_at(name, name_size))
         self.functions[ordinal] = function
 
-    def kernel(self, ordinal, parameters, size, grid, block, shared):
+    def available(self):
+        free, total = SIZE(), SIZE()
+        self.api('cuMemGetInfo_v2', [C.POINTER(SIZE), C.POINTER(SIZE)], C.byref(free), C.byref(total))
+        return free.value
+
+    def coherent(self, size):
+        if size == 0:
+            available = next(int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines()
+                             if line.startswith('MemAvailable:'))
+            return max(0, available - (1 << 30)) & ~4095
+        pointer, device = PTR(), U64()
+        self.api('cuMemHostAlloc', [C.POINTER(PTR), SIZE, U32], C.byref(pointer), size, 3)
+        self.host_allocations.append(pointer)
+        self.api('cuMemHostGetDevicePointer_v2', [C.POINTER(U64), PTR, U32], C.byref(device), pointer, 0)
+        if device.value != pointer.value:
+            raise RuntimeError('Pinned host allocation has no identical UVA CPU/device alias')
+        return pointer.value
+
+    def node(self, api, types, *parameters):
+        graph, tail, _, _ = self.recording
+        node = PTR()
+        dependencies = (PTR * 1)(tail) if tail else None
+        self.api(api, [C.POINTER(PTR), PTR, C.POINTER(PTR), SIZE, *types],
+                 C.byref(node), graph, dependencies, int(bool(tail)), *parameters)
+        self.recording[1] = node
+        return node
+
+    def kernel(self, ordinal, parameters, size, grid, block, shared, cluster):
         fn = self.functions[ordinal]
         if shared > 49152:
             self.api('cuFuncSetAttribute', [PTR, C.c_int, C.c_int], fn, 8, shared)
         length = SIZE(size)
-        # CUDA's packed parameter-buffer ABI consumes the recipe's original
-        # frame including its native padding, rather than guessing argument types.
         extra = (PTR * 5)(PTR(1), PTR(parameters), PTR(2), C.cast(C.byref(length), PTR), None)
-        self.api('cuLaunchKernel', [PTR, *([U32] * 7), PTR, PTR, C.POINTER(PTR)],
-                 fn, *grid[:3], *block[:3], shared, self.stream, None, extra)
+        params = KernelNode(fn, *grid[:3], *block[:3], shared, None, extra)
+        node = self.node('cuGraphAddKernelNode', [C.POINTER(KernelNode)], C.byref(params))
+        if cluster[0]:
+            value = C.create_string_buffer(struct.pack('<III', *cluster[:3]), 64)
+            self.api('cuGraphKernelNodeSetAttribute', [PTR, C.c_int, PTR], node, 4, value)
+
+    @staticmethod
+    def copy_parameters(source, destination, size):
+        return Memcpy3D(srcMemoryType=4, srcDevice=source, srcPitch=size, srcHeight=1,
+                        dstMemoryType=4, dstDevice=destination, dstPitch=size, dstHeight=1,
+                        WidthInBytes=size, Height=1, Depth=1)
 
     def copy(self, source, destination, size):
-        self.api('cuMemcpyDtoDAsync_v2', [U64, U64, SIZE, PTR], destination, source, size, self.stream)
+        params = self.copy_parameters(source, destination, size)
+        node = self.node('cuGraphAddMemcpyNode', [C.POINTER(Memcpy3D), PTR], C.byref(params), self.context)
+        self.recording[2].append(node)
+
+    def flag(self, key, address, value, mode):
+        # CUstreamBatchMemOpParams: 48-byte union. Default WRITE includes
+        # its system fence; default WAIT uses the original monotonic GEQ.
+        operation = C.create_string_buffer(struct.pack('<I4xQQI4xQ', 2 if mode == 1 else 1, address, value, 0, 0), 48)
+        params = MemOpNode(self.context, 1, C.cast(operation, PTR), 0)
+        if mode == 2:
+            _, executable, _, waits = self.graphs[key]
+            self.api('cuGraphExecBatchMemOpNodeSetParams', [PTR, PTR, C.POINTER(MemOpNode)],
+                     executable, waits[address], C.byref(params))
+        else:
+            node = self.node('cuGraphAddBatchMemOpNode', [C.POINTER(MemOpNode)], C.byref(params))
+            if mode == 0:
+                self.recording[3][address] = node
 
     def sync(self):
         self.api('cuCtxSynchronize', [])
+
+    def query(self):
+        code = self.driver.cuStreamQuery(self.stream)
+        if code == 600:
+            return 1
+        if code:
+            raise RuntimeError(f'cuStreamQuery: CUDA status {code}')
+        return 0
+
+    def movement(self, mode, source, destination, size):
+        if mode == 0:
+            self.api('cuMemcpyAsync', [U64, U64, SIZE, PTR], destination, source, size, self.copy_stream)
+        elif mode == 1:
+            self.api('cuEventRecord', [PTR, PTR], self.copy_event, self.copy_stream)
+        else:
+            code = self.driver.cuEventQuery(self.copy_event)
+            if code == 600:
+                return 1
+            if code:
+                raise RuntimeError(f'cuEventQuery: CUDA status {code}')
 
     def program(self, mode, key):
         if mode in (0, 4):
@@ -263,75 +365,43 @@ class Cuda:
             if mode == 0:
                 self.api('cuGraphLaunch', [PTR, PTR], self.graphs[key][1], self.stream)
         elif mode == 1:
-            if key in self.graphs:
-                graph, executable, _ = self.graphs.pop(key)
-                self.api('cuGraphExecDestroy', [PTR], executable)
-                self.api('cuGraphDestroy', [PTR], graph)
-            self.api('cuStreamBeginCapture_v2', [PTR, C.c_int], self.stream, 0)
+            graph = PTR()
+            self.api('cuGraphCreate', [C.POINTER(PTR), U32], C.byref(graph), 0)
+            self.recording = [graph, None, [], {}]
         else:
-            graph, executable = PTR(), PTR()
-            self.api('cuStreamEndCapture', [PTR, C.POINTER(PTR)], self.stream, C.byref(graph))
+            graph, _, copies, waits = self.recording
+            self.recording = None
             if mode == 3:
                 self.api('cuGraphDestroy', [PTR], graph)
                 return
-            created = False
+            executable = PTR()
             try:
                 self.api('cuGraphInstantiateWithFlags', [C.POINTER(PTR), PTR, U64], C.byref(executable), graph, 0)
-                created = True
-                copies = self.copy_nodes(graph)
             except Exception:
-                try:
-                    if created:
-                        self.api('cuGraphExecDestroy', [PTR], executable)
-                finally:
-                    self.api('cuGraphDestroy', [PTR], graph)
+                self.api('cuGraphDestroy', [PTR], graph)
                 raise
-            self.graphs[key] = (graph, executable, copies)
+            self.graphs[key] = (graph, executable, copies, waits)
             self.api('cuGraphLaunch', [PTR, PTR], executable, self.stream)
 
-    def copy_nodes(self, graph):
-        # Capture is one ordered stream. Graph node arrays are unordered;
-        # recover stream order from the actual driver's dependency edges.
-        count = SIZE()
-        self.api('cuGraphGetNodes', [PTR, C.POINTER(PTR), C.POINTER(SIZE)], graph, None, C.byref(count))
-        nodes = (PTR * count.value)()
-        self.api('cuGraphGetNodes', [PTR, C.POINTER(PTR), C.POINTER(SIZE)], graph, nodes, C.byref(count))
-        edges = SIZE()
-        self.api('cuGraphGetEdges', [PTR, C.POINTER(PTR), C.POINTER(PTR), C.POINTER(SIZE)], graph, None, None, C.byref(edges))
-        sources, targets = (PTR * edges.value)(), (PTR * edges.value)()
-        self.api('cuGraphGetEdges', [PTR, C.POINTER(PTR), C.POINTER(PTR), C.POINTER(SIZE)], graph, sources, targets, C.byref(edges))
-        incoming, outgoing = dict.fromkeys(nodes, 0), {node: [] for node in nodes}
-        for source, target in zip(sources, targets):
-            incoming[target] += 1
-            outgoing[source].append(target)
-        ready, copies = [node for node in nodes if not incoming[node]], []
-        while ready:
-            node = ready.pop()
-            kind = C.c_int()
-            self.api('cuGraphNodeGetType', [PTR, C.POINTER(C.c_int)], node, C.byref(kind))
-            if kind.value == 1:  # CU_GRAPH_NODE_TYPE_MEMCPY
-                copies.append(node)
-            for target in outgoing[node]:
-                incoming[target] -= 1
-                if not incoming[target]:
-                    ready.append(target)
-        return copies
-
     def patch(self, key, port, source, destination, size):
-        _, executable, copies = self.graphs[key]
-        params = Memcpy3D(srcMemoryType=2, srcDevice=source, srcPitch=size, srcHeight=1,
-                          dstMemoryType=2, dstDevice=destination, dstPitch=size, dstHeight=1,
-                          WidthInBytes=size, Height=1, Depth=1)
+        _, executable, copies, _ = self.graphs[key]
+        params = self.copy_parameters(source, destination, size)
         self.api('cuGraphExecMemcpyNodeSetParams', [PTR, PTR, C.POINTER(Memcpy3D), PTR],
                  executable, copies[port], C.byref(params), self.context)
 
-    def close(self):
+    def close(self, completed=False):
         # Context destruction terminates accepted work even after a failed
-        # synchronize; never individually free uncertain in-flight allocations.
+        # synchronize; uncertain host allocations stay pinned until process exit.
         try:
-            for graph, executable, _ in self.graphs.values():
+            if self.recording:
+                self.api('cuGraphDestroy', [PTR], self.recording[0])
+                self.recording = None
+            for graph, executable, _, _ in self.graphs.values():
                 self.api('cuGraphExecDestroy', [PTR], executable)
                 self.api('cuGraphDestroy', [PTR], graph)
+            if completed:
+                for pointer in self.host_allocations:
+                    self.api('cuMemFreeHost', [PTR], pointer)
         finally:
             self.api('cuCtxDestroy_v2', [PTR], self.context)
 
@@ -342,7 +412,7 @@ class Cuda:
                 return result if result is not None else 0
             except Exception as error:
                 self.error = self.error or str(error)
-                return 0 if kind is ALLOC else -1
+                return 0 if kind in (ALLOC, AVAILABLE) else -1
         return kind(call)
 
 
@@ -351,14 +421,18 @@ def worker(config, out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     rows = [json.loads(line) for line in Path(config['corpus']).read_text().splitlines() if line.strip()]
-    tokenizer = Tokenizer.from_file(config['tokenizer'])
+    if config['tokenizer']:
+        tokenizer = Tokenizer.from_file(config['tokenizer'])
+    else:
+        from kernels.capture.image.tokenizer_import import tokenizer_part
+        tokenizer = Tokenizer.from_str(tokenizer_part('/dev/vda').decode('utf-8'))
     tokens = [(U32 * len(ids))(*ids) for row in rows for ids in [tokenizer.encode(row['text'], add_special_tokens=False).ids]]
     requests = (Request * len(rows))(*(Request(ids, len(ids), row['output_tokens']) for row, ids in zip(rows, tokens)))
     cycles, cuda = Cycles(), Cuda()
-    result = dict(complete=False, same_image_linux=None, cpu_cycles=None, threads=None,
+    result = dict(complete=False, same_image_linux=None, tpot_ns=None, cpu_cycles=None, threads=None,
                   interrupts=None, kernel_text_bytes=kernel_text(), requests=[],
                   kernel_release=platform.release(), cuda_driver_version=cuda.version.value,
-                  cycle_boundary='Hardware user+kernel cycles of the Linux inference owner thread; CUDA helper threads excluded',
+                  cycle_boundary='Hardware user+kernel cycles of the Linux inference owner thread; all helper threads excluded',
                   interrupt_boundary='All guest CPUs, /proc/stat intr delta during each request',
                   thread_boundary='Linux process threads sampled at request start, each committed output, and request end',
                   allocation='Vendor managed allocations; the driver owns RAM/VRAM placement and migration',
@@ -387,7 +461,7 @@ def worker(config, out):
                            interrupts_after=interrupts(), output_text=tokenizer.decode(current['output_ids']))
             current['cpu_cycle_clock'] = cycles.timing
             times = current['token_ns']
-            current.update(ttft_ns=times[0]-current['start_ns'],
+            current.update(ttft_ns=times[0]-current['start_ns'] if times else None,
                            tpot_ns=(times[-1]-times[0])/(len(times)-1) if len(times) > 1 else None)
             current['interrupts'] = (current['interrupts_after'] - current['interrupts_before']
                 if current['interrupts_after'] is not None and current['interrupts_before'] is not None else None)
@@ -397,8 +471,17 @@ def worker(config, out):
     callbacks = [cuda.callback(kind, function) for kind, function in
                  ((ALLOC, cuda.allocate), (UPLOAD, cuda.upload), (LOAD, cuda.load), (KERNEL, cuda.kernel),
                   (COPY, cuda.copy), (SYNC, cuda.sync), (PROGRAM, cuda.program), (EVENT, event))]
-    patch = cuda.callback(PATCH, cuda.patch)
-    driver = Driver(*callbacks, cuda.units, cuda.max_threads, patch)
+    extra_callbacks = [cuda.callback(kind, function) for kind, function in
+                       ((PATCH, cuda.patch), (ALLOC, cuda.coherent), (FLAG, cuda.flag),
+                        (SYNC, cuda.query), (MOVEMENT, cuda.movement))]
+    source = open('/dev/vdb', 'rb', buffering=0) if not config['tokenizer'] else None
+    source_bytes = struct.unpack('<Q', fcntl.ioctl(source.fileno(), 0x80081272, bytes(8)))[0] if source else 0
+    def read_source(offset, target, size):
+        return 0 if source and os.preadv(source.fileno(), [(C.c_ubyte*size).from_address(target)], offset) == size else -1
+    source_read = cuda.callback(SOURCE_READ, read_source)
+    available = cuda.callback(AVAILABLE, cuda.available)
+    driver = Driver(*callbacks, cuda.units, cuda.max_threads, *extra_callbacks,
+                    max(1, len(os.sched_getaffinity(0))-1), source_read, source_bytes, available)
     library = C.CDLL(config['library'])
     run = library.modelos_linux_image_run
     run.argtypes = [PTR, SIZE, U64, C.POINTER(Request), SIZE, C.POINTER(Driver)]
@@ -407,22 +490,28 @@ def worker(config, out):
     try:
         with open(image, 'rb', buffering=0) as disk:
             size = struct.unpack('<Q', fcntl.ioctl(disk.fileno(), 0x80081272, bytes(8)))[0]
+        result['same_image_linux'] = dict(image=config['image'], metadata=config['image_metadata'], device='/dev/vda', bytes=size,
+            source_disks=[dict(row, bytes=source_bytes) for row in config['data_disks'][1:]],
+            backend='CUDA production Image serving target/draft/acceptance/promotion')
         code = run(image, len(image), size, requests, len(requests), C.byref(driver))
         if code:
             raise RuntimeError(cuda.error or f'Image inference returned {code}')
         result['complete'] = all(len(row['output_ids']) == source['output_tokens']
                                  for row, source in zip(result['requests'], rows)) and len(result['requests']) == len(rows)
         if result['complete']:
-            result['same_image_linux'] = dict(image=config['image'], metadata=config['image_metadata'], device='/dev/vda', bytes=size,
-                                              backend='CUDA production Image serving target/draft/acceptance/promotion')
+            intervals = sum(max(0, len(row['token_ns'])-1) for row in result['requests'])
+            result['tpot_ns'] = sum(row['token_ns'][-1]-row['token_ns'][0]
+                                    for row in result['requests'] if len(row['token_ns']) > 1)/intervals if intervals else None
             result['cpu_cycles'] = sum(row['cpu_cycles'] for row in result['requests']) if all(row.get('cpu_cycles') is not None for row in result['requests']) else None
             result['threads'] = max(max(row['threads_peak_observed'], row['threads_end']) for row in result['requests'])
             result['interrupts'] = sum(row['interrupts'] for row in result['requests']) if all(row['interrupts'] is not None for row in result['requests']) else None
         result['cpu_cycles_error'] = cycles.error
     finally:
         cycles.close()
+        if source:
+            source.close()
         try:
-            cuda.close()
+            cuda.close(result['complete'])
         finally:
             (out/'done.json').write_text(json.dumps(result, indent=2)+'\n')
 

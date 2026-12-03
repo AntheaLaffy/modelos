@@ -1,0 +1,11 @@
+{
+ "source_control": {
+  "module": "eval.linux_image",
+  "inputs": {
+   "model_inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+   "graph_model": true,
+   "profile": "offload",
+   "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl"
+  }
+ }
+}

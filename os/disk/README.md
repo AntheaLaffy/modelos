@@ -261,3 +261,7 @@ cell. Timeouts and uncertain completions keep the original namespace pin,
 queue, Step and destination buffers. Payload handoff uses that same queue.
 Each ReadLanes lane retains only a stable Move cell and its completion;
 there is no per-lane payload allocation or CPU payload copy.
+
+Linux Flash uses `SourceDisk::from_queue` at the same BlockQueue seam. Its
+file callback sits below ExtentQueue and DiskDevice; WeightReader, RAM seeding,
+PLE and missed-Expert fills retain their original Move and ReadLanes owners.

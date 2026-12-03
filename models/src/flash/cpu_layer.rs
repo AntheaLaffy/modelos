@@ -16,7 +16,7 @@
 /// `rows` names this Expert's input/output rows in retained `x`/`ymiss`.
 /// The format/layout were admitted at startup, CPU kernels are available,
 /// and scratch holds MAX_ROWS of that layout. Inputs and outputs are disjoint.
-#[cfg(all(feature = "kernel", target_os = "none"))]
+#[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
 pub(crate) unsafe fn routed(
     format: modelos_core::engine::cpu::Format,
     layout: modelos_core::engine::cpu::Layout,

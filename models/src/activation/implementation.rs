@@ -580,92 +580,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> core::result::Result<&'a mut dyn modelos_core::model::Runtime<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
-        let admitted = (|| {
-            let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
-            let graph = self.model.graph;
-            let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
-            let (composition, native) = frame.finish(graph, workspace, preparation)?;
-            if let Some(range) = self.ngram.get() { composition.inputs.bind_ple_alias(range); }
-            composition.publish_mappings(mappings, self.pool_mappings.get());
-            let original = &self.model.live().plan;
-            native.bind_window_ports(
-                &self.model,
-                &composition,
-                mappings,
-                modelos_core::model::Cache {
-                    va: self.cache_va.get(),
-                    blob: original.cache_blob,
-                    slots: self.cache_named.get(),
-                },
-                self.cache_filled.get(),
-                &(&*self.cache_index.get())[..self.cache_named.get() as usize],
-            )?;
-            let role = self.model.live().residency;
-            let pointer = native.readbacks.get()[2];
-            let table = core::slice::from_raw_parts(
-                pointer.cast::<UnsafeCell<i32>>(),
-                usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
-            );
-            let resident = modelos_core::model::experts::resident::ResidentSources::after_activation(
-                self.model.live().plan.cache_base, self.model.experts().experts(),
-                table,
-                &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
-                self.cache_filled.get(),
-            );
-            Ok((composition, resident, native))
-        })();
-        let (composition, resident, native) = match admitted {
+        let (composition, resident, native) = match self.prepare_execution(mappings, workspace) {
             Ok(views) => views,
             Err(error) => return Err(BindFailure::Channel(error, channel)),
         };
-        // A second bind without a detach is a state error, and the channel
-        // goes back untouched because no device has been built from it yet.
-        let slot: &'a mut Option<flash::runtime::FlashSlot<'a>> = &mut *self.slot.get();
-        if slot.is_some() || (*self.execution.get()).is_some() {
-            return Err(BindFailure::Channel(Error::State, channel));
-        }
-        // Composition borrows the actual state assignment the activation
-        // retained. Captured Images without a bank schema keep
-        // their existing path.
-        let banks: &'a mut [Option<modelos_core::image::BankBinding<'a>>;
-                    flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
-        for (index, bank) in banks.iter_mut().enumerate().take(self.model.live().slots.count as usize) {
-            *bank = Some(modelos_core::image::BankBinding::after_activation(
-                self.model.slot_schema(index as u32), mappings, *self.state_range.get()));
-        }
-        // The per-layer walks run on the last AP, on a ring this context
-        // owns, published and woken before the round can post to it.
-        let device = modelos_core::gpu::execution::GpuDevice::new(channel);
-        let execution: &'a mut Option<(
-            flash::runtime::Composition<'a>,
-            flash::runtime::NativeExecutionFrame<'a>,
-        )> = &mut *self.execution.get();
-        let (composition, native) = &*execution.insert((composition, native));
-        let (cpu, refused) = match self.start_walks(mappings, composition, native, resident) {
-            Ok(cpu) => (Some(cpu), None),
-            Err(error) => (None, Some(error)),
-        };
-        *slot = Some(flash::runtime::FlashSlot::new(
-            &self.model,
-            device,
-            queue_id,
-            registry,
-            windows,
-            local,
-            mappings,
-            cpu,
-            self,
-            &self.filler,
-            composition,
-            native,
-            resident,
-            core::array::from_fn(|i| banks[i].as_ref()),
-        ));
-        let binding = slot.as_mut().expect("a just-bound Flash slot");
+        let (binding, refused) = self.bind_slot(Some(modelos_core::gpu::execution::GpuDevice::new(channel)),
+            queue_id, registry, windows, local, mappings, (composition, resident, native));
         match refused {
-            Some(error) => {
-                Err(BindFailure::Runtime(error, binding))
-            }
+            Some(error) => Err(BindFailure::Runtime(error, binding)),
             None => Ok(binding),
         }
     }
@@ -1076,5 +998,108 @@ mod state_contract_tests {
             super::state_contract(true, true),
             contract(HistoryWrites::InPlace, HistoryWrites::Shadowed)
         );
+    }
+}
+
+impl<'a> FlashContext<'a> {
+    unsafe fn prepare_execution(&'a self, mappings: &'a [&'a Mapping], workspace: MappedRange<'a>)
+        -> Result<(flash::runtime::Composition<'a>, modelos_core::model::experts::resident::ResidentSources<'a>, flash::runtime::NativeExecutionFrame<'a>)> {
+        // A second bind without a detach is a state error, and the channel
+        // goes back untouched because no device has been built from it yet.
+        let slot: &'a mut Option<flash::runtime::FlashSlot<'a>> = &mut *self.slot.get();
+        if slot.is_some() || (*self.execution.get()).is_some() {
+            return Err(Error::State);
+        }
+        let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
+        let graph = self.model.graph;
+        let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
+        let (composition, native) = frame.finish(graph, workspace, preparation)?;
+        if let Some(range) = self.ngram.get() { composition.inputs.bind_ple_alias(range); }
+        composition.publish_mappings(mappings, self.pool_mappings.get());
+        let original = &self.model.live().plan;
+        native.bind_window_ports(
+            &self.model,
+            &composition,
+            mappings,
+            modelos_core::model::Cache {
+                va: self.cache_va.get(),
+                blob: original.cache_blob,
+                slots: self.cache_named.get(),
+            },
+            self.cache_filled.get(),
+            &(&*self.cache_index.get())[..self.cache_named.get() as usize],
+        )?;
+        let role = self.model.live().residency;
+        let pointer = native.readbacks.get()[2];
+        let table = core::slice::from_raw_parts(
+            pointer.cast::<UnsafeCell<i32>>(),
+            usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
+        );
+        let resident = modelos_core::model::experts::resident::ResidentSources::after_activation(
+            self.model.live().plan.cache_base, self.model.experts().experts(),
+            table,
+            &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
+            self.cache_filled.get(),
+        );
+
+        // Composition borrows the actual state assignment the activation
+        // retained. Captured Images without a bank schema keep
+        // their existing path.
+        let banks: &'a mut [Option<modelos_core::image::BankBinding<'a>>;
+                    flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
+        for (index, bank) in banks.iter_mut().enumerate().take(self.model.live().slots.count as usize) {
+            *bank = Some(modelos_core::image::BankBinding::after_activation(
+                self.model.slot_schema(index as u32), mappings, *self.state_range.get()));
+        }
+        Ok((composition, resident, native))
+    }
+    unsafe fn bind_slot(&'a self, device: Option<modelos_core::gpu::execution::GpuDevice<'a, 'a>>,
+        queue_id: u32, registry: Registry<'a>, windows: modelos_core::gpu::entry::DriverWindows,
+        local: modelos_core::gpu::launch::LocalStorage, mappings: &'a [&'a Mapping],
+        views: (flash::runtime::Composition<'a>, modelos_core::model::experts::resident::ResidentSources<'a>, flash::runtime::NativeExecutionFrame<'a>),
+    ) -> (&'a mut flash::runtime::FlashSlot<'a>, Option<Error>) {
+        let (composition, resident, native) = views;
+        let slot = &mut *self.slot.get();
+        let banks = &*self.state_banks.get();
+        let execution: &'a mut Option<(
+            flash::runtime::Composition<'a>,
+            flash::runtime::NativeExecutionFrame<'a>,
+        )> = &mut *self.execution.get();
+        let (composition, native) = &*execution.insert((composition, native));
+        let (cpu, refused) = match self.start_walks(mappings, composition, native, resident) {
+            Ok(cpu) => (Some(cpu), None),
+            Err(error) => (None, Some(error)),
+        };
+        *slot = Some(flash::runtime::FlashSlot::new(
+            &self.model,
+            device,
+            queue_id,
+            registry,
+            windows,
+            local,
+            mappings,
+            cpu,
+            self,
+            &self.filler,
+            composition,
+            native,
+            resident,
+            core::array::from_fn(|i| banks[i].as_ref()),
+        ));
+        (slot.as_mut().expect("a just-bound Flash slot"), refused)
+
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) unsafe fn bind_vendor(&'a self, registry: Registry<'a>, mappings: &'a [&'a Mapping],
+        workspace: MappedRange<'a>, driver: &'a crate::linux::Driver,
+    ) -> Result<&'a mut dyn modelos_core::model::Runtime<'a>> {
+        let views = self.prepare_execution(mappings, workspace)?;
+        let (binding, refused) = self.bind_slot(None, 0, registry,
+            modelos_core::gpu::entry::DriverWindows { shared: 0, local: 0 },
+            modelos_core::gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
+            mappings, views);
+        binding.bind_vendor(driver);
+        if let Some(error) = refused { return Err(error); }
+        Ok(binding)
     }
 }

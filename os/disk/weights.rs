@@ -51,22 +51,22 @@ pub struct SourceDisk {
 pub const LANES: usize = 4;
 pub type SourceQueue = crate::disk::ExtentQueue<
     'static,
-    crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>,
+    Box<dyn crate::disk::BlockQueue>,
 >;
 impl SourceDisk {
     /// A device a port, each over the same `extents`, up to `LANES`.
     ///
     /// # Safety
     /// `extents` stay live for the disk's life.
-    unsafe fn over(
-        ports: impl Iterator<Item = crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>,
+    unsafe fn over<Q: crate::disk::BlockQueue + 'static>(
+        ports: impl Iterator<Item = Q>,
         extents: &'static [crate::resources::SourceExtent],
         capacity: u64,
     ) -> Result<Self> {
         let mut devices = [const { None }; LANES];
         let mut lanes = 0;
         for (cell, port) in devices.iter_mut().zip(ports) {
-            let queue = crate::disk::ExtentQueue::try_new(port, extents, capacity)
+            let queue = crate::disk::ExtentQueue::try_new(Box::new(port) as Box<dyn crate::disk::BlockQueue>, extents, capacity)
                 .map_err(|(error, _)| error)?;
             *cell = Some(crate::disk::DiskDevice::new(queue, u32::MAX));
             lanes += 1;
@@ -78,6 +78,24 @@ impl SourceDisk {
             _pin: None,
             capacity,
         })
+    }
+    /// Bind the same source reader to a Linux file transport and Image extents.
+    /// # Safety
+    /// Serialized owner; the table contains `count` decoded Image extents.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn from_queue<Q: crate::disk::BlockQueue + 'static>(
+        queue: Q, table: MemoryRegion<CoherentRam>, count: usize, capacity: u64,
+    ) -> Result<Self> {
+        let extents = core::slice::from_raw_parts(table.pointer().cast::<crate::resources::SourceExtent>(), count);
+        let mut disk = Self::over(core::iter::once(queue), extents, capacity)?;
+        let logical = extents.iter().map(|e| e.logical + e.bytes).max().ok_or(Error::Invalid)?;
+        let id = objects::with_memory(|m| {
+            m.add_range(crate::memory::Tier::Disk, crate::memory::Range { address: 0, bytes: logical })?;
+            m.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Disk, logical, 1)
+        })?;
+        disk._pin = Some(objects::with_memory(|m| m.pin(id))?);
+        disk._extents = Some(table);
+        Ok(disk)
     }
     /// An Image's own disk, `extents` mapping its whole domain: one device
     /// on a port over every negotiated queue, so the one read a native body

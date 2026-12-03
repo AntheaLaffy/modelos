@@ -102,11 +102,15 @@ def emit_abi(destination):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--abi-only', type=Path)
+parser.add_argument('--linux', action='store_true')
 args = parser.parse_args()
 if args.abi_only:
     emit_abi(args.abi_only)
     sys.exit(0)
 
+if args.linux:
+    out = state/'cpu-linux'
+    flags = [f for f in flags if f not in ('-mcmodel=kernel', '-fno-pic', '-fno-pie')] + ['-fPIC']
 out.mkdir(parents=True, exist_ok=True)
 (state/'tmp').mkdir(exist_ok=True)
 env['TMPDIR'] = str(state/'tmp')

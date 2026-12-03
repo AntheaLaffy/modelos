@@ -154,7 +154,7 @@ def plan(history):
         receipt=failure['job'], raw_data=[str(evidence.relative_to(ROOT)), failure['job']],
         kind="recorded_native_function_failure", performance_measurement=False,
         pass_=False, boundary=failure['scope']))
-    for name in ("rq5-27b-linux-image-sample20", "rq5-flash-strata-sample20", *M1_SCENES):
+    for name in ("rq5-27b-linux-image-sample20", "rq5-flash-linux-image-sample20", *M1_SCENES):
         add("RQ5-M1", name, 180, window=None, vendor=not name.endswith("linux-image-sample20"))
     pending = []
     for name in M1_SCENES:
@@ -385,7 +385,7 @@ def outputs(cfg, job):
 
     if cfg.get('source_control', {}).get('module') == 'eval.linux_image':
         result = read('source-control/data/done.json')
-        fields(result, ('cpu_cycles', 'threads', 'interrupts', 'same_image_linux', 'kernel_text_bytes', 'kernel_modules_text_bytes'), 'RQ5.Linux')
+        fields(result, ('tpot_ns', 'cpu_cycles', 'threads', 'interrupts', 'same_image_linux', 'kernel_text_bytes', 'kernel_modules_text_bytes'), 'RQ5.Linux')
         if not result.get('complete'):
             missing.append('RQ5.Linux: complete original requests')
         planned = [json.loads(line) for line in Path(absolute(cfg['source_control']['inputs']['corpus'])).read_text().splitlines() if line.strip()]
@@ -393,6 +393,7 @@ def outputs(cfg, job):
         if [row.get('case_id') for row in actual] != [row['case_id'] for row in planned]:
             missing.append('RQ5.Linux: every original request')
         for row, source in zip(actual, planned):
+            fields(row, ('tpot_ns', 'cpu_cycles', 'threads_end', 'interrupts'), 'RQ5.Linux/'+source['case_id'])
             if len(row.get('output_ids', [])) != source['output_tokens']:
                 missing.append('RQ5.Linux: complete output '+source['case_id'])
         return missing
@@ -517,7 +518,7 @@ def figure_inputs(report):
         path = Path(source)/'perf-done.json'
         data = json.loads(path.read_text()) if path.is_file() else {}
         counters = data.get('counters') or {}
-        rq5['native_counters'].append(dict(source=str(path), counters=counters,
+        rq5['native_counters'].append(dict(source=str(path), counters=counters, measurements=data.get('measurements'),
             **{field: data.get(field) for field in ('cpu_cycles', 'threads', 'interrupts',
                 'cycle_boundary', 'thread_boundary', 'interrupt_boundary')}))
         inputs = Path(source)/'inputs.json'
@@ -531,7 +532,8 @@ def figure_inputs(report):
             if data.get(field) is None)
     rq5['linux_image'] = []
     for job in rq5.get('jobs', []):
-        if 'rq5-27b-linux-image-sample20' not in job.get('points', []) or not job.get('job'):
+        names = [name for name in job.get('points', []) if name in ('rq5-27b-linux-image-sample20', 'rq5-flash-linux-image-sample20')]
+        if not names or not job.get('job'):
             continue
         path = Path(job['job'])/'source-control/data/done.json'
         data = json.loads(path.read_text()) if path.is_file() else {}
@@ -539,13 +541,18 @@ def figure_inputs(report):
         matches = [disk for disk in native_images if image.get('image')
                    and Path(disk['path']).resolve() == Path(image['image']).resolve()
                    and disk.get('bytes') == image.get('bytes')]
-        rq5['linux_image'].append(dict(source=str(path), observation=data, native_image_sources=matches))
+        rq5['linux_image'].append(dict(model='27b' if '27b' in names[0] else 'flash', source=str(path), observation=data, native_image_sources=matches))
         if not matches:
             report['missing_outputs'].append(f'{path}: matching ModelOS Image path and capacity receipt')
-    if 'RQ5-M1' in report['parts'] and not rq5['linux_image']:
-        report['missing_outputs'].append('RQ5: same-Image Linux inference observation')
     if 'RQ5-M1' in report['parts']:
-        report['missing_outputs'].append('RQ5: Flash Linux Image source-worker/Join binding')
+        for model in ('27b', 'flash'):
+            observations = [row for row in rq5['linux_image'] if row['model'] == model]
+            if not observations:
+                report['missing_outputs'].append(f'RQ5.{model}: same-Image Linux inference observation')
+            for row in observations:
+                report['missing_outputs'].extend(f"{row['source']}: RQ5.{model} {field}"
+                    for field in ('tpot_ns', 'cpu_cycles', 'threads', 'interrupts')
+                    if row['observation'].get(field) is None)
     if 'RQ5-M1' in report['parts'] and not rq5['native_counters']:
         report['missing_outputs'].append('RQ5: serving counters and same-Image Linux comparison')
 

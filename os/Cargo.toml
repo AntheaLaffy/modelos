@@ -25,6 +25,7 @@ atoi = { version = "=2.0.0", default-features = false }
 elf_loader = { version = "=0.9.3", default-features = false }
 modelos-policy-abi = { path = "policy-abi" }
 [features]
+linux-vendor = []
 no-large-pages = []
 no-demand-paging = []
 no-counter-placement = []

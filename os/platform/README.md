@@ -59,3 +59,7 @@ operations. `./modelos build` checks the assembly/runtime link; the unified
 `./modelos test boot` modes provide actual serial, HTTP and device evidence.
 Guest starts, HTTP responses, whole-job success and model inference are counted
 separately. A source relocation alone adds no physical qualification.
+
+The Linux `linux-vendor` build reads CLOCK_MONOTONIC at the existing clock
+seam so the shared placement and source-cost policy observes elapsed time.
+Bare-metal execution keeps its calibrated TSC clock.

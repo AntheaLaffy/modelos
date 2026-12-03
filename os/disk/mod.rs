@@ -131,6 +131,12 @@ pub trait BlockQueue {
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }
+impl BlockQueue for alloc::boxed::Box<dyn BlockQueue> {
+    fn max_in_flight(&self) -> usize { (**self).max_in_flight() }
+    fn max_bytes(&self, s: u64, d: Location, n: u32) -> u32 { (**self).max_bytes(s, d, n) }
+    fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> { (**self).post(s, d, n) }
+    fn poll(&mut self) -> Result<Option<Result<()>>> { (**self).poll() }
+}
 struct Transfer {
     ticket: Ticket,
     source: u64,

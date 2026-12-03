@@ -91,6 +91,10 @@ pub(crate) struct FlashSlot<'a> {
     model: &'a Model<'a>,
     /// The bound device moves out when a drained Instance detaches.
     device: Option<GpuDevice<'a, 'a>>,
+    #[cfg(target_os = "linux")]
+    pub(crate) vendor: Option<crate::linux::Vendor<'a>>,
+    #[cfg(target_os = "linux")]
+    vendor_copy: Option<crate::linux::VendorCopy<'a>>,
     queue_id: u32,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// Vacant request entries own disjoint slices of the charged token bank.
@@ -220,7 +224,7 @@ impl<'a> FlashSlot<'a> {
     /// Activation supplies the model and its retained execution resources.
     pub(crate) fn new(
         model: &'a Model<'a>,
-        device: GpuDevice<'a, 'a>,
+        device: Option<GpuDevice<'a, 'a>>,
         queue_id: u32,
         registry: Registry<'a>,
         windows: DriverWindows,
@@ -240,7 +244,11 @@ impl<'a> FlashSlot<'a> {
             native_execution,
             state_banks,
             model,
-            device: Some(device),
+            device,
+            #[cfg(target_os = "linux")]
+            vendor: None,
+            #[cfg(target_os = "linux")]
+            vendor_copy: None,
             queue_id,
             requests: [const { None }; MAX_REQUESTS],
             sequences: core::array::from_fn(|index| {
@@ -266,6 +274,16 @@ impl<'a> FlashSlot<'a> {
             walk_round: filler.last_round(),
             filler,
         }
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn bind_vendor(&mut self, driver: &'a crate::linux::Driver) {
+        self.vendor = Some(crate::linux::Vendor::new(driver, true));
+        self.vendor_copy = Some(crate::linux::VendorCopy::new(driver));
+    }
+    pub(super) fn clear_program(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if let Some(vendor) = self.vendor.as_mut() { return vendor.clear(); }
+        self.device.as_mut().ok_or(Error::State)?.clear_prepared()
     }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
@@ -345,6 +363,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Option<&mut dyn modelos_core::engine::Device>,
         Option<&mut dyn modelos_core::engine::Device>,
     ) {
+        #[cfg(target_os = "linux")]
+        if let Some(vendor) = self.vendor.as_mut() {
+            return (vendor, self.cpu.as_mut().map(|c| c as &mut dyn modelos_core::Device),
+                self.vendor_copy.as_mut().map(|c| c as &mut dyn modelos_core::Device));
+        }
         (
             self.device
                 .as_mut()
@@ -361,6 +384,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.device
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")
+    }
+    fn link(&mut self) -> u64 {
+        self.device.as_mut().map_or(0, |d| d.channel().link())
     }
     fn training_mappings(&self) -> &'a [&'a Mapping] { self.mappings }
     fn reserve(&mut self, work: Work, prompt: &[u32], _budget: u32) -> Result<()> {
@@ -615,7 +641,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .inspect_err(|error| {
                 note(b"ROLE_FLASH_PREPARE site=", &[(b"", 1), (b" code=", *error as u64)]);
             })?;
-        Ok(unsafe { bound.prepare_step(step, None) })
+        match bound {
+            os_model::program::ProgramBinding::Native(bound) => Ok(unsafe { bound.prepare_step(step, None) }),
+            os_model::program::ProgramBinding::Vendor(slot) => {
+                step.seal();
+                Ok(os_model::program::StepTicket::new(step, os_model::program::ProgramBinding::Vendor(slot), None))
+            }
+        }
     }
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.

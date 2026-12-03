@@ -95,7 +95,7 @@ impl<'a> FlashSlot<'a> {
         plan: modelos_core::engine::policy::batch::BatchIntent<'_>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+    ) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
         use modelos_core::engine::policy::StepRound;
         let batch = step.batch();
         let serial = step.id();
@@ -250,7 +250,7 @@ impl<'a> FlashSlot<'a> {
                 match appended {
                     Ok(()) => Ok(bound),
                     Err(error) => {
-                        self.device.as_mut().unwrap().clear_prepared()?;
+                        self.clear_program()?;
                         Err(error)
                     }
                 }
@@ -273,7 +273,7 @@ impl<'a> FlashSlot<'a> {
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
         let c = self.composition;
         let (copied, _) = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
@@ -324,6 +324,19 @@ impl<'a> FlashSlot<'a> {
         }?;
         let copied = Some(workers[3 * layers]);
         let key = round.template_key(preparation.image);
+        let mut vendor_image: Option<(usize, bool)> = None;
+        #[cfg(target_os = "linux")]
+        if let Some(vendor) = self.vendor.as_mut() {
+            use crate::activation::preparation::ProgramImage;
+            let cache = unsafe { &mut *preparation.cache.get() };
+            let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
+                let at = cache.len();
+                cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: Vec::new() }));
+                at
+            });
+            let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
+            vendor_image = Some((at, unsafe { vendor.select(*key, copied) }?));
+        }
         let cached = unsafe { preparation.cached(&key) };
         let mut batches = Vec::new();
         let copies = unsafe { core::slice::from_raw_parts_mut(
@@ -340,8 +353,8 @@ impl<'a> FlashSlot<'a> {
         }
         let copies = &copies[..copy_count];
         let installed = if let Some(installed) = cached {
-            installed
-        } else {
+            Some(installed)
+        } else if vendor_image.is_some_and(|(_, ready)| ready) { None } else {
             slot.begin_recording();
             let c = self.composition;
             let registry = self.registry;
@@ -431,7 +444,12 @@ impl<'a> FlashSlot<'a> {
                 .collect::<Result<Vec<_>>>()?;
             let draft_graph = round.draft.as_ref().map(|draft|
                 crate::flash::arch::draft_graph(model, draft.options, true, &draft.facts)).transpose()?;
-            let mut sequence = commands.record(relocations, workers);
+            let mut sequence = if vendor_image.is_some() {
+                #[cfg(target_os = "linux")]
+                { modelos_core::gpu::program::Sequence::on_stream(self.vendor.as_mut().unwrap()) }
+                #[cfg(not(target_os = "linux"))]
+                { unreachable!() }
+            } else { commands.record(relocations, workers) };
             if let Some(flag) = copied { sequence.wait_external(flag).map_err(retention_error)?; }
             if let (Some((_, template, _)), Some(window)) = (round.captured, round.window) {
                 sequence.import_captured(template, |role| {
@@ -501,12 +519,31 @@ impl<'a> FlashSlot<'a> {
                     }
                 },
             )).map_err(retention_error)?;
-            let recorded = sequence.finish_template().map_err(retention_error)?;
-            unsafe { preparation.retain_and_install(&recorded,
-                &compiled[..copies.len()], key) }?
+            if let Some((at, _)) = vendor_image {
+                sequence.finish_stream().map_err(retention_error)?;
+                let crate::activation::preparation::ProgramImage::Vendor { copies: bindings, .. } =
+                    &mut unsafe { &mut *preparation.cache.get() }[at].1 else { unreachable!() };
+                bindings.extend_from_slice(&compiled[..copies.len()]);
+                None
+            } else {
+                let recorded = sequence.finish_template().map_err(retention_error)?;
+                Some(unsafe { preparation.retain_and_install(&recorded,
+                    &compiled[..copies.len()], key) }?)
+            }
         };
+        #[cfg(target_os = "linux")]
+        if let Some((at, ready)) = vendor_image {
+            if ready {
+                let crate::activation::preparation::ProgramImage::Vendor { copies: bindings, .. } =
+                    &unsafe { &*preparation.cache.get() }[at].1 else { unreachable!() };
+                for (binding, copy) in bindings.iter().zip(copies) {
+                    unsafe { self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy) }?;
+                }
+            }
+            return Ok(os_model::program::ProgramBinding::Vendor(slot));
+        }
         let bound = unsafe {
-            modelos_core::model::program::bind(installed, slot, commands, (copies, &arguments), workers)
+            modelos_core::model::program::bind(installed.unwrap(), slot, commands, (copies, &arguments), workers)
         }?;
         let prepared = self.device.as_mut().ok_or(Error::State)?
             .prepare(unsafe { bound.submission(round.operands) });
@@ -520,7 +557,7 @@ impl<'a> FlashSlot<'a> {
             );
             return Err(error);
         }
-        Ok(bound)
+        Ok(os_model::program::ProgramBinding::Native(bound))
     }
     fn prompt_program(
         &mut self,
@@ -552,7 +589,7 @@ impl<'a> FlashSlot<'a> {
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let publish = proof.succeeded();
-        self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
+        self.clear_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
         if publish {
             if let (Some(window), Some(tail)) = (r.window.filter(|window| !window.self_commits()), r.native_tail.as_mut()) {

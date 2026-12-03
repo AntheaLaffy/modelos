@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Linux vendor-driver execution of the Image's original hybrid graph/recipes.
+//! Linux vendor-driver execution of the Image's original graph/recipes.
 //! The driver owns storage and submits original kernels. Model operands,
 //! metadata, state initialization and Commit use the serving implementation.
 extern crate std;
@@ -29,7 +29,7 @@ use std::{
     vec::Vec,
 };
 
-/// Synchronous host callbacks; kernel/COPY callbacks enqueue on one CUDA stream.
+/// Synchronous host callbacks; kernel/COPY callbacks record the retained graph.
 /// `sync` returns success only after that stream's actual completion. The caller
 /// retains every allocation and loaded module until run returns, including on
 /// failure; before freeing it must synchronize or destroy the driver context.
@@ -39,7 +39,7 @@ pub struct Driver {
     pub allocate: unsafe extern "C" fn(u64) -> u64,
     pub upload: unsafe extern "C" fn(u64, *const u8, usize) -> i32,
     pub load: unsafe extern "C" fn(u32, *const u8, usize, *const u8, usize) -> i32,
-    pub kernel: unsafe extern "C" fn(u32, *const u8, usize, *const u32, *const u32, u32) -> i32,
+    pub kernel: unsafe extern "C" fn(u32, *const u8, usize, *const u32, *const u32, u32, *const u32) -> i32,
     pub copy: unsafe extern "C" fn(u64, u64, u32) -> i32,
     pub sync: unsafe extern "C" fn() -> i32,
     /// 0: replay cached decode (1 means absent), 1: begin recording,
@@ -52,6 +52,18 @@ pub struct Driver {
     pub compute_units: u32,
     pub max_threads_per_sm: u32,
     pub patch: unsafe extern "C" fn(u64, u32, u64, u64, u32) -> i32,
+    /// Zero queries available RAM minus the process reserve; nonzero allocates
+    /// retained pinned, CPU/GPU coherent UVA storage (zero means failure).
+    pub coherent: unsafe extern "C" fn(u64) -> u64,
+    /// 0: record wait, 1: record publish, 2: rebind a cached wait.
+    pub flag: unsafe extern "C" fn(u64, u64, u32, u32) -> i32,
+    pub query: unsafe extern "C" fn() -> i32,
+    /// 0: COPY enqueue, 1: record fence, 2: query fence (1 means pending).
+    pub movement: unsafe extern "C" fn(u32, u64, u64, u32) -> i32,
+    pub workers: u32,
+    pub source_read: unsafe extern "C" fn(u64, *mut u8, usize) -> i32,
+    pub source_bytes: u64,
+    pub available: unsafe extern "C" fn() -> u64,
 }
 #[repr(C)]
 pub struct Request {
@@ -123,15 +135,21 @@ pub(crate) struct Vendor<'a> {
     capturing: bool,
     pending: Option<Ticket>,
     failed: bool,
+    asynchronous: bool,
 }
 impl<'a> Vendor<'a> {
-    pub(crate) unsafe fn select(&mut self, key: u64) -> Result<bool> {
+    pub(crate) fn new(driver: &'a Driver, asynchronous: bool) -> Self {
+        Self { driver, key: 0, recorded: false, capturing: false, pending: None, failed: false, asynchronous }
+    }
+    pub(crate) unsafe fn select(&mut self, key: u64, wait: Option<&gpu::program::CoherentFlag<'_>>) -> Result<bool> {
         self.key = key;
         self.failed = false;
         self.recorded = match (self.driver.program)(4, key) {
             0 => true, 1 => false, code => { status(code)?; unreachable!() },
         };
-        if !self.recorded {
+        if self.recorded {
+            if let Some(flag) = wait { status((self.driver.flag)(key, flag.range().address(), flag.value(), 2))?; }
+        } else {
             status((self.driver.program)(1, key))?;
             self.capturing = true;
         }
@@ -151,12 +169,42 @@ impl<'a> Vendor<'a> {
 impl Stream for Vendor<'_> {
     fn kernel(&mut self, entry: u32, parameters: &[u8], grid: [u32; 3], block: [u32; 3],
         shared: u32, cluster: Option<gpu::launch::Cluster>) -> gpu::Result<()> {
-        if cluster.is_some() { return Err(gpu::Error::Unsupported); }
+        let cluster = cluster.map_or([0; 3], |cluster| cluster.dimensions);
         status(unsafe { (self.driver.kernel)(entry, parameters.as_ptr(), parameters.len(),
-            grid.as_ptr(), block.as_ptr(), shared) }).map_err(gpu::Error::from)
+            grid.as_ptr(), block.as_ptr(), shared, cluster.as_ptr()) }).map_err(gpu::Error::from)
     }
     fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> gpu::Result<()> {
         status(unsafe { (self.driver.copy)(source, destination, bytes) }).map_err(gpu::Error::from)
+    }
+    fn flag(&mut self, address: u64, value: u32, publish: bool) -> gpu::Result<()> {
+        status(unsafe { (self.driver.flag)(self.key, address, value, u32::from(publish)) }).map_err(gpu::Error::from)
+    }
+}
+/// The existing Step's Move list on an independent vendor copy stream.
+pub(crate) struct VendorCopy<'a> { driver: &'a Driver, pending: Option<Ticket>, failed: bool }
+impl<'a> VendorCopy<'a> {
+    pub(crate) fn new(driver: &'a Driver) -> Self { Self { driver, pending: None, failed: false } }
+}
+impl Device for VendorCopy<'_> {
+    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        if self.pending.is_some() { return Ok(Posted::Busy); }
+        let Op::Move { plan } = op else { return Err(Error::Invalid) };
+        let (list, count) = plan.list();
+        self.pending = Some(ticket);
+        self.failed = false;
+        for copy in unsafe { core::slice::from_raw_parts(list as *const gpu::program::CopyOperands, count as usize) } {
+            if unsafe { (self.driver.movement)(0, copy.source, copy.destination, copy.bytes) } != 0 { self.failed = true; break; }
+        }
+        self.failed |= unsafe { (self.driver.movement)(1, 0, 0, 0) } != 0;
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        let Some(ticket) = self.pending else { return Ok(None) };
+        let code = unsafe { (self.driver.movement)(2, 0, 0, 0) };
+        if code == 1 { return Ok(None); }
+        status(code)?;
+        self.pending = None;
+        Ok(Some(Completion { ticket, result: if self.failed { Err(Error::Engine) } else { Ok(()) }, busy_ns: 0 }))
     }
 }
 impl Device for Vendor<'_> {
@@ -169,15 +217,18 @@ impl Device for Vendor<'_> {
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
         let Some(ticket) = self.pending else { return Ok(None); };
-        status(unsafe { (self.driver.sync)() })?;
+        if self.asynchronous {
+            let code = unsafe { (self.driver.query)() };
+            if code == 1 { return Ok(None); }
+            status(code)?;
+        } else { status(unsafe { (self.driver.sync)() })?; }
         self.pending = None;
         let result = if self.failed { Err(Error::Engine) } else { Ok(()) };
         Ok(Some(Completion { ticket, result, busy_ns: 0 }))
     }
 }
 /// Execute serial requests through the serving target/draft/acceptance Program.
-/// This backend currently admits native hybrid Images; Flash's graph Image
-/// requires its source worker/Join binding and is not reported as executed here.
+/// Hybrid and Flash Images share this owner/request/Step/Commit lifecycle.
 /// # Safety
 /// Requests and token spans are valid for this call. Driver implements the
 /// ownership/fence contract above and events consume their values synchronously.
@@ -195,6 +246,9 @@ pub unsafe fn run(
             bytes: 4096,
         },
     )?;
+    if &header_bytes[..8] == b"MOSFLC01" {
+        return flash::run(file, image_bytes, requests, driver, &header_bytes);
+    }
     let header = NativeHeader::parse(&header_bytes, image_bytes)?;
     let directory_bytes = read(&mut file, header.directory())?;
     let directory = header.bind(&directory_bytes)?;
@@ -235,14 +289,7 @@ pub unsafe fn run(
         source.map(|source| modelos_core::image::modules::upload::ModuleInfo::new(source, index)))
         .collect::<core::result::Result<Vec<_>, _>>()?;
     let module_layout = modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)?;
-    let mut entries = Vec::new();
-    for (index, info) in modules.iter().enumerate() {
-        let source = info.source;
-        if source.function_only { continue; }
-        let module = payload.module(source)?;
-        status((driver.load)(index as u32, module.as_ptr(), module.len(), source.entry.as_ptr(), source.entry.len()))?;
-        entries.push(modelos_core::image::modules::Entry::after_vendor_load(info, index as u32));
-    }
+    let entries = load_modules(driver, &modules, payload)?;
     let registry = modelos_core::image::modules::Registry { entries: &entries, functions: &[] };
     let geometry = hybrid::state::Layout::for_tokens(model.schema(), capacity)?;
     let kv_bytes = geometry.bytes().next_multiple_of(4096);
@@ -322,18 +369,22 @@ pub unsafe fn run(
     })?;
     status((driver.sync)())?;
     let mut binding = Binding::after_vendor_activation(Source::Hybrid(rounds), inputs, &preparation, registry,
-        Vendor { driver, key: 0, recorded: false, capturing: false, pending: None, failed: false });
-    let mut bounds = Envelope::declared(&directory.envelope(), header.weights().bytes)?;
+        Vendor::new(driver, false));
+    let bounds = Envelope::declared(&directory.envelope(), header.weights().bytes)?;
+    serve(&mut binding, driver, requests, facts.key, bounds)
+}
+unsafe fn serve<'a>(binding: &'a mut dyn modelos_core::model::Runtime<'a>, driver: &Driver,
+    requests: &[Request], key: u64, mut bounds: Envelope) -> Result<()> {
     bounds.max_batch = 1;
     bounds.host = bounds.weights_host + bounds.request_host;
-    let image = Image::candidate(facts.key, bounds);
+    let image = Image::candidate(key, bounds);
     let mut owner_storage = vec![0u64; InstanceWorkspaceLayout::for_image(&image)?.bytes.div_ceil(8)];
     let workspace = InstanceWorkspace::bind(&image, owner_storage.as_mut_ptr().cast(), owner_storage.len() * 8)?;
     let mut instance = Box::<Instance>::new_uninit();
     Instance::loaded_into(instance.as_mut_ptr(), 93, image, modelos_core::engine::Gpu::new(), Policy::RoundRobin,
         Box::new(loaded::Policy::new(loaded::DEFAULT)?), workspace);
     let mut instance = instance.assume_init();
-    instance.bind_model_activation(&mut binding).map_err(|(error, _)| error)?;
+    instance.bind_model_activation(binding).map_err(|(error, _)| error)?;
     let mut events = [None];
     for (index, request) in requests.iter().enumerate() {
         let prompt = core::slice::from_raw_parts(request.tokens, request.count as usize);
@@ -352,4 +403,19 @@ pub unsafe fn run(
         status((driver.event)(2, index as u32, 0, 0))?;
     }
     Ok(())
+}
+
+mod flash;
+
+unsafe fn load_modules<'a>(driver: &Driver, modules: &[modelos_core::image::modules::upload::ModuleInfo<'a>],
+    payload: ProgramPayload<'a>) -> Result<Vec<modelos_core::image::modules::Entry<'a>>> {
+    let mut entries = Vec::new();
+    for (index, info) in modules.iter().enumerate() {
+        let source = info.source;
+        if source.function_only { continue; }
+        let module = payload.module(source)?;
+        status((driver.load)(index as u32, module.as_ptr(), module.len(), source.entry.as_ptr(), source.entry.len()))?;
+        entries.push(modelos_core::image::modules::Entry::after_vendor_load(info, index as u32));
+    }
+    Ok(entries)
 }
