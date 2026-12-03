@@ -15,7 +15,7 @@ CI 的 `/configuration/build/runtime/cargo_features` 为 `[]`。`os/log/trace.rs
 
 ## 已有字段的逐请求拆分
 
-下表单位 ms，各列是同形状全部 5 个请求的中位，不删首次请求。原始十六进制字段、日志行号、逐请求数值和 JSON pointer 保存在 [short-gap-ci-boundaries-20261203.json](../../results/short-gap-ci-boundaries-20261203.json)。这批次的数值与检查57 `cd30193d0` 分开记录。
+下表单位 ms，各列是同形状全部 5 个请求的中位，不删首次请求。原始十六进制字段、日志行号、逐请求数值和 JSON pointer 保存在 [short-gap-ci-boundaries-20261203.json](../../results/short-gap-ci-boundaries-20261203.json)。这批次的数值与检查57 `cd30193d0` 分开记录。两批的全部短请求及 27B 中位数、每组样本数、job 和版本已分别列于 [05:00 CI 与 05:14 检查 57](ci-private-medians-20261203.md)，其中 CI in64/in512/in1024 延迟为 2.323992/6.080597/12.275789 ms；检查 57 为 2.490629/5.987940/11.855640 ms。下表历史值继续保留。
 
 | B1 输入/输出 | 历史客户端 | CI 客户端 | CI−历史 | CI 首 token | CI 准入入口→完成 | CI 准入完成→framed | CI framed→flush | CI 客户端−guest入口至flush |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
