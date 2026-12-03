@@ -52,3 +52,9 @@ Each job is dry-run before submission. Budget termination is recorded separately
 from completion. `results/bench/` summaries name the RQ portion, source commit,
 runner, job paths and reused receipts; the original jobs and logs stay on disk.
 Use the next scheduled hour to verify a change; do not dispatch another device run.
+
+RQ4's frozen AgentX sample20 corpora and sample manifests are regular files in
+Git, so both runners read the same original bytes without external corpus
+symlinks. Lab suite jobs use CPUs 0–23: Flash's unchanged offload profile needs
+20 guest vCPUs, alongside host I/O CPUs 20–23. The lab device lock still
+serializes suite execution.

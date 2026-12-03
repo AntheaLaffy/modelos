@@ -1,1 +1,25 @@
-/workspaces/modelos/assets/sample20/agentx-eval-27b-sample20.manifest.json
+{
+ "corpus": "agentx-eval-27b-sample20",
+ "source": "bench/corpora/agentx-eval-27b.jsonl",
+ "seed": 473,
+ "requests": 5,
+ "context_strata": [
+  0,
+  8192,
+  32768,
+  65536,
+  131072,
+  262145
+ ],
+ "recorded_output_tokens_max": 128,
+ "sampling": "one seeded uniform request per context stratum among recorded output <=128; no truncation",
+ "independent": true,
+ "builder": "eval/traces/sample20.py",
+ "cases": [
+  "ax-25-2208",
+  "ax-11-897",
+  "ax-11-1084",
+  "ax-1-3195",
+  "ax-38-2229"
+ ]
+}

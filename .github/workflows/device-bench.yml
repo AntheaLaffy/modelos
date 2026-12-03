@@ -103,7 +103,7 @@ jobs:
           if [ "$RUNNER_NAME" = modelos-lab ]; then
             exec 9>/workspaces/.agent-state/coordinator/lab-device-check.lock
             flock 9
-            exec taskset -c 0-7,20-23 bash "$WORKTREE/eval/ci/device-bench.sh" "$SUITE_PART"
+            exec taskset -c 0-23 bash "$WORKTREE/eval/ci/device-bench.sh" "$SUITE_PART"
           fi
           exec bash "$WORKTREE/eval/ci/device-bench.sh" "$SUITE_PART"
       - name: Commit this run's result
