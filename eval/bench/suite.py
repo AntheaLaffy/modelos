@@ -125,8 +125,9 @@ def plan(history):
                  "agentx-flash-llamacpp-sample20"):
         add("RQ4", name, 84, window=None, vendor=True)
     for model in ("27b", "flash"):
-        add("RQ2", f"cold-start-{model}-modelos-sample20", 240, window=None)
-    add("RQ2", "agentx-flash-modelos-sessions20", 180, window=None)
+        add("RQ2", f"cold-start-{model}-modelos-sample20", 240 if model == "27b" else 180, window=None)
+        add("RQ2", f"activation-modelos-{model}", 90, window=None)
+    add("RQ2", "agentx-flash-modelos-sessions20", 240, window=None)
     jobs['RQ2'][-1]['sessions'] = True
     for name in ("cold-start-criu", "cold-start-sglang", "cold-start-27b-sglang-sample20",
                  "cold-start-27b-vllm-sample20", "cold-start-27b-llamacpp-sample20",
@@ -155,7 +156,9 @@ def prepare(item, out, real_traffic=False):
     cfg = copy.deepcopy(scene(names[0]))
     cfg.update(closed_repeats=1, open_repeats=1)
     if cfg.get("cold_start"):
-        cfg["cold_start"]["samples"] = 3
+        cfg["cold_start"]["samples"] = 1
+    if names[0] in ("activation-modelos-27b", "activation-modelos-flash"):
+        cfg["scene"]["activation_samples"] = 1
     windows = []
     for name in names:
         point = scene(name)
@@ -209,7 +212,7 @@ def prepare(item, out, real_traffic=False):
             cfg["artifacts"].append(dict(path=str(target), immutable=True))
             cfg["scene"]["windows"].append(dict(label=f"flash-sessions-{n}", corpus=str(target),
                 source_corpus=absolute(scene(names[0])['corpus']), concurrent_clients=n,
-                timeout_ms=cfg['request_timeout_ms'], closed_clients=True))
+                timeout_ms=cfg['request_timeout_ms'], closed_clients=True, window_s=30))
     if names[0].startswith("agentx-") and "modelos" in names[0] and not item.get('sessions'):
         model = "27b" if "27b" in names[0] else "flash"
         if real_traffic:
@@ -255,6 +258,7 @@ def prepare(item, out, real_traffic=False):
         " Quote565 suite: original request lengths; arrival prefix only; one repeat. "
         "W2 source-prefix arrivals are divided by the labelled Poisson rate. "
         "Session windows retain every sessions20 turn and tool gap; session tails serialize admission to the labelled client count. "
+        "Each session window observes 30 seconds, retaining interrupted snapshots and all planned turns as the jobs denominator; partial windows are not completed runs. "
         "Consecutive windows share the boot and its cache state. Budget termination is censored, not completion.")
     if len(names) > 1:
         cfg['boundary'] += " Retained copies require matching source, creation class and placement quota, with drained requests; changed copies are unloaded and recreated. Published unloaded/live=0 is required before reusing their capacity. Base quotas are restored then reapplied. Warm state is not a cold-state equivalence claim. Original per-point response limits and input/output lengths are retained."
@@ -363,6 +367,13 @@ def outputs(cfg, job):
             missing.append('cold_start: every fresh guest sample')
         for n, sample in enumerate(samples):
             fields(sample, ('qemu_to_first_ns', 'guest_resume_to_first_ns', 'completed'), f'cold_start.{n}')
+    elif cfg.get('lifecycle') and not any(cfg['lifecycle'].get(key) for key in ('recorded_replay', 'together')):
+        samples = read('lifecycle/activation.json').get('samples') or []
+        if len(samples) != cfg['lifecycle'].get('samples', 5):
+            missing.append('lifecycle: every activation sample')
+        for n, sample in enumerate(samples):
+            fields(sample, ('activation_to_first_ns', 'control_to_ready_ns', 'completed'), f'lifecycle.{n}')
+        read('lifecycle/idle-cost.json')
     else:
         for n, window in enumerate(cfg.get('scene', {}).get('windows') or []):
             replay(window, f'window-{n}')
@@ -405,20 +416,21 @@ def figure_inputs(report):
     rq2 = report['parts'].get('RQ2', dict(park_wake_sources=[]))
     rq2['park_wake_samples'] = []
     for source in rq2['park_wake_sources']:
-        path = Path(source)/'parking.json'
-        if path.is_file():
-            rq2['park_wake_samples'].extend(dict(source=str(path), **row)
-                for row in json.loads(path.read_text()).get('samples', []))
+        for filename in ('parking.json', 'activation-cost.json'):
+            path = Path(source)/filename
+            if path.is_file():
+                rq2['park_wake_samples'].extend(dict(source=str(path), **row)
+                    for row in json.loads(path.read_text()).get('samples', []))
         perf = Path(source)/'perf-done.json'
         data = json.loads(perf.read_text()) if perf.is_file() else {}
         if not (data.get('activation') or {}).get('samples'):
             report['missing_outputs'].append(f'{perf}: RQ2 activation stage CDF samples')
         breakdown = data.get('request_breakdown') or []
-        if not breakdown or any(any(row.get(key) is None for key in
-                ('case_id', 'queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')) for row in breakdown):
+        if source in rq2.get('rq1_sources', rq2['park_wake_sources']) and (not breakdown or any(any(row.get(key) is None for key in
+                ('case_id', 'queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')) for row in breakdown)):
             report['missing_outputs'].append(f'{perf}: RQ1 per-request queueing/activation/prefill/decode')
     if 'RQ2' in report['parts'] and not rq2['park_wake_samples']:
-        report['missing_outputs'].append('RQ2: park/wake stage CDF samples from RQ1')
+        report['missing_outputs'].append('RQ2: park/wake stage CDF samples')
     for n, row in enumerate(rq2['park_wake_samples']):
         for action in ('park', 'wake'):
             stages = row.get(action+'_profile') or {}
@@ -674,6 +686,11 @@ def main():
             report['parts'][part][key] = [j['job'] for j in sources(source)
                 if (key != 'session_sources' or j['points'] == ['agentx-flash-modelos-sessions20'])
                 and (key != 'native_counter_sources' or scene(j['points'][0]).get('engine') == 'modelos')]
+    if 'RQ2' in report['parts']:
+        rq2 = report['parts']['RQ2']
+        rq2['rq1_sources'] = list(rq2['park_wake_sources'])
+        rq2['park_wake_sources'].extend(j['job'] for j in sources('RQ2')
+            if j['points'] in (['activation-modelos-27b'], ['activation-modelos-flash']))
     for reused in report['reused']:
         if 'scene' in reused:
             reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])

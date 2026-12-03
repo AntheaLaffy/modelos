@@ -66,6 +66,16 @@ def model_state(control,target,state,timeout,poll_seconds=.001):
         time.sleep(poll_seconds)
 
 
+def lifecycle_counters(control):
+    from eval.counters import decode
+    return decode(control('GET', '/modelos_stats'))['engine']
+
+
+def difference(before, after, prefix):
+    return {key: after[key]-before[key] if after[key] is not None and before[key] is not None else None
+            for key in after if key.startswith(prefix)}
+
+
 def parked_cost(control, requests, target, samples, job, timeout, corpus):
     """Observe real parked object tiers and verify wake by completed Requests.
 
@@ -74,11 +84,6 @@ def parked_cost(control, requests, target, samples, job, timeout, corpus):
     `perf` -- which compares each sample's traffic against `len(cases)` -- never described what the parked
     Instance actually served. A parking scene therefore names its own small corpus."""
     from urllib.parse import quote
-    from eval.counters import decode
-    def counters():return decode(control('GET','/modelos_stats'))['engine']
-    def difference(before,after,prefix):
-        return {key:after[key]-before[key] if after[key] is not None and before[key] is not None else None
-                for key in after if key.startswith(prefix)}
     poll_seconds=.001
     observation={}
     result=dict(diagnostic=True,samples=[],cases=len([line for line in Path(corpus).read_text().splitlines() if line.strip()]),control_poll_interval_ns=int(poll_seconds*1e9),
@@ -91,19 +96,19 @@ def parked_cost(control, requests, target, samples, job, timeout, corpus):
         for index in range(samples):
             active=wait('ready');model=next(row for row in active['models'] if row['id']==target)
             suffix='/'+quote(target) if model.get('instance') else ''
-            initial_profile=counters()
+            initial_profile=lifecycle_counters(control)
             begin=time.monotonic_ns();control('POST','/modelos/control/park'+suffix)
             parked=wait('retained')
             row=dict(sample=index,active=active,parked=parked,
                 park_to_retained_ns=time.monotonic_ns()-begin,
                 park_completion_observation=dict(observation),
                 observed_parked_instances=sum(model['state']=='retained' for model in parked['models']))
-            parked_profile=counters();row['park_profile']=difference(initial_profile,parked_profile,'park')
+            parked_profile=lifecycle_counters(control);row['park_profile']=difference(initial_profile,parked_profile,'park')
             result['samples'].append(row);save(job/'parking.json',result)
             begin=time.monotonic_ns();control('POST','/modelos/control/load'+suffix)
             row['restored']=wait('ready');row['wake_to_ready_ns']=time.monotonic_ns()-begin
             row['wake_completion_observation']=dict(observation)
-            row['wake_profile']=difference(parked_profile,counters(),'wake')
+            row['wake_profile']=difference(parked_profile,lifecycle_counters(control),'wake')
             row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence waits for completion of the final mapping, ready is bookkeeping. Host timing includes control HTTP and1ms poll sleeps; completion_observation.interval_ns bounds the final incomplete-query to ready-response interval, including HTTP/scheduling.'
             row['traffic']=requests('parking-'+str(index)+'-wake',corpus)
             save(job/'parking.json',result)
@@ -136,9 +141,12 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
             model=next(row for row in active['models'] if row['id']==target)
             suffix='/'+quote(target) if model.get('instance') else ''
             row=dict(sample=index,before=active);result['samples'].append(row)
+            initial_profile=lifecycle_counters(control)
             begin=time.monotonic_ns();control('POST','/modelos/control/'+verb+suffix)
             row['inactive'],row['deactivation_completion_observation']=model_state(control,target,state,timeout)
             row['deactivate_to_inactive_ns']=time.monotonic_ns()-begin
+            parked_profile=lifecycle_counters(control)
+            row['park_profile']=difference(initial_profile,parked_profile,'park')
             save(job/'activation-cost.json',result)
             row['resident_traffic']=requests('activation-'+str(index)+'-resident',resident_corpus) if resident_corpus else None
             begin=time.monotonic_ns();row['activation_begin_ns']=begin
@@ -146,6 +154,7 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
             control('POST','/modelos/control/load'+suffix)
             row['ready'],row['activation_completion_observation']=model_state(control,target,'ready',timeout)
             row['activate_to_ready_ns']=time.monotonic_ns()-begin
+            row['wake_profile']=difference(parked_profile,lifecycle_counters(control),'wake')
             name='activation-'+str(index)+'-loaded'
             # A wake is proved by completed Requests. Without its own corpus this replayed the scene's whole
             # trace -- 178 requests per activation sample -- and then compared that count to the sample's cases.
@@ -708,10 +717,12 @@ def scene(job, inputs, cfg):
                 log_path=job/(name+'.log')
                 with log_path.open('w') as log, client_affinity():
                     code=_scene_client([str(job/'loadgen'),str(path)],vm,log)
-                if code:
+                path = Path(current['output'])
+                row = json.loads(path.read_text()) if not code or path.exists() else {}
+                if code and not (current.get('window_s') and code == 143 and row.get('partial')):
                     raise RuntimeError('Scene client exited%d (%s): %s' %
                         (code,log_path,log_path.read_text(errors='replace')[-3000:]))
-                return json.loads(Path(current['output']).read_text())
+                return row
             closed = None
             windows = cfg['scene'].get('windows')
             if windows:
@@ -781,10 +792,13 @@ def scene(job, inputs, cfg):
                             journal.write(json.dumps(dict(event='end', at_ns=time.monotonic_ns(),
                                 bindings=bound, copy_specs=copy_specs, models=active['models']))+'\n')
                     row = requests('window-%d' % index, window['corpus'],
-                        **{key: window[key] for key in ('slo', 'closed_clients', 'timeout_ms') if key in window})
+                        **{key: window[key] for key in ('slo', 'closed_clients', 'timeout_ms', 'window_s') if key in window})
                     measured['windows'].append(dict(label=window['label'], measurements=row))
-                    measured['pass_'] &= row.get('complete') == row.get('requests')
+                    measured['pass_'] &= not row.get('partial') and row.get('complete') == row.get('requests')
                     save(job/'window-results.json', measured)
+                    if row.get('partial'):
+                        while any(model.get('live') for model in control('GET', '/modelos/control/stats')['models']):
+                            time.sleep(.1)
             elif closed_batch:
                 # A closed scene's measurement IS the batch; the replay below would be a second, different
                 # measurement wearing the scene's name, and its 16 rows are not the batch's inputs.

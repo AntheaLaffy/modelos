@@ -14,6 +14,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from kernels.capture.image import native_descriptor, native_image
@@ -24,9 +25,11 @@ def publish(source, output, records):
     source, output = Path(source), Path(output)
     old = json.loads((source / "image.json").read_text())
     layout = old["layout"]
-    names = {row["name"] for row in layout["tensors"]}
-    new = copy.deepcopy(old)
+    names = {row["name"]: row.get("inline_bytes") for row in layout["tensors"]}
     inplace = source.resolve() == output.resolve()
+    if inplace and all(names.get(name) == data.hex() for name, data in records.items()):
+        return old
+    new = copy.deepcopy(old)
     for name, data in records.items():
         row = dict(name=name, offset=layout["weights_offset"], bytes=len(data),
                    shape=[len(data)], dtype="RAW", inline_bytes=data.hex())
@@ -74,21 +77,24 @@ def publish(source, output, records):
 
 
 def with_records(source, output):
-    """Publish `source` as `output`, adding the dense graph record the host tool
-    derives from the Image's geometry and the BF16 recipe record, then drop the
-    intermediate `source`."""
+    """Publish the current graph/recipe records, preserving existing bank bytes.
+
+    A build refreshes its one Image in place; capture may replace an intermediate
+    dense Image. Equal records leave both the Image and its manifest untouched.
+    """
+    source, output = Path(source), Path(output)
     root = Path(__file__).resolve().parents[2]
+    hybrid = json.loads((source / "image.json").read_text()).get("architecture") == "qwen3_5"
     records = {}
-    for name, command, args in [("modelos.arch", "dense-graph", [str(Path(source) / "image.bin")]), ("modelos.recipe", "dense-recipe", [str(Path(source) / "image.bin")])]:
-        path = Path(str(output) + "." + command)
+    with tempfile.TemporaryDirectory() as temporary:
         subprocess.run(
             ["cargo", "run", "--release", "-q", "--manifest-path", str(root / "tools/arch/Cargo.toml"),
-             "--", command, *args, str(path)],
-            check=True)
-        records[name] = path.read_bytes()
-        path.unlink()
+             "--", "records", str(source / "image.bin"), temporary], check=True)
+        for name in ("arch", "recipe", "program") if hybrid else ("arch", "recipe"):
+            records["modelos." + name] = (Path(temporary) / (name + ".bin")).read_bytes()
     manifest = publish(source, output, records)
-    shutil.rmtree(source)
+    if source.resolve() != output.resolve():
+        shutil.rmtree(source)
     return manifest
 
 

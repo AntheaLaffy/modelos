@@ -877,6 +877,12 @@ def main(argv=None):
         os._exit(128 + number)
 
     signal.signal(signal.SIGTERM, interrupted)
+    timer = None
+    if config.get("window_s"):
+        timer = threading.Timer(float(config['window_s']) + .2,
+                                lambda: os.kill(os.getpid(), signal.SIGTERM))
+        timer.daemon = True
+        timer.start()
     if config.get("closed_clients"):
         # A recorded agent sends its next turn once its last answer arrived
         # and its tool call ran for its recorded time (the run's think time
@@ -954,6 +960,8 @@ def main(argv=None):
         threads.append(thread)
     for thread in threads:
         thread.join()
+    if timer is not None:
+        timer.cancel()
     guest_after, client_after = process_cpu(pids), self_cpu()
 
     summary = summarize(

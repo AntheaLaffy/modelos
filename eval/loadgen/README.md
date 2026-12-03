@@ -111,3 +111,9 @@ TTFT/TPOT still use parser observation
 time, including any client parse queue delay. Each raw row has `done_offset_ns`,
 measured from the arrival trace base, so a saturation runner can count actual
 completions during the arrival window and separately report drain.
+
+A replay may set `window_s` to bound its wall-clock observation. At that boundary
+it uses the existing interruption snapshot: `partial=true`, `pass_=false`, all
+planned turns in session denominators, and per-turn first-response observations.
+The full request input/output budgets and recorded dependencies stay unchanged.
+A completed replay cancels this timer before writing its ordinary result.

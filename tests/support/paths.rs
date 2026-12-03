@@ -21,11 +21,10 @@ type Table = BTreeMap<String, String>;
 
 /// The `[paths]` table of the repository's `paths.toml`, resolved once.
 static PATHS: LazyLock<Table> = LazyLock::new(|| {
-    // Tests are declared by `os/` and `models/`; the file is at the
-    // repository root, one level above either crate manifest.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("a crate manifest has a parent");
+    // Crates and the architecture host tool share the repository's paths.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors()
+        .find(|root| root.join("paths.toml").is_file())
+        .expect("the crate belongs to a repository with paths.toml");
     let file = root.join("paths.toml");
     let text =
         fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));

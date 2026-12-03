@@ -74,3 +74,21 @@ Git, so both runners read the same original bytes without external corpus
 symlinks. Lab suite jobs use CPUs 0–23: Flash's unchanged offload profile needs
 20 guest vCPUs, alongside host I/O CPUs 20–23. The lab device lock still
 serializes suite execution.
+
+RQ2 uses one fresh guest per cold-start point in the hourly subset. The 27B
+cold start and activation jobs get 240 and 90 seconds; Flash gets 180 and 90
+seconds, followed by a 240-second session job. With the existing vendor receipts
+reused, caps total 840 seconds plus 60 seconds of margin. The activation jobs
+use one sample of their existing original wake corpus and retain the park/wake
+submit, copy, map, fence and ready counters in `activation-cost.json`.
+Baseline receipts are referenced even when files are absent; missing filenames
+remain in the report and are not rerun. Lifecycle baselines are read from
+`lifecycle/activation.json` and `lifecycle/idle-cost.json`.
+
+The original Flash sessions20 corpus and manifest are stored in Git, preserving
+all 76 turns, lengths, dependency edges and tool gaps across both runners. Each
+N=1/2/4 window observes 30 seconds, keeps interrupted request/session snapshots
+and drains disconnected requests before the next N. Every original turn remains
+in the job denominator. Partial windows remain incomplete and fail the original
+full-output checks; their first-response observations and session misses survive
+instead of preventing later N windows from running.

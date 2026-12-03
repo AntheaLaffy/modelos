@@ -120,9 +120,23 @@ fn main() {
             a.get(4).map(|s| s.parse().unwrap()).unwrap_or(1),
         ),
         Some("dense-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| recipe::record(None, Some(d)).0),
-        Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| {
-            let f = d.metadata(); graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim, f.rows, f.batch)
-        }),
+        Some("records") => {
+            let image = Path::new(&a[2]);
+            let output = Path::new(&a[3]);
+            fs::create_dir_all(output).unwrap();
+            let manifest: Value = serde_json::from_slice(&fs::read(image.with_file_name("image.json")).unwrap()).unwrap();
+            if manifest["architecture"] == "qwen3_5" {
+                std::env::set_var("MODELOS_QWEN35_IMAGE", image);
+                dump("q27", output, 1);
+                fs::rename(output.join("q27.bin"), output.join("arch.bin")).unwrap();
+                image_record(image, &output.join("recipe.bin"), recipe::hybrid);
+                image_record(image, &output.join("program.bin"), |d| graph::hybrid_program(d.metadata().batch));
+            } else {
+                image_record(image, &output.join("arch.bin"), dense_graph);
+                image_record(image, &output.join("recipe.bin"), |d| recipe::record(None, Some(d)).0);
+            }
+        },
+        Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), dense_graph),
         Some("hybrid-program") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| graph::hybrid_program(d.metadata().batch)),
         Some("hybrid-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),
         _ => panic!("dump <q27|q27-prompt|flash> <output-dir> [rows]"),
@@ -138,4 +152,9 @@ fn image_record(image: &Path, output: &Path, record: impl FnOnce(modelos_core::i
     file.seek(SeekFrom::Start(h.directory().offset)).unwrap();
     file.read_exact(&mut directory).unwrap();
     fs::write(output, record(h.bind(&directory).unwrap())).unwrap();
+}
+
+fn dense_graph(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
+    let f = directory.metadata();
+    graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim, f.rows, f.batch)
 }

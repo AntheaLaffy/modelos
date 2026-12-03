@@ -55,14 +55,19 @@ def publish(path, data):
     candidate.replace(path)
 
 
-def native_images(inputs):
+def native_images(inputs, refresh):
     from kernels.capture.image.model_disk import catalog_inputs,tokenizer_input,text_inputs
+    if refresh:
+        from tools.arch.publish import with_records
+        for model in inputs.get("native_models") or [inputs["native_model"]]:
+            directory = Path(model["directory"])
+            with_records(directory, directory)
     rows=catalog_inputs(inputs,default_catalog=inputs.get("catalog"))
     tokenizer=tokenizer_input(rows[0])
     return rows,tokenizer,text_inputs(rows,tokenizer)
 
 
-def graph_images(inputs,native):
+def graph_images(inputs,native,refresh):
     """Attach existing immutable Image disks; never regenerate a C data table."""
     from kernels.capture.image.flash_parts import source_identity,model_identity
     from kernels.capture.image.model_disk import device_name
@@ -71,6 +76,13 @@ def graph_images(inputs,native):
     names={r.get('manifest',{}).get('catalog',{}).get('name') for r in native}
     for row in inputs.get("graph_models",[]):
         parts=json.loads(Path(row["parts_manifest"]).read_text())
+        parts = dict(parts, path=str(Path(row.get("parts_disk", parts["path"])).resolve()))
+        if refresh:
+            from tools.arch.flash import refresh as refresh_graphs
+            updated = refresh_graphs(parts)
+            if updated != parts:
+                publish(Path(row["parts_manifest"]), updated)
+                parts = updated
         # The retained producer manifest is provenance. A permitted move of
         # the SAME pack changes its path/device/inode, not its Image geometry.
         recorded=parts["weights"]
@@ -173,8 +185,8 @@ def main():
     # around this process; readers retain both SH leases while using artifacts.
     with build_locks(build, exclusive=not a.dry_run) as held:
         spec=json.loads(a.inputs.read_text())
-        rows,tokenizer,text=native_images(spec)
-        graphs=graph_images(spec,rows)
+        rows,tokenizer,text=native_images(spec, refresh=not a.dry_run)
+        graphs=graph_images(spec,rows,refresh=not a.dry_run)
         if a.dry_run:
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
                 output=str(build),command=commands(build,cargo_features),cargo_features=cargo_features,debug_info=a.debug_info,

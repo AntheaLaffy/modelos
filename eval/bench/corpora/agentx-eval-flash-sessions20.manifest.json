@@ -1,1 +1,6645 @@
-/workspaces/modelos/assets/agentx-sessions20/agentx-eval-flash-sessions20.manifest.json
+{
+ "corpus": "agentx-eval-flash-sessions20",
+ "builder": "eval/traces/sessions20.py",
+ "source": "bench/corpora/agentx-eval-flash.jsonl",
+ "seed": 473,
+ "population": {
+  "sessions": 48,
+  "requests": 720,
+  "input_tokens": 48426368,
+  "recorded_output_tokens": 613114,
+  "reusable_input_prefix_tokens": 40597242
+ },
+ "selected": {
+  "sessions": 8,
+  "requests": 76,
+  "input_tokens": 5739968,
+  "recorded_output_tokens": 60395,
+  "reusable_input_prefix_tokens": 4661762
+ },
+ "coverage_fractions": {
+  "sessions": 0.16666666666666666,
+  "requests": 0.10555555555555556,
+  "recorded_output_tokens": 0.09850533506003778
+ },
+ "selected_sessions": [
+  "ax-23",
+  "ax-33",
+  "ax-24",
+  "ax-22",
+  "ax-25",
+  "ax-0",
+  "ax-41",
+  "ax-4"
+ ],
+ "session_size_strata": {
+  "turns1-6/tokens500k-1m": {
+   "population": {
+    "sessions": 23,
+    "requests": 138,
+    "input_tokens": 17010432,
+    "recorded_output_tokens": 139377,
+    "reusable_input_prefix_tokens": 14004492
+   },
+   "selected": {
+    "sessions": 3,
+    "requests": 18,
+    "input_tokens": 1686144,
+    "recorded_output_tokens": 13550,
+    "reusable_input_prefix_tokens": 1394926
+   },
+   "selected_sessions": [
+    "ax-33",
+    "ax-41",
+    "ax-4"
+   ],
+   "too_long_for_target_sessions": []
+  },
+  "turns1-6/tokens<500k": {
+   "population": {
+    "sessions": 7,
+    "requests": 42,
+    "input_tokens": 2317760,
+    "recorded_output_tokens": 34335,
+    "reusable_input_prefix_tokens": 1815516
+   },
+   "selected": {
+    "sessions": 1,
+    "requests": 6,
+    "input_tokens": 457600,
+    "recorded_output_tokens": 6038,
+    "reusable_input_prefix_tokens": 375352
+   },
+   "selected_sessions": [
+    "ax-0"
+   ],
+   "too_long_for_target_sessions": []
+  },
+  "turns1-6/tokens>=1m": {
+   "population": {
+    "sessions": 12,
+    "requests": 72,
+    "input_tokens": 14022016,
+    "recorded_output_tokens": 122691,
+    "reusable_input_prefix_tokens": 11592514
+   },
+   "selected": {
+    "sessions": 1,
+    "requests": 6,
+    "input_tokens": 1046336,
+    "recorded_output_tokens": 2534,
+    "reusable_input_prefix_tokens": 869688
+   },
+   "selected_sessions": [
+    "ax-22"
+   ],
+   "too_long_for_target_sessions": []
+  },
+  "turns17+/tokens>=1m": {
+   "population": {
+    "sessions": 2,
+    "requests": 420,
+    "input_tokens": 12825472,
+    "recorded_output_tokens": 259796,
+    "reusable_input_prefix_tokens": 11525526
+   },
+   "selected": {
+    "sessions": 1,
+    "requests": 22,
+    "input_tokens": 1457984,
+    "recorded_output_tokens": 21955,
+    "reusable_input_prefix_tokens": 1201935
+   },
+   "selected_sessions": [
+    "ax-23"
+   ],
+   "too_long_for_target_sessions": [
+    "ax-11"
+   ]
+  },
+  "turns7-16/tokens500k-1m": {
+   "population": {
+    "sessions": 3,
+    "requests": 34,
+    "input_tokens": 1863872,
+    "recorded_output_tokens": 46872,
+    "reusable_input_prefix_tokens": 1388848
+   },
+   "selected": {
+    "sessions": 1,
+    "requests": 10,
+    "input_tokens": 705088,
+    "recorded_output_tokens": 6275,
+    "reusable_input_prefix_tokens": 549515
+   },
+   "selected_sessions": [
+    "ax-25"
+   ],
+   "too_long_for_target_sessions": []
+  },
+  "turns7-16/tokens<500k": {
+   "population": {
+    "sessions": 1,
+    "requests": 14,
+    "input_tokens": 386816,
+    "recorded_output_tokens": 10043,
+    "reusable_input_prefix_tokens": 270346
+   },
+   "selected": {
+    "sessions": 1,
+    "requests": 14,
+    "input_tokens": 386816,
+    "recorded_output_tokens": 10043,
+    "reusable_input_prefix_tokens": 270346
+   },
+   "selected_sessions": [
+    "ax-24"
+   ],
+   "too_long_for_target_sessions": []
+  }
+ },
+ "sampling": "seeded within-stratum shuffles interleaved across joint turns/total-token strata; greedy packing for every candidate start, choose most strata then turn-count variation then proximity to 900s; size-biased bounded sample, not population performance inference",
+ "output_policy": "every original recorded output_tokens and input text retained; no output cap/truncation/filter",
+ "replay": "one closed client per session, recording row order, next turn after previous answer plus original tool_s (missing ->0), all first arrivals0; original dependencies/arrivals retained as provenance",
+ "simultaneous_closed_clients": 8,
+ "model_engine": "Strata",
+ "sizing": {
+  "target_workload_s": 900,
+  "whole_run_cap_s": 1200,
+  "boot_headroom_s": 300,
+  "boot_observation_s": 180.562,
+  "budget_boundary": "900s midpoint workload target leaves300s for boot; upper pace estimate may miss1200s, which is recorded rather than reducing sample",
+  "expected_workload_s": {
+   "low": 755.7270124794574,
+   "mid": 898.0021434059158,
+   "high": 1025.2110934059165
+  },
+  "method": "single GPU FCFS per-turn service + recorded tool gaps, tools overlap other sessions; no free compute overlap; prefills discounted only by actual longest token prefix against earlier session inputs",
+  "ttft_points": [
+   [
+    448,
+    1.7
+   ],
+   [
+    156224,
+    34.7
+   ]
+  ],
+  "output_token_ms": [
+   5,
+   9.1
+  ],
+  "extrapolation": "linear TTFT through measured points, nonnegative floor; outside measured context range is unverified extrapolation, not a receipt",
+  "cache": "optimistic full per-session retained input-prefix cache; no cross-session reuse assumed; actual eviction, queueing and engine batching may change runtime"
+ },
+ "too_long_for_target_workload": [
+  {
+   "session": "ax-11",
+   "stratum": "turns17+/tokens>=1m",
+   "estimated_s": 2557.72066134963,
+   "turns": 398,
+   "recorded_output_tokens": 237841
+  }
+ ],
+ "too_long_to_fit_even_fastest": [
+  {
+   "session": "ax-11",
+   "estimated_workload_s": 2070.9625113496304,
+   "minimum_with_observed_boot_s": 2251.5245113496303
+  }
+ ],
+ "sessions": [
+  {
+   "session": "ax-0",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": true,
+   "estimated_s": 308.89980090386194,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 457600,
+   "recorded_output_tokens": 6038,
+   "reusable_input_prefix_tokens": 375352,
+   "max_input_tokens": 81984,
+   "turns": [
+    {
+     "case_id": "ax-0-123",
+     "input_tokens": 70656,
+     "recorded_output_tokens": 1176,
+     "tokenized_input_tokens": 70609,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-0-124",
+     "input_tokens": 72896,
+     "recorded_output_tokens": 1086,
+     "tokenized_input_tokens": 72844,
+     "reusable_prefix_tokens": 70609,
+     "tool_s": 35.306
+    },
+    {
+     "case_id": "ax-0-125",
+     "input_tokens": 74880,
+     "recorded_output_tokens": 1137,
+     "tokenized_input_tokens": 74825,
+     "reusable_prefix_tokens": 72844,
+     "tool_s": 35.114
+    },
+    {
+     "case_id": "ax-0-126",
+     "input_tokens": 77440,
+     "recorded_output_tokens": 1099,
+     "tokenized_input_tokens": 77386,
+     "reusable_prefix_tokens": 74825,
+     "tool_s": 47.448
+    },
+    {
+     "case_id": "ax-0-127",
+     "input_tokens": 79744,
+     "recorded_output_tokens": 238,
+     "tokenized_input_tokens": 79688,
+     "reusable_prefix_tokens": 77386,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-0-128",
+     "input_tokens": 81984,
+     "recorded_output_tokens": 1302,
+     "tokenized_input_tokens": 81927,
+     "reusable_prefix_tokens": 79688,
+     "tool_s": 1.452
+    }
+   ]
+  },
+  {
+   "session": "ax-1",
+   "stratum": "turns7-16/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 367.65239552177485,
+   "sessions": 1,
+   "requests": 10,
+   "input_tokens": 663552,
+   "recorded_output_tokens": 12796,
+   "reusable_input_prefix_tokens": 511580,
+   "max_input_tokens": 85248,
+   "turns": [
+    {
+     "case_id": "ax-1-3194",
+     "input_tokens": 72000,
+     "recorded_output_tokens": 2397,
+     "tokenized_input_tokens": 71955,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-1-3195",
+     "input_tokens": 75520,
+     "recorded_output_tokens": 110,
+     "tokenized_input_tokens": 75476,
+     "reusable_prefix_tokens": 71955,
+     "tool_s": 1.462
+    },
+    {
+     "case_id": "ax-1-3196",
+     "input_tokens": 75520,
+     "recorded_output_tokens": 3658,
+     "tokenized_input_tokens": 75476,
+     "reusable_prefix_tokens": 75283,
+     "tool_s": 78.772
+    },
+    {
+     "case_id": "ax-1-3197",
+     "input_tokens": 19968,
+     "recorded_output_tokens": 432,
+     "tokenized_input_tokens": 19955,
+     "reusable_prefix_tokens": 703,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-1-3198",
+     "input_tokens": 47808,
+     "recorded_output_tokens": 435,
+     "tokenized_input_tokens": 47788,
+     "reusable_prefix_tokens": 19955,
+     "tool_s": 2.458
+    },
+    {
+     "case_id": "ax-1-3199",
+     "input_tokens": 60480,
+     "recorded_output_tokens": 361,
+     "tokenized_input_tokens": 60448,
+     "reusable_prefix_tokens": 47788,
+     "tool_s": 1.639
+    },
+    {
+     "case_id": "ax-1-3200",
+     "input_tokens": 66560,
+     "recorded_output_tokens": 452,
+     "tokenized_input_tokens": 66523,
+     "reusable_prefix_tokens": 60448,
+     "tool_s": 0.973
+    },
+    {
+     "case_id": "ax-1-3201",
+     "input_tokens": 78464,
+     "recorded_output_tokens": 1082,
+     "tokenized_input_tokens": 78419,
+     "reusable_prefix_tokens": 75476,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-1-3202",
+     "input_tokens": 81984,
+     "recorded_output_tokens": 2277,
+     "tokenized_input_tokens": 81937,
+     "reusable_prefix_tokens": 78035,
+     "tool_s": 23.962
+    },
+    {
+     "case_id": "ax-1-3203",
+     "input_tokens": 85248,
+     "recorded_output_tokens": 1592,
+     "tokenized_input_tokens": 85199,
+     "reusable_prefix_tokens": 81937,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-2",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 155.54373885579292,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1013824,
+   "recorded_output_tokens": 11056,
+   "reusable_input_prefix_tokens": 839465,
+   "max_input_tokens": 173824,
+   "turns": [
+    {
+     "case_id": "ax-2-1640",
+     "input_tokens": 163648,
+     "recorded_output_tokens": 1867,
+     "tokenized_input_tokens": 163542,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-2-1641",
+     "input_tokens": 165888,
+     "recorded_output_tokens": 2009,
+     "tokenized_input_tokens": 165781,
+     "reusable_prefix_tokens": 163542,
+     "tool_s": 7.217
+    },
+    {
+     "case_id": "ax-2-1642",
+     "input_tokens": 168000,
+     "recorded_output_tokens": 2134,
+     "tokenized_input_tokens": 167892,
+     "reusable_prefix_tokens": 165781,
+     "tool_s": 11.192
+    },
+    {
+     "case_id": "ax-2-1643",
+     "input_tokens": 169920,
+     "recorded_output_tokens": 3039,
+     "tokenized_input_tokens": 169813,
+     "reusable_prefix_tokens": 167892,
+     "tool_s": 5.269
+    },
+    {
+     "case_id": "ax-2-1644",
+     "input_tokens": 172544,
+     "recorded_output_tokens": 166,
+     "tokenized_input_tokens": 172437,
+     "reusable_prefix_tokens": 169813,
+     "tool_s": 2.713
+    },
+    {
+     "case_id": "ax-2-1645",
+     "input_tokens": 173824,
+     "recorded_output_tokens": 1841,
+     "tokenized_input_tokens": 173718,
+     "reusable_prefix_tokens": 172437,
+     "tool_s": 4.683
+    }
+   ]
+  },
+  {
+   "session": "ax-3",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 75.27090181799505,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1146432,
+   "recorded_output_tokens": 1773,
+   "reusable_input_prefix_tokens": 952963,
+   "max_input_tokens": 193024,
+   "turns": [
+    {
+     "case_id": "ax-3-3025",
+     "input_tokens": 190080,
+     "recorded_output_tokens": 279,
+     "tokenized_input_tokens": 189991,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-3-3026",
+     "input_tokens": 190400,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 190311,
+     "reusable_prefix_tokens": 189991,
+     "tool_s": 2.692
+    },
+    {
+     "case_id": "ax-3-3027",
+     "input_tokens": 190720,
+     "recorded_output_tokens": 317,
+     "tokenized_input_tokens": 190631,
+     "reusable_prefix_tokens": 190311,
+     "tool_s": 2.325
+    },
+    {
+     "case_id": "ax-3-3028",
+     "input_tokens": 191040,
+     "recorded_output_tokens": 149,
+     "tokenized_input_tokens": 190951,
+     "reusable_prefix_tokens": 190631,
+     "tool_s": 2.422
+    },
+    {
+     "case_id": "ax-3-3029",
+     "input_tokens": 191168,
+     "recorded_output_tokens": 770,
+     "tokenized_input_tokens": 191079,
+     "reusable_prefix_tokens": 190951,
+     "tool_s": 2.412
+    },
+    {
+     "case_id": "ax-3-3030",
+     "input_tokens": 193024,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 192934,
+     "reusable_prefix_tokens": 191079,
+     "tool_s": 2.347
+    }
+   ]
+  },
+  {
+   "session": "ax-4",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": true,
+   "estimated_s": 90.79538725349221,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 531776,
+   "recorded_output_tokens": 6007,
+   "reusable_input_prefix_tokens": 438269,
+   "max_input_tokens": 93248,
+   "turns": [
+    {
+     "case_id": "ax-4-593",
+     "input_tokens": 83584,
+     "recorded_output_tokens": 2831,
+     "tokenized_input_tokens": 83534,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-4-594",
+     "input_tokens": 86144,
+     "recorded_output_tokens": 434,
+     "tokenized_input_tokens": 86092,
+     "reusable_prefix_tokens": 83534,
+     "tool_s": 4.406
+    },
+    {
+     "case_id": "ax-4-595",
+     "input_tokens": 87808,
+     "recorded_output_tokens": 1670,
+     "tokenized_input_tokens": 87756,
+     "reusable_prefix_tokens": 86092,
+     "tool_s": 3.106
+    },
+    {
+     "case_id": "ax-4-596",
+     "input_tokens": 89728,
+     "recorded_output_tokens": 289,
+     "tokenized_input_tokens": 89677,
+     "reusable_prefix_tokens": 87756,
+     "tool_s": 4.741
+    },
+    {
+     "case_id": "ax-4-597",
+     "input_tokens": 91264,
+     "recorded_output_tokens": 627,
+     "tokenized_input_tokens": 91211,
+     "reusable_prefix_tokens": 89676,
+     "tool_s": 3.614
+    },
+    {
+     "case_id": "ax-4-598",
+     "input_tokens": 93248,
+     "recorded_output_tokens": 156,
+     "tokenized_input_tokens": 93196,
+     "reusable_prefix_tokens": 91211,
+     "tool_s": 3.182
+    }
+   ]
+  },
+  {
+   "session": "ax-5",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 84.6865129724733,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 566016,
+   "recorded_output_tokens": 6817,
+   "reusable_input_prefix_tokens": 463877,
+   "max_input_tokens": 101824,
+   "turns": [
+    {
+     "case_id": "ax-5-1202",
+     "input_tokens": 87360,
+     "recorded_output_tokens": 843,
+     "tokenized_input_tokens": 87298,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-5-1203",
+     "input_tokens": 89984,
+     "recorded_output_tokens": 912,
+     "tokenized_input_tokens": 89922,
+     "reusable_prefix_tokens": 87297,
+     "tool_s": 1.114
+    },
+    {
+     "case_id": "ax-5-1204",
+     "input_tokens": 92544,
+     "recorded_output_tokens": 416,
+     "tokenized_input_tokens": 92481,
+     "reusable_prefix_tokens": 89922,
+     "tool_s": 1.14
+    },
+    {
+     "case_id": "ax-5-1205",
+     "input_tokens": 95744,
+     "recorded_output_tokens": 1469,
+     "tokenized_input_tokens": 95682,
+     "reusable_prefix_tokens": 92481,
+     "tool_s": 1.22
+    },
+    {
+     "case_id": "ax-5-1206",
+     "input_tokens": 98560,
+     "recorded_output_tokens": 1659,
+     "tokenized_input_tokens": 98495,
+     "reusable_prefix_tokens": 95682,
+     "tool_s": 1.018
+    },
+    {
+     "case_id": "ax-5-1207",
+     "input_tokens": 101824,
+     "recorded_output_tokens": 1518,
+     "tokenized_input_tokens": 101758,
+     "reusable_prefix_tokens": 98495,
+     "tool_s": 0.909
+    }
+   ]
+  },
+  {
+   "session": "ax-6",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 168.1509148520953,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 891776,
+   "recorded_output_tokens": 16491,
+   "reusable_input_prefix_tokens": 735046,
+   "max_input_tokens": 156224,
+   "turns": [
+    {
+     "case_id": "ax-6-473",
+     "input_tokens": 141760,
+     "recorded_output_tokens": 3107,
+     "tokenized_input_tokens": 141662,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-6-474",
+     "input_tokens": 143424,
+     "recorded_output_tokens": 924,
+     "tokenized_input_tokens": 143324,
+     "reusable_prefix_tokens": 141662,
+     "tool_s": 1.71
+    },
+    {
+     "case_id": "ax-6-475",
+     "input_tokens": 147264,
+     "recorded_output_tokens": 3652,
+     "tokenized_input_tokens": 147163,
+     "reusable_prefix_tokens": 143324,
+     "tool_s": 1.811
+    },
+    {
+     "case_id": "ax-6-476",
+     "input_tokens": 149440,
+     "recorded_output_tokens": 270,
+     "tokenized_input_tokens": 149340,
+     "reusable_prefix_tokens": 147162,
+     "tool_s": 1.819
+    },
+    {
+     "case_id": "ax-6-477",
+     "input_tokens": 153664,
+     "recorded_output_tokens": 4094,
+     "tokenized_input_tokens": 153559,
+     "reusable_prefix_tokens": 149340,
+     "tool_s": 1.806
+    },
+    {
+     "case_id": "ax-6-478",
+     "input_tokens": 156224,
+     "recorded_output_tokens": 4444,
+     "tokenized_input_tokens": 156116,
+     "reusable_prefix_tokens": 153558,
+     "tool_s": 1.953
+    }
+   ]
+  },
+  {
+   "session": "ax-7",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 151.08733473705837,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1074048,
+   "recorded_output_tokens": 11976,
+   "reusable_input_prefix_tokens": 885402,
+   "max_input_tokens": 188160,
+   "turns": [
+    {
+     "case_id": "ax-7-407",
+     "input_tokens": 171264,
+     "recorded_output_tokens": 1408,
+     "tokenized_input_tokens": 171171,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-7-408",
+     "input_tokens": 173824,
+     "recorded_output_tokens": 1233,
+     "tokenized_input_tokens": 173729,
+     "reusable_prefix_tokens": 171171,
+     "tool_s": 7.541
+    },
+    {
+     "case_id": "ax-7-409",
+     "input_tokens": 176448,
+     "recorded_output_tokens": 3585,
+     "tokenized_input_tokens": 176349,
+     "reusable_prefix_tokens": 173729,
+     "tool_s": 3.81
+    },
+    {
+     "case_id": "ax-7-410",
+     "input_tokens": 180864,
+     "recorded_output_tokens": 1102,
+     "tokenized_input_tokens": 180765,
+     "reusable_prefix_tokens": 176349,
+     "tool_s": 1.924
+    },
+    {
+     "case_id": "ax-7-411",
+     "input_tokens": 183488,
+     "recorded_output_tokens": 3285,
+     "tokenized_input_tokens": 183388,
+     "reusable_prefix_tokens": 180765,
+     "tool_s": 1.884
+    },
+    {
+     "case_id": "ax-7-412",
+     "input_tokens": 188160,
+     "recorded_output_tokens": 1363,
+     "tokenized_input_tokens": 188055,
+     "reusable_prefix_tokens": 183388,
+     "tool_s": 1.946
+    }
+   ]
+  },
+  {
+   "session": "ax-8",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 178.63965930566968,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 494400,
+   "recorded_output_tokens": 5991,
+   "reusable_input_prefix_tokens": 343062,
+   "max_input_tokens": 139328,
+   "turns": [
+    {
+     "case_id": "ax-8-2122",
+     "input_tokens": 90688,
+     "recorded_output_tokens": 887,
+     "tokenized_input_tokens": 90628,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-8-2123",
+     "input_tokens": 124544,
+     "recorded_output_tokens": 1986,
+     "tokenized_input_tokens": 124458,
+     "reusable_prefix_tokens": 90627,
+     "tool_s": 1.318
+    },
+    {
+     "case_id": "ax-8-2124",
+     "input_tokens": 128064,
+     "recorded_output_tokens": 916,
+     "tokenized_input_tokens": 127975,
+     "reusable_prefix_tokens": 124458,
+     "tool_s": 1.191
+    },
+    {
+     "case_id": "ax-8-2125",
+     "input_tokens": 2368,
+     "recorded_output_tokens": 471,
+     "tokenized_input_tokens": 2369,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-8-2126",
+     "input_tokens": 139328,
+     "recorded_output_tokens": 1336,
+     "tokenized_input_tokens": 139230,
+     "reusable_prefix_tokens": 127975,
+     "tool_s": 92.246
+    },
+    {
+     "case_id": "ax-8-2127",
+     "input_tokens": 9408,
+     "recorded_output_tokens": 395,
+     "tokenized_input_tokens": 9405,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    }
+   ]
+  },
+  {
+   "session": "ax-9",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 307.26845210558747,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 656832,
+   "recorded_output_tokens": 2555,
+   "reusable_input_prefix_tokens": 545587,
+   "max_input_tokens": 110848,
+   "turns": [
+    {
+     "case_id": "ax-9-2148",
+     "input_tokens": 107904,
+     "recorded_output_tokens": 233,
+     "tokenized_input_tokens": 107827,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-9-2149",
+     "input_tokens": 108224,
+     "recorded_output_tokens": 1434,
+     "tokenized_input_tokens": 108147,
+     "reusable_prefix_tokens": 107827,
+     "tool_s": 1.483
+    },
+    {
+     "case_id": "ax-9-2150",
+     "input_tokens": 109568,
+     "recorded_output_tokens": 180,
+     "tokenized_input_tokens": 109487,
+     "reusable_prefix_tokens": 108147,
+     "tool_s": 1.553
+    },
+    {
+     "case_id": "ax-9-2151",
+     "input_tokens": 109888,
+     "recorded_output_tokens": 227,
+     "tokenized_input_tokens": 109807,
+     "reusable_prefix_tokens": 109487,
+     "tool_s": 13.065
+    },
+    {
+     "case_id": "ax-9-2152",
+     "input_tokens": 110400,
+     "recorded_output_tokens": 387,
+     "tokenized_input_tokens": 110319,
+     "reusable_prefix_tokens": 109807,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-9-2153",
+     "input_tokens": 110848,
+     "recorded_output_tokens": 94,
+     "tokenized_input_tokens": 110766,
+     "reusable_prefix_tokens": 110319,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-10",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 75.91398291906327,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 954624,
+   "recorded_output_tokens": 3390,
+   "reusable_input_prefix_tokens": 791247,
+   "max_input_tokens": 162944,
+   "turns": [
+    {
+     "case_id": "ax-10-281",
+     "input_tokens": 155840,
+     "recorded_output_tokens": 1062,
+     "tokenized_input_tokens": 155753,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-10-282",
+     "input_tokens": 156928,
+     "recorded_output_tokens": 255,
+     "tokenized_input_tokens": 156842,
+     "reusable_prefix_tokens": 155753,
+     "tool_s": 1.182
+    },
+    {
+     "case_id": "ax-10-283",
+     "input_tokens": 157760,
+     "recorded_output_tokens": 501,
+     "tokenized_input_tokens": 157674,
+     "reusable_prefix_tokens": 156842,
+     "tool_s": 1.433
+    },
+    {
+     "case_id": "ax-10-284",
+     "input_tokens": 159488,
+     "recorded_output_tokens": 293,
+     "tokenized_input_tokens": 159401,
+     "reusable_prefix_tokens": 157674,
+     "tool_s": 2.77
+    },
+    {
+     "case_id": "ax-10-285",
+     "input_tokens": 161664,
+     "recorded_output_tokens": 332,
+     "tokenized_input_tokens": 161577,
+     "reusable_prefix_tokens": 159401,
+     "tool_s": 1.18
+    },
+    {
+     "case_id": "ax-10-286",
+     "input_tokens": 162944,
+     "recorded_output_tokens": 947,
+     "tokenized_input_tokens": 162855,
+     "reusable_prefix_tokens": 161577,
+     "tool_s": 1.251
+    }
+   ]
+  },
+  {
+   "session": "ax-11",
+   "stratum": "turns17+/tokens>=1m",
+   "selected": false,
+   "estimated_s": 2557.72066134963,
+   "sessions": 1,
+   "requests": 398,
+   "input_tokens": 11367488,
+   "recorded_output_tokens": 237841,
+   "reusable_input_prefix_tokens": 10323591,
+   "max_input_tokens": 133568,
+   "turns": [
+    {
+     "case_id": "ax-11-688",
+     "input_tokens": 47104,
+     "recorded_output_tokens": 537,
+     "tokenized_input_tokens": 47077,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-689",
+     "input_tokens": 26368,
+     "recorded_output_tokens": 1312,
+     "tokenized_input_tokens": 26355,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-690",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 5,
+     "tokenized_input_tokens": 27507,
+     "reusable_prefix_tokens": 26355,
+     "tool_s": 4.204
+    },
+    {
+     "case_id": "ax-11-691",
+     "input_tokens": 48320,
+     "recorded_output_tokens": 304,
+     "tokenized_input_tokens": 48293,
+     "reusable_prefix_tokens": 47077,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-692",
+     "input_tokens": 49024,
+     "recorded_output_tokens": 10,
+     "tokenized_input_tokens": 48997,
+     "reusable_prefix_tokens": 48293,
+     "tool_s": 0.686
+    },
+    {
+     "case_id": "ax-11-693",
+     "input_tokens": 26368,
+     "recorded_output_tokens": 274,
+     "tokenized_input_tokens": 26353,
+     "reusable_prefix_tokens": 20786,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-694",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 134,
+     "tokenized_input_tokens": 26865,
+     "reusable_prefix_tokens": 26353,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-695",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 546,
+     "tokenized_input_tokens": 27183,
+     "reusable_prefix_tokens": 26865,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-696",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 343,
+     "tokenized_input_tokens": 28205,
+     "reusable_prefix_tokens": 27183,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-697",
+     "input_tokens": 26368,
+     "recorded_output_tokens": 178,
+     "tokenized_input_tokens": 26350,
+     "reusable_prefix_tokens": 23154,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-698",
+     "input_tokens": 26944,
+     "recorded_output_tokens": 119,
+     "tokenized_input_tokens": 26925,
+     "reusable_prefix_tokens": 26350,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-699",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 310,
+     "tokenized_input_tokens": 27180,
+     "reusable_prefix_tokens": 26924,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-700",
+     "input_tokens": 9664,
+     "recorded_output_tokens": 1203,
+     "tokenized_input_tokens": 9660,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-701",
+     "input_tokens": 26368,
+     "recorded_output_tokens": 219,
+     "tokenized_input_tokens": 26352,
+     "reusable_prefix_tokens": 23156,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-702",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 26863,
+     "reusable_prefix_tokens": 26352,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-703",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 195,
+     "tokenized_input_tokens": 27183,
+     "reusable_prefix_tokens": 26863,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-704",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 1322,
+     "tokenized_input_tokens": 27311,
+     "reusable_prefix_tokens": 27183,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-705",
+     "input_tokens": 26368,
+     "recorded_output_tokens": 164,
+     "tokenized_input_tokens": 26350,
+     "reusable_prefix_tokens": 23154,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-706",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 125,
+     "tokenized_input_tokens": 26861,
+     "reusable_prefix_tokens": 26350,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-707",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 423,
+     "tokenized_input_tokens": 27181,
+     "reusable_prefix_tokens": 26861,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-708",
+     "input_tokens": 13120,
+     "recorded_output_tokens": 934,
+     "tokenized_input_tokens": 13111,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-709",
+     "input_tokens": 26368,
+     "recorded_output_tokens": 209,
+     "tokenized_input_tokens": 26352,
+     "reusable_prefix_tokens": 23154,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-710",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 120,
+     "tokenized_input_tokens": 26863,
+     "reusable_prefix_tokens": 26352,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-711",
+     "input_tokens": 27008,
+     "recorded_output_tokens": 513,
+     "tokenized_input_tokens": 26991,
+     "reusable_prefix_tokens": 26862,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-712",
+     "input_tokens": 11520,
+     "recorded_output_tokens": 882,
+     "tokenized_input_tokens": 11516,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-713",
+     "input_tokens": 48704,
+     "recorded_output_tokens": 88,
+     "tokenized_input_tokens": 48678,
+     "reusable_prefix_tokens": 48613,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-714",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 322,
+     "tokenized_input_tokens": 26539,
+     "reusable_prefix_tokens": 20786,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-715",
+     "input_tokens": 6720,
+     "recorded_output_tokens": 545,
+     "tokenized_input_tokens": 6715,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-716",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 1266,
+     "tokenized_input_tokens": 27498,
+     "reusable_prefix_tokens": 26539,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-717",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 98,
+     "tokenized_input_tokens": 27946,
+     "reusable_prefix_tokens": 27498,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-718",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 393,
+     "tokenized_input_tokens": 26542,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-719",
+     "input_tokens": 16960,
+     "recorded_output_tokens": 640,
+     "tokenized_input_tokens": 16955,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-720",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 840,
+     "tokenized_input_tokens": 27566,
+     "reusable_prefix_tokens": 26542,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-721",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 178,
+     "tokenized_input_tokens": 28142,
+     "reusable_prefix_tokens": 27566,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-722",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 307,
+     "tokenized_input_tokens": 26543,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-723",
+     "input_tokens": 43520,
+     "recorded_output_tokens": 937,
+     "tokenized_input_tokens": 43497,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-724",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 474,
+     "tokenized_input_tokens": 27567,
+     "reusable_prefix_tokens": 26543,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-725",
+     "input_tokens": 28544,
+     "recorded_output_tokens": 321,
+     "tokenized_input_tokens": 28526,
+     "reusable_prefix_tokens": 27567,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-726",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 290,
+     "tokenized_input_tokens": 26539,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-727",
+     "input_tokens": 9280,
+     "recorded_output_tokens": 874,
+     "tokenized_input_tokens": 9277,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-728",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 1535,
+     "tokenized_input_tokens": 27625,
+     "reusable_prefix_tokens": 26539,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-729",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 10,
+     "tokenized_input_tokens": 28776,
+     "reusable_prefix_tokens": 27625,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-730",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 302,
+     "tokenized_input_tokens": 26543,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-731",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 1125,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-732",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 987,
+     "tokenized_input_tokens": 27949,
+     "reusable_prefix_tokens": 26543,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-733",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 65,
+     "tokenized_input_tokens": 28781,
+     "reusable_prefix_tokens": 27949,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-734",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 220,
+     "tokenized_input_tokens": 26543,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-735",
+     "input_tokens": 10688,
+     "recorded_output_tokens": 832,
+     "tokenized_input_tokens": 10677,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-736",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 787,
+     "tokenized_input_tokens": 27566,
+     "reusable_prefix_tokens": 26543,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-737",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 176,
+     "tokenized_input_tokens": 28206,
+     "reusable_prefix_tokens": 27566,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-738",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 282,
+     "tokenized_input_tokens": 26542,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-739",
+     "input_tokens": 7360,
+     "recorded_output_tokens": 1256,
+     "tokenized_input_tokens": 7353,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-740",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 1365,
+     "tokenized_input_tokens": 28141,
+     "reusable_prefix_tokens": 26542,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-741",
+     "input_tokens": 29184,
+     "recorded_output_tokens": 181,
+     "tokenized_input_tokens": 29163,
+     "reusable_prefix_tokens": 28141,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-742",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 274,
+     "tokenized_input_tokens": 26543,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-743",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 966,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-744",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 1473,
+     "tokenized_input_tokens": 27820,
+     "reusable_prefix_tokens": 26543,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-745",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 175,
+     "tokenized_input_tokens": 28778,
+     "reusable_prefix_tokens": 27820,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-746",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 422,
+     "tokenized_input_tokens": 26545,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-747",
+     "input_tokens": 3584,
+     "recorded_output_tokens": 960,
+     "tokenized_input_tokens": 3585,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-748",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 1048,
+     "tokenized_input_tokens": 27951,
+     "reusable_prefix_tokens": 26545,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-749",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 161,
+     "tokenized_input_tokens": 28786,
+     "reusable_prefix_tokens": 27951,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-750",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 329,
+     "tokenized_input_tokens": 26608,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-751",
+     "input_tokens": 27008,
+     "recorded_output_tokens": 333,
+     "tokenized_input_tokens": 26992,
+     "reusable_prefix_tokens": 26608,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-752",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 286,
+     "tokenized_input_tokens": 27312,
+     "reusable_prefix_tokens": 26992,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-753",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 443,
+     "tokenized_input_tokens": 27823,
+     "reusable_prefix_tokens": 27312,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-754",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 227,
+     "tokenized_input_tokens": 26542,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-755",
+     "input_tokens": 20544,
+     "recorded_output_tokens": 844,
+     "tokenized_input_tokens": 20529,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-756",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 772,
+     "tokenized_input_tokens": 27563,
+     "reusable_prefix_tokens": 26542,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-757",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 78,
+     "tokenized_input_tokens": 27627,
+     "reusable_prefix_tokens": 27563,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-758",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 302,
+     "tokenized_input_tokens": 26540,
+     "reusable_prefix_tokens": 23729,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-759",
+     "input_tokens": 116480,
+     "recorded_output_tokens": 702,
+     "tokenized_input_tokens": 116429,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-760",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 277,
+     "tokenized_input_tokens": 27627,
+     "reusable_prefix_tokens": 26540,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-761",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 287,
+     "tokenized_input_tokens": 27883,
+     "reusable_prefix_tokens": 27627,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-762",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 342,
+     "tokenized_input_tokens": 26543,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-763",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 512,
+     "tokenized_input_tokens": 133492,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-764",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 186,
+     "tokenized_input_tokens": 27568,
+     "reusable_prefix_tokens": 26543,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-765",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 219,
+     "tokenized_input_tokens": 27823,
+     "reusable_prefix_tokens": 27568,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-766",
+     "input_tokens": 48704,
+     "recorded_output_tokens": 90,
+     "tokenized_input_tokens": 48678,
+     "reusable_prefix_tokens": 48678,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-767",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 325,
+     "tokenized_input_tokens": 26542,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-768",
+     "input_tokens": 26944,
+     "recorded_output_tokens": 298,
+     "tokenized_input_tokens": 26929,
+     "reusable_prefix_tokens": 26542,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-769",
+     "input_tokens": 27264,
+     "recorded_output_tokens": 310,
+     "tokenized_input_tokens": 27248,
+     "reusable_prefix_tokens": 26929,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-770",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 298,
+     "tokenized_input_tokens": 27825,
+     "reusable_prefix_tokens": 27248,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-771",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 601,
+     "tokenized_input_tokens": 26543,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-772",
+     "input_tokens": 4800,
+     "recorded_output_tokens": 1214,
+     "tokenized_input_tokens": 4794,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-773",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 1094,
+     "tokenized_input_tokens": 28143,
+     "reusable_prefix_tokens": 26543,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-774",
+     "input_tokens": 28928,
+     "recorded_output_tokens": 171,
+     "tokenized_input_tokens": 28909,
+     "reusable_prefix_tokens": 28143,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-775",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 297,
+     "tokenized_input_tokens": 26539,
+     "reusable_prefix_tokens": 23726,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-776",
+     "input_tokens": 3264,
+     "recorded_output_tokens": 815,
+     "tokenized_input_tokens": 3262,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-777",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 1084,
+     "tokenized_input_tokens": 27819,
+     "reusable_prefix_tokens": 26539,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-778",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 125,
+     "tokenized_input_tokens": 28777,
+     "reusable_prefix_tokens": 27819,
+     "tool_s": 3.264
+    },
+    {
+     "case_id": "ax-11-779",
+     "input_tokens": 26560,
+     "recorded_output_tokens": 479,
+     "tokenized_input_tokens": 26542,
+     "reusable_prefix_tokens": 23727,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-780",
+     "input_tokens": 7360,
+     "recorded_output_tokens": 353,
+     "tokenized_input_tokens": 7364,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 2.715
+    },
+    {
+     "case_id": "ax-11-781",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 431,
+     "tokenized_input_tokens": 27885,
+     "reusable_prefix_tokens": 26542,
+     "tool_s": 0.25
+    },
+    {
+     "case_id": "ax-11-782",
+     "input_tokens": 29120,
+     "recorded_output_tokens": 138,
+     "tokenized_input_tokens": 29100,
+     "reusable_prefix_tokens": 27885,
+     "tool_s": 1.844
+    },
+    {
+     "case_id": "ax-11-783",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 502,
+     "tokenized_input_tokens": 26670,
+     "reusable_prefix_tokens": 20785,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-784",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 459,
+     "tokenized_input_tokens": 133489,
+     "reusable_prefix_tokens": 133169,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-785",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 197,
+     "tokenized_input_tokens": 27885,
+     "reusable_prefix_tokens": 26670,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-786",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 327,
+     "tokenized_input_tokens": 28141,
+     "reusable_prefix_tokens": 27885,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-787",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 472,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23156,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-788",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 490,
+     "tokenized_input_tokens": 133489,
+     "reusable_prefix_tokens": 133169,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-789",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 202,
+     "tokenized_input_tokens": 27890,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-790",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 265,
+     "tokenized_input_tokens": 28147,
+     "reusable_prefix_tokens": 27890,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-791",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 2094,
+     "tokenized_input_tokens": 26865,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-792",
+     "input_tokens": 33664,
+     "recorded_output_tokens": 639,
+     "tokenized_input_tokens": 33645,
+     "reusable_prefix_tokens": 26865,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-793",
+     "input_tokens": 37568,
+     "recorded_output_tokens": 507,
+     "tokenized_input_tokens": 37550,
+     "reusable_prefix_tokens": 33645,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-794",
+     "input_tokens": 39424,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 39404,
+     "reusable_prefix_tokens": 37550,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-795",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 488,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-796",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 293,
+     "tokenized_input_tokens": 27571,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-797",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 268,
+     "tokenized_input_tokens": 28209,
+     "reusable_prefix_tokens": 27571,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-798",
+     "input_tokens": 28544,
+     "recorded_output_tokens": 131,
+     "tokenized_input_tokens": 28529,
+     "reusable_prefix_tokens": 28209,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-799",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 520,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23156,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-800",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 534,
+     "tokenized_input_tokens": 133489,
+     "reusable_prefix_tokens": 133169,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-801",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 232,
+     "tokenized_input_tokens": 27950,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-802",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 347,
+     "tokenized_input_tokens": 28205,
+     "reusable_prefix_tokens": 27950,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-803",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 896,
+     "tokenized_input_tokens": 26865,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-804",
+     "input_tokens": 29440,
+     "recorded_output_tokens": 355,
+     "tokenized_input_tokens": 29424,
+     "reusable_prefix_tokens": 26865,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-805",
+     "input_tokens": 30784,
+     "recorded_output_tokens": 837,
+     "tokenized_input_tokens": 30768,
+     "reusable_prefix_tokens": 29424,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-806",
+     "input_tokens": 31168,
+     "recorded_output_tokens": 194,
+     "tokenized_input_tokens": 31152,
+     "reusable_prefix_tokens": 30768,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-807",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 967,
+     "tokenized_input_tokens": 26867,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-808",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 261,
+     "tokenized_input_tokens": 27953,
+     "reusable_prefix_tokens": 26867,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-809",
+     "input_tokens": 28608,
+     "recorded_output_tokens": 334,
+     "tokenized_input_tokens": 28592,
+     "reusable_prefix_tokens": 27953,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-810",
+     "input_tokens": 34304,
+     "recorded_output_tokens": 567,
+     "tokenized_input_tokens": 34287,
+     "reusable_prefix_tokens": 28592,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-811",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 586,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-812",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 202,
+     "tokenized_input_tokens": 27568,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-813",
+     "input_tokens": 31040,
+     "recorded_output_tokens": 158,
+     "tokenized_input_tokens": 31020,
+     "reusable_prefix_tokens": 27568,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-814",
+     "input_tokens": 31680,
+     "recorded_output_tokens": 162,
+     "tokenized_input_tokens": 31658,
+     "reusable_prefix_tokens": 31020,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-815",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 2038,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-816",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 528,
+     "tokenized_input_tokens": 133489,
+     "reusable_prefix_tokens": 133169,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-817",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 198,
+     "tokenized_input_tokens": 27952,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-818",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 352,
+     "tokenized_input_tokens": 28208,
+     "reusable_prefix_tokens": 27952,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-819",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 364,
+     "tokenized_input_tokens": 26614,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-820",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 323,
+     "tokenized_input_tokens": 27574,
+     "reusable_prefix_tokens": 26614,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-821",
+     "input_tokens": 28928,
+     "recorded_output_tokens": 262,
+     "tokenized_input_tokens": 28917,
+     "reusable_prefix_tokens": 27574,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-822",
+     "input_tokens": 29184,
+     "recorded_output_tokens": 154,
+     "tokenized_input_tokens": 29173,
+     "reusable_prefix_tokens": 28916,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-823",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 511,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-824",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 661,
+     "tokenized_input_tokens": 133489,
+     "reusable_prefix_tokens": 133169,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-825",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 196,
+     "tokenized_input_tokens": 28145,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-826",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 310,
+     "tokenized_input_tokens": 28272,
+     "reusable_prefix_tokens": 28145,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-827",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 789,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-828",
+     "input_tokens": 133568,
+     "recorded_output_tokens": 576,
+     "tokenized_input_tokens": 133488,
+     "reusable_prefix_tokens": 133169,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-829",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 195,
+     "tokenized_input_tokens": 27952,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-830",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 348,
+     "tokenized_input_tokens": 28271,
+     "reusable_prefix_tokens": 27952,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-831",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 515,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-832",
+     "input_tokens": 116288,
+     "recorded_output_tokens": 446,
+     "tokenized_input_tokens": 116238,
+     "reusable_prefix_tokens": 115919,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-833",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 199,
+     "tokenized_input_tokens": 27890,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-834",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 262,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 27890,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-835",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 481,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-836",
+     "input_tokens": 116288,
+     "recorded_output_tokens": 487,
+     "tokenized_input_tokens": 116238,
+     "reusable_prefix_tokens": 116110,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-837",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 206,
+     "tokenized_input_tokens": 27889,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-838",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 292,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 27889,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-839",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 478,
+     "tokenized_input_tokens": 26679,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-840",
+     "input_tokens": 116480,
+     "recorded_output_tokens": 409,
+     "tokenized_input_tokens": 116430,
+     "reusable_prefix_tokens": 116110,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-841",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 204,
+     "tokenized_input_tokens": 27832,
+     "reusable_prefix_tokens": 26679,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-842",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 334,
+     "tokenized_input_tokens": 28153,
+     "reusable_prefix_tokens": 27832,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-843",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 3114,
+     "tokenized_input_tokens": 26680,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-844",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 105,
+     "tokenized_input_tokens": 27510,
+     "reusable_prefix_tokens": 26680,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-845",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 645,
+     "tokenized_input_tokens": 27636,
+     "reusable_prefix_tokens": 27317,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-846",
+     "input_tokens": 116288,
+     "recorded_output_tokens": 652,
+     "tokenized_input_tokens": 116239,
+     "reusable_prefix_tokens": 115919,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-847",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 4348,
+     "tokenized_input_tokens": 26676,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-848",
+     "input_tokens": 116480,
+     "recorded_output_tokens": 763,
+     "tokenized_input_tokens": 116431,
+     "reusable_prefix_tokens": 115919,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-849",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 292,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 26676,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-850",
+     "input_tokens": 28608,
+     "recorded_output_tokens": 459,
+     "tokenized_input_tokens": 28593,
+     "reusable_prefix_tokens": 28146,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-851",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 1727,
+     "tokenized_input_tokens": 26679,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-852",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 108,
+     "tokenized_input_tokens": 27510,
+     "reusable_prefix_tokens": 26679,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-853",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 334,
+     "tokenized_input_tokens": 27638,
+     "reusable_prefix_tokens": 27317,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-854",
+     "input_tokens": 116480,
+     "recorded_output_tokens": 560,
+     "tokenized_input_tokens": 116431,
+     "reusable_prefix_tokens": 116112,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-855",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 404,
+     "tokenized_input_tokens": 26677,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-856",
+     "input_tokens": 9280,
+     "recorded_output_tokens": 517,
+     "tokenized_input_tokens": 9277,
+     "reusable_prefix_tokens": 8957,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-857",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 979,
+     "tokenized_input_tokens": 27637,
+     "reusable_prefix_tokens": 26677,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-858",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 182,
+     "tokenized_input_tokens": 27956,
+     "reusable_prefix_tokens": 27637,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-859",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 298,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-860",
+     "input_tokens": 9280,
+     "recorded_output_tokens": 600,
+     "tokenized_input_tokens": 9277,
+     "reusable_prefix_tokens": 8957,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-861",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 768,
+     "tokenized_input_tokens": 27507,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-862",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 90,
+     "tokenized_input_tokens": 27828,
+     "reusable_prefix_tokens": 27507,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-863",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 429,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-864",
+     "input_tokens": 9280,
+     "recorded_output_tokens": 426,
+     "tokenized_input_tokens": 9276,
+     "reusable_prefix_tokens": 8957,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-865",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 1554,
+     "tokenized_input_tokens": 27570,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-866",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 26,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 27570,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-867",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 333,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-868",
+     "input_tokens": 10880,
+     "recorded_output_tokens": 805,
+     "tokenized_input_tokens": 10869,
+     "reusable_prefix_tokens": 10548,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-869",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 1513,
+     "tokenized_input_tokens": 27634,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-870",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 8,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 27634,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-871",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 398,
+     "tokenized_input_tokens": 26670,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-872",
+     "input_tokens": 10880,
+     "recorded_output_tokens": 668,
+     "tokenized_input_tokens": 10869,
+     "reusable_prefix_tokens": 10549,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-873",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 1654,
+     "tokenized_input_tokens": 27886,
+     "reusable_prefix_tokens": 26670,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-874",
+     "input_tokens": 28480,
+     "recorded_output_tokens": 8,
+     "tokenized_input_tokens": 28462,
+     "reusable_prefix_tokens": 27886,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-875",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 330,
+     "tokenized_input_tokens": 26678,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-876",
+     "input_tokens": 10880,
+     "recorded_output_tokens": 935,
+     "tokenized_input_tokens": 10870,
+     "reusable_prefix_tokens": 10549,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-877",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 1366,
+     "tokenized_input_tokens": 27893,
+     "reusable_prefix_tokens": 26678,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-878",
+     "input_tokens": 28544,
+     "recorded_output_tokens": 8,
+     "tokenized_input_tokens": 28533,
+     "reusable_prefix_tokens": 27893,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-879",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 452,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-880",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 710,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 9276,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-881",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 480,
+     "tokenized_input_tokens": 27570,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-882",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 352,
+     "tokenized_input_tokens": 28145,
+     "reusable_prefix_tokens": 27570,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-883",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 460,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23730,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-884",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 722,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 9275,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-885",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 1164,
+     "tokenized_input_tokens": 27635,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-886",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 132,
+     "tokenized_input_tokens": 27890,
+     "reusable_prefix_tokens": 27635,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-887",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 559,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-888",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 833,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 9340,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-889",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 176,
+     "tokenized_input_tokens": 27635,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-890",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 152,
+     "tokenized_input_tokens": 27891,
+     "reusable_prefix_tokens": 27635,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-891",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 422,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-892",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 652,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 9276,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-893",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 1887,
+     "tokenized_input_tokens": 27824,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-894",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 1814,
+     "tokenized_input_tokens": 28207,
+     "reusable_prefix_tokens": 27824,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-895",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 1068,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-896",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 507,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 9276,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-897",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 94,
+     "tokenized_input_tokens": 27632,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-898",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 130,
+     "tokenized_input_tokens": 27889,
+     "reusable_prefix_tokens": 27632,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-899",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 1169,
+     "tokenized_input_tokens": 26678,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-900",
+     "input_tokens": 9600,
+     "recorded_output_tokens": 687,
+     "tokenized_input_tokens": 9596,
+     "reusable_prefix_tokens": 9276,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-901",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 636,
+     "tokenized_input_tokens": 27318,
+     "reusable_prefix_tokens": 26678,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-902",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 118,
+     "tokenized_input_tokens": 27574,
+     "reusable_prefix_tokens": 27318,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-903",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 1575,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-904",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 120,
+     "tokenized_input_tokens": 27315,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-905",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 167,
+     "tokenized_input_tokens": 27571,
+     "reusable_prefix_tokens": 27315,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-906",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 587,
+     "tokenized_input_tokens": 27891,
+     "reusable_prefix_tokens": 27571,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-907",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 1017,
+     "tokenized_input_tokens": 26671,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-908",
+     "input_tokens": 27264,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 27247,
+     "reusable_prefix_tokens": 26671,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-909",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 483,
+     "tokenized_input_tokens": 27566,
+     "reusable_prefix_tokens": 27247,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-910",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 552,
+     "tokenized_input_tokens": 28206,
+     "reusable_prefix_tokens": 27566,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-911",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 855,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-912",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 109,
+     "tokenized_input_tokens": 27185,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-913",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 457,
+     "tokenized_input_tokens": 27505,
+     "reusable_prefix_tokens": 27185,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-914",
+     "input_tokens": 8320,
+     "recorded_output_tokens": 237,
+     "tokenized_input_tokens": 8321,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-915",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 973,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-916",
+     "input_tokens": 27264,
+     "recorded_output_tokens": 397,
+     "tokenized_input_tokens": 27250,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-917",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 195,
+     "tokenized_input_tokens": 27826,
+     "reusable_prefix_tokens": 27250,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-918",
+     "input_tokens": 31040,
+     "recorded_output_tokens": 886,
+     "tokenized_input_tokens": 31025,
+     "reusable_prefix_tokens": 27825,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-919",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 435,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-920",
+     "input_tokens": 27264,
+     "recorded_output_tokens": 283,
+     "tokenized_input_tokens": 27248,
+     "reusable_prefix_tokens": 26672,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-921",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 308,
+     "tokenized_input_tokens": 27568,
+     "reusable_prefix_tokens": 27248,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-922",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 1166,
+     "tokenized_input_tokens": 28206,
+     "reusable_prefix_tokens": 27567,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-923",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 515,
+     "tokenized_input_tokens": 26678,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-924",
+     "input_tokens": 27264,
+     "recorded_output_tokens": 293,
+     "tokenized_input_tokens": 27253,
+     "reusable_prefix_tokens": 26678,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-925",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 256,
+     "tokenized_input_tokens": 27573,
+     "reusable_prefix_tokens": 27253,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-926",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 637,
+     "tokenized_input_tokens": 28214,
+     "reusable_prefix_tokens": 27573,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-927",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 321,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-928",
+     "input_tokens": 16768,
+     "recorded_output_tokens": 261,
+     "tokenized_input_tokens": 16763,
+     "reusable_prefix_tokens": 16443,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-929",
+     "input_tokens": 27264,
+     "recorded_output_tokens": 663,
+     "tokenized_input_tokens": 27251,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-930",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 82,
+     "tokenized_input_tokens": 27571,
+     "reusable_prefix_tokens": 27251,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-931",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 456,
+     "tokenized_input_tokens": 26673,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-932",
+     "input_tokens": 16768,
+     "recorded_output_tokens": 450,
+     "tokenized_input_tokens": 16763,
+     "reusable_prefix_tokens": 16442,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-933",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 700,
+     "tokenized_input_tokens": 27632,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 8.839
+    },
+    {
+     "case_id": "ax-11-934",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 1479,
+     "tokenized_input_tokens": 27888,
+     "reusable_prefix_tokens": 27632,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-935",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 2,
+     "tokenized_input_tokens": 26678,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-936",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 601,
+     "tokenized_input_tokens": 26678,
+     "reusable_prefix_tokens": 26678,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-937",
+     "input_tokens": 16768,
+     "recorded_output_tokens": 396,
+     "tokenized_input_tokens": 16763,
+     "reusable_prefix_tokens": 16443,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-938",
+     "input_tokens": 28608,
+     "recorded_output_tokens": 4681,
+     "tokenized_input_tokens": 28598,
+     "reusable_prefix_tokens": 26677,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-939",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 406,
+     "tokenized_input_tokens": 26676,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-940",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 377,
+     "tokenized_input_tokens": 27636,
+     "reusable_prefix_tokens": 26676,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-941",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 329,
+     "tokenized_input_tokens": 27956,
+     "reusable_prefix_tokens": 27636,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-942",
+     "input_tokens": 28544,
+     "recorded_output_tokens": 906,
+     "tokenized_input_tokens": 28531,
+     "reusable_prefix_tokens": 27956,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-943",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 442,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-944",
+     "input_tokens": 43520,
+     "recorded_output_tokens": 692,
+     "tokenized_input_tokens": 43497,
+     "reusable_prefix_tokens": 43177,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-945",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 286,
+     "tokenized_input_tokens": 27634,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-946",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 134,
+     "tokenized_input_tokens": 27954,
+     "reusable_prefix_tokens": 27634,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-947",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 517,
+     "tokenized_input_tokens": 26677,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-948",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 718,
+     "tokenized_input_tokens": 27831,
+     "reusable_prefix_tokens": 26677,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-949",
+     "input_tokens": 43520,
+     "recorded_output_tokens": 753,
+     "tokenized_input_tokens": 43497,
+     "reusable_prefix_tokens": 43178,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-950",
+     "input_tokens": 28864,
+     "recorded_output_tokens": 1090,
+     "tokenized_input_tokens": 28852,
+     "reusable_prefix_tokens": 27831,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-951",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 429,
+     "tokenized_input_tokens": 26612,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-952",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 509,
+     "tokenized_input_tokens": 27571,
+     "reusable_prefix_tokens": 26612,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-953",
+     "input_tokens": 43520,
+     "recorded_output_tokens": 1152,
+     "tokenized_input_tokens": 43497,
+     "reusable_prefix_tokens": 43177,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-954",
+     "input_tokens": 28864,
+     "recorded_output_tokens": 2300,
+     "tokenized_input_tokens": 28851,
+     "reusable_prefix_tokens": 27571,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-955",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 832,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-956",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 350,
+     "tokenized_input_tokens": 27571,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-957",
+     "input_tokens": 28480,
+     "recorded_output_tokens": 474,
+     "tokenized_input_tokens": 28465,
+     "reusable_prefix_tokens": 27571,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-958",
+     "input_tokens": 43584,
+     "recorded_output_tokens": 1181,
+     "tokenized_input_tokens": 43561,
+     "reusable_prefix_tokens": 43177,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-959",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 435,
+     "tokenized_input_tokens": 26610,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-960",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 427,
+     "tokenized_input_tokens": 27568,
+     "reusable_prefix_tokens": 26610,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-961",
+     "input_tokens": 43584,
+     "recorded_output_tokens": 852,
+     "tokenized_input_tokens": 43561,
+     "reusable_prefix_tokens": 43177,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-962",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 2138,
+     "tokenized_input_tokens": 28783,
+     "reusable_prefix_tokens": 27568,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-963",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 389,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-964",
+     "input_tokens": 3264,
+     "recorded_output_tokens": 685,
+     "tokenized_input_tokens": 3261,
+     "reusable_prefix_tokens": 2877,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-965",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 899,
+     "tokenized_input_tokens": 27635,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-966",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 97,
+     "tokenized_input_tokens": 28276,
+     "reusable_prefix_tokens": 27635,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-967",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 388,
+     "tokenized_input_tokens": 26671,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-968",
+     "input_tokens": 3264,
+     "recorded_output_tokens": 426,
+     "tokenized_input_tokens": 3261,
+     "reusable_prefix_tokens": 2877,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-969",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 732,
+     "tokenized_input_tokens": 27502,
+     "reusable_prefix_tokens": 26671,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-970",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 119,
+     "tokenized_input_tokens": 27950,
+     "reusable_prefix_tokens": 27502,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-971",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 376,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-972",
+     "input_tokens": 3264,
+     "recorded_output_tokens": 697,
+     "tokenized_input_tokens": 3261,
+     "reusable_prefix_tokens": 2877,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-973",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 1073,
+     "tokenized_input_tokens": 27824,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-974",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 14,
+     "tokenized_input_tokens": 28270,
+     "reusable_prefix_tokens": 27824,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-975",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 1151,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-976",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 383,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-977",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 743,
+     "tokenized_input_tokens": 27569,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-978",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 317,
+     "tokenized_input_tokens": 28273,
+     "reusable_prefix_tokens": 27569,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-979",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 837,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-980",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 488,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-981",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 1199,
+     "tokenized_input_tokens": 27632,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-982",
+     "input_tokens": 29184,
+     "recorded_output_tokens": 203,
+     "tokenized_input_tokens": 29168,
+     "reusable_prefix_tokens": 27632,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-983",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 948,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-984",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 1375,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-985",
+     "input_tokens": 29248,
+     "recorded_output_tokens": 1330,
+     "tokenized_input_tokens": 29229,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-986",
+     "input_tokens": 30400,
+     "recorded_output_tokens": 196,
+     "tokenized_input_tokens": 30379,
+     "reusable_prefix_tokens": 29229,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-987",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 334,
+     "tokenized_input_tokens": 26607,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-988",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 1306,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-989",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 682,
+     "tokenized_input_tokens": 28272,
+     "reusable_prefix_tokens": 26607,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-990",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 765,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-991",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 507,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-992",
+     "input_tokens": 4800,
+     "recorded_output_tokens": 947,
+     "tokenized_input_tokens": 4795,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-993",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 2424,
+     "tokenized_input_tokens": 28143,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-994",
+     "input_tokens": 28608,
+     "recorded_output_tokens": 8,
+     "tokenized_input_tokens": 28591,
+     "reusable_prefix_tokens": 28143,
+     "tool_s": 0.62
+    },
+    {
+     "case_id": "ax-11-995",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 339,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-996",
+     "input_tokens": 4800,
+     "recorded_output_tokens": 1214,
+     "tokenized_input_tokens": 4794,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-997",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 1936,
+     "tokenized_input_tokens": 27888,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-998",
+     "input_tokens": 28480,
+     "recorded_output_tokens": 47,
+     "tokenized_input_tokens": 28464,
+     "reusable_prefix_tokens": 27887,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-999",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 1012,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1000",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 486,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1001",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 283,
+     "tokenized_input_tokens": 27507,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1002",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 215,
+     "tokenized_input_tokens": 27890,
+     "reusable_prefix_tokens": 27507,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1003",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 424,
+     "tokenized_input_tokens": 26612,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1004",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 457,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4282,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1005",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 898,
+     "tokenized_input_tokens": 27571,
+     "reusable_prefix_tokens": 26612,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1006",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 280,
+     "tokenized_input_tokens": 27827,
+     "reusable_prefix_tokens": 27571,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1007",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 1124,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1008",
+     "input_tokens": 4608,
+     "recorded_output_tokens": 639,
+     "tokenized_input_tokens": 4602,
+     "reusable_prefix_tokens": 4474,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1009",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 748,
+     "tokenized_input_tokens": 27509,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1010",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 204,
+     "tokenized_input_tokens": 27829,
+     "reusable_prefix_tokens": 27509,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1011",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 793,
+     "tokenized_input_tokens": 26614,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1012",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 485,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2557,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1013",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 1537,
+     "tokenized_input_tokens": 27639,
+     "reusable_prefix_tokens": 26614,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1014",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 25,
+     "tokenized_input_tokens": 28279,
+     "reusable_prefix_tokens": 27639,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1015",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 652,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1016",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 453,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2557,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1017",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 529,
+     "tokenized_input_tokens": 27567,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1018",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 1653,
+     "tokenized_input_tokens": 27822,
+     "reusable_prefix_tokens": 27567,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1019",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 560,
+     "tokenized_input_tokens": 26610,
+     "reusable_prefix_tokens": 23733,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1020",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 1046,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2557,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1021",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 716,
+     "tokenized_input_tokens": 27888,
+     "reusable_prefix_tokens": 26610,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1022",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 1346,
+     "tokenized_input_tokens": 28144,
+     "reusable_prefix_tokens": 27888,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1023",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 795,
+     "tokenized_input_tokens": 26606,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1024",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 332,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2560,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1025",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 151,
+     "tokenized_input_tokens": 27502,
+     "reusable_prefix_tokens": 26606,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1026",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 78,
+     "tokenized_input_tokens": 27630,
+     "reusable_prefix_tokens": 27502,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1027",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 761,
+     "tokenized_input_tokens": 26605,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1028",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 319,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2621,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1029",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 1676,
+     "tokenized_input_tokens": 27500,
+     "reusable_prefix_tokens": 26605,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1030",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 5,
+     "tokenized_input_tokens": 28140,
+     "reusable_prefix_tokens": 27500,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1031",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 953,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1032",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 496,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2557,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1033",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 871,
+     "tokenized_input_tokens": 27567,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1034",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 1535,
+     "tokenized_input_tokens": 27822,
+     "reusable_prefix_tokens": 27567,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1035",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 739,
+     "tokenized_input_tokens": 26609,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1036",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 246,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2557,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1037",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 772,
+     "tokenized_input_tokens": 27312,
+     "reusable_prefix_tokens": 26609,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1038",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 130,
+     "tokenized_input_tokens": 27568,
+     "reusable_prefix_tokens": 27248,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1039",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 474,
+     "tokenized_input_tokens": 26610,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1040",
+     "input_tokens": 2880,
+     "recorded_output_tokens": 629,
+     "tokenized_input_tokens": 2877,
+     "reusable_prefix_tokens": 2557,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1041",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 406,
+     "tokenized_input_tokens": 28208,
+     "reusable_prefix_tokens": 26610,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1042",
+     "input_tokens": 28480,
+     "recorded_output_tokens": 184,
+     "tokenized_input_tokens": 28464,
+     "reusable_prefix_tokens": 28208,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1043",
+     "input_tokens": 26624,
+     "recorded_output_tokens": 459,
+     "tokenized_input_tokens": 26611,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1044",
+     "input_tokens": 2688,
+     "recorded_output_tokens": 109,
+     "tokenized_input_tokens": 2685,
+     "reusable_prefix_tokens": 2558,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1045",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 257,
+     "tokenized_input_tokens": 27188,
+     "reusable_prefix_tokens": 26611,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1046",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 133,
+     "tokenized_input_tokens": 27317,
+     "reusable_prefix_tokens": 27187,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1047",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 554,
+     "tokenized_input_tokens": 26866,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1048",
+     "input_tokens": 7168,
+     "recorded_output_tokens": 501,
+     "tokenized_input_tokens": 7161,
+     "reusable_prefix_tokens": 6841,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1049",
+     "input_tokens": 27840,
+     "recorded_output_tokens": 183,
+     "tokenized_input_tokens": 27825,
+     "reusable_prefix_tokens": 26866,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1050",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 609,
+     "tokenized_input_tokens": 28209,
+     "reusable_prefix_tokens": 27825,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1051",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 455,
+     "tokenized_input_tokens": 26866,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1052",
+     "input_tokens": 7168,
+     "recorded_output_tokens": 769,
+     "tokenized_input_tokens": 7161,
+     "reusable_prefix_tokens": 6841,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1053",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 172,
+     "tokenized_input_tokens": 28147,
+     "reusable_prefix_tokens": 26866,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1054",
+     "input_tokens": 28544,
+     "recorded_output_tokens": 412,
+     "tokenized_input_tokens": 28531,
+     "reusable_prefix_tokens": 28147,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1055",
+     "input_tokens": 26880,
+     "recorded_output_tokens": 653,
+     "tokenized_input_tokens": 26866,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1056",
+     "input_tokens": 7168,
+     "recorded_output_tokens": 555,
+     "tokenized_input_tokens": 7161,
+     "reusable_prefix_tokens": 6841,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1057",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 145,
+     "tokenized_input_tokens": 27890,
+     "reusable_prefix_tokens": 26866,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1058",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 417,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 27890,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1059",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 675,
+     "tokenized_input_tokens": 26669,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1060",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 115,
+     "tokenized_input_tokens": 27180,
+     "reusable_prefix_tokens": 26669,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1061",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 552,
+     "tokenized_input_tokens": 27308,
+     "reusable_prefix_tokens": 27179,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1062",
+     "input_tokens": 7168,
+     "recorded_output_tokens": 801,
+     "tokenized_input_tokens": 7161,
+     "reusable_prefix_tokens": 7033,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1063",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 1106,
+     "tokenized_input_tokens": 26674,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1064",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 384,
+     "tokenized_input_tokens": 27186,
+     "reusable_prefix_tokens": 26673,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1065",
+     "input_tokens": 8384,
+     "recorded_output_tokens": 561,
+     "tokenized_input_tokens": 8385,
+     "reusable_prefix_tokens": 8065,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1066",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 301,
+     "tokenized_input_tokens": 28208,
+     "reusable_prefix_tokens": 27185,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1067",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 817,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23733,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1068",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 193,
+     "tokenized_input_tokens": 27186,
+     "reusable_prefix_tokens": 26674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1069",
+     "input_tokens": 27584,
+     "recorded_output_tokens": 613,
+     "tokenized_input_tokens": 27570,
+     "reusable_prefix_tokens": 27186,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1070",
+     "input_tokens": 7360,
+     "recorded_output_tokens": 462,
+     "tokenized_input_tokens": 7353,
+     "reusable_prefix_tokens": 7033,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1071",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 478,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1072",
+     "input_tokens": 3584,
+     "recorded_output_tokens": 794,
+     "tokenized_input_tokens": 3586,
+     "reusable_prefix_tokens": 3200,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1073",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 550,
+     "tokenized_input_tokens": 27951,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1074",
+     "input_tokens": 28224,
+     "recorded_output_tokens": 159,
+     "tokenized_input_tokens": 28207,
+     "reusable_prefix_tokens": 27951,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1075",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 530,
+     "tokenized_input_tokens": 26675,
+     "reusable_prefix_tokens": 23731,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1076",
+     "input_tokens": 3520,
+     "recorded_output_tokens": 719,
+     "tokenized_input_tokens": 3519,
+     "reusable_prefix_tokens": 3008,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1077",
+     "input_tokens": 27904,
+     "recorded_output_tokens": 449,
+     "tokenized_input_tokens": 27890,
+     "reusable_prefix_tokens": 26675,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1078",
+     "input_tokens": 28160,
+     "recorded_output_tokens": 1146,
+     "tokenized_input_tokens": 28146,
+     "reusable_prefix_tokens": 27890,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1079",
+     "input_tokens": 26688,
+     "recorded_output_tokens": 550,
+     "tokenized_input_tokens": 26676,
+     "reusable_prefix_tokens": 23732,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1080",
+     "input_tokens": 3520,
+     "recorded_output_tokens": 535,
+     "tokenized_input_tokens": 3520,
+     "reusable_prefix_tokens": 3200,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1081",
+     "input_tokens": 27648,
+     "recorded_output_tokens": 1655,
+     "tokenized_input_tokens": 27636,
+     "reusable_prefix_tokens": 26676,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1082",
+     "input_tokens": 28288,
+     "recorded_output_tokens": 8,
+     "tokenized_input_tokens": 28278,
+     "reusable_prefix_tokens": 27636,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1083",
+     "input_tokens": 42688,
+     "recorded_output_tokens": 6407,
+     "tokenized_input_tokens": 42659,
+     "reusable_prefix_tokens": 20786,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-11-1084",
+     "input_tokens": 48064,
+     "recorded_output_tokens": 119,
+     "tokenized_input_tokens": 48031,
+     "reusable_prefix_tokens": 42659,
+     "tool_s": 0.627
+    },
+    {
+     "case_id": "ax-11-1085",
+     "input_tokens": 52544,
+     "recorded_output_tokens": 173,
+     "tokenized_input_tokens": 52517,
+     "reusable_prefix_tokens": 48613,
+     "tool_s": 0.729
+    }
+   ]
+  },
+  {
+   "session": "ax-12",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": false,
+   "estimated_s": 65.3727291700904,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 411008,
+   "recorded_output_tokens": 3160,
+   "reusable_input_prefix_tokens": 334888,
+   "max_input_tokens": 75904,
+   "turns": [
+    {
+     "case_id": "ax-12-652",
+     "input_tokens": 61568,
+     "recorded_output_tokens": 962,
+     "tokenized_input_tokens": 61528,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-12-653",
+     "input_tokens": 63488,
+     "recorded_output_tokens": 186,
+     "tokenized_input_tokens": 63444,
+     "reusable_prefix_tokens": 61528,
+     "tool_s": 0.581
+    },
+    {
+     "case_id": "ax-12-654",
+     "input_tokens": 67200,
+     "recorded_output_tokens": 445,
+     "tokenized_input_tokens": 67158,
+     "reusable_prefix_tokens": 63444,
+     "tool_s": 1.121
+    },
+    {
+     "case_id": "ax-12-655",
+     "input_tokens": 68608,
+     "recorded_output_tokens": 483,
+     "tokenized_input_tokens": 68565,
+     "reusable_prefix_tokens": 67158,
+     "tool_s": 0.918
+    },
+    {
+     "case_id": "ax-12-656",
+     "input_tokens": 74240,
+     "recorded_output_tokens": 971,
+     "tokenized_input_tokens": 74193,
+     "reusable_prefix_tokens": 68565,
+     "tool_s": 0.779
+    },
+    {
+     "case_id": "ax-12-657",
+     "input_tokens": 75904,
+     "recorded_output_tokens": 113,
+     "tokenized_input_tokens": 75858,
+     "reusable_prefix_tokens": 74193,
+     "tool_s": 13.982
+    }
+   ]
+  },
+  {
+   "session": "ax-13",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 290.4759840386196,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 616704,
+   "recorded_output_tokens": 1268,
+   "reusable_input_prefix_tokens": 512106,
+   "max_input_tokens": 104128,
+   "turns": [
+    {
+     "case_id": "ax-13-1988",
+     "input_tokens": 101248,
+     "recorded_output_tokens": 160,
+     "tokenized_input_tokens": 101193,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-13-1989",
+     "input_tokens": 102400,
+     "recorded_output_tokens": 389,
+     "tokenized_input_tokens": 102345,
+     "reusable_prefix_tokens": 101193,
+     "tool_s": 1.775
+    },
+    {
+     "case_id": "ax-13-1990",
+     "input_tokens": 102784,
+     "recorded_output_tokens": 86,
+     "tokenized_input_tokens": 102728,
+     "reusable_prefix_tokens": 102345,
+     "tool_s": 4.111
+    },
+    {
+     "case_id": "ax-13-1991",
+     "input_tokens": 103040,
+     "recorded_output_tokens": 80,
+     "tokenized_input_tokens": 102984,
+     "reusable_prefix_tokens": 102728,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-13-1992",
+     "input_tokens": 103104,
+     "recorded_output_tokens": 193,
+     "tokenized_input_tokens": 103049,
+     "reusable_prefix_tokens": 102791,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-13-1993",
+     "input_tokens": 104128,
+     "recorded_output_tokens": 360,
+     "tokenized_input_tokens": 104071,
+     "reusable_prefix_tokens": 103049,
+     "tool_s": 3.904
+    }
+   ]
+  },
+  {
+   "session": "ax-14",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 421.30809265612163,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 815232,
+   "recorded_output_tokens": 2663,
+   "reusable_input_prefix_tokens": 677655,
+   "max_input_tokens": 137024,
+   "turns": [
+    {
+     "case_id": "ax-14-2802",
+     "input_tokens": 134720,
+     "recorded_output_tokens": 781,
+     "tokenized_input_tokens": 134649,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-14-2803",
+     "input_tokens": 135040,
+     "recorded_output_tokens": 104,
+     "tokenized_input_tokens": 134969,
+     "reusable_prefix_tokens": 134649,
+     "tool_s": 1.919
+    },
+    {
+     "case_id": "ax-14-2804",
+     "input_tokens": 135488,
+     "recorded_output_tokens": 226,
+     "tokenized_input_tokens": 135416,
+     "reusable_prefix_tokens": 134969,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-14-2805",
+     "input_tokens": 136000,
+     "recorded_output_tokens": 965,
+     "tokenized_input_tokens": 135927,
+     "reusable_prefix_tokens": 135416,
+     "tool_s": 1.882
+    },
+    {
+     "case_id": "ax-14-2806",
+     "input_tokens": 136960,
+     "recorded_output_tokens": 90,
+     "tokenized_input_tokens": 136885,
+     "reusable_prefix_tokens": 135927,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-14-2807",
+     "input_tokens": 137024,
+     "recorded_output_tokens": 497,
+     "tokenized_input_tokens": 136950,
+     "reusable_prefix_tokens": 136694,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-15",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 135.09810934675428,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1243392,
+   "recorded_output_tokens": 9373,
+   "reusable_input_prefix_tokens": 1028694,
+   "max_input_tokens": 214144,
+   "turns": [
+    {
+     "case_id": "ax-15-3037",
+     "input_tokens": 197440,
+     "recorded_output_tokens": 4844,
+     "tokenized_input_tokens": 197331,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-15-3038",
+     "input_tokens": 202880,
+     "recorded_output_tokens": 1538,
+     "tokenized_input_tokens": 202767,
+     "reusable_prefix_tokens": 197331,
+     "tool_s": 2.459
+    },
+    {
+     "case_id": "ax-15-3039",
+     "input_tokens": 205568,
+     "recorded_output_tokens": 298,
+     "tokenized_input_tokens": 205459,
+     "reusable_prefix_tokens": 202767,
+     "tool_s": 2.826
+    },
+    {
+     "case_id": "ax-15-3040",
+     "input_tokens": 210240,
+     "recorded_output_tokens": 535,
+     "tokenized_input_tokens": 210129,
+     "reusable_prefix_tokens": 205459,
+     "tool_s": 2.862
+    },
+    {
+     "case_id": "ax-15-3041",
+     "input_tokens": 213120,
+     "recorded_output_tokens": 1118,
+     "tokenized_input_tokens": 213008,
+     "reusable_prefix_tokens": 210129,
+     "tool_s": 2.958
+    },
+    {
+     "case_id": "ax-15-3042",
+     "input_tokens": 214144,
+     "recorded_output_tokens": 1040,
+     "tokenized_input_tokens": 214032,
+     "reusable_prefix_tokens": 213008,
+     "tool_s": 2.843
+    }
+   ]
+  },
+  {
+   "session": "ax-16",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 99.67989050944945,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 501952,
+   "recorded_output_tokens": 8316,
+   "reusable_input_prefix_tokens": 409724,
+   "max_input_tokens": 91904,
+   "turns": [
+    {
+     "case_id": "ax-16-1664",
+     "input_tokens": 77568,
+     "recorded_output_tokens": 2116,
+     "tokenized_input_tokens": 77508,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-16-1665",
+     "input_tokens": 79488,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 79423,
+     "reusable_prefix_tokens": 77508,
+     "tool_s": 0.789
+    },
+    {
+     "case_id": "ax-16-1666",
+     "input_tokens": 80960,
+     "recorded_output_tokens": 2198,
+     "tokenized_input_tokens": 80894,
+     "reusable_prefix_tokens": 79423,
+     "tool_s": 4.696
+    },
+    {
+     "case_id": "ax-16-1667",
+     "input_tokens": 82688,
+     "recorded_output_tokens": 128,
+     "tokenized_input_tokens": 82622,
+     "reusable_prefix_tokens": 80894,
+     "tool_s": 0.856
+    },
+    {
+     "case_id": "ax-16-1668",
+     "input_tokens": 89344,
+     "recorded_output_tokens": 3616,
+     "tokenized_input_tokens": 89277,
+     "reusable_prefix_tokens": 82622,
+     "tool_s": 4.702
+    },
+    {
+     "case_id": "ax-16-1669",
+     "input_tokens": 91904,
+     "recorded_output_tokens": 129,
+     "tokenized_input_tokens": 91838,
+     "reusable_prefix_tokens": 89277,
+     "tool_s": 0.883
+    }
+   ]
+  },
+  {
+   "session": "ax-17",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 347.41878170706656,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 743104,
+   "recorded_output_tokens": 14075,
+   "reusable_input_prefix_tokens": 611177,
+   "max_input_tokens": 131520,
+   "turns": [
+    {
+     "case_id": "ax-17-1350",
+     "input_tokens": 117120,
+     "recorded_output_tokens": 3821,
+     "tokenized_input_tokens": 117044,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-17-1351",
+     "input_tokens": 118848,
+     "recorded_output_tokens": 1664,
+     "tokenized_input_tokens": 118769,
+     "reusable_prefix_tokens": 117044,
+     "tool_s": 1.205
+    },
+    {
+     "case_id": "ax-17-1352",
+     "input_tokens": 121088,
+     "recorded_output_tokens": 3632,
+     "tokenized_input_tokens": 121009,
+     "reusable_prefix_tokens": 118769,
+     "tool_s": 67.788
+    },
+    {
+     "case_id": "ax-17-1353",
+     "input_tokens": 125184,
+     "recorded_output_tokens": 4277,
+     "tokenized_input_tokens": 125098,
+     "reusable_prefix_tokens": 121009,
+     "tool_s": 19.864
+    },
+    {
+     "case_id": "ax-17-1354",
+     "input_tokens": 129344,
+     "recorded_output_tokens": 668,
+     "tokenized_input_tokens": 129257,
+     "reusable_prefix_tokens": 125098,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-17-1355",
+     "input_tokens": 131520,
+     "recorded_output_tokens": 13,
+     "tokenized_input_tokens": 131430,
+     "reusable_prefix_tokens": 129257,
+     "tool_s": 1.797
+    }
+   ]
+  },
+  {
+   "session": "ax-18",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 122.48810207477403,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 864640,
+   "recorded_output_tokens": 3442,
+   "reusable_input_prefix_tokens": 716942,
+   "max_input_tokens": 147264,
+   "turns": [
+    {
+     "case_id": "ax-18-2050",
+     "input_tokens": 141120,
+     "recorded_output_tokens": 563,
+     "tokenized_input_tokens": 141047,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-18-2051",
+     "input_tokens": 142720,
+     "recorded_output_tokens": 715,
+     "tokenized_input_tokens": 142646,
+     "reusable_prefix_tokens": 141047,
+     "tool_s": 1.367
+    },
+    {
+     "case_id": "ax-18-2052",
+     "input_tokens": 143488,
+     "recorded_output_tokens": 581,
+     "tokenized_input_tokens": 143414,
+     "reusable_prefix_tokens": 142646,
+     "tool_s": 1.996
+    },
+    {
+     "case_id": "ax-18-2053",
+     "input_tokens": 144128,
+     "recorded_output_tokens": 763,
+     "tokenized_input_tokens": 144054,
+     "reusable_prefix_tokens": 143350,
+     "tool_s": 1.96
+    },
+    {
+     "case_id": "ax-18-2054",
+     "input_tokens": 145920,
+     "recorded_output_tokens": 385,
+     "tokenized_input_tokens": 145845,
+     "reusable_prefix_tokens": 144054,
+     "tool_s": 50.043
+    },
+    {
+     "case_id": "ax-18-2055",
+     "input_tokens": 147264,
+     "recorded_output_tokens": 435,
+     "tokenized_input_tokens": 147186,
+     "reusable_prefix_tokens": 145845,
+     "tool_s": 1.979
+    }
+   ]
+  },
+  {
+   "session": "ax-19",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 277.74934029375515,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1395840,
+   "recorded_output_tokens": 4773,
+   "reusable_input_prefix_tokens": 1155537,
+   "max_input_tokens": 239488,
+   "turns": [
+    {
+     "case_id": "ax-19-1444",
+     "input_tokens": 227008,
+     "recorded_output_tokens": 197,
+     "tokenized_input_tokens": 226848,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-19-1445",
+     "input_tokens": 229440,
+     "recorded_output_tokens": 550,
+     "tokenized_input_tokens": 229279,
+     "reusable_prefix_tokens": 226848,
+     "tool_s": 56.975
+    },
+    {
+     "case_id": "ax-19-1446",
+     "input_tokens": 231040,
+     "recorded_output_tokens": 1203,
+     "tokenized_input_tokens": 230877,
+     "reusable_prefix_tokens": 229279,
+     "tool_s": 2.157
+    },
+    {
+     "case_id": "ax-19-1447",
+     "input_tokens": 232704,
+     "recorded_output_tokens": 314,
+     "tokenized_input_tokens": 232541,
+     "reusable_prefix_tokens": 230877,
+     "tool_s": 2.154
+    },
+    {
+     "case_id": "ax-19-1448",
+     "input_tokens": 236160,
+     "recorded_output_tokens": 1720,
+     "tokenized_input_tokens": 235993,
+     "reusable_prefix_tokens": 232540,
+     "tool_s": 2.319
+    },
+    {
+     "case_id": "ax-19-1449",
+     "input_tokens": 239488,
+     "recorded_output_tokens": 789,
+     "tokenized_input_tokens": 239318,
+     "reusable_prefix_tokens": 235993,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-20",
+   "stratum": "turns7-16/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 253.84886740961383,
+   "sessions": 1,
+   "requests": 14,
+   "input_tokens": 495232,
+   "recorded_output_tokens": 27801,
+   "reusable_input_prefix_tokens": 327753,
+   "max_input_tokens": 98944,
+   "turns": [
+    {
+     "case_id": "ax-20-2030",
+     "input_tokens": 9344,
+     "recorded_output_tokens": 155,
+     "tokenized_input_tokens": 9337,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2031",
+     "input_tokens": 98944,
+     "recorded_output_tokens": 22004,
+     "tokenized_input_tokens": 98917,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2032",
+     "input_tokens": 27328,
+     "recorded_output_tokens": 374,
+     "tokenized_input_tokens": 27318,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2033",
+     "input_tokens": 32960,
+     "recorded_output_tokens": 718,
+     "tokenized_input_tokens": 32945,
+     "reusable_prefix_tokens": 27254,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2034",
+     "input_tokens": 35264,
+     "recorded_output_tokens": 244,
+     "tokenized_input_tokens": 35246,
+     "reusable_prefix_tokens": 32945,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2035",
+     "input_tokens": 41664,
+     "recorded_output_tokens": 1198,
+     "tokenized_input_tokens": 41639,
+     "reusable_prefix_tokens": 35246,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2036",
+     "input_tokens": 27520,
+     "recorded_output_tokens": 492,
+     "tokenized_input_tokens": 27511,
+     "reusable_prefix_tokens": 26231,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2037",
+     "input_tokens": 32128,
+     "recorded_output_tokens": 490,
+     "tokenized_input_tokens": 32117,
+     "reusable_prefix_tokens": 27511,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2038",
+     "input_tokens": 36288,
+     "recorded_output_tokens": 475,
+     "tokenized_input_tokens": 36277,
+     "reusable_prefix_tokens": 32117,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2039",
+     "input_tokens": 38400,
+     "recorded_output_tokens": 321,
+     "tokenized_input_tokens": 38386,
+     "reusable_prefix_tokens": 36277,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2040",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 260,
+     "tokenized_input_tokens": 27191,
+     "reusable_prefix_tokens": 26231,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2041",
+     "input_tokens": 27968,
+     "recorded_output_tokens": 459,
+     "tokenized_input_tokens": 27959,
+     "reusable_prefix_tokens": 27191,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2042",
+     "input_tokens": 28800,
+     "recorded_output_tokens": 343,
+     "tokenized_input_tokens": 28790,
+     "reusable_prefix_tokens": 27959,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-20-2043",
+     "input_tokens": 31424,
+     "recorded_output_tokens": 268,
+     "tokenized_input_tokens": 31412,
+     "reusable_prefix_tokens": 28790,
+     "tool_s": 0
+    }
+   ]
+  },
+  {
+   "session": "ax-21",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 286.8847401910435,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 733440,
+   "recorded_output_tokens": 686,
+   "reusable_input_prefix_tokens": 610159,
+   "max_input_tokens": 122944,
+   "turns": [
+    {
+     "case_id": "ax-21-1792",
+     "input_tokens": 121344,
+     "recorded_output_tokens": 247,
+     "tokenized_input_tokens": 121292,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-21-1793",
+     "input_tokens": 121984,
+     "recorded_output_tokens": 28,
+     "tokenized_input_tokens": 121931,
+     "reusable_prefix_tokens": 121291,
+     "tool_s": 1.98
+    },
+    {
+     "case_id": "ax-21-1794",
+     "input_tokens": 122240,
+     "recorded_output_tokens": 216,
+     "tokenized_input_tokens": 122183,
+     "reusable_prefix_tokens": 121931,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-21-1795",
+     "input_tokens": 122432,
+     "recorded_output_tokens": 2,
+     "tokenized_input_tokens": 122377,
+     "reusable_prefix_tokens": 122119,
+     "tool_s": 2.241
+    },
+    {
+     "case_id": "ax-21-1796",
+     "input_tokens": 122496,
+     "recorded_output_tokens": 191,
+     "tokenized_input_tokens": 122441,
+     "reusable_prefix_tokens": 122377,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-21-1797",
+     "input_tokens": 122944,
+     "recorded_output_tokens": 2,
+     "tokenized_input_tokens": 122889,
+     "reusable_prefix_tokens": 122441,
+     "tool_s": 2.123
+    }
+   ]
+  },
+  {
+   "session": "ax-22",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": true,
+   "estimated_s": 73.91154667214462,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1046336,
+   "recorded_output_tokens": 2534,
+   "reusable_input_prefix_tokens": 869688,
+   "max_input_tokens": 176000,
+   "turns": [
+    {
+     "case_id": "ax-22-449",
+     "input_tokens": 172288,
+     "recorded_output_tokens": 363,
+     "tokenized_input_tokens": 172160,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-22-450",
+     "input_tokens": 173824,
+     "recorded_output_tokens": 249,
+     "tokenized_input_tokens": 173694,
+     "reusable_prefix_tokens": 172160,
+     "tool_s": 2.181
+    },
+    {
+     "case_id": "ax-22-451",
+     "input_tokens": 174080,
+     "recorded_output_tokens": 735,
+     "tokenized_input_tokens": 173950,
+     "reusable_prefix_tokens": 173694,
+     "tool_s": 1.56
+    },
+    {
+     "case_id": "ax-22-452",
+     "input_tokens": 174784,
+     "recorded_output_tokens": 153,
+     "tokenized_input_tokens": 174654,
+     "reusable_prefix_tokens": 173950,
+     "tool_s": 1.962
+    },
+    {
+     "case_id": "ax-22-453",
+     "input_tokens": 175360,
+     "recorded_output_tokens": 651,
+     "tokenized_input_tokens": 175230,
+     "reusable_prefix_tokens": 174654,
+     "tool_s": 1.8
+    },
+    {
+     "case_id": "ax-22-454",
+     "input_tokens": 176000,
+     "recorded_output_tokens": 383,
+     "tokenized_input_tokens": 175870,
+     "reusable_prefix_tokens": 175230,
+     "tool_s": 1.534
+    }
+   ]
+  },
+  {
+   "session": "ax-23",
+   "stratum": "turns17+/tokens>=1m",
+   "selected": true,
+   "estimated_s": 379.65682650986037,
+   "sessions": 1,
+   "requests": 22,
+   "input_tokens": 1457984,
+   "recorded_output_tokens": 21955,
+   "reusable_input_prefix_tokens": 1201935,
+   "max_input_tokens": 165760,
+   "turns": [
+    {
+     "case_id": "ax-23-2290",
+     "input_tokens": 113344,
+     "recorded_output_tokens": 2379,
+     "tokenized_input_tokens": 113273,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2291",
+     "input_tokens": 35840,
+     "recorded_output_tokens": 146,
+     "tokenized_input_tokens": 35825,
+     "reusable_prefix_tokens": 703,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2292",
+     "input_tokens": 37120,
+     "recorded_output_tokens": 189,
+     "tokenized_input_tokens": 37105,
+     "reusable_prefix_tokens": 35825,
+     "tool_s": 0.463
+    },
+    {
+     "case_id": "ax-23-2293",
+     "input_tokens": 37760,
+     "recorded_output_tokens": 257,
+     "tokenized_input_tokens": 37745,
+     "reusable_prefix_tokens": 37105,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2294",
+     "input_tokens": 38208,
+     "recorded_output_tokens": 251,
+     "tokenized_input_tokens": 38191,
+     "reusable_prefix_tokens": 37745,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2295",
+     "input_tokens": 35968,
+     "recorded_output_tokens": 176,
+     "tokenized_input_tokens": 35952,
+     "reusable_prefix_tokens": 32370,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2296",
+     "input_tokens": 37504,
+     "recorded_output_tokens": 330,
+     "tokenized_input_tokens": 37488,
+     "reusable_prefix_tokens": 35952,
+     "tool_s": 0.545
+    },
+    {
+     "case_id": "ax-23-2297",
+     "input_tokens": 41600,
+     "recorded_output_tokens": 405,
+     "tokenized_input_tokens": 41585,
+     "reusable_prefix_tokens": 37488,
+     "tool_s": 0.833
+    },
+    {
+     "case_id": "ax-23-2298",
+     "input_tokens": 42048,
+     "recorded_output_tokens": 268,
+     "tokenized_input_tokens": 42034,
+     "reusable_prefix_tokens": 41585,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2299",
+     "input_tokens": 127040,
+     "recorded_output_tokens": 2001,
+     "tokenized_input_tokens": 126967,
+     "reusable_prefix_tokens": 113273,
+     "tool_s": 1.199
+    },
+    {
+     "case_id": "ax-23-2300",
+     "input_tokens": 35648,
+     "recorded_output_tokens": 464,
+     "tokenized_input_tokens": 35633,
+     "reusable_prefix_tokens": 32370,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2301",
+     "input_tokens": 39680,
+     "recorded_output_tokens": 303,
+     "tokenized_input_tokens": 39664,
+     "reusable_prefix_tokens": 35632,
+     "tool_s": 2.148
+    },
+    {
+     "case_id": "ax-23-2302",
+     "input_tokens": 40320,
+     "recorded_output_tokens": 333,
+     "tokenized_input_tokens": 40304,
+     "reusable_prefix_tokens": 39664,
+     "tool_s": 1.423
+    },
+    {
+     "case_id": "ax-23-2303",
+     "input_tokens": 40704,
+     "recorded_output_tokens": 213,
+     "tokenized_input_tokens": 40687,
+     "reusable_prefix_tokens": 40304,
+     "tool_s": 1.031
+    },
+    {
+     "case_id": "ax-23-2304",
+     "input_tokens": 27200,
+     "recorded_output_tokens": 132,
+     "tokenized_input_tokens": 27181,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2305",
+     "input_tokens": 30720,
+     "recorded_output_tokens": 107,
+     "tokenized_input_tokens": 30702,
+     "reusable_prefix_tokens": 27181,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2306",
+     "input_tokens": 30848,
+     "recorded_output_tokens": 166,
+     "tokenized_input_tokens": 30830,
+     "reusable_prefix_tokens": 30701,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-23-2307",
+     "input_tokens": 34176,
+     "recorded_output_tokens": 97,
+     "tokenized_input_tokens": 34159,
+     "reusable_prefix_tokens": 30830,
+     "tool_s": 0.518
+    },
+    {
+     "case_id": "ax-23-2308",
+     "input_tokens": 149248,
+     "recorded_output_tokens": 8370,
+     "tokenized_input_tokens": 149163,
+     "reusable_prefix_tokens": 126967,
+     "tool_s": 3.037
+    },
+    {
+     "case_id": "ax-23-2309",
+     "input_tokens": 156928,
+     "recorded_output_tokens": 2119,
+     "tokenized_input_tokens": 156841,
+     "reusable_prefix_tokens": 149163,
+     "tool_s": 1.922
+    },
+    {
+     "case_id": "ax-23-2310",
+     "input_tokens": 160320,
+     "recorded_output_tokens": 1002,
+     "tokenized_input_tokens": 160237,
+     "reusable_prefix_tokens": 156840,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-23-2311",
+     "input_tokens": 165760,
+     "recorded_output_tokens": 2247,
+     "tokenized_input_tokens": 165674,
+     "reusable_prefix_tokens": 160236,
+     "tool_s": 2.356
+    }
+   ]
+  },
+  {
+   "session": "ax-24",
+   "stratum": "turns7-16/tokens<500k",
+   "selected": true,
+   "estimated_s": 241.79408588742808,
+   "sessions": 1,
+   "requests": 14,
+   "input_tokens": 386816,
+   "recorded_output_tokens": 10043,
+   "reusable_input_prefix_tokens": 270346,
+   "max_input_tokens": 63104,
+   "turns": [
+    {
+     "case_id": "ax-24-1176",
+     "input_tokens": 448,
+     "recorded_output_tokens": 22,
+     "tokenized_input_tokens": 448,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1177",
+     "input_tokens": 49344,
+     "recorded_output_tokens": 255,
+     "tokenized_input_tokens": 49306,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1178",
+     "input_tokens": 3328,
+     "recorded_output_tokens": 1011,
+     "tokenized_input_tokens": 3328,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 1.796
+    },
+    {
+     "case_id": "ax-24-1179",
+     "input_tokens": 51648,
+     "recorded_output_tokens": 1672,
+     "tokenized_input_tokens": 51608,
+     "reusable_prefix_tokens": 49305,
+     "tool_s": 0.292
+    },
+    {
+     "case_id": "ax-24-1180",
+     "input_tokens": 34688,
+     "recorded_output_tokens": 387,
+     "tokenized_input_tokens": 34674,
+     "reusable_prefix_tokens": 765,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1181",
+     "input_tokens": 3328,
+     "recorded_output_tokens": 736,
+     "tokenized_input_tokens": 3328,
+     "reusable_prefix_tokens": 3008,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1182",
+     "input_tokens": 38208,
+     "recorded_output_tokens": 263,
+     "tokenized_input_tokens": 38190,
+     "reusable_prefix_tokens": 34674,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1183",
+     "input_tokens": 38784,
+     "recorded_output_tokens": 345,
+     "tokenized_input_tokens": 38769,
+     "reusable_prefix_tokens": 38190,
+     "tool_s": 0.779
+    },
+    {
+     "case_id": "ax-24-1184",
+     "input_tokens": 34624,
+     "recorded_output_tokens": 231,
+     "tokenized_input_tokens": 34613,
+     "reusable_prefix_tokens": 32371,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1185",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 1340,
+     "tokenized_input_tokens": 2945,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1186",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 1079,
+     "tokenized_input_tokens": 2942,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1187",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 1103,
+     "tokenized_input_tokens": 2942,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-24-1188",
+     "input_tokens": 60480,
+     "recorded_output_tokens": 1497,
+     "tokenized_input_tokens": 60421,
+     "reusable_prefix_tokens": 51608,
+     "tool_s": 1.078
+    },
+    {
+     "case_id": "ax-24-1189",
+     "input_tokens": 63104,
+     "recorded_output_tokens": 102,
+     "tokenized_input_tokens": 63041,
+     "reusable_prefix_tokens": 60421,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-25",
+   "stratum": "turns7-16/tokens500k-1m",
+   "selected": true,
+   "estimated_s": 267.90219088948237,
+   "sessions": 1,
+   "requests": 10,
+   "input_tokens": 705088,
+   "recorded_output_tokens": 6275,
+   "reusable_input_prefix_tokens": 549515,
+   "max_input_tokens": 109184,
+   "turns": [
+    {
+     "case_id": "ax-25-2208",
+     "input_tokens": 448,
+     "recorded_output_tokens": 24,
+     "tokenized_input_tokens": 447,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-25-2209",
+     "input_tokens": 97920,
+     "recorded_output_tokens": 1831,
+     "tokenized_input_tokens": 97849,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-25-2210",
+     "input_tokens": 43200,
+     "recorded_output_tokens": 304,
+     "tokenized_input_tokens": 43179,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-25-2211",
+     "input_tokens": 44544,
+     "recorded_output_tokens": 406,
+     "tokenized_input_tokens": 44521,
+     "reusable_prefix_tokens": 43179,
+     "tool_s": 23.284
+    },
+    {
+     "case_id": "ax-25-2212",
+     "input_tokens": 45184,
+     "recorded_output_tokens": 369,
+     "tokenized_input_tokens": 45161,
+     "reusable_prefix_tokens": 44521,
+     "tool_s": 17.143
+    },
+    {
+     "case_id": "ax-25-2213",
+     "input_tokens": 45568,
+     "recorded_output_tokens": 325,
+     "tokenized_input_tokens": 45545,
+     "reusable_prefix_tokens": 45161,
+     "tool_s": 8.179
+    },
+    {
+     "case_id": "ax-25-2214",
+     "input_tokens": 104128,
+     "recorded_output_tokens": 1290,
+     "tokenized_input_tokens": 104050,
+     "reusable_prefix_tokens": 97849,
+     "tool_s": 4.334
+    },
+    {
+     "case_id": "ax-25-2215",
+     "input_tokens": 106624,
+     "recorded_output_tokens": 912,
+     "tokenized_input_tokens": 106544,
+     "reusable_prefix_tokens": 104050,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-25-2216",
+     "input_tokens": 108288,
+     "recorded_output_tokens": 657,
+     "tokenized_input_tokens": 108209,
+     "reusable_prefix_tokens": 106544,
+     "tool_s": 1.786
+    },
+    {
+     "case_id": "ax-25-2217",
+     "input_tokens": 109184,
+     "recorded_output_tokens": 157,
+     "tokenized_input_tokens": 109107,
+     "reusable_prefix_tokens": 108209,
+     "tool_s": 0
+    }
+   ]
+  },
+  {
+   "session": "ax-26",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 229.02150330731305,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 852288,
+   "recorded_output_tokens": 2155,
+   "reusable_input_prefix_tokens": 707178,
+   "max_input_tokens": 144128,
+   "turns": [
+    {
+     "case_id": "ax-26-1994",
+     "input_tokens": 138624,
+     "recorded_output_tokens": 429,
+     "tokenized_input_tokens": 138544,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-26-1995",
+     "input_tokens": 141504,
+     "recorded_output_tokens": 390,
+     "tokenized_input_tokens": 141422,
+     "reusable_prefix_tokens": 138544,
+     "tool_s": 1.87
+    },
+    {
+     "case_id": "ax-26-1996",
+     "input_tokens": 142400,
+     "recorded_output_tokens": 13,
+     "tokenized_input_tokens": 142318,
+     "reusable_prefix_tokens": 141358,
+     "tool_s": 1.638
+    },
+    {
+     "case_id": "ax-26-1997",
+     "input_tokens": 141888,
+     "recorded_output_tokens": 914,
+     "tokenized_input_tokens": 141806,
+     "reusable_prefix_tokens": 141806,
+     "tool_s": 48.035
+    },
+    {
+     "case_id": "ax-26-1998",
+     "input_tokens": 144128,
+     "recorded_output_tokens": 13,
+     "tokenized_input_tokens": 144048,
+     "reusable_prefix_tokens": 141806,
+     "tool_s": 1.957
+    },
+    {
+     "case_id": "ax-26-1999",
+     "input_tokens": 143744,
+     "recorded_output_tokens": 396,
+     "tokenized_input_tokens": 143664,
+     "reusable_prefix_tokens": 143664,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-27",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 209.7403031327034,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1036608,
+   "recorded_output_tokens": 20632,
+   "reusable_input_prefix_tokens": 855311,
+   "max_input_tokens": 180864,
+   "turns": [
+    {
+     "case_id": "ax-27-2044",
+     "input_tokens": 168448,
+     "recorded_output_tokens": 1888,
+     "tokenized_input_tokens": 168362,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-27-2045",
+     "input_tokens": 171008,
+     "recorded_output_tokens": 550,
+     "tokenized_input_tokens": 170920,
+     "reusable_prefix_tokens": 168362,
+     "tool_s": 2.825
+    },
+    {
+     "case_id": "ax-27-2046",
+     "input_tokens": 171520,
+     "recorded_output_tokens": 552,
+     "tokenized_input_tokens": 171433,
+     "reusable_prefix_tokens": 170920,
+     "tool_s": 3.702
+    },
+    {
+     "case_id": "ax-27-2047",
+     "input_tokens": 171968,
+     "recorded_output_tokens": 6967,
+     "tokenized_input_tokens": 171882,
+     "reusable_prefix_tokens": 171433,
+     "tool_s": 3.851
+    },
+    {
+     "case_id": "ax-27-2048",
+     "input_tokens": 172800,
+     "recorded_output_tokens": 9002,
+     "tokenized_input_tokens": 172714,
+     "reusable_prefix_tokens": 171882,
+     "tool_s": 3.567
+    },
+    {
+     "case_id": "ax-27-2049",
+     "input_tokens": 180864,
+     "recorded_output_tokens": 1673,
+     "tokenized_input_tokens": 180771,
+     "reusable_prefix_tokens": 172714,
+     "tool_s": 2.345
+    }
+   ]
+  },
+  {
+   "session": "ax-28",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": false,
+   "estimated_s": 146.49617118940017,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 299968,
+   "recorded_output_tokens": 8745,
+   "reusable_input_prefix_tokens": 216705,
+   "max_input_tokens": 77184,
+   "turns": [
+    {
+     "case_id": "ax-28-1304",
+     "input_tokens": 66560,
+     "recorded_output_tokens": 557,
+     "tokenized_input_tokens": 66500,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-28-1305",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 2093,
+     "tokenized_input_tokens": 2942,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-28-1306",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 2992,
+     "tokenized_input_tokens": 2943,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-28-1307",
+     "input_tokens": 73728,
+     "recorded_output_tokens": 1988,
+     "tokenized_input_tokens": 73663,
+     "reusable_prefix_tokens": 66500,
+     "tool_s": 0.113
+    },
+    {
+     "case_id": "ax-28-1308",
+     "input_tokens": 77184,
+     "recorded_output_tokens": 13,
+     "tokenized_input_tokens": 77117,
+     "reusable_prefix_tokens": 73663,
+     "tool_s": 0.936
+    },
+    {
+     "case_id": "ax-28-1309",
+     "input_tokens": 76608,
+     "recorded_output_tokens": 1102,
+     "tokenized_input_tokens": 76541,
+     "reusable_prefix_tokens": 76541,
+     "tool_s": 56.568
+    }
+   ]
+  },
+  {
+   "session": "ax-29",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 100.05118925636812,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 633664,
+   "recorded_output_tokens": 2423,
+   "reusable_input_prefix_tokens": 524282,
+   "max_input_tokens": 108224,
+   "turns": [
+    {
+     "case_id": "ax-29-455",
+     "input_tokens": 103808,
+     "recorded_output_tokens": 18,
+     "tokenized_input_tokens": 103769,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-29-456",
+     "input_tokens": 103360,
+     "recorded_output_tokens": 593,
+     "tokenized_input_tokens": 103321,
+     "reusable_prefix_tokens": 103321,
+     "tool_s": 31.282
+    },
+    {
+     "case_id": "ax-29-457",
+     "input_tokens": 105024,
+     "recorded_output_tokens": 354,
+     "tokenized_input_tokens": 104984,
+     "reusable_prefix_tokens": 103321,
+     "tool_s": 1.385
+    },
+    {
+     "case_id": "ax-29-458",
+     "input_tokens": 106880,
+     "recorded_output_tokens": 16,
+     "tokenized_input_tokens": 106837,
+     "reusable_prefix_tokens": 104984,
+     "tool_s": 1.314
+    },
+    {
+     "case_id": "ax-29-459",
+     "input_tokens": 106368,
+     "recorded_output_tokens": 474,
+     "tokenized_input_tokens": 106328,
+     "reusable_prefix_tokens": 106328,
+     "tool_s": 14.679
+    },
+    {
+     "case_id": "ax-29-460",
+     "input_tokens": 108224,
+     "recorded_output_tokens": 968,
+     "tokenized_input_tokens": 108181,
+     "reusable_prefix_tokens": 106328,
+     "tool_s": 1.549
+    }
+   ]
+  },
+  {
+   "session": "ax-30",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 123.33273225143797,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 825664,
+   "recorded_output_tokens": 10260,
+   "reusable_input_prefix_tokens": 675692,
+   "max_input_tokens": 149504,
+   "turns": [
+    {
+     "case_id": "ax-30-1250",
+     "input_tokens": 126528,
+     "recorded_output_tokens": 250,
+     "tokenized_input_tokens": 126445,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-30-1251",
+     "input_tokens": 130624,
+     "recorded_output_tokens": 376,
+     "tokenized_input_tokens": 130534,
+     "reusable_prefix_tokens": 126445,
+     "tool_s": 1.777
+    },
+    {
+     "case_id": "ax-30-1252",
+     "input_tokens": 135104,
+     "recorded_output_tokens": 2328,
+     "tokenized_input_tokens": 135005,
+     "reusable_prefix_tokens": 130534,
+     "tool_s": 1.908
+    },
+    {
+     "case_id": "ax-30-1253",
+     "input_tokens": 138240,
+     "recorded_output_tokens": 1373,
+     "tokenized_input_tokens": 138142,
+     "reusable_prefix_tokens": 135005,
+     "tool_s": 1.95
+    },
+    {
+     "case_id": "ax-30-1254",
+     "input_tokens": 145664,
+     "recorded_output_tokens": 3488,
+     "tokenized_input_tokens": 145566,
+     "reusable_prefix_tokens": 138142,
+     "tool_s": 1.789
+    },
+    {
+     "case_id": "ax-30-1255",
+     "input_tokens": 149504,
+     "recorded_output_tokens": 2445,
+     "tokenized_input_tokens": 149405,
+     "reusable_prefix_tokens": 145566,
+     "tool_s": 2.217
+    }
+   ]
+  },
+  {
+   "session": "ax-31",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 447.801813342235,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1093696,
+   "recorded_output_tokens": 33455,
+   "reusable_input_prefix_tokens": 883777,
+   "max_input_tokens": 209344,
+   "turns": [
+    {
+     "case_id": "ax-31-1858",
+     "input_tokens": 103040,
+     "recorded_output_tokens": 1366,
+     "tokenized_input_tokens": 102981,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-31-1859",
+     "input_tokens": 185600,
+     "recorded_output_tokens": 8523,
+     "tokenized_input_tokens": 185475,
+     "reusable_prefix_tokens": 102981,
+     "tool_s": 111.053
+    },
+    {
+     "case_id": "ax-31-1860",
+     "input_tokens": 189504,
+     "recorded_output_tokens": 1594,
+     "tokenized_input_tokens": 189378,
+     "reusable_prefix_tokens": 185475,
+     "tool_s": 35.077
+    },
+    {
+     "case_id": "ax-31-1861",
+     "input_tokens": 202240,
+     "recorded_output_tokens": 11565,
+     "tokenized_input_tokens": 202109,
+     "reusable_prefix_tokens": 189378,
+     "tool_s": 6.532
+    },
+    {
+     "case_id": "ax-31-1862",
+     "input_tokens": 203968,
+     "recorded_output_tokens": 3661,
+     "tokenized_input_tokens": 203835,
+     "reusable_prefix_tokens": 202109,
+     "tool_s": 2.658
+    },
+    {
+     "case_id": "ax-31-1863",
+     "input_tokens": 209344,
+     "recorded_output_tokens": 6746,
+     "tokenized_input_tokens": 209204,
+     "reusable_prefix_tokens": 203834,
+     "tool_s": 2.566
+    }
+   ]
+  },
+  {
+   "session": "ax-32",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": false,
+   "estimated_s": 169.2401447206245,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 359232,
+   "recorded_output_tokens": 1516,
+   "reusable_input_prefix_tokens": 298158,
+   "max_input_tokens": 60864,
+   "turns": [
+    {
+     "case_id": "ax-32-3176",
+     "input_tokens": 58624,
+     "recorded_output_tokens": 182,
+     "tokenized_input_tokens": 58582,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-32-3177",
+     "input_tokens": 59264,
+     "recorded_output_tokens": 454,
+     "tokenized_input_tokens": 59222,
+     "reusable_prefix_tokens": 58582,
+     "tool_s": 6.268
+    },
+    {
+     "case_id": "ax-32-3178",
+     "input_tokens": 59840,
+     "recorded_output_tokens": 366,
+     "tokenized_input_tokens": 59798,
+     "reusable_prefix_tokens": 59222,
+     "tool_s": 8.133
+    },
+    {
+     "case_id": "ax-32-3179",
+     "input_tokens": 60160,
+     "recorded_output_tokens": 154,
+     "tokenized_input_tokens": 60118,
+     "reusable_prefix_tokens": 59798,
+     "tool_s": 0.855
+    },
+    {
+     "case_id": "ax-32-3180",
+     "input_tokens": 60480,
+     "recorded_output_tokens": 257,
+     "tokenized_input_tokens": 60438,
+     "reusable_prefix_tokens": 60118,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-32-3181",
+     "input_tokens": 60864,
+     "recorded_output_tokens": 103,
+     "tokenized_input_tokens": 60822,
+     "reusable_prefix_tokens": 60438,
+     "tool_s": 0.77
+    }
+   ]
+  },
+  {
+   "session": "ax-33",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": true,
+   "estimated_s": 355.3920206758422,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 595328,
+   "recorded_output_tokens": 4607,
+   "reusable_input_prefix_tokens": 493543,
+   "max_input_tokens": 101440,
+   "turns": [
+    {
+     "case_id": "ax-33-3043",
+     "input_tokens": 96000,
+     "recorded_output_tokens": 760,
+     "tokenized_input_tokens": 95948,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-33-3044",
+     "input_tokens": 97088,
+     "recorded_output_tokens": 460,
+     "tokenized_input_tokens": 97035,
+     "reusable_prefix_tokens": 95948,
+     "tool_s": 1.853
+    },
+    {
+     "case_id": "ax-33-3045",
+     "input_tokens": 99008,
+     "recorded_output_tokens": 2612,
+     "tokenized_input_tokens": 98954,
+     "reusable_prefix_tokens": 97035,
+     "tool_s": 1.224
+    },
+    {
+     "case_id": "ax-33-3046",
+     "input_tokens": 100928,
+     "recorded_output_tokens": 75,
+     "tokenized_input_tokens": 100867,
+     "reusable_prefix_tokens": 98954,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-33-3047",
+     "input_tokens": 100864,
+     "recorded_output_tokens": 436,
+     "tokenized_input_tokens": 100803,
+     "reusable_prefix_tokens": 100803,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-33-3048",
+     "input_tokens": 101440,
+     "recorded_output_tokens": 264,
+     "tokenized_input_tokens": 101380,
+     "reusable_prefix_tokens": 100803,
+     "tool_s": 48.685
+    }
+   ]
+  },
+  {
+   "session": "ax-34",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 173.10378810599838,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 980672,
+   "recorded_output_tokens": 13606,
+   "reusable_input_prefix_tokens": 810134,
+   "max_input_tokens": 169920,
+   "turns": [
+    {
+     "case_id": "ax-34-2402",
+     "input_tokens": 154240,
+     "recorded_output_tokens": 5153,
+     "tokenized_input_tokens": 154122,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-34-2403",
+     "input_tokens": 161280,
+     "recorded_output_tokens": 700,
+     "tokenized_input_tokens": 161158,
+     "reusable_prefix_tokens": 154122,
+     "tool_s": 24.758
+    },
+    {
+     "case_id": "ax-34-2404",
+     "input_tokens": 162944,
+     "recorded_output_tokens": 554,
+     "tokenized_input_tokens": 162820,
+     "reusable_prefix_tokens": 161158,
+     "tool_s": 1.736
+    },
+    {
+     "case_id": "ax-34-2405",
+     "input_tokens": 165120,
+     "recorded_output_tokens": 3452,
+     "tokenized_input_tokens": 164994,
+     "reusable_prefix_tokens": 162820,
+     "tool_s": 1.45
+    },
+    {
+     "case_id": "ax-34-2406",
+     "input_tokens": 167168,
+     "recorded_output_tokens": 3210,
+     "tokenized_input_tokens": 167042,
+     "reusable_prefix_tokens": 164993,
+     "tool_s": 1.847
+    },
+    {
+     "case_id": "ax-34-2407",
+     "input_tokens": 169920,
+     "recorded_output_tokens": 537,
+     "tokenized_input_tokens": 169795,
+     "reusable_prefix_tokens": 167041,
+     "tool_s": 1.675
+    }
+   ]
+  },
+  {
+   "session": "ax-35",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 136.54246226376335,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1175104,
+   "recorded_output_tokens": 10538,
+   "reusable_input_prefix_tokens": 974482,
+   "max_input_tokens": 200064,
+   "turns": [
+    {
+     "case_id": "ax-35-2870",
+     "input_tokens": 192448,
+     "recorded_output_tokens": 1526,
+     "tokenized_input_tokens": 192337,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-35-2871",
+     "input_tokens": 193920,
+     "recorded_output_tokens": 376,
+     "tokenized_input_tokens": 193810,
+     "reusable_prefix_tokens": 192337,
+     "tool_s": 1.947
+    },
+    {
+     "case_id": "ax-35-2872",
+     "input_tokens": 195328,
+     "recorded_output_tokens": 146,
+     "tokenized_input_tokens": 195215,
+     "reusable_prefix_tokens": 193810,
+     "tool_s": 2.149
+    },
+    {
+     "case_id": "ax-35-2873",
+     "input_tokens": 195840,
+     "recorded_output_tokens": 1105,
+     "tokenized_input_tokens": 195728,
+     "reusable_prefix_tokens": 195215,
+     "tool_s": 2.042
+    },
+    {
+     "case_id": "ax-35-2874",
+     "input_tokens": 197504,
+     "recorded_output_tokens": 4005,
+     "tokenized_input_tokens": 197392,
+     "reusable_prefix_tokens": 195728,
+     "tool_s": 2.025
+    },
+    {
+     "case_id": "ax-35-2875",
+     "input_tokens": 200064,
+     "recorded_output_tokens": 3380,
+     "tokenized_input_tokens": 199952,
+     "reusable_prefix_tokens": 197392,
+     "tool_s": 1.998
+    }
+   ]
+  },
+  {
+   "session": "ax-36",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": false,
+   "estimated_s": 123.08243339153655,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 152064,
+   "recorded_output_tokens": 8056,
+   "reusable_input_prefix_tokens": 104645,
+   "max_input_tokens": 41024,
+   "turns": [
+    {
+     "case_id": "ax-36-2978",
+     "input_tokens": 33664,
+     "recorded_output_tokens": 1148,
+     "tokenized_input_tokens": 33645,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-36-2979",
+     "input_tokens": 35968,
+     "recorded_output_tokens": 23,
+     "tokenized_input_tokens": 35947,
+     "reusable_prefix_tokens": 33645,
+     "tool_s": 0.41
+    },
+    {
+     "case_id": "ax-36-2980",
+     "input_tokens": 35520,
+     "recorded_output_tokens": 1579,
+     "tokenized_input_tokens": 35499,
+     "reusable_prefix_tokens": 35499,
+     "tool_s": 46.157
+    },
+    {
+     "case_id": "ax-36-2981",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 1527,
+     "tokenized_input_tokens": 2944,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-36-2982",
+     "input_tokens": 2944,
+     "recorded_output_tokens": 1737,
+     "tokenized_input_tokens": 2940,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-36-2983",
+     "input_tokens": 41024,
+     "recorded_output_tokens": 2042,
+     "tokenized_input_tokens": 41000,
+     "reusable_prefix_tokens": 35499,
+     "tool_s": 0.087
+    }
+   ]
+  },
+  {
+   "session": "ax-37",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 224.5083983566146,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 782976,
+   "recorded_output_tokens": 15094,
+   "reusable_input_prefix_tokens": 647024,
+   "max_input_tokens": 135680,
+   "turns": [
+    {
+     "case_id": "ax-37-1152",
+     "input_tokens": 124224,
+     "recorded_output_tokens": 4504,
+     "tokenized_input_tokens": 124169,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-37-1153",
+     "input_tokens": 128448,
+     "recorded_output_tokens": 201,
+     "tokenized_input_tokens": 128394,
+     "reusable_prefix_tokens": 124169,
+     "tool_s": 1.755
+    },
+    {
+     "case_id": "ax-37-1154",
+     "input_tokens": 129920,
+     "recorded_output_tokens": 989,
+     "tokenized_input_tokens": 129866,
+     "reusable_prefix_tokens": 128394,
+     "tool_s": 1.57
+    },
+    {
+     "case_id": "ax-37-1155",
+     "input_tokens": 131520,
+     "recorded_output_tokens": 6644,
+     "tokenized_input_tokens": 131466,
+     "reusable_prefix_tokens": 129866,
+     "tool_s": 1.483
+    },
+    {
+     "case_id": "ax-37-1156",
+     "input_tokens": 133184,
+     "recorded_output_tokens": 1056,
+     "tokenized_input_tokens": 133129,
+     "reusable_prefix_tokens": 131466,
+     "tool_s": 39.715
+    },
+    {
+     "case_id": "ax-37-1157",
+     "input_tokens": 135680,
+     "recorded_output_tokens": 1700,
+     "tokenized_input_tokens": 135626,
+     "reusable_prefix_tokens": 133129,
+     "tool_s": 35.184
+    }
+   ]
+  },
+  {
+   "session": "ax-38",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 304.5326766331142,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 920192,
+   "recorded_output_tokens": 1945,
+   "reusable_input_prefix_tokens": 763575,
+   "max_input_tokens": 156224,
+   "turns": [
+    {
+     "case_id": "ax-38-2224",
+     "input_tokens": 150784,
+     "recorded_output_tokens": 273,
+     "tokenized_input_tokens": 150708,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-38-2225",
+     "input_tokens": 150784,
+     "recorded_output_tokens": 166,
+     "tokenized_input_tokens": 150708,
+     "reusable_prefix_tokens": 150708,
+     "tool_s": 3.957
+    },
+    {
+     "case_id": "ax-38-2226",
+     "input_tokens": 152448,
+     "recorded_output_tokens": 168,
+     "tokenized_input_tokens": 152370,
+     "reusable_prefix_tokens": 150708,
+     "tool_s": 1.935
+    },
+    {
+     "case_id": "ax-38-2227",
+     "input_tokens": 154048,
+     "recorded_output_tokens": 1015,
+     "tokenized_input_tokens": 153968,
+     "reusable_prefix_tokens": 152370,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-38-2228",
+     "input_tokens": 155904,
+     "recorded_output_tokens": 219,
+     "tokenized_input_tokens": 155822,
+     "reusable_prefix_tokens": 153968,
+     "tool_s": 2.162
+    },
+    {
+     "case_id": "ax-38-2229",
+     "input_tokens": 156224,
+     "recorded_output_tokens": 104,
+     "tokenized_input_tokens": 156140,
+     "reusable_prefix_tokens": 155821,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-39",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 253.38580314297457,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1269376,
+   "recorded_output_tokens": 8474,
+   "reusable_input_prefix_tokens": 1051550,
+   "max_input_tokens": 217280,
+   "turns": [
+    {
+     "case_id": "ax-39-1386",
+     "input_tokens": 205504,
+     "recorded_output_tokens": 1213,
+     "tokenized_input_tokens": 205399,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-39-1387",
+     "input_tokens": 207040,
+     "recorded_output_tokens": 2226,
+     "tokenized_input_tokens": 206936,
+     "reusable_prefix_tokens": 205399,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-39-1388",
+     "input_tokens": 211008,
+     "recorded_output_tokens": 3192,
+     "tokenized_input_tokens": 210898,
+     "reusable_prefix_tokens": 206936,
+     "tool_s": 2.186
+    },
+    {
+     "case_id": "ax-39-1389",
+     "input_tokens": 213184,
+     "recorded_output_tokens": 1030,
+     "tokenized_input_tokens": 213070,
+     "reusable_prefix_tokens": 210898,
+     "tool_s": 8.109
+    },
+    {
+     "case_id": "ax-39-1390",
+     "input_tokens": 215360,
+     "recorded_output_tokens": 535,
+     "tokenized_input_tokens": 215247,
+     "reusable_prefix_tokens": 213070,
+     "tool_s": 1.824
+    },
+    {
+     "case_id": "ax-39-1391",
+     "input_tokens": 217280,
+     "recorded_output_tokens": 278,
+     "tokenized_input_tokens": 217164,
+     "reusable_prefix_tokens": 215247,
+     "tool_s": 5.792
+    }
+   ]
+  },
+  {
+   "session": "ax-40",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": false,
+   "estimated_s": 65.76916582785537,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 427520,
+   "recorded_output_tokens": 3186,
+   "reusable_input_prefix_tokens": 315231,
+   "max_input_tokens": 109440,
+   "turns": [
+    {
+     "case_id": "ax-40-2056",
+     "input_tokens": 103680,
+     "recorded_output_tokens": 61,
+     "tokenized_input_tokens": 103627,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-40-2057",
+     "input_tokens": 2368,
+     "recorded_output_tokens": 491,
+     "tokenized_input_tokens": 2366,
+     "reusable_prefix_tokens": 1,
+     "tool_s": 0.965
+    },
+    {
+     "case_id": "ax-40-2058",
+     "input_tokens": 104704,
+     "recorded_output_tokens": 1743,
+     "tokenized_input_tokens": 104650,
+     "reusable_prefix_tokens": 103627,
+     "tool_s": 0.163
+    },
+    {
+     "case_id": "ax-40-2059",
+     "input_tokens": 320,
+     "recorded_output_tokens": 15,
+     "tokenized_input_tokens": 320,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 7.436
+    },
+    {
+     "case_id": "ax-40-2060",
+     "input_tokens": 107008,
+     "recorded_output_tokens": 761,
+     "tokenized_input_tokens": 106953,
+     "reusable_prefix_tokens": 104650,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-40-2061",
+     "input_tokens": 109440,
+     "recorded_output_tokens": 115,
+     "tokenized_input_tokens": 109383,
+     "reusable_prefix_tokens": 106953,
+     "tool_s": 1.368
+    }
+   ]
+  },
+  {
+   "session": "ax-41",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": true,
+   "estimated_s": 119.68628461380443,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 559040,
+   "recorded_output_tokens": 2936,
+   "reusable_input_prefix_tokens": 463114,
+   "max_input_tokens": 95808,
+   "turns": [
+    {
+     "case_id": "ax-41-3170",
+     "input_tokens": 90304,
+     "recorded_output_tokens": 564,
+     "tokenized_input_tokens": 90281,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-41-3171",
+     "input_tokens": 91648,
+     "recorded_output_tokens": 234,
+     "tokenized_input_tokens": 91625,
+     "reusable_prefix_tokens": 90281,
+     "tool_s": 1.367
+    },
+    {
+     "case_id": "ax-41-3172",
+     "input_tokens": 91968,
+     "recorded_output_tokens": 757,
+     "tokenized_input_tokens": 91945,
+     "reusable_prefix_tokens": 91625,
+     "tool_s": 19.736
+    },
+    {
+     "case_id": "ax-41-3173",
+     "input_tokens": 93888,
+     "recorded_output_tokens": 937,
+     "tokenized_input_tokens": 93863,
+     "reusable_prefix_tokens": 91945,
+     "tool_s": 45.508
+    },
+    {
+     "case_id": "ax-41-3174",
+     "input_tokens": 95424,
+     "recorded_output_tokens": 160,
+     "tokenized_input_tokens": 95400,
+     "reusable_prefix_tokens": 93863,
+     "tool_s": 1.118
+    },
+    {
+     "case_id": "ax-41-3175",
+     "input_tokens": 95808,
+     "recorded_output_tokens": 284,
+     "tokenized_input_tokens": 95784,
+     "reusable_prefix_tokens": 95400,
+     "tool_s": 1.349
+    }
+   ]
+  },
+  {
+   "session": "ax-42",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 310.31833967748565,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 839488,
+   "recorded_output_tokens": 3503,
+   "reusable_input_prefix_tokens": 697685,
+   "max_input_tokens": 141248,
+   "turns": [
+    {
+     "case_id": "ax-42-335",
+     "input_tokens": 137408,
+     "recorded_output_tokens": 2598,
+     "tokenized_input_tokens": 137314,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-42-336",
+     "input_tokens": 139648,
+     "recorded_output_tokens": 98,
+     "tokenized_input_tokens": 139550,
+     "reusable_prefix_tokens": 137314,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-42-337",
+     "input_tokens": 139584,
+     "recorded_output_tokens": 261,
+     "tokenized_input_tokens": 139486,
+     "reusable_prefix_tokens": 139486,
+     "tool_s": 120.0
+    },
+    {
+     "case_id": "ax-42-338",
+     "input_tokens": 140480,
+     "recorded_output_tokens": 188,
+     "tokenized_input_tokens": 140382,
+     "reusable_prefix_tokens": 139486,
+     "tool_s": 2.11
+    },
+    {
+     "case_id": "ax-42-339",
+     "input_tokens": 141120,
+     "recorded_output_tokens": 214,
+     "tokenized_input_tokens": 141018,
+     "reusable_prefix_tokens": 140382,
+     "tool_s": 1.955
+    },
+    {
+     "case_id": "ax-42-340",
+     "input_tokens": 141248,
+     "recorded_output_tokens": 144,
+     "tokenized_input_tokens": 141145,
+     "reusable_prefix_tokens": 141017,
+     "tool_s": 1.929
+    }
+   ]
+  },
+  {
+   "session": "ax-43",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 218.83688192276088,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1319808,
+   "recorded_output_tokens": 4259,
+   "reusable_input_prefix_tokens": 1092556,
+   "max_input_tokens": 226688,
+   "turns": [
+    {
+     "case_id": "ax-43-1326",
+     "input_tokens": 214848,
+     "recorded_output_tokens": 854,
+     "tokenized_input_tokens": 214738,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-43-1327",
+     "input_tokens": 216320,
+     "recorded_output_tokens": 542,
+     "tokenized_input_tokens": 216208,
+     "reusable_prefix_tokens": 214738,
+     "tool_s": 2.31
+    },
+    {
+     "case_id": "ax-43-1328",
+     "input_tokens": 218304,
+     "recorded_output_tokens": 787,
+     "tokenized_input_tokens": 218191,
+     "reusable_prefix_tokens": 216208,
+     "tool_s": 4.063
+    },
+    {
+     "case_id": "ax-43-1329",
+     "input_tokens": 220928,
+     "recorded_output_tokens": 984,
+     "tokenized_input_tokens": 220814,
+     "reusable_prefix_tokens": 218191,
+     "tool_s": 2.273
+    },
+    {
+     "case_id": "ax-43-1330",
+     "input_tokens": 222720,
+     "recorded_output_tokens": 603,
+     "tokenized_input_tokens": 222605,
+     "reusable_prefix_tokens": 220814,
+     "tool_s": 2.435
+    },
+    {
+     "case_id": "ax-43-1331",
+     "input_tokens": 226688,
+     "recorded_output_tokens": 489,
+     "tokenized_input_tokens": 226570,
+     "reusable_prefix_tokens": 222605,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-44",
+   "stratum": "turns1-6/tokens<500k",
+   "selected": false,
+   "estimated_s": 165.32187139482332,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 210368,
+   "recorded_output_tokens": 3634,
+   "reusable_input_prefix_tokens": 170537,
+   "max_input_tokens": 39744,
+   "turns": [
+    {
+     "case_id": "ax-44-353",
+     "input_tokens": 29888,
+     "recorded_output_tokens": 697,
+     "tokenized_input_tokens": 29875,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-44-354",
+     "input_tokens": 33152,
+     "recorded_output_tokens": 895,
+     "tokenized_input_tokens": 33136,
+     "reusable_prefix_tokens": 29874,
+     "tool_s": 13.518
+    },
+    {
+     "case_id": "ax-44-355",
+     "input_tokens": 35200,
+     "recorded_output_tokens": 837,
+     "tokenized_input_tokens": 35181,
+     "reusable_prefix_tokens": 33136,
+     "tool_s": 1.754
+    },
+    {
+     "case_id": "ax-44-356",
+     "input_tokens": 36096,
+     "recorded_output_tokens": 91,
+     "tokenized_input_tokens": 36077,
+     "reusable_prefix_tokens": 35181,
+     "tool_s": 54.881
+    },
+    {
+     "case_id": "ax-44-357",
+     "input_tokens": 36288,
+     "recorded_output_tokens": 70,
+     "tokenized_input_tokens": 36269,
+     "reusable_prefix_tokens": 36077,
+     "tool_s": 9.022
+    },
+    {
+     "case_id": "ax-44-358",
+     "input_tokens": 39744,
+     "recorded_output_tokens": 1044,
+     "tokenized_input_tokens": 39724,
+     "reusable_prefix_tokens": 36269,
+     "tool_s": 42.501
+    }
+   ]
+  },
+  {
+   "session": "ax-45",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 104.94299524445354,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 768128,
+   "recorded_output_tokens": 7985,
+   "reusable_input_prefix_tokens": 635499,
+   "max_input_tokens": 132224,
+   "turns": [
+    {
+     "case_id": "ax-45-1954",
+     "input_tokens": 121728,
+     "recorded_output_tokens": 269,
+     "tokenized_input_tokens": 121652,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-45-1955",
+     "input_tokens": 124608,
+     "recorded_output_tokens": 529,
+     "tokenized_input_tokens": 124528,
+     "reusable_prefix_tokens": 121652,
+     "tool_s": 1.656
+    },
+    {
+     "case_id": "ax-45-1956",
+     "input_tokens": 128704,
+     "recorded_output_tokens": 6079,
+     "tokenized_input_tokens": 128621,
+     "reusable_prefix_tokens": 124528,
+     "tool_s": 1.757
+    },
+    {
+     "case_id": "ax-45-1957",
+     "input_tokens": 129984,
+     "recorded_output_tokens": 728,
+     "tokenized_input_tokens": 129901,
+     "reusable_prefix_tokens": 128621,
+     "tool_s": 1.874
+    },
+    {
+     "case_id": "ax-45-1958",
+     "input_tokens": 130880,
+     "recorded_output_tokens": 191,
+     "tokenized_input_tokens": 130797,
+     "reusable_prefix_tokens": 129901,
+     "tool_s": 2.056
+    },
+    {
+     "case_id": "ax-45-1959",
+     "input_tokens": 132224,
+     "recorded_output_tokens": 189,
+     "tokenized_input_tokens": 132140,
+     "reusable_prefix_tokens": 130797,
+     "tool_s": 3.621
+    }
+   ]
+  },
+  {
+   "session": "ax-46",
+   "stratum": "turns1-6/tokens500k-1m",
+   "selected": false,
+   "estimated_s": 191.5268444227609,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 882496,
+   "recorded_output_tokens": 3162,
+   "reusable_input_prefix_tokens": 731915,
+   "max_input_tokens": 150144,
+   "turns": [
+    {
+     "case_id": "ax-46-395",
+     "input_tokens": 145280,
+     "recorded_output_tokens": 134,
+     "tokenized_input_tokens": 145192,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-46-396",
+     "input_tokens": 145728,
+     "recorded_output_tokens": 622,
+     "tokenized_input_tokens": 145642,
+     "reusable_prefix_tokens": 145192,
+     "tool_s": 1.941
+    },
+    {
+     "case_id": "ax-46-397",
+     "input_tokens": 146624,
+     "recorded_output_tokens": 527,
+     "tokenized_input_tokens": 146538,
+     "reusable_prefix_tokens": 145641,
+     "tool_s": 1.813
+    },
+    {
+     "case_id": "ax-46-398",
+     "input_tokens": 147200,
+     "recorded_output_tokens": 186,
+     "tokenized_input_tokens": 147112,
+     "reusable_prefix_tokens": 146538,
+     "tool_s": 1.788
+    },
+    {
+     "case_id": "ax-46-399",
+     "input_tokens": 147520,
+     "recorded_output_tokens": 1594,
+     "tokenized_input_tokens": 147432,
+     "reusable_prefix_tokens": 147112,
+     "tool_s": 2.205
+    },
+    {
+     "case_id": "ax-46-400",
+     "input_tokens": 150144,
+     "recorded_output_tokens": 99,
+     "tokenized_input_tokens": 150055,
+     "reusable_prefix_tokens": 147432,
+     "tool_s": 120.0
+    }
+   ]
+  },
+  {
+   "session": "ax-47",
+   "stratum": "turns1-6/tokens>=1m",
+   "selected": false,
+   "estimated_s": 80.60864986647495,
+   "sessions": 1,
+   "requests": 6,
+   "input_tokens": 1207552,
+   "recorded_output_tokens": 3848,
+   "reusable_input_prefix_tokens": 1003089,
+   "max_input_tokens": 203904,
+   "turns": [
+    {
+     "case_id": "ax-47-2510",
+     "input_tokens": 198464,
+     "recorded_output_tokens": 1571,
+     "tokenized_input_tokens": 198354,
+     "reusable_prefix_tokens": 0,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-47-2511",
+     "input_tokens": 200000,
+     "recorded_output_tokens": 475,
+     "tokenized_input_tokens": 199889,
+     "reusable_prefix_tokens": 198354,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-47-2512",
+     "input_tokens": 200448,
+     "recorded_output_tokens": 88,
+     "tokenized_input_tokens": 200336,
+     "reusable_prefix_tokens": 199889,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-47-2513",
+     "input_tokens": 202048,
+     "recorded_output_tokens": 499,
+     "tokenized_input_tokens": 201935,
+     "reusable_prefix_tokens": 200336,
+     "tool_s": 0.578
+    },
+    {
+     "case_id": "ax-47-2514",
+     "input_tokens": 202688,
+     "recorded_output_tokens": 1124,
+     "tokenized_input_tokens": 202575,
+     "reusable_prefix_tokens": 201935,
+     "tool_s": 0
+    },
+    {
+     "case_id": "ax-47-2515",
+     "input_tokens": 203904,
+     "recorded_output_tokens": 91,
+     "tokenized_input_tokens": 203786,
+     "reusable_prefix_tokens": 202575,
+     "tool_s": 0
+    }
+   ]
+  }
+ ]
+}

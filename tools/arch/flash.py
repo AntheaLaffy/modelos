@@ -539,3 +539,79 @@ def catalogue(graphs, origin):
     table += b''.join(graphs)
     table += bytes(-len(table) % 8)
     return table
+
+
+def refresh(parts):
+    """Replace derived graph records in the one cold-parts Image in place.
+
+    Original programs, tensors and captured payload bytes stay at their offsets.
+    The caller holds the canonical builder's exclusive Image leases.
+    """
+    import json
+    import zlib
+    from pathlib import Path
+    from kernels.capture.image.flash_descriptor import ROOT, LOCATOR
+    from models.flash.prompt import HEADER as PROMPT
+
+    path = Path(parts["path"])
+    base, size = (parts["parts"]["8"][key] for key in ("offset", "bytes"))
+    with path.open("r+b") as stream:
+        stream.seek(base + size - LOCATOR.size)
+        magic, at, count, version, reserved = LOCATOR.unpack(stream.read(LOCATOR.size))
+        if magic != b"MOSFLEND" or version != 1 or reserved or at + count > size - LOCATOR.size:
+            raise ValueError("Missing Flash Image directory")
+        stream.seek(base + at)
+        directory = bytearray(stream.read(count))
+        root = list(ROOT.unpack_from(directory))
+        if root[:3] != [b"MOSFLS01", 11, ROOT.size]:
+            raise ValueError("Unsupported Flash Image directory")
+        arch, live_at, experts_at = root[22], root[20], root[21]
+        first, _ = struct.unpack_from("<II", directory, arch + 4)
+        pooled = struct.unpack_from("<I", directory, first + 32 + 15 * 4)[0]
+        prompt_at, prompt_bytes = struct.unpack_from("<QQ", directory, root[18])
+        if prompt_at + prompt_bytes > at:
+            raise ValueError("Flash prompt exceeds original payload")
+        stream.seek(base + prompt_at)
+        prompt = PROMPT.unpack(stream.read(PROMPT.size))
+        if prompt[18] + prompt[19] > prompt_bytes:
+            raise ValueError("Flash weights record exceeds prompt")
+        stream.seek(base + prompt_at + prompt[18])
+        weights = stream.read(prompt[19])
+        live = directory[live_at:experts_at or root[7]]
+        block = struct.unpack_from("<Q", live, 80)[0]
+        captured = struct.unpack_from("<I", directory, root[15] + 12)[0] == 1
+        records = catalogue(from_weights(weights, pooled, block, chunk=prompt[16],
+                                        live=live, captured=captured), arch)
+        if directory[arch:live_at] == records:
+            return parts
+        delta = len(records) - (live_at - arch)
+        directory[arch:live_at] = records
+        for index in (7, 20, 21):
+            if root[index]:
+                root[index] += delta
+        ROOT.pack_into(directory, 0, *root)
+        total = (at + len(directory) + LOCATOR.size + 511) & ~511
+        for index in (13, 14):
+            struct.pack_into("<Q", directory, root[index], total)
+        stream.seek(base + at)
+        stream.write(directory)
+        stream.write(bytes(total - at - len(directory) - LOCATOR.size))
+        stream.write(LOCATOR.pack(magic, at, len(directory), version, reserved))
+        stream.truncate(base + total)
+        stream.flush()
+        stream.seek(base)
+        crc, left = 0, total
+        while left:
+            data = stream.read(min(left, 4 << 20))
+            crc = zlib.crc32(data, crc)
+            left -= len(data)
+        stream.seek(0)
+        header = bytearray(stream.read(512))
+        struct.pack_into("<Q", header, 16, base + total)
+        struct.pack_into("<Q", header, 56, total)
+        struct.pack_into("<II", header, 68, crc, 0)
+        struct.pack_into("<I", header, 72, zlib.crc32(header))
+        stream.seek(0)
+        stream.write(header)
+    return dict(parts, bytes=base + total,
+                parts={**parts["parts"], "8": dict(offset=base, bytes=total, crc32=crc)})

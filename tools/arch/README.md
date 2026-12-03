@@ -87,3 +87,15 @@ Dense recipe publication resolves model-shaped attention compiler resources from
 the selected Image directory. Pinned attention entries retain their original ABI
 resources, and shape-dependent GEMV/norm resources stay in their launch frames.
 Dense recording uses only the published recipe for shared storage.
+
+The canonical builder republishes the current native graph, recipe and Program
+records under its existing exclusive build leases before reading the Image.
+It also regenerates the Flash architecture catalogue in the existing cold-parts
+file. Original tensor and program payload bytes retain their offsets; only
+metadata changes. Identical records leave the files untouched. This keeps the
+Image's declared preparation shapes paired with the runtime that consumes them,
+including on a runner whose model disks predate a graph format change.
+
+`modelos-arch-host records <image.bin> <output-dir>` derives the paired native
+records in one host invocation: `arch.bin`, `recipe.bin`, and the hybrid
+`program.bin`. The publisher runs that command before replacing any records.
