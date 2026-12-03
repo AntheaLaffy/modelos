@@ -15,8 +15,7 @@ use alloc::{boxed::Box, vec::Vec};
 #[derive(Clone, Copy)]
 enum Phase { Setup, Alias, Copy, Remap, Unalias, Finish }
 
-/// Stationary while its Step borrows its plan/operands. An error keeps every
-/// original owner and leaves the Instance's submission hold in place.
+/// Stationary through the COPY/MMU fences, including the owner's reset drain.
 pub(crate) struct BlockMove {
     pub(crate) instance: u64,
     source: &'static Mapping,
@@ -30,7 +29,6 @@ pub(crate) struct BlockMove {
     step: Option<Step<'static>>,
     operands: Vec<CopyOperands>,
     phase: Phase,
-    failed: Option<Error>,
 }
 impl BlockMove {
     /// # Safety
@@ -56,18 +54,26 @@ impl BlockMove {
             instance, source, plan: Some(plan), lease, device: None,
             frame: None, command: Allocation::new(), alias: None, update: None,
             step: None, operands: Vec::new(),
-            phase: Phase::Setup, failed: None,
+            phase: Phase::Setup,
         })))
     }
-    /// True only after COPY, replacement translations and temporary alias
-    /// retirement fenced and Memory published the original Object's new tier.
-    pub(crate) unsafe fn poll(&mut self, space: &mut Space<'_>, native: &mut GpuDevice<'static, 'static>) -> Result<bool> {
-        if self.failed.is_some() { return Ok(false) }
-        let result = self.advance(space, native);
-        if let Err(error) = result { self.failed = Some(error) }
+    /// Completion releases the hold only after COPY and all MMU updates fence.
+    /// The existing owner supplies reset after an error; no new work is posted.
+    pub(crate) unsafe fn poll(&mut self, space: &mut Space<'_>, native: &mut GpuDevice<'static, 'static>, reset: bool) -> Result<bool> {
+        let result = self.advance(space, native, reset);
+        if result.is_err() && !reset && self.plan.is_some() { self.phase = Phase::Copy; }
         result
     }
-    unsafe fn advance(&mut self, space: &mut Space<'_>, native: &mut GpuDevice<'static, 'static>) -> Result<bool> {
+    unsafe fn advance(&mut self, space: &mut Space<'_>, native: &mut GpuDevice<'static, 'static>, reset: bool) -> Result<bool> {
+        if let Some(pending) = self.command.pending.take() {
+            match pending.finish(space) {
+                Ok(mapped) => self.command.mapped = Some(mapped),
+                Err((error, pending)) => {
+                    self.command.pending = Some(pending);
+                    return if error == crate::memory::Error::Busy { Ok(false) } else { Err(Error::Engine) };
+                }
+            }
+        }
         if let Some(update) = self.update.as_mut() {
             if !space.poll_update(update).map_err(|_| Error::Engine)? { return Ok(false) }
             self.update = None;
@@ -83,27 +89,18 @@ impl BlockMove {
                     self.command.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);
                 }
                 if self.command.mapped.is_none() {
-                    if self.command.pending.is_none() {
-                        match space.map(self.command.id.unwrap(), self.command.reservation.take().unwrap()) {
-                            Ok(pending) => self.command.pending = Some(pending),
-                            Err((_, reservation)) => {
-                                self.command.reservation = Some(reservation);
-                                return Err(Error::Engine);
-                            }
+                    match space.map(self.command.id.unwrap(), self.command.reservation.take().unwrap()) {
+                        Ok(pending) => self.command.pending = Some(pending),
+                        Err((_, reservation)) => {
+                            self.command.reservation = Some(reservation);
+                            return Err(Error::Engine);
                         }
                     }
-                    match self.command.pending.take().unwrap().finish(space) {
-                        Ok(mapped) => self.command.mapped = Some(mapped),
-                        Err((crate::memory::Error::Busy, pending)) => {
-                            self.command.pending = Some(pending);
-                            return Ok(false);
-                        }
-                        Err((_, pending)) => { self.command.pending = Some(pending); return Err(Error::Engine) }
-                    }
+                    return Ok(false);
                 }
                 let plan = self.plan.as_ref().unwrap();
                 self.alias = Some(space.reserve(plan.object().bytes, 2 << 20).map_err(|_| Error::Capacity)?);
-                self.update = Some(space.update_move(plan, self.source, self.alias.as_ref().unwrap(), 0)
+                self.update = Some(space.update_move(plan, self.source, self.alias.as_ref(), 0)
                     .map_err(|_| Error::Engine)?);
                 self.phase = Phase::Alias;
             }
@@ -120,46 +117,61 @@ impl BlockMove {
                 self.phase = Phase::Copy;
             }
             Phase::Copy => {
-                let step = self.step.as_mut().unwrap();
-                let mapping: &'static Mapping = &*(self.command.mapped.as_ref().unwrap().mapping() as *const Mapping);
-                let mut device = Mover::over_command(self.frame.as_ref().unwrap(), self.device.as_mut().unwrap_or(native), mapping);
-                if let Some(done) = device.poll()? { step.complete(0, done)? }
-                if let Some(error) = step.failure() { return Err(error) }
-                if step.status() != Status::Complete {
-                    step.post_ready(&mut [&mut device])?;
-                    return Ok(false);
+                if let Some(step) = self.step.as_mut() {
+                    let mapping: &'static Mapping = &*(self.command.mapped.as_ref().unwrap().mapping() as *const Mapping);
+                    let mut device = Mover::over_command(self.frame.as_ref().unwrap(), self.device.as_mut().unwrap_or(native), mapping);
+                    if let Some(done) = device.poll()? { step.complete(0, done)? }
+                    if reset {
+                        step.cancel();
+                        // Post errors precede visibility; accepted work must
+                        // give poll its original native ticket before release.
+                        if device.in_flight() { return Ok(false) }
+                    } else {
+                        if let Some(error) = step.failure() { return Err(error) }
+                        if step.status() != Status::Complete {
+                            step.post_ready(&mut [&mut device])?;
+                            return Ok(false);
+                        }
+                    }
+                    self.step = None;
                 }
-                self.step = None;
-                self.update = Some(space.update_move(self.plan.as_ref().unwrap(), self.source,
-                    self.alias.as_ref().unwrap(), 1).map_err(|_| Error::Engine)?);
+                let plan = self.plan.as_ref().unwrap();
+                let original = Move::reserved(plan.object(), plan.object().location);
+                self.update = Some(space.update_move(if reset { &original } else { plan }, self.source,
+                    self.alias.as_ref(), 1).map_err(|_| Error::Engine)?);
                 self.phase = Phase::Remap;
             }
             Phase::Remap => {
-                self.update = Some(space.update_move(self.plan.as_ref().unwrap(), self.source,
-                    self.alias.as_ref().unwrap(), 2).map_err(|_| Error::Engine)?);
+                if self.alias.is_some() {
+                    self.update = Some(space.update_move(self.plan.as_ref().unwrap(), self.source,
+                        self.alias.as_ref(), 2).map_err(|_| Error::Engine)?);
+                }
                 self.phase = Phase::Unalias;
             }
             Phase::Unalias => {
-                if let Err((_, alias)) = space.release(self.alias.take().unwrap()) {
-                    self.alias = Some(alias); return Err(Error::Engine);
+                if let Some(alias) = self.alias.take() {
+                    if let Err((_, alias)) = space.release(alias) { self.alias = Some(alias); return Err(Error::Engine) }
                 }
-                let plan = self.plan.take().unwrap();
-                let (object, tier) = (plan.object(), plan.destination().tier);
-                if let Err((_, plan)) = objects::with_memory(|m| m.commit_move(plan)) {
-                    self.plan = Some(plan); return Err(Error::Engine);
+                if let Some(plan) = self.plan.take() {
+                    let (object, tier) = (plan.object(), plan.destination().tier);
+                    if let Err((_, plan)) = objects::with_memory(|m| if reset { m.abort_move(plan) } else { m.commit_move(plan) }) {
+                        self.plan = Some(plan); return Err(Error::Engine);
+                    }
+                    if !reset {
+                        let heat = objects::with_memory(|m| m.block_heat(object.id, crate::platform::envelope::now_ns()));
+                        crate::log::note(b"ROLE_KV_BLOCK moved instance=", &[(b"", self.instance),
+                            (b" object=", u64::from(object.id.slot)), (b" from=", object.location.tier as u64),
+                            (b" to=", tier as u64), (b" bytes=", object.bytes), (b" heat=", heat)]);
+                    }
                 }
-                let heat = objects::with_memory(|m| m.block_heat(object.id, crate::platform::envelope::now_ns()));
-                crate::log::note(b"ROLE_KV_BLOCK moved instance=", &[(b"", self.instance),
-                    (b" object=", u64::from(object.id.slot)), (b" from=", object.location.tier as u64),
-                    (b" to=", tier as u64), (b" bytes=", object.bytes), (b" heat=", heat)]);
                 if let Some(device) = self.device.take() {
                     match device.into_channel() {
                         Ok(channel) => self.lease.as_mut().unwrap().restore(channel),
                         Err(device) => { self.device = Some(device); return Err(Error::State) }
                     }
-                    if let Err(lease) = self.lease.take().unwrap().release() {
-                        self.lease = Some(lease); return Err(Error::State);
-                    }
+                }
+                if let Some(lease) = self.lease.take() {
+                    if let Err(lease) = lease.release() { self.lease = Some(lease); return Err(Error::State) }
                 }
                 self.phase = Phase::Finish;
             }

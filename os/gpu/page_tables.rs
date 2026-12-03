@@ -792,13 +792,8 @@ mod tests {
         let bytes = body + 3 * PAGE;
         let id = m.allocate(Kind::Program, Tier::Vram, bytes, LARGE).unwrap();
         let original = m.get(id).unwrap().location.address;
-        let mapping = pt
-            .map(&mut m, &mut hw, id, va, &q)
-            .ok()
-            .unwrap()
-            .finish(&mut pt, &mut hw)
-            .ok()
-            .unwrap();
+        let mapping = pt.map(&mut m, &mut hw, id, va, &q).ok().unwrap()
+            .finish(&mut pt, &mut hw).ok().unwrap();
         let page = if cfg!(feature = "no-large-pages") { PAGE } else { LARGE };
         assert_eq!(mapping.granule, page);
         assert_eq!(pt.tables.iter().flatten().count(), 1);
@@ -809,45 +804,50 @@ mod tests {
         }
         for page in 0..3 {
             let offset = body + page * PAGE;
-            assert_eq!(
-                small_word(&hw, 0x80000, va + offset),
-                (original + offset) | 1
-            );
+            assert_eq!(small_word(&hw, 0x80000, va + offset), (original + offset) | 1);
         }
         // The Mapping pin survives relocation of its large body and small tail.
         let user = m.pin(id).unwrap();
         assert_eq!(unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.err(), Some(Error::Busy));
         m.unpin(user).unwrap();
-        let plan = unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.unwrap();
-        let alias = va + (128 << 20);
-        let mut update = pt.move_destination(&mut m, &mut hw, &plan, alias).unwrap();
-        hw.ready = false;
-        assert!(!update.poll(&mut hw).unwrap());
-        assert_eq!(m.get(id).unwrap().location.address, original);
-        assert_eq!(m.pin(id).err(), Some(Error::Busy));
-        hw.ready = true;
-        assert!(update.poll(&mut hw).unwrap());
-        let mut update = pt.remap_move(&mut m, &mut hw, &mapping, &plan).unwrap();
-        hw.ready = false;
-        assert!(!update.poll(&mut hw).unwrap());
-        assert_eq!(m.stats(Tier::Ram).allocated_bytes, bytes);
-        hw.ready = true;
-        assert!(update.poll(&mut hw).unwrap());
-        let mut update = pt.retire_move_alias(&mut m, &mut hw, alias, bytes).unwrap();
-        assert!(update.poll(&mut hw).unwrap());
-        m.commit_move(plan).unwrap();
-        let moved = m.get(id).unwrap();
-        assert_eq!((moved.location.tier, moved.version), (Tier::Ram, 2));
-        assert_eq!(small_word(&hw, 0x80000, va + body), pte(at(Tier::Ram, moved.location.address + body)));
-        assert_eq!(small_word(&hw, 0x80000, alias), 0);
-        assert_eq!(m.free(id), Err(Error::Busy));
-        pt.unmap(&mut m, &mut hw, mapping, &q)
-            .ok()
-            .unwrap()
-            .finish(&mut pt, &mut hw)
-            .ok()
-            .unwrap()
-            .release(&mut m);
+        for reset in [true, false] {
+            let plan = unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.unwrap();
+            let alias = va + (128 << 20);
+            let mut update = pt.move_destination(&mut m, &mut hw, &plan, alias).unwrap();
+            hw.ready = false;
+            assert!(!update.poll(&mut hw).unwrap());
+            assert_eq!(m.get(id).unwrap().location.address, original);
+            assert_eq!(m.pin(id).err(), Some(Error::Busy));
+            hw.ready = true;
+            assert!(update.poll(&mut hw).unwrap());
+            if reset { hw.fail = Some(hw.writes + 2); }
+            let remap = pt.remap_move(&mut m, &mut hw, &mapping, &plan);
+            let mut update = if reset {
+                assert!(matches!(remap, Err(Error::Uncertain)));
+                hw.fail = None;
+                let original = crate::memory::Move::reserved(plan.object(), plan.object().location);
+                pt.remap_move(&mut m, &mut hw, &mapping, &original).unwrap()
+            } else { remap.unwrap() };
+            hw.ready = false;
+            assert!(!update.poll(&mut hw).unwrap());
+            assert_eq!(m.stats(Tier::Ram).allocated_bytes, bytes);
+            hw.ready = true;
+            assert!(update.poll(&mut hw).unwrap());
+            let mut update = pt.retire_move_alias(&mut m, &mut hw, alias, bytes).unwrap();
+            hw.ready = false;
+            assert!(!update.poll(&mut hw).unwrap());
+            hw.ready = true;
+            assert!(update.poll(&mut hw).unwrap());
+            if reset { m.abort_move(plan).unwrap(); } else { m.commit_move(plan).unwrap(); }
+            let moved = m.get(id).unwrap();
+            assert_eq!((moved.location.tier, moved.version), (if reset { Tier::Vram } else { Tier::Ram }, if reset { 1 } else { 2 }));
+            assert_eq!(if page == PAGE { small_word(&hw, 0x80000, va) } else { large_word(&hw, 0x80000, va).0 }, pte(moved.location));
+            assert_eq!(small_word(&hw, 0x80000, va + body), pte(at(moved.location.tier, moved.location.address + body)));
+            assert_eq!(small_word(&hw, 0x80000, alias), 0);
+            assert_eq!(m.free(id), Err(Error::Busy));
+        }
+        pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap()
+            .finish(&mut pt, &mut hw).ok().unwrap().release(&mut m);
         assert_eq!(if page == PAGE { small_word(&hw, 0x80000, va) } else { large_word(&hw, 0x80000, va).0 }, 0);
         assert_eq!(small_word(&hw, 0x80000, va + body), 0);
         m.free(id).unwrap();

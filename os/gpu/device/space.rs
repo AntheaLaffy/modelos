@@ -1024,16 +1024,16 @@ impl<'a> Space<'a> {
     /// All users of the source block have drained; retain its Mapping, Move
     /// and alias reservation until data, replacement and alias unmap fence.
     pub(crate) unsafe fn update_move(
-        &mut self, plan: &memory::Move, mapping: &Mapping, alias: &Reservation, phase: u8,
+        &mut self, plan: &memory::Move, mapping: &Mapping, alias: Option<&Reservation>, phase: u8,
     ) -> memory::Result<crate::gpu::page_tables::PendingUpdate<u64>> {
         let s = &mut *self.state;
         s.counter = s.counter.on(CounterEvent::Remap);
         objects::with_memory(|memory| {
             let (tables, hw) = (s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap());
             match phase {
-                0 => tables.move_destination(memory, hw, plan, alias.range().address),
+                0 => tables.move_destination(memory, hw, plan, alias.unwrap().range().address),
                 1 => tables.remap_move(memory, hw, mapping, plan),
-                _ => tables.retire_move_alias(memory, hw, alias.range().address, alias.range().bytes),
+                _ => tables.retire_move_alias(memory, hw, alias.unwrap().range().address, alias.unwrap().range().bytes),
             }
         })
     }

@@ -70,22 +70,6 @@ impl Copies {
             crate::log::note(b"ROLE_COPY_POOL channel=", &[(b"", id as u64)]);
         }
     }
-    unsafe fn give_back(
-        lease: &mut Option<Lease<'static>>,
-        refused: &mut Option<Taken<'static>>,
-        taken: Taken<'static>,
-    ) -> Result<()> {
-        let Some(mut held) = lease.take() else {
-            *refused = Some(taken);
-            return Err(Error::State);
-        };
-        held.restore(taken.channel);
-        if let Err(held) = held.release() {
-            *lease = Some(held);
-            return Err(Error::State);
-        }
-        Ok(())
-    }
     pub(super) unsafe fn counter(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if self.block.is_some() || self.block_request.is_some() { return Ok(false) }
         if self.refused.is_some() {
@@ -122,27 +106,19 @@ impl Copies {
         let clear = self.clear.as_mut().ok_or(Error::State)?;
         let progress = clear.poll(space)?;
         if let Some(taken) = clear.take_idle() {
-            Self::give_back(&mut self.clear_lease, &mut self.refused, taken)?;
+            let Some(mut held) = self.clear_lease.take() else {
+                self.refused = Some(taken);
+                return Err(Error::State);
+            };
+            held.restore(taken.channel);
+            if let Err(held) = held.release() { self.clear_lease = Some(held); return Err(Error::State) }
         }
         Ok(progress)
     }
     pub(super) unsafe fn place_blocks(
-        &mut self, space: &mut Space<'_>, images: &mut super::super::Retained,
+        &mut self, images: &mut super::super::Retained,
     ) -> Result<bool> {
-        if let Some(block) = self.block.as_mut() {
-            let previous = crate::platform::objects::act_for(block.instance);
-            let native = crate::engine::owner::registry::get(block.instance)?
-                .engine.native.as_mut().ok_or(Error::State)?;
-            let result = block.poll(space, native.device_mut());
-            crate::platform::objects::act_for(previous);
-            if result? {
-                let instance = crate::engine::owner::registry::get(block.instance)?;
-                instance.kv_placement = false;
-                self.block = None;
-                return Ok(true);
-            }
-            return Ok(false);
-        }
+        if self.block.is_some() { return Ok(false) }
         let now = crate::platform::envelope::now_ns();
         if self.block_request.is_none() && now >= self.block_at && !cfg!(feature = "no-counter-placement") {
             self.block_request = images.block_placement(None).map(|row| row.0);

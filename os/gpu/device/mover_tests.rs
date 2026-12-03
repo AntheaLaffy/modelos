@@ -41,7 +41,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         }
     }
     crate::platform::envelope::set_ticks_per_second(1_000_000_000);
-    unsafe {
+    for reset in [false, true] { unsafe {
         let _host = objects::HostPool::new(8 << 20);
         let disk_bytes = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
         let mut source = MemoryRegion::<CoherentRam>::allocate_ram(4, 4096, 4096).unwrap();
@@ -135,6 +135,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             .unwrap();
         step.seal();
         assert_eq!(step.post_ready(&mut [&mut disk, &mut mover]), Ok(1));
+        if reset { step.refuse(Error::Engine); step.cancel(); assert_eq!(step.status(), Status::Draining); }
         assert!(
             mover.poll().unwrap().is_none(),
             "disk completion cannot stand in for the upload fence"
@@ -157,11 +158,8 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         mover = mover.into_device().err().unwrap();
         step.complete(1, mover.poll().unwrap().unwrap()).unwrap();
         assert!(step.completed_node(node).is_ok());
-        assert_eq!(step.status(), Status::Complete);
-        assert_eq!(
-            core::slice::from_raw_parts(target.pointer(), 4096),
-            core::slice::from_raw_parts(disk_bytes.pointer(), 4096)
-        );
+        assert_eq!(step.status(), if reset { Status::Failed(Error::Engine) } else { Status::Complete });
+        assert_eq!(core::slice::from_raw_parts(target.pointer(), 4096), core::slice::from_raw_parts(disk_bytes.pointer(), 4096));
         for plan in [crate::memory::Move::EMPTY,
             crate::memory::Move::EMPTY.listed(copies.as_ptr() as u64, 0)] {
             let ticket = Ticket { step: 7, op: 2 };
@@ -252,5 +250,5 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         for region in [command, target, source, disk_bytes] {
             region.retire().ok().unwrap();
         }
-    }
+    } }
 }

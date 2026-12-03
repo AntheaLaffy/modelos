@@ -35,4 +35,5 @@ The Move retains a destination alias; COPY completes before the original VA
 is replaced with leaves of the same sizes. Each update and alias retirement
 has an MMU fence. ObjectMemory publishes the new tier and releases the old
 physical range only after all of them; the Object id and original pin remain.
-The unaligned-tail test covers this sequence with delayed MMU completion.
+The unaligned-tail test covers this sequence with delayed MMU completion,
+including partial replacement failure and restoration before Move abort.

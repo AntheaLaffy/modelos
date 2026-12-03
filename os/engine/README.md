@@ -190,3 +190,7 @@ The original Request and its Commit state remain live. Counter placement can be
 disabled with `--disable-counter-placement`; counter collection and the existing
 whole-Instance pressure order remain enabled in both arms. With independent
 copy engines disabled, the same Move/Step borrows the drained compute device.
+Move errors enter the retained Image owner's existing Instance reset drain.
+The original BlockMove keeps its resources through accepted COPY and MMU
+fences, restores unpublished placement and retires its alias before releasing
+the hold. COPY leases return only after their native tickets are collected.

@@ -180,8 +180,17 @@ impl Resident {
     unsafe fn poll(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
+        block: &mut Option<alloc::boxed::Box<crate::gpu::device::kv_move::BlockMove>>,
     ) -> Result<bool> {
         let instance = crate::engine::owner::registry::get(self.instance)?;
+        if let Some(moving) = block.as_mut().filter(|b| b.instance == self.instance) {
+            if !moving.poll(space, instance.engine.native.as_mut().ok_or(Error::State)?.device_mut(), self.down == Some(Down::Draining))? {
+                return Ok(false);
+            }
+            *block = None;
+            instance.kv_placement = false;
+            return Ok(true);
+        }
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
         let maps = match self.resources.as_ref() {
@@ -776,9 +785,10 @@ impl Retained {
     /// The same owner pass services park and retirement for retained Images.
     /// # Safety
     /// Original single owner, registry and GPU Space are serialized here.
-    pub unsafe fn poll(
+    pub(crate) unsafe fn poll(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
+        block: &mut Option<alloc::boxed::Box<crate::gpu::device::kv_move::BlockMove>>,
     ) -> bool {
         let mut moved = false;
         for i in 0..self.slots.len() {
@@ -788,7 +798,7 @@ impl Retained {
             let previous = crate::platform::objects::act_for(exclude);
             let (waiting_save, growth_wait) = {
                 let owner = &mut *self.slots.as_mut_ptr().add(i);
-                match owner.poll(space) {
+                match owner.poll(space, block) {
                     Ok(progress) => moved |= progress,
                     Err(error) => {
                         if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
