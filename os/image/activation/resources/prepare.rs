@@ -6,7 +6,7 @@ use super::plan::{PrepareRequirements, RegionRequirement, PREPARE_BACKINGS};
 use crate::{
     gpu::{
         device::{slots::SlotStep, space::Space},
-        program::{RelocationSlot, TemplateStorage},
+        program::{CopySlot, ProgramTemplate, RelocationSlot, TemplateStorage},
     },
     image::activation::retirement::Allocation,
     memory::{CoherentRam, Kind, MemoryRegion, Tier},
@@ -20,15 +20,22 @@ use alloc::{rc::Rc, vec::Vec};
 
 type Regions = Rc<UnsafeCell<Vec<Option<MemoryRegion<CoherentRam>>>>>;
 
+/// The retained command image and its backend's binding ports.
+pub enum ProgramImage<'a> {
+    Native(alloc::boxed::Box<ProgramTemplate<'a>>),
+    Vendor(Vec<CopySlot>),
+}
+
 /// CPU template sources owned and charged by C7, independent of device slots.
 /// Only the serialized preparation owner allocates; retirement follows drainage.
 pub struct TemplateSources<'a> {
     free: core::cell::UnsafeCell<TemplateStorage<'a>>,
+    pub cache: UnsafeCell<Vec<(crate::model::graph::TemplateKey, ProgramImage<'a>)>>,
     ram: Regions,
 }
 impl<'a> TemplateSources<'a> {
     pub fn new(initial: TemplateStorage<'a>) -> Self {
-        Self { free: core::cell::UnsafeCell::new(initial),
+        Self { free: core::cell::UnsafeCell::new(initial), cache: UnsafeCell::new(Vec::new()),
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())) }
     }
     /// Retain a disjoint source range before its first binding. The existing
@@ -61,6 +68,7 @@ impl<'a> TemplateSources<'a> {
     /// # Safety
     /// All model views and accepted readers have drained before C7 retirement.
     pub unsafe fn retire(&self) -> Result<()> {
+        (&mut *self.cache.get()).clear();
         retire_regions(&mut *self.ram.get(), PREPARE_BACKINGS)
     }
 }
@@ -168,8 +176,10 @@ impl PrepareBackings {
     /// The serialized activation owner keeps this backing and every other CPU
     /// writer excluded through the returned model Binding's full lifetime.
     pub(crate) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
-        if let Some(sources) = &self.sources { sources.retire()?; }
-        self.sources = None;
+        if self.sources.as_ref().is_some_and(|s| (&*s.cache.get()).is_empty()) {
+            self.sources.as_ref().unwrap().retire()?;
+            self.sources = None;
+        }
         let mappings = core::array::from_fn(|index| {
             self.allocations[index]
                 .mapped
@@ -201,14 +211,15 @@ impl PrepareBackings {
                 extra: alias(declared.extra, &mut *self.ram.get())?,
             });
         }
-        let sources = Rc::new(TemplateSources { free: UnsafeCell::new(TemplateStorage {
+        if self.sources.is_none() {
+            self.sources = Some(Rc::new(TemplateSources { cache: UnsafeCell::new(Vec::new()), free: UnsafeCell::new(TemplateStorage {
                 descriptors: alias(requirements.template_descriptors, &mut *self.ram.get())?,
                 push_words: alias(requirements.template_push, &mut *self.ram.get())?,
                 relocations: alias(requirements.template_relocations, &mut *self.ram.get())?,
-            }), ram: self.ram.clone() });
-        self.sources = Some(sources.clone());
+            }), ram: self.ram.clone() }));
+        }
         Ok(PreparationHandoff {
-            template: sources,
+            template: self.sources.as_ref().unwrap().clone(),
             slots,
         })
     }
@@ -251,6 +262,7 @@ impl PrepareBackings {
         if !self.map.unmap(batch, space)? {
             return Ok(false);
         }
+        if let Some(sources) = &self.sources { (&mut *sources.cache.get()).clear(); }
         retire_regions(&mut *self.ram.get(), 0).map_err(|_| Error::Engine)?;
         self.sources = None;
         self.relocations_initialized = false;

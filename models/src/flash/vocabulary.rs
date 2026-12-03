@@ -1172,7 +1172,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 for (i, address) in addresses[14..].iter_mut().enumerate() {
                     *address = weights.tensor(1, 32 + i as u32).map_err(|_| gpu::Error::Invalid)?.data;
                 }
-                self.model.recipe.stage(b"ple", 0, |_| Ok(i64::from(rows)), &addresses, &mut |step| {
+                self.model.recipe.stage(b"ple", 0, |_| Ok(i64::from(rows)), &addresses, &mut |step, _| {
                     let modelos_core::gpu::program::Step::Kernel {
                         role, parameters, grid, block, shared,
                     } = step else { return Err(gpu::Error::Invalid) };

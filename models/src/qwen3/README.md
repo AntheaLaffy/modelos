@@ -58,8 +58,8 @@ or `MODELOS_HYBRID_PREVIEW`, retaining the original module bytes.
 Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
 contains the Image identity and fixed command dimensions; slot-local readback,
 COPY sources and bound state addresses remain in the binding manifest. Hybrid
-workspace layouts and command sources are retained once per shape in model
-preparation. `Source` carries the selected backend's rounds and
+workspace layouts are retained once per shape in model preparation; the C7
+owner retains native command sources and their shape index. `Source` carries the selected backend's rounds and
 model reference together.
 
 Retained CPU source ranges identify templates independently of the binding slots.
@@ -68,8 +68,14 @@ Commit; changing its source replaces that slot's materialization and fence
 record. A repeated source keeps its CPU relocation and successful device fence.
 
 The first dense binding materializes its retained template in each cold binding
-slot. Subsequent bindings refresh COPY and readback operands through the same
-relocation manifest. Checkpoint projection requires the reservation's own mapped
+slot. Subsequent bindings refresh COPY and every recipe-declared pointer through
+the same relocation manifest. Dense recording uses symbolic config and layer
+ports; binding supplies current metadata, scratch, weights, KV and readback
+addresses. Counter-reset COPY ports follow the same address table. The C7 source
+and shape index survive dense park/wake; its new preparation owns fresh slots
+and keeps no retired Mapping reference. Capacity-dependent scalar geometry stays
+in the shape key. Hybrid and vendor backends retain their existing cache reset
+until their complete address relocation is migrated. Checkpoint projection requires the reservation's own mapped
 KV backing and an idle writer; restore targets hold an empty committed prefix.
 
 A checkpoint layout query for the current Version reports its existing shape.

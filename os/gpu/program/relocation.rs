@@ -27,6 +27,7 @@ pub(super) enum RelocationSite {
         slot: CopySlot,
         worker: Option<usize>,
         patch: Option<usize>,
+        arguments: Option<[u16; 2]>,
     },
     DescriptorUpload(CopySlot),
     Acquire { words: usize, value: u32 },
@@ -70,7 +71,7 @@ impl RelocationSite {
 
 /// Caller-charged recording storage. Only Sequence fills entries.
 #[derive(Clone, Copy)]
-pub struct RelocationSlot(Option<RelocationSite>);
+pub struct RelocationSlot(pub(super) Option<RelocationSite>);
 
 impl RelocationSlot {
     pub(super) const EMPTY: Self = Self(None);
@@ -124,11 +125,11 @@ pub(super) fn retain_sites(
 }
 
 pub(super) struct Trace<'a> {
-    slots: &'a mut [RelocationSlot],
-    used: usize,
+    pub(super) slots: &'a mut [RelocationSlot],
+    pub(super) used: usize,
     tail: usize,
     pub(super) parameter_base: Option<usize>,
-    error: Option<Error>,
+    pub(super) error: Option<Error>,
 }
 
 impl<'a> Trace<'a> {
@@ -179,7 +180,7 @@ impl<'a> Trace<'a> {
         let mut worker_sites = 0;
         for index in 0..slots.len() {
             let site = slots[index].0.expect("recorder fills the used prefix");
-            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. } | RelocationSite::Copy { worker: Some(_), .. })
+            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. } | RelocationSite::Copy { worker: Some(_), .. } | RelocationSite::Copy { arguments: Some(_), .. })
                 || matches!(site, RelocationSite::Argument { port, .. } if port != 0) {
                 slots.swap(worker_sites, index);
                 worker_sites += 1;
@@ -285,9 +286,13 @@ pub(super) fn apply(
                 first = first.min(qmd + 96);
                 end = end.max(qmd + 112);
             }
-            RelocationSite::Copy { slot, worker, patch } => {
-                slot.bind(new.signal, worker.map(|port| workers[port]))
-                    .write(patch.map_or(slot.operands, |port| copies[port]), target.push_words);
+            RelocationSite::Copy { slot, worker, patch, arguments: ports } => {
+                let mut operands = patch.map_or(slot.operands, |port| copies[port]);
+                if let Some([source, destination]) = ports {
+                    operands.source = arguments(source as usize - 1) + u64::from(operands.source as u32);
+                    operands.destination = arguments(destination as usize - 1) + u64::from(operands.destination as u32);
+                }
+                slot.bind(new.signal, worker.map(|port| workers[port])).write(operands, target.push_words);
             }
             RelocationSite::Argument { parameter, port, offset, scale } => {
                 let address = if port == 0 { readback.unwrap() } else { arguments(port as usize - 1) } * scale + offset;

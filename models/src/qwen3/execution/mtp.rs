@@ -9,7 +9,8 @@ use crate::{
     qwen3::native::metadata::KvAssignment,
     qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
-use crate::activation::preparation::{ProgramImage, StepStorage};
+use crate::activation::preparation::StepStorage;
+use modelos_core::image::activation::resources::ProgramImage;
 use core::{
     cell::UnsafeCell,
     mem::MaybeUninit,
@@ -729,7 +730,7 @@ impl<'a> Binding<'a> {
             let receipt = &flight.output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
             let retained = if flight.rounds.geometry().has_mtp() { RetainedRound::Mtp(flight) }
                 else { RetainedRound::Target { sampled: round.sampled } };
-            self.bind_program_step(slot, step, receipt, (*prepared).arguments, retained)
+            self.bind_program_step(slot, step, receipt, &|port| (*prepared).arguments[port], retained)
         }
     }
     pub(super) fn retire_mtp(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {

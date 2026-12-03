@@ -158,7 +158,7 @@ impl<'a> Binding<'a> {
     fn bind_program_step(
         &mut self, slot: modelos_core::model::program::SlotLease<'a, 'a>,
         mut step: modelos_core::step::Step<'a>, output: &'a [UnsafeCell<i64>],
-        arguments: &[u64], mut retained: RetainedRound<'a>,
+        arguments: &impl Fn(usize) -> u64, mut retained: RetainedRound<'a>,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let result = (|| {
         let batch = step.batch();
@@ -169,7 +169,7 @@ impl<'a> Binding<'a> {
             let (storage, _) = unsafe { self.compiler.stable_preparation.slot_recording_storage(
                 &slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()) };
             if let RetainedRound::Mtp(flight) = &mut retained { flight.timing = storage.timing; }
-            Some(unsafe { modelos_core::model::program::bind(program, slot, storage, (copies, &|port| arguments[port]), &[]) }.map_err(stage(7))?)
+            Some(unsafe { modelos_core::model::program::bind(program, slot, storage, (copies, arguments), &[]) }.map_err(stage(7))?)
         } else { None };
         let (sampled, work) = match &retained {
             RetainedRound::Target { sampled } => (*sampled, batch),

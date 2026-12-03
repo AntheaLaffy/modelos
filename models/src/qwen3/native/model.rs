@@ -23,7 +23,7 @@ pub struct Layer {
     pub down_weight: u64,
 }
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ForwardConfig {
     pub rows: u32,
     pub outputs: u32,
@@ -79,6 +79,18 @@ pub struct ForwardConfig {
     /// FlashInfer CuTe norm kernels a retained Image carries, 1 is the
     /// vendored upstream SGLang rmsnorm/fused_add_rmsnorm sources.
     pub norm_abi: u32,
+}
+impl ForwardConfig {
+    pub(crate) fn addresses(&self) -> &[u64] {
+        // repr(C): ids through qo are consecutive u64 pointer fields.
+        unsafe { core::slice::from_raw_parts(core::ptr::from_ref(self).byte_add(core::mem::offset_of!(Self, ids)).cast(), (core::mem::offset_of!(Self, qo) - core::mem::offset_of!(Self, ids)) / 8 + 1) }
+    }
+}
+impl Layer {
+    pub(crate) fn addresses(&self) -> &[u64] {
+        // repr(C): the entire layer consists of u64 pointer fields.
+        unsafe { core::slice::from_raw_parts(core::ptr::from_ref(self).cast(), core::mem::size_of::<Self>() / 8) }
+    }
 }
 /// Borrowed layer storage makes the Rust composition API independent of the
 /// retired pointer representation. There is one descriptor and one composer.
@@ -159,7 +171,7 @@ impl Forward<'_> {
         op: &str,
         layer: u32,
         o: &[Resolved],
-        sink: &mut impl FnMut(Step<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>) -> Result<()>,
     ) -> Result<()> {
         let f = &self.config;
         let outputs = last_rows.len() as u32;

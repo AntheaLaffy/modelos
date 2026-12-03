@@ -2,13 +2,13 @@
 //! Qwen's declared shapes and original dense lowering over charged Program storage.
 use crate::qwen::binding::Model;
 use crate::{
-    activation::preparation::{retention_error, Preparation, ProgramImage},
+    activation::preparation::{retention_error, Preparation},
     qwen3::native::model,
 };
 use modelos_core::{
     gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot, ProgramTemplate, Step}},
     model::graph::compose,
-    image::modules::Registry,
+    image::{modules::Registry, activation::resources::ProgramImage},
     model::program::SlotLease,
     Result,
 };
@@ -27,8 +27,8 @@ impl<'a> Preparation<'a> {
     ///
     /// # Safety
     /// The caller owns the idle slot. `model`, `plan`, Registry,
-    /// metadata ranges and `slot` are the same live binding; every
-    /// backing remains retained through cache removal and all later Flights.
+    /// metadata ranges and `slot` are the same live binding; its current
+    /// backing remains retained through the bound Step fence. C7 owns the template.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn record_dense(
         &self,
@@ -57,7 +57,9 @@ impl<'a> Preparation<'a> {
         ]);
         let (_, cpu) = self.step_storage(slot)?;
         // The charged slot keeps operands beside recording ports until installation.
-        let copies = cpu.add(crate::activation::preparation::StepStorage::new::<()>().bytes).cast::<CopyOperands>();
+        let frame = crate::activation::preparation::StepStorage::new::<model::ForwardConfig>();
+        cpu.add(frame.frame).cast::<model::ForwardConfig>().write(plan.config);
+        let copies = cpu.add(frame.bytes).cast::<CopyOperands>();
         let ports = copies.add(2 * last_rows.len() + 1).cast::<core::mem::MaybeUninit<CopySlot>>();
         let mut copy_count = 0;
         for copy in uploads.chain(plan.select_copies(last_rows, sampled)) {
@@ -66,33 +68,44 @@ impl<'a> Preparation<'a> {
         }
         let upload_count = copy_count - plan.select_copies(last_rows, sampled).count();
         let copies = core::slice::from_raw_parts(copies, copy_count);
+        key.dimensions[4..6].copy_from_slice(&[config.kv_slots, copy_count as u64]);
         if let Some((_, ProgramImage::Native(program))) = self.cached(&key, false) { return Ok((program, copies)); }
         slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local);
-        let readback = slot.storage().readback;
+        let mut config = plan.config;
+        let mut layers = plan.layers.to_vec();
+        let fields = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(config).byte_add(core::mem::offset_of!(model::ForwardConfig, ids)).cast(), plan.config.addresses().len());
+        let layer_fields = core::slice::from_raw_parts_mut(layers.as_mut_ptr().cast::<u64>(), layers.len() * 10);
+        for (port, field) in fields.iter_mut().chain(layer_fields).enumerate() { *field = (port as u64 + 1) << 32; }
+        let plan = model::Forward { config, layers: &layers };
         let mut sequence = storage.record(relocations, &[]);
         for (i, copy) in copies.iter().take(upload_count).enumerate() {
             (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None).map_err(retention_error).map_err(super::stage(61))?);
         }
-        let facts = crate::qwen::arch::dense_facts(config, config.outputs);
+        let facts = crate::qwen::arch::dense_facts(&config, config.outputs);
         let graph = model.architecture().with_facts(&facts);
-        compose(&graph, plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
+        compose(&graph, &plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
             if op == "select" {
                 for (i, copy) in copies.iter().enumerate().skip(upload_count) {
                     (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None)?);
                 }
                 return Ok(());
             }
-            plan.lower(&model.family, u32::from_le_bytes(facts[9]), last_rows, sampled, op, layer, o, &mut |command| match command {
+            plan.lower(&model.family, u32::from_le_bytes(facts[9]), last_rows, sampled, op, layer, o, &mut |command, pointers| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
                     let entry = registry.find(|s| s.role == role)?;
                     sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
-                    if role == b"argmax" {
-                        sequence.argument(model::ARGMAX_OUTPUT_OFFSET, 0, readback.address());
+                    for pointer in pointers {
+                        let value = u64::from_le_bytes(parameters[pointer..pointer + 8].try_into().unwrap());
+                        sequence.argument(pointer, (value >> 32) as u16, value & !u64::from(u32::MAX));
                     }
                     Ok(())
                 }
-                Step::Copy { source, destination, bytes } => sequence.copy(source, destination, bytes, None).map(|_| ()),
+                Step::Copy { source, destination, bytes } => {
+                    sequence.copy(source, destination, bytes, None)?;
+                    sequence.copy_arguments([(source >> 32) as u16, (destination >> 32) as u16]);
+                    Ok(())
+                },
             })
         }).map_err(retention_error).map_err(super::stage(62))?;
         let recorded = sequence.finish_template().map_err(retention_error).map_err(super::stage(63))?;

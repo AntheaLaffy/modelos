@@ -190,7 +190,7 @@ fn a_stage_runs_its_true_launches_in_order_over_inputs_and_operands() {
     let input = |name: &[u8]| Ok(if name == b"a" { -3 } else { 9 });
     let mut seen = std::vec![];
     recipe
-        .stage(b"go", 8, input, &[0x40], &mut |step| {
+        .stage(b"go", 8, input, &[0x40], &mut |step, _| {
             seen.push(match step {
                 Step::Kernel { role, grid, .. } => (role.to_vec(), grid[0], 0, 0),
                 Step::Copy { source, destination, bytes } => (std::vec![], 0, source + destination, bytes),
@@ -199,6 +199,6 @@ fn a_stage_runs_its_true_launches_in_order_over_inputs_and_operands() {
         })
         .unwrap();
     assert_eq!(seen, [(b"first".to_vec(), 3, 0, 0), (std::vec![], 0, 0x80, 9)]);
-    assert!(matches!(recipe.stage(b"none", 8, input, &[0x40], &mut |_| Ok(())), Err(Error::Missing)));
-    assert!(matches!(recipe.stage(b"go", 8, input, &[], &mut |_| Ok(())), Err(Error::Invalid)));
+    assert!(matches!(recipe.stage(b"none", 8, input, &[0x40], &mut |_, _| Ok(())), Err(Error::Missing)));
+    assert!(matches!(recipe.stage(b"go", 8, input, &[], &mut |_, _| Ok(())), Err(Error::Invalid)));
 }

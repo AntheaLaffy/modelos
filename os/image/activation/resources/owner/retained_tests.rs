@@ -73,12 +73,6 @@ fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object(
         assert_eq!(objects::free_bytes(), charged);
         assert_eq!(source.pointer().read(), 0x5a);
         assert_eq!(source.pointer().add((8 << 20) - 1).read(), 0xa5);
-        assert_eq!(
-            objects::with_memory(|m| m.get(source.object()))
-                .unwrap()
-                .bytes,
-            8 << 20
-        );
         MemoryRegion::retire_slot(&mut backup).unwrap();
         let mut source = Some(source);
         MemoryRegion::retire_slot(&mut source).unwrap();

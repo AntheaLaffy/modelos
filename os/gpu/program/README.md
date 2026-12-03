@@ -23,6 +23,9 @@ Recorder construction requires relocation storage and worker ports together;
 `Storage::record` also installs timing and descriptor-upload setup. Trace retains the latest parameter base and QMD site for argument relocation and chaining.
 Scaled argument ports multiply a bound row-table value before adding the retained
 offset, so existing pointer and packed-scalar ABIs share the same relocation path.
+Recipe stages expose their declared pointer field offsets beside each kernel;
+recorders use these declarations without inspecting opaque scalar bytes. A COPY
+may declare affine source/destination ports from the same binding table.
 Trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.

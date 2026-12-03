@@ -117,7 +117,7 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     let ports = recipe::record(Some(&schema), None).1.into_iter().find(|(name, _)| *name == stage).unwrap().1;
     let operands: Vec<_> = ports.iter().map(|name| names.iter().position(|n| *n == name.as_bytes()).map_or(0, |i| views[i].address())).collect();
     let mut calls = Vec::new();
-    r.stage(&stage, 0, |_| Ok(0), &operands, &mut |c| {
+    r.stage(&stage, 0, |_| Ok(0), &operands, &mut |c, _| {
         if let Step::Kernel { role, parameters, grid, .. } = c {
             let op = u32::from_le_bytes(role[4..8].try_into().unwrap());
             if [Op::Convolution as u32, Op::Recurrence as u32, Op::GatedNorm as u32].contains(&op) {
@@ -139,7 +139,7 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     assert_eq!(pointer(40), views[14].address());
     assert_eq!(u64::from_le_bytes(calls[2].2[8..16].try_into().unwrap()), views[15].address());
     let mut calls = 0;
-    assert_eq!(r.stage(&stage, 0, |_| Ok(0), &operands, &mut |_| {
+    assert_eq!(r.stage(&stage, 0, |_| Ok(0), &operands, &mut |_, _| {
         calls += 1;
         Err(Error::Busy)
     }), Err(Error::Busy));

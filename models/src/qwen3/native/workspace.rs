@@ -18,21 +18,7 @@ pub struct WorkspaceLayout {
     pub bytes: u64,
     pub rows: u32,
     pub outputs: u32,
-    splits: u64,
-    uneven: u64,
-    residual: u64,
-    hidden: u64,
-    qkv: u64,
-    attention: u64,
-    gate_up: u64,
-    activation: u64,
-    mid: u64,
-    lse: u64,
-    partial: u64,
-    selected: u64,
-    logits: u64,
-    logits_f32: u64,
-    counters: u64,
+    offsets: [u64; 15],
 }
 fn take(at: &mut u64, count: u64, width: u64) -> u64 {
     let start = (*at + 255) & !255;
@@ -56,36 +42,41 @@ impl WorkspaceLayout {
         let down_partials = ((r * h) * u64::from(DOWN_SPLITS));
         let partial_outputs = (b * vocab);
         let mut at = 0;
-        let splits = take(&mut at, b, 4);
-        let uneven = take(&mut at, b, 4);
-        let residual = take(&mut at, r, h * 2);
-        let hidden = take(&mut at, r, h * 2);
-        let qkv = take(&mut at, r, (packed * 2));
-        let attention = take(&mut at, r, (query * 2));
-        let gate_up = take(&mut at, r, intermediate * 4);
-        let activation = take(&mut at, r, intermediate * 2);
-        // Only decode rows consume partial attention, one per Request. Keep
-        // the original kernel's full compiled eight-partition row stride.
-        let mid = take(&mut at, b, query * u64::from(MAX_KV_SPLITS) * 4);
-        let lse = take(
-            &mut at,
-            b,
-            u64::from(f.query_heads) * u64::from(MAX_KV_SPLITS) * 4,
-        );
-        let partial = take(
-            &mut at,
-            partial_rows.max(down_partials).max(partial_outputs),
-            4,
-        );
-        let selected = take(&mut at, b, h * 2);
-        let logits = take(&mut at, b, vocab * 2);
-        let logits_f32 = take(&mut at, b, vocab * 4);
-        let counters = take(&mut at, b, 8);
-        let bytes = (at + 255) & !255;
-        Ok(Self {
-            bytes,
-            rows: f.rows,
-            outputs: f.batch,
+        let mut offsets = [0; 15];
+        for (offset, (count, width)) in offsets.iter_mut().zip([
+            (b, 4), (b, 4), (r, h * 2), (r, h * 2), (r, packed * 2),
+            (r, query * 2), (r, intermediate * 4), (r, intermediate * 2),
+            // Only decode rows consume attention partials, with the compiled split stride.
+            (b, query * u64::from(MAX_KV_SPLITS) * 4),
+            (b, u64::from(f.query_heads) * u64::from(MAX_KV_SPLITS) * 4),
+            (partial_rows.max(down_partials).max(partial_outputs), 4),
+            (b, h * 2), (b, vocab * 2), (b, vocab * 4), (b, 8),
+        ]) { *offset = take(&mut at, count, width); }
+        Ok(Self { bytes: at.next_multiple_of(256), rows: f.rows, outputs: f.batch, offsets })
+    }
+
+    /// Bind the invariant forward arguments to the activation's actual Mapping.
+    pub fn bind(
+        &self,
+        model: &Model<'_>,
+        base: u64,
+        kv_slots: u32,
+        compute_units: u32,
+        norm_abi: u32,
+    ) -> Result<ForwardConfig> {
+        let f = model.binding.directory().metadata();
+        let [splits, uneven, residual, hidden, qkv, attention, gate_up, activation,
+            mid, lse, partial, selected, logits, logits_f32, counters] = self.offsets.map(|offset| base + offset);
+        Ok(ForwardConfig {
+            down_splits: DOWN_SPLITS,
+            device_cores: compute_units,
+            metadata_shared: model
+                .binding.directory().program_named(b"metadata")
+                .map_err(|_| Error::Missing)?
+                .dynamic_shared,
+            epsilon_bits: f.epsilon_bits,
+            attention_maximum: f.attention_maximum,
+            kv_slots: u64::from(kv_slots),
             splits,
             uneven,
             residual,
@@ -99,63 +90,12 @@ impl WorkspaceLayout {
             partial,
             selected,
             logits,
-            logits_f32,
-            counters,
-        })
-    }
-    /// Bind the invariant forward arguments to the activation's actual Mapping.
-    pub fn bind(
-        &self,
-        model: &Model<'_>,
-        base: u64,
-        kv_slots: u32,
-        compute_units: u32,
-        norm_abi: u32,
-    ) -> Result<ForwardConfig> {
-        let f = model.binding.directory().metadata();
-
-        Ok(ForwardConfig {
-            rows: 0,
-            outputs: 0,
-            down_splits: DOWN_SPLITS,
-            device_cores: compute_units,
-            metadata_shared: model
-                .binding.directory().program_named(b"metadata")
-                .map_err(|_| Error::Missing)?
-                .dynamic_shared,
-            epsilon_bits: f.epsilon_bits,
-            attention_maximum: f.attention_maximum,
-            phase: 0,
-            max_extend: 0,
-            kv_slots: u64::from(kv_slots),
-            ids: 0,
-            positions: 0,
-            slots: 0,
-            lengths: 0,
-            indptr: 0,
-            indices: 0,
-            splits: base + self.splits,
-            uneven: base + self.uneven,
-            residual: base + self.residual,
-            hidden: base + self.hidden,
-            qkv: base + self.qkv,
-            attention: base + self.attention,
-            gate_up: base + self.gate_up,
-            activation: base + self.activation,
-            mid: base + self.mid,
-            lse: base + self.lse,
-            partial: base + self.partial,
-            selected: base + self.selected,
-            logits: base + self.logits,
-            tokens: 0,
             embedding: model.binding.tensor_named(b"model.embed_tokens.weight").map_err(|_| Error::Missing)?.address,
             rope: model.binding.tensor_named(b"rotary.cos_sin").map_err(|_| Error::Missing)?.address,
             final_norm: model.binding.tensor_named(b"model.norm.weight").map_err(|_| Error::Missing)?.address,
             head: model.binding.tensor_named(b"lm_head.weight").map_err(|_| Error::Missing)?.address,
-            logits_f32: base + self.logits_f32,
-            counters: base + self.counters,
-            counter_zero: 0,
-            qo: 0,
+            logits_f32,
+            counters,
             layer_count: f.layers,
             hidden_size: f.hidden,
             intermediate_size: f.intermediate,
@@ -163,8 +103,8 @@ impl WorkspaceLayout {
             kv_heads: f.kv_heads,
             head_dim: f.head_dim,
             vocab_size: f.vocab,
-            decode_rows: 0,
             norm_abi,
+            ..ForwardConfig::default()
         })
     }
 }

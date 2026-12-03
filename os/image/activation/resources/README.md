@@ -101,5 +101,8 @@ charged arena supplies its first ranges; further shapes allocate exact RAM
 regions in the same C7 RAM owner as the initial backing, within ObjectMemory's
 current Instance RAM share, free RAM and wake holds through `cache_room`. Only the selected
 source is copied into the fixed binding slot. Existing sources survive capacity
-refusals and stay pinned until drained model views retire; C7 releases the
-additional RAM before reissuing a handoff or retiring its preparation backing.
+refusals. C7 owns the shape index as well as the immutable bytes, so dense
+park/wake reissues only the binding slots and keeps those sources and their
+allocator position. Models whose bindings still embed fixed addresses clear
+their index on detach and retain the original empty-cache reset. Final C7
+retirement drops the index before releasing initial or additional RAM.

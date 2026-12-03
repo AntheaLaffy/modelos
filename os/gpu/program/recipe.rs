@@ -282,7 +282,7 @@ impl<'a> Recipe<'a> {
         cores: u32,
         input: impl Fn(&[u8]) -> Result<i64>,
         operands: &[u64],
-        emit: &mut impl FnMut(Step<'_>) -> Result<()>,
+        emit: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>) -> Result<()>,
     ) -> Result<()> {
         let stage = self.stages.iter().find(|stage| stage.record.name() == name).ok_or(Error::Missing)?;
         let s = &stage.record;
@@ -336,7 +336,10 @@ impl<'a> Recipe<'a> {
                         regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);
                         continue;
                     }
-                    emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, parameters: &launch.parameters[..launch.bytes], grid: launch.grid, block: launch.block, shared: launch.shared })?;
+                    let f = &self.frames[self.entries[entry as usize].word(2) as usize];
+                    let at = 18 + 2*f.word(4) as usize + 5*f.word(5) as usize + 3*f.word(6) as usize;
+                    let mut pointers = (0..f.word(7) as usize).map(|i| f.word(at + 2*i + 1) as usize);
+                    emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, parameters: &launch.parameters[..launch.bytes], grid: launch.grid, block: launch.block, shared: launch.shared }, &mut pointers)?;
                 }
                 // The selector `a` over the arguments and the device's cores: its entry in register b, its splits in b + 1.
                 1 => {
@@ -345,7 +348,7 @@ impl<'a> Recipe<'a> {
                 }
                 2 if args.len() == 1 && addresses.len() == 2 => {
                     let [source, destination, bytes] = [addresses[0], addresses[1], u64::from(u32::try_from(args[0]).map_err(|_| Error::Bounds)?)];
-                    emit(Step::Copy { source, destination, bytes: bytes as u32 })?;
+                    emit(Step::Copy { source, destination, bytes: bytes as u32 }, &mut core::iter::empty())?;
                 }
                 6 if args.len() == 2 && addresses.len() == 2 => {
                     let (source, destination) = (addresses[0], addresses[1]);
@@ -353,7 +356,7 @@ impl<'a> Recipe<'a> {
                     let source_bytes = u64::try_from(args[1]).map_err(|_| Error::Bounds)?;
                     if bytes != 0 && source_bytes == 0 { return Err(Error::Invalid); }
                     for CopyOperands { source, destination, bytes } in zero_copies(source, destination, bytes, source_bytes) {
-                        emit(Step::Copy { source, destination, bytes })?;
+                        emit(Step::Copy { source, destination, bytes }, &mut core::iter::empty())?;
                     }
                 }
                 _ => return Err(Error::Invalid),

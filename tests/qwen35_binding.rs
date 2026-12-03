@@ -365,7 +365,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
             }) as i64 });
         let mut calls = Vec::new();
         let mut selected = false;
-        recipe.stage(&stage, 0, input, &[0; 3], &mut |c| {
+        recipe.stage(&stage, 0, input, &[0; 3], &mut |c, _| {
             if let Step::Kernel { role, parameters, grid, block, shared } = c {
                 let program = u32::from_le_bytes(role[..4].try_into().unwrap());
                 let op = u32::from_le_bytes(role[4..8].try_into().unwrap());

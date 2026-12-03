@@ -306,7 +306,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
-        assert_eq!(*program_id.get_or_insert(unsafe { &*preparation.cache.get() }.len()), unsafe { &*preparation.cache.get() }.len(),
+        assert_eq!(*program_id.get_or_insert(unsafe { &*preparation.template.cache.get() }.len()), unsafe { &*preparation.template.cache.get() }.len(),
             "adjacent and separated fresh Request slots share the original shape");
         drop(bound);
         drop(held);
@@ -563,7 +563,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
-        result.push((unsafe { &*preparation.cache.get() }.len(), descriptors, push));
+        result.push((unsafe { &*preparation.template.cache.get() }.len(), descriptors, push));
         drop(bound);
         drop(held);
     }

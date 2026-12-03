@@ -6,6 +6,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
+    image::activation::resources::ProgramImage,
     gpu::{
         self,
         entry::DriverWindows,
@@ -37,12 +38,13 @@ pub(crate) fn preparation_layout(
     row_bytes: u64,
     output_rows: u32,
     extra_bytes: u64,
+    arguments_per_kernel: usize,
 ) -> Result<PreparationLayout> {
     let extra_bytes = extra_bytes.max(StepStorage::new::<()>().bytes as u64);
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
     let push = push_words * 4;
-    let relocation_count = staging.relocation_slots() + 1;
+    let relocation_count = staging.relocation_slots() + 1 + staging.kernels * arguments_per_kernel;
     let relocations =
         Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
     let slot = PreparationSlotLayout {
@@ -71,19 +73,10 @@ pub(crate) fn preparation_layout(
 /// through its device fence.
 pub struct Preparation<'a> {
     pub(crate) image: modelos_core::resources::ObjectId,
-    template: alloc::rc::Rc<modelos_core::image::activation::resources::TemplateSources<'a>>,
+    pub(crate) template: alloc::rc::Rc<modelos_core::image::activation::resources::TemplateSources<'a>>,
     slots: BindingSlots<'a>,
-    // C7 retains each shape's sources; a binding slot holds only its selected source.
-    pub(crate) cache: UnsafeCell<Vec<(TemplateKey, ProgramImage<'a>)>>,
     // One layout per shape for this model, retained with its command source.
     pub(crate) hybrid_layouts: UnsafeCell<Vec<crate::qwen3_5::workspace::Layout>>,
-}
-
-/// The same shape cache retains the hardware's command image. CUDA owns its
-/// executable graph; native command bytes stay in the charged source Object.
-pub(crate) enum ProgramImage<'a> {
-    Native(alloc::boxed::Box<ProgramTemplate<'a>>),
-    Vendor(Vec<CopySlot>),
 }
 
 /// Regions owned by a prepared Program.
@@ -114,7 +107,6 @@ impl<'a> Preparation<'a> {
             image,
             template,
             slots: BindingSlots::new(first.ok_or(Error::Invalid)?, second),
-            cache: UnsafeCell::new(Vec::new()),
             hybrid_layouts: UnsafeCell::new(Vec::new()),
         })
     }
@@ -127,7 +119,7 @@ impl<'a> Preparation<'a> {
     /// The owner excludes other cache access while the selected entry is borrowed.
     /// Native recordings stay boxed through their last ticket's retirement.
     pub(crate) unsafe fn cached(&self, key: &TemplateKey, vendor: bool) -> Option<(usize, &mut ProgramImage<'a>)> {
-        let cache = &mut *self.cache.get();
+        let cache = &mut *self.template.cache.get();
         let at = match cache.iter().position(|(shape, _)| shape == key) {
             Some(at) => at,
             None if vendor => {
@@ -191,15 +183,15 @@ impl<'a> Preparation<'a> {
 
     /// Retain this shape in C7-owned source storage, independently of its slot.
     /// # Safety
-    /// The serialized source allocator retains C7 and every recorded Mapping through
-    /// the last template and Step reader; COPY ports belong to this recording.
+    /// The serialized source allocator retains C7 and the CPU source through template readers; current Mappings stay
+    /// with each bound Step through its device fence; COPY ports belong to this recording.
     pub(crate) unsafe fn retain_and_install(
         &self,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         key: TemplateKey,
     ) -> Result<&ProgramTemplate<'a>> {
-        let cache = &mut *self.cache.get();
+        let cache = &mut *self.template.cache.get();
         let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
         let installed = ProgramTemplate::retain(recorded, copy_slots, storage);
         cache.push((key, ProgramImage::Native(alloc::boxed::Box::new(installed))));

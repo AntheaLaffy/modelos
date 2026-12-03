@@ -84,7 +84,7 @@ impl<'a> Model<'a, Schema<'a>> {
             },
             state.metadata_bytes,
             crate::qwen3::execution::mtp::Flight::readback_cells(metadata::Layout::for_model(self.schema(), state.kv_tokens)?.draft_bytes())?,
-            extra as u64,
+            extra as u64, 0,
         )?;
         Ok(layout)
     }

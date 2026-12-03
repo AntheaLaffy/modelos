@@ -108,7 +108,7 @@ impl MtpVerification<'_, '_> {
                     _ => return Err(modelos_core::gpu::Error::Invalid),
                 })
             };
-            recipe.stage(name, 0, input, &[], &mut |step| {
+            recipe.stage(name, 0, input, &[], &mut |step, _| {
                 if matches!(step, Step::Copy { .. }) { port += 1; }
                 super::commands::emit_recipe(step, &mut sink)
             })

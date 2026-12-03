@@ -6,7 +6,7 @@ use self::std::{vec, vec::Vec};
 use modelos_core::{
     gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot}},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::Entry},
-    memory::{state::transfer::MappedRange, Tier}, Work, Handle,
+    memory::Tier, Work, Handle,
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
@@ -16,7 +16,7 @@ mod paths {
     extern crate std;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
 }
-fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map,0,map.bytes()) }
+
 #[test]
 fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     for image in [paths::native_image("0.6b"), paths::native_image("8b"), paths::root("local_nvme").join("assets/qwen3guard-gen-0.6b-native-image-recipe-r3/image.bin"), paths::root("local_nvme").join("assets/qwen3guard-gen-8b-native-image-recipe-r3/image.bin")] {
@@ -62,47 +62,51 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             k_norm:l.key_norm.address,k:0x9000000000+i as u64*0x20000,v:0x9000010000+i as u64*0x20000,
             output_weight:l.output.address,post_norm:l.output_norm.address,gate_up_weight:l.gate_up.address,down_weight:l.down.address }
     }).collect();
-    let step_bytes = crate::activation::preparation::StepStorage::new::<()>().bytes;
+    let step_bytes = crate::activation::preparation::StepStorage::new::<model::ForwardConfig>().bytes;
     let mut staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());
     staging.push_words += 3 * CopySlot::WORDS;
     let mut layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,
-        (step_bytes+7*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64).unwrap();
+        (step_bytes+7*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64,9).unwrap();
     for region in [&mut layout.template_descriptors, &mut layout.template_push, &mut layout.template_relocations] {
         *region = core::alloc::Layout::from_size_align(region.size()*4, region.align()).unwrap();
     }
     let map = owner.map_in(Tier::Ram,0xf100000000,charged::capacity(layout));
     let alignment = charged::alignment(layout);
     let mut cpu = vec![0;map.bytes() as usize+alignment];
-    let base = (cpu.as_mut_ptr() as usize+alignment-1)&!(alignment-1);
     let (handoff,_,_,_) = unsafe { charged::handoff(layout,&map,&mut cpu) };
     let sources = handoff.template.clone();
-    let preparation = Preparation::new(weights.object(), handoff).unwrap();
-    let config = workspace_layout.bind(&model,workspace.virtual_address(),64,11,1).unwrap();
     let mut programs = Vec::new();
-    let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1),([1,1,1],0),([1,1,1],1),([3,3,3],0),([3,3,3],1)]
+    let retained = [([2,0,0],0),([1,0,0],1),([2,0,0],1),([1,0,0],0),([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1),([1,1,1],0),([1,1,1],1),([3,3,3],0),([3,3,3],1)]
         .into_iter();
     let pressure = (3..=18).map(|rows| ([1,1,rows-2],0)).chain([([512,256,256],0),([1022,1,1],1)]);
-    for (counts,requested_slot) in retained.chain(pressure).chain([([2,4,2],0),([3,3,2],1)]) {
+    let mut frames:Vec<_> = retained.clone().chain(pressure.clone()).chain([([2,4,2],0),([3,3,2],1)]).map(|_| vec![0;map.bytes() as usize+alignment]).collect();
+    for ((counts,requested_slot),cpu) in retained.chain(pressure).chain([([2,4,2],0),([3,3,2],1)]).zip(&mut frames) {
+        let base = (cpu.as_mut_ptr() as usize+alignment-1)&!(alignment-1);
+        let (mut handoff,_,_,_) = unsafe { charged::handoff(layout,&map,cpu) };
+        handoff.template = sources.clone();
+        let preparation = Preparation::new(weights.object(), handoff).unwrap();
+        let config = workspace_layout.bind(&model,workspace.virtual_address(),64,11,1).unwrap();
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
         let areas=slot.storage();
-        let work:Vec<_> = counts.iter().enumerate().map(|(i,&count)| Work { handle:Handle { slot:i as u32 },request:i as u32+1,position:0,count,token:7 }).collect();
+        let work:Vec<_> = counts.iter().enumerate().filter(|(_,count)| **count != 0).map(|(i,&count)| Work { handle:Handle { slot:i as u32 },request:i as u32+1,position:0,count,token:7 }).collect();
         let mut last=[0;3];
         let sampled=counts!=[3,3,3];
         let mut forward=model::Forward { layers:&layers, config };
         let f=&mut forward.config;
         for (i,w) in work.iter().enumerate() { f.rows+=w.count; last[i]=f.rows-1; }
         (f.outputs,f.max_extend,f.tokens,f.phase)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address(),u32::from(counts==[1,1,1]));
-        if f.phase==1 { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; f.decode_rows=requested_slot as u32; }
+        if f.phase==1 || f.outputs==1 { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; }
+        if f.phase==1 { f.decode_rows=requested_slot as u32; }
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
-            &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
-        let upload=CopyOperands { source:areas.rows.address(),destination:whole(&metadata).address(),bytes:512 };
-        let (program,copies)=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,core::iter::once(upload),windows,local,sampled) }.unwrap();
-        assert_eq!(copies.len(),if forward.config.phase==1 || !sampled { 1 } else { 4 });
+            &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address()+requested_slot as u64*512; }
+        let upload=CopyOperands { source:areas.rows.address(),destination:forward.config.ids,bytes:512 };
+        let (program,copies)=unsafe { preparation.record_dense(&model,&forward,&last[..work.len()],registry,&slot,core::iter::once(upload),windows,local,sampled) }.unwrap();
+        assert_eq!(copies.len(),if forward.config.phase==1 || !sampled || work.len()==1 { 1 } else { work.len()+1 });
         let bound=unsafe {
             let (storage, _) = preparation.slot_recording_storage(&slot,windows,local);
-            modelos_core::model::program::bind(program,slot,storage,(copies, &|port| [][port]),&[])
+            modelos_core::model::program::bind(program,slot,storage,(copies, &|port| if port < forward.config.addresses().len() { forward.config.addresses()[port] } else { let port = port - forward.config.addresses().len(); layers[port / 10].addresses()[port % 10] }),&[])
         }.unwrap();
         let f = &forward.config;
         let shape = (f.rows, f.outputs, f.phase, if f.phase==1 { f.rows } else { f.decode_rows }, f.max_extend.div_ceil(64), sampled);
@@ -111,17 +115,19 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         } else {
             programs.push((shape,(program.commands.descriptors.as_ptr_range(), program.commands.push_words.as_ptr_range())));
         }
+        let descriptors=unsafe { core::slice::from_raw_parts((base+(areas.descriptor_source.unwrap().address()-map.virtual_address()) as usize) as *const u8,areas.descriptors.bytes() as usize) };
+        assert_eq!(u64::from_le_bytes(descriptors[0x380+432..0x380+440].try_into().unwrap()),f.ids);
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
-        for (i,copy) in copies.iter().enumerate() {
-            if i>0 { assert_eq!(copy.source,f.hidden+u64::from(last[i-1])*u64::from(f.hidden_size)*2); }
+        let reset:gpu::program::Launch = model.family.launch_frame(model.family.entry(b"argmax").unwrap(), &[f.outputs.into(),f.vocab_size.into(),1,512], &[0;4]).unwrap();
+        for (i,copy) in copies.iter().copied().chain((sampled && reset.semaphore_bytes!=0).then_some(CopyOperands { source:f.counter_zero,destination:f.counters,bytes:reset.semaphore_bytes as u32 })).enumerate() {
+            if i>0 && i<copies.len() { assert_eq!(copy.source,f.hidden+u64::from(last[i-1])*u64::from(f.hidden_size)*2); }
             let expected=[(copy.source>>32) as u32,copy.source as u32,(copy.destination>>32) as u32,copy.destination as u32,copy.bytes];
             assert!(words.windows(6).any(|words| words[..4]==expected[..4] && words[5]==copy.bytes),"slot {requested_slot}, row COPY {copy:?}");
         }
         drop(bound);
         drop(held);
+        assert_eq!(unsafe { &*preparation.template.cache.get() }.len(), programs.len());
     }
-    assert_eq!(unsafe { &*preparation.cache.get() }.len(), programs.len());
-    drop(preparation);
     unsafe { sources.retire() }.unwrap();
     }
 }

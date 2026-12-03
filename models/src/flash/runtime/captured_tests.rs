@@ -196,7 +196,7 @@ with tempfile.TemporaryDirectory() as d:
                     LocalStorage { address: 0x900000000, bytes: 1 << 30,
                         bytes_per_thread: modules.max_local, tpc_slots: 512 }) };
                 let (installed, storage) = if replay {
-                    let (_, crate::activation::preparation::ProgramImage::Native(program)) = (unsafe { preparation.cached(&key, false) }).unwrap() else { unreachable!() };
+                    let (_, modelos_core::image::activation::resources::ProgramImage::Native(program)) = (unsafe { preparation.cached(&key, false) }).unwrap() else { unreachable!() };
                     (&**program, storage)
                 } else {
                     let base = storage.descriptors.address();

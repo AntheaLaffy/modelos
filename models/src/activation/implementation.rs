@@ -549,6 +549,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         *self.slot.get() = None;
         self.filler.fills.resident_view.set(None);
         *self.execution.get() = None;
+        if let Some(preparation) = (&*self.preparation.get()).as_ref() { (&mut *preparation.template.cache.get()).clear(); }
         *self.preparation.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         *self.state_range.get() = None;
@@ -787,9 +788,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                 },
                 state.metadata_bytes,
                 self.facts.batch,
-                (crate::activation::preparation::StepStorage::new::<()>().bytes
+                (crate::activation::preparation::StepStorage::new::<qwen3::native::model::ForwardConfig>().bytes
                     + (2 * self.facts.batch as usize + 1) * (core::mem::size_of::<modelos_core::gpu::program::CopyOperands>()
                         + core::mem::size_of::<modelos_core::gpu::program::CopySlot>())) as u64,
+                9,
             )
             .map(Some),
         }
@@ -860,24 +862,23 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         // Runtime::detach ended all compiler/round borrows. Clear these views
         // before any original CPU frame, Mapping or backing may be retired.
         // The model itself stays: a retained wake binds new banks to it.
-        *self.preparation.get() = None;
+        let preparation = (&mut *self.preparation.get()).take();
         match &mut *self.model.get() {
             Live::Dense { model, metadata, arguments } => {
                 *arguments = None;
-                *self.inputs.get() = None;
                 *metadata = None;
-                *self.parts.get() = None;
                 model.attach(&[]);
             }
             Live::Hybrid { model, views, metadata, arguments } => {
+                if let Some(preparation) = preparation.as_ref() { (&mut *preparation.template.cache.get()).clear(); }
                 *arguments = None;
-                *self.inputs.get() = None;
                 *metadata = None;
                 *views = None;
-                *self.parts.get() = None;
                 model.attach(&[]);
             }
         }
+        *self.inputs.get() = None;
+        *self.parts.get() = None;
     }
     unsafe fn bind_tensors(&self, binding: TensorBinding<'a>) -> Result<()> {
         let tensors = binding.tensors();
@@ -911,8 +912,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         image: modelos_core::memory::ObjectId,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
-        let retained = &mut *self.preparation.get();
-        *retained = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
+        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

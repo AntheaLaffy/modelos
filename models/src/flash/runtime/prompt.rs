@@ -3,7 +3,7 @@
 //! live here: every GPU Program uses the OS composer, and a prompt chunk's
 //! routing-dependent work is its worker's (`prompt_body`).
 use super::*;
-use crate::activation::preparation::{retention_error, ProgramImage};
+use crate::activation::preparation::retention_error;
 use crate::flash::{
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
@@ -12,7 +12,7 @@ use crate::flash::{
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
-    image::retained_range,
+    image::{retained_range, activation::resources::ProgramImage},
     gpu::program::{CoherentFlag, CopyOperands, CopySlot},
     memory::state::transfer::MappedRange,
     resources::{Move, Producer, Release},

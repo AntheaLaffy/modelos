@@ -113,7 +113,7 @@ fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
         b"prompt.tokens" => 2048, b"prompt.sequences" => 16,
         b"prompt.chunks" => 32, b"prompt.maximum" => 128,
         b"zero_bytes" => 4096, _ => map.virtual_address() as i64,
-    }), &operands, &mut |step| {
+    }), &operands, &mut |step, _| {
         if let modelos_core::gpu::program::Step::Kernel { role, grid, .. } = step {
             assert!(!grid.contains(&0)); kernels += 1;
             let op = u32::from_le_bytes(role[4..].try_into().unwrap());

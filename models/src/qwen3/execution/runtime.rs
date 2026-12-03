@@ -295,7 +295,12 @@ impl<'a> Runtime<'a> for Binding<'a> {
             &*aliases.readback
         };
         self.compiler.inputs.retain_indices(batch, copies[0].destination + u64::from(copies[0].bytes));
-        self.bind_program_step(slot, step, output, &[], RetainedRound::Target { sampled })
+        let config = unsafe { &*slot.aliases().extra.as_ptr().cast::<u8>()
+            .add(crate::activation::preparation::StepStorage::new::<crate::qwen3::native::model::ForwardConfig>().frame)
+            .cast::<crate::qwen3::native::model::ForwardConfig>() };
+        let fields = config.addresses();
+        self.bind_program_step(slot, step, output, &|port| if port < fields.len() { fields[port] }
+            else { let port = port - fields.len(); rounds.layers[port / 10].addresses()[port % 10] }, RetainedRound::Target { sampled })
     }
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
