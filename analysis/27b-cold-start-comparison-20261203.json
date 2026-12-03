@@ -1,0 +1,850 @@
+{
+  "units": "ns",
+  "boundary": "QEMU process start to first observed HTTP token; guest differences use one guest clock, host serial SERVE_READY anchors them; residual is observation difference, not another measured phase",
+  "runs": [
+    {
+      "runner": "g485",
+      "commit": "7e87b877c",
+      "run": 47039332097,
+      "samples": [
+        {
+          "sample": 0,
+          "source_cold_start": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-start.json",
+          "source_log": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-0/guest/eval-boot.log",
+          "source_launcher": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-0/guest/launcher.json",
+          "phases": {
+            "qemu_initialization": 3759912289,
+            "resume_to_serve_ready": 3308475828,
+            "serve_ready_to_first_disk": 21656149,
+            "disk_window": 2474962765,
+            "disk_fence_to_work_data_ready": 869906772,
+            "work_data_ready_to_admit": 4715665,
+            "admit_to_flush": 67221649,
+            "host_guest_residual": -156384
+          },
+          "qemu_to_first": 10506694733,
+          "guest_resume_to_first": 6746782444,
+          "logical_transfer_bytes": 21234802688,
+          "read_steps_ns": 2402712627,
+          "dma_elapsed_ns": 2398796910,
+          "dma_bytes": 21106634752,
+          "host_markers_after_resume_ns": {
+            "firmware_boot_manager": 745598684,
+            "role_entry": 858529894,
+            "role_ram": 858529894,
+            "image_metadata": 963011783,
+            "gpu_boot": 1400711336,
+            "serve_ready": 3308475828,
+            "harness_ready": 1044207954
+          },
+          "vcpu_host_cpus": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "io_host_cpus": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "vcpus": [
+            {
+              "index": 0,
+              "cpus": [
+                0
+              ]
+            },
+            {
+              "index": 1,
+              "cpus": [
+                1
+              ]
+            },
+            {
+              "index": 2,
+              "cpus": [
+                2
+              ]
+            },
+            {
+              "index": 3,
+              "cpus": [
+                3
+              ]
+            },
+            {
+              "index": 4,
+              "cpus": [
+                4
+              ]
+            },
+            {
+              "index": 5,
+              "cpus": [
+                5
+              ]
+            },
+            {
+              "index": 6,
+              "cpus": [
+                6
+              ]
+            },
+            {
+              "index": 7,
+              "cpus": [
+                7
+              ]
+            }
+          ],
+          "data_disks": [
+            "/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin"
+          ],
+          "memory_mib": 32768,
+          "qemu_initialization_detail": {
+            "socket_wait_ns": 20485104,
+            "greeting_wait_ns": 2266707052,
+            "capabilities_wait_ns": 1471364319,
+            "before_capabilities": {
+              "monotonic_ns": 383951024774751,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 8730000000,
+              "minor_faults": 8392326,
+              "major_faults": 1,
+              "rss_bytes": 34394226688,
+              "read_bytes": 13312,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 383952496158824,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9610000000,
+              "minor_faults": 8396468,
+              "major_faults": 1,
+              "rss_bytes": 34415022080,
+              "read_bytes": 13824,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1355814
+          },
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-0/cold-files.jsonl",
+            "files": 2,
+            "pages": 5251697,
+            "resident_before": 98208,
+            "resident_after": 0,
+            "fully_evicted": true
+          }
+        },
+        {
+          "sample": 1,
+          "source_cold_start": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-start.json",
+          "source_log": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-1/guest/eval-boot.log",
+          "source_launcher": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-1/guest/launcher.json",
+          "phases": {
+            "qemu_initialization": 3957128722,
+            "resume_to_serve_ready": 3309005359,
+            "serve_ready_to_first_disk": 21617416,
+            "disk_window": 2420448833,
+            "disk_fence_to_work_data_ready": 848725820,
+            "work_data_ready_to_admit": 4656727,
+            "admit_to_flush": 67254513,
+            "host_guest_residual": -1839278
+          },
+          "qemu_to_first": 10626998112,
+          "guest_resume_to_first": 6669869390,
+          "logical_transfer_bytes": 21234802688,
+          "read_steps_ns": 2347860755,
+          "dma_elapsed_ns": 2348347640,
+          "dma_bytes": 21106634752,
+          "host_markers_after_resume_ns": {
+            "firmware_boot_manager": 694977874,
+            "role_entry": 807283775,
+            "role_ram": 807283775,
+            "image_metadata": 913783939,
+            "gpu_boot": 1354510845,
+            "serve_ready": 3309005359,
+            "harness_ready": 1069536625
+          },
+          "vcpu_host_cpus": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "io_host_cpus": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "vcpus": [
+            {
+              "index": 0,
+              "cpus": [
+                0
+              ]
+            },
+            {
+              "index": 1,
+              "cpus": [
+                1
+              ]
+            },
+            {
+              "index": 2,
+              "cpus": [
+                2
+              ]
+            },
+            {
+              "index": 3,
+              "cpus": [
+                3
+              ]
+            },
+            {
+              "index": 4,
+              "cpus": [
+                4
+              ]
+            },
+            {
+              "index": 5,
+              "cpus": [
+                5
+              ]
+            },
+            {
+              "index": 6,
+              "cpus": [
+                6
+              ]
+            },
+            {
+              "index": 7,
+              "cpus": [
+                7
+              ]
+            }
+          ],
+          "data_disks": [
+            "/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin"
+          ],
+          "memory_mib": 32768,
+          "qemu_initialization_detail": {
+            "socket_wait_ns": 20484835,
+            "greeting_wait_ns": 2350949455,
+            "capabilities_wait_ns": 1584330767,
+            "before_capabilities": {
+              "monotonic_ns": 383974247438251,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 9110000000,
+              "minor_faults": 8392321,
+              "major_faults": 0,
+              "rss_bytes": 34394075136,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 383975831765923,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 10110000000,
+              "minor_faults": 8396457,
+              "major_faults": 0,
+              "rss_bytes": 34414768128,
+              "read_bytes": 9728,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1363665
+          },
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-1/cold-files.jsonl",
+            "files": 2,
+            "pages": 5251697,
+            "resident_before": 8,
+            "resident_after": 0,
+            "fully_evicted": true
+          }
+        },
+        {
+          "sample": 2,
+          "source_cold_start": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-start.json",
+          "source_log": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-2/guest/eval-boot.log",
+          "source_launcher": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-2/guest/launcher.json",
+          "phases": {
+            "qemu_initialization": 3900843962,
+            "resume_to_serve_ready": 3347305775,
+            "serve_ready_to_first_disk": 21712594,
+            "disk_window": 2520654412,
+            "disk_fence_to_work_data_ready": 869006875,
+            "work_data_ready_to_admit": 4740610,
+            "admit_to_flush": 67611356,
+            "host_guest_residual": 389603
+          },
+          "qemu_to_first": 10732265187,
+          "guest_resume_to_first": 6831421225,
+          "logical_transfer_bytes": 21234802688,
+          "read_steps_ns": 2447575462,
+          "dma_elapsed_ns": 2445950415,
+          "dma_bytes": 21106634752,
+          "host_markers_after_resume_ns": {
+            "firmware_boot_manager": 678286831,
+            "role_entry": 790131855,
+            "role_ram": 790131855,
+            "image_metadata": 904011873,
+            "gpu_boot": 1353563979,
+            "serve_ready": 3347305775,
+            "harness_ready": 1033419119
+          },
+          "vcpu_host_cpus": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "io_host_cpus": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "vcpus": [
+            {
+              "index": 0,
+              "cpus": [
+                0
+              ]
+            },
+            {
+              "index": 1,
+              "cpus": [
+                1
+              ]
+            },
+            {
+              "index": 2,
+              "cpus": [
+                2
+              ]
+            },
+            {
+              "index": 3,
+              "cpus": [
+                3
+              ]
+            },
+            {
+              "index": 4,
+              "cpus": [
+                4
+              ]
+            },
+            {
+              "index": 5,
+              "cpus": [
+                5
+              ]
+            },
+            {
+              "index": 6,
+              "cpus": [
+                6
+              ]
+            },
+            {
+              "index": 7,
+              "cpus": [
+                7
+              ]
+            }
+          ],
+          "data_disks": [
+            "/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin"
+          ],
+          "memory_mib": 32768,
+          "qemu_initialization_detail": {
+            "socket_wait_ns": 20536751,
+            "greeting_wait_ns": 2291102800,
+            "capabilities_wait_ns": 1587475582,
+            "before_capabilities": {
+              "monotonic_ns": 383997446949336,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8880000000,
+              "minor_faults": 8392326,
+              "major_faults": 0,
+              "rss_bytes": 34394267648,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 383999034411998,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9870000000,
+              "minor_faults": 8396463,
+              "major_faults": 0,
+              "rss_bytes": 34414718976,
+              "read_bytes": 9728,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1728829
+          },
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-2/cold-files.jsonl",
+            "files": 2,
+            "pages": 5251697,
+            "resident_before": 8,
+            "resident_after": 0,
+            "fully_evicted": true
+          }
+        },
+        {
+          "sample": 3,
+          "source_cold_start": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-start.json",
+          "source_log": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-3/guest/eval-boot.log",
+          "source_launcher": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-3/guest/launcher.json",
+          "phases": {
+            "qemu_initialization": 4063515065,
+            "resume_to_serve_ready": 3320002891,
+            "serve_ready_to_first_disk": 21690962,
+            "disk_window": 2507748879,
+            "disk_fence_to_work_data_ready": 861574785,
+            "work_data_ready_to_admit": 4715385,
+            "admit_to_flush": 67388078,
+            "host_guest_residual": -600789
+          },
+          "qemu_to_first": 10846035256,
+          "guest_resume_to_first": 6782520191,
+          "logical_transfer_bytes": 21234802688,
+          "read_steps_ns": 2434972509,
+          "dma_elapsed_ns": 2432925413,
+          "dma_bytes": 21106634752,
+          "host_markers_after_resume_ns": {
+            "firmware_boot_manager": 670693748,
+            "role_entry": 782725326,
+            "role_ram": 782725326,
+            "image_metadata": 889285485,
+            "gpu_boot": 1347621173,
+            "serve_ready": 3320002891,
+            "harness_ready": 1056295801
+          },
+          "vcpu_host_cpus": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "io_host_cpus": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "vcpus": [
+            {
+              "index": 0,
+              "cpus": [
+                0
+              ]
+            },
+            {
+              "index": 1,
+              "cpus": [
+                1
+              ]
+            },
+            {
+              "index": 2,
+              "cpus": [
+                2
+              ]
+            },
+            {
+              "index": 3,
+              "cpus": [
+                3
+              ]
+            },
+            {
+              "index": 4,
+              "cpus": [
+                4
+              ]
+            },
+            {
+              "index": 5,
+              "cpus": [
+                5
+              ]
+            },
+            {
+              "index": 6,
+              "cpus": [
+                6
+              ]
+            },
+            {
+              "index": 7,
+              "cpus": [
+                7
+              ]
+            }
+          ],
+          "data_disks": [
+            "/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin"
+          ],
+          "memory_mib": 32768,
+          "qemu_initialization_detail": {
+            "socket_wait_ns": 20414810,
+            "greeting_wait_ns": 2331338657,
+            "capabilities_wait_ns": 1710342170,
+            "before_capabilities": {
+              "monotonic_ns": 384021174060101,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 9140000000,
+              "minor_faults": 8392324,
+              "major_faults": 0,
+              "rss_bytes": 34394210304,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 384022884387321,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 10250000000,
+              "minor_faults": 8396466,
+              "major_faults": 0,
+              "rss_bytes": 34414940160,
+              "read_bytes": 9728,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1419428
+          },
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-3/cold-files.jsonl",
+            "files": 2,
+            "pages": 5251697,
+            "resident_before": 8,
+            "resident_after": 0,
+            "fully_evicted": true
+          }
+        },
+        {
+          "sample": 4,
+          "source_cold_start": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-start.json",
+          "source_log": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-4/guest/eval-boot.log",
+          "source_launcher": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-4/guest/launcher.json",
+          "phases": {
+            "qemu_initialization": 3954435290,
+            "resume_to_serve_ready": 3273466903,
+            "serve_ready_to_first_disk": 21524827,
+            "disk_window": 2427337817,
+            "disk_fence_to_work_data_ready": 857276893,
+            "work_data_ready_to_admit": 4928228,
+            "admit_to_flush": 67951236,
+            "host_guest_residual": -1312652
+          },
+          "qemu_to_first": 10605608542,
+          "guest_resume_to_first": 6651173252,
+          "logical_transfer_bytes": 21234802688,
+          "read_steps_ns": 2354645021,
+          "dma_elapsed_ns": 2355700340,
+          "dma_bytes": 21106634752,
+          "host_markers_after_resume_ns": {
+            "firmware_boot_manager": 708494367,
+            "role_entry": 818493910,
+            "role_ram": 818493910,
+            "image_metadata": 919110955,
+            "gpu_boot": 1360009487,
+            "serve_ready": 3273466903,
+            "harness_ready": 1072822873
+          },
+          "vcpu_host_cpus": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "io_host_cpus": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "vcpus": [
+            {
+              "index": 0,
+              "cpus": [
+                0
+              ]
+            },
+            {
+              "index": 1,
+              "cpus": [
+                1
+              ]
+            },
+            {
+              "index": 2,
+              "cpus": [
+                2
+              ]
+            },
+            {
+              "index": 3,
+              "cpus": [
+                3
+              ]
+            },
+            {
+              "index": 4,
+              "cpus": [
+                4
+              ]
+            },
+            {
+              "index": 5,
+              "cpus": [
+                5
+              ]
+            },
+            {
+              "index": 6,
+              "cpus": [
+                6
+              ]
+            },
+            {
+              "index": 7,
+              "cpus": [
+                7
+              ]
+            }
+          ],
+          "data_disks": [
+            "/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin"
+          ],
+          "memory_mib": 32768,
+          "qemu_initialization_detail": {
+            "socket_wait_ns": 20378794,
+            "greeting_wait_ns": 2310156126,
+            "capabilities_wait_ns": 1622598568,
+            "before_capabilities": {
+              "monotonic_ns": 384044732934964,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8990000000,
+              "minor_faults": 8392315,
+              "major_faults": 0,
+              "rss_bytes": 34394660864,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 384046355503017,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 10020000000,
+              "minor_faults": 8396458,
+              "major_faults": 0,
+              "rss_bytes": 34415591424,
+              "read_bytes": 9728,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1301802
+          },
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796274659590923095/cold-4/cold-files.jsonl",
+            "files": 2,
+            "pages": 5251697,
+            "resident_before": 31480,
+            "resident_after": 0,
+            "fully_evicted": true
+          }
+        }
+      ]
+    },
+    {
+      "runner": "lab",
+      "commit": "1290d0f86",
+      "run": 47207263743,
+      "samples": [
+        {
+          "sample": 0,
+          "source_cold_start": "/workspaces/.agent-state/coordinator/pod-agents/t-2232-cold-start-resume/evidence/extracted/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796333410269564265/cold-start.json",
+          "source_log": "/workspaces/.agent-state/coordinator/pod-agents/t-2232-cold-start-resume/evidence/extracted/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796333410269564265/cold-0/guest/eval-boot.log",
+          "source_launcher": "/workspaces/.agent-state/coordinator/pod-agents/t-2232-cold-start-resume/evidence/extracted/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796333410269564265/cold-0/guest/launcher.json",
+          "phases": {
+            "qemu_initialization": 4164632792,
+            "resume_to_serve_ready": 3354461234,
+            "serve_ready_to_first_disk": 22058583,
+            "disk_window": 5998613901,
+            "disk_fence_to_work_data_ready": 2370623830,
+            "work_data_ready_to_admit": 4934538,
+            "admit_to_flush": 61470961,
+            "host_guest_residual": 1148436
+          },
+          "qemu_to_first": 15977944275,
+          "guest_resume_to_first": 11813311483,
+          "logical_transfer_bytes": 21234802688,
+          "read_steps_ns": 5926409295,
+          "dma_elapsed_ns": 5810584415,
+          "dma_bytes": 21106634752,
+          "host_markers_after_resume_ns": {
+            "firmware_boot_manager": 666850019,
+            "role_entry": 781187363,
+            "role_ram": 781187363,
+            "image_metadata": 882973980,
+            "gpu_boot": 1337470884,
+            "serve_ready": 3354461234,
+            "harness_ready": 1068156965
+          },
+          "vcpu_host_cpus": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "io_host_cpus": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "vcpus": [
+            {
+              "index": 0,
+              "cpus": [
+                0
+              ]
+            },
+            {
+              "index": 1,
+              "cpus": [
+                1
+              ]
+            },
+            {
+              "index": 2,
+              "cpus": [
+                2
+              ]
+            },
+            {
+              "index": 3,
+              "cpus": [
+                3
+              ]
+            },
+            {
+              "index": 4,
+              "cpus": [
+                4
+              ]
+            },
+            {
+              "index": 5,
+              "cpus": [
+                5
+              ]
+            },
+            {
+              "index": 6,
+              "cpus": [
+                6
+              ]
+            },
+            {
+              "index": 7,
+              "cpus": [
+                7
+              ]
+            }
+          ],
+          "data_disks": [
+            "/workspaces/mirror/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin"
+          ],
+          "memory_mib": 32768,
+          "qemu_initialization_detail": {
+            "socket_wait_ns": 20477387,
+            "greeting_wait_ns": 2400705240,
+            "capabilities_wait_ns": 1742262433,
+            "before_capabilities": {
+              "monotonic_ns": 115768077134055,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9510000000,
+              "minor_faults": 8392323,
+              "major_faults": 0,
+              "rss_bytes": 34395537408,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 115769819348882,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 10700000000,
+              "minor_faults": 8396458,
+              "major_faults": 0,
+              "rss_bytes": 34416119808,
+              "read_bytes": 9728,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1187732
+          },
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796333410269564265/cold-0/cold-files.jsonl",
+            "files": 2,
+            "pages": 5251696,
+            "resident_before": 66916,
+            "resident_after": 0,
+            "fully_evicted": true
+          }
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "g485_sample": 1,
+    "lab_sample": 0,
+    "selection": "g485 sample whose qemu_to_first equals the five-sample median; all five samples retained",
+    "difference": {
+      "qemu_initialization": 207504070,
+      "resume_to_serve_ready": 45455875,
+      "serve_ready_to_first_disk": 441167,
+      "disk_window": 3578165068,
+      "disk_fence_to_work_data_ready": 1521898010,
+      "work_data_ready_to_admit": 277811,
+      "admit_to_flush": -5783552,
+      "host_guest_residual": 2987714
+    },
+    "qemu_to_first_difference": 5350946163,
+    "disk_logical_bytes_per_second": {
+      "g485": 8773084726.4723,
+      "lab": 3539951568.5548706
+    }
+  }
+}
