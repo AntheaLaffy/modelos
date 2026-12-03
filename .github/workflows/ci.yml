@@ -2,7 +2,7 @@ name: ModelOS tests
 
 on:
   push:
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +10,13 @@ permissions:
 
 concurrency:
   group: unit-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   unit:
-    # The retained Images and original captures live on this host.
-    runs-on: [self-hosted, modelos-g485]
+    if: github.ref == 'refs/heads/main'
+    # A CPU runner beside the GPU runner, with the same retained host inputs.
+    runs-on: [self-hosted, modelos-unit]
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: 4

@@ -9,6 +9,10 @@ SHELL=/bin/bash
 0 * * * * /workspaces/.agent-state/actions-runner/device-schedule/dispatch.sh modelos-g485 >> /workspaces/.agent-state/actions-runner/device-schedule/dispatch.log 2>&1
 30 * * * * /workspaces/.agent-state/actions-runner/device-schedule/dispatch.sh modelos-lab >> /workspaces/.agent-state/actions-runner/device-schedule/dispatch.log 2>&1
 CRON
+if [ -x /workspaces/.agent-state/actions-runner-unit/start.sh ]; then
+  echo '* * * * * /workspaces/.agent-state/actions-runner-unit/start.sh >> /workspaces/.agent-state/actions-runner-unit/start.log 2>&1' >> "$state/crontabs/root"
+fi
+touch "$state/crontabs"
 cat > "$state/start.sh" <<'START'
 #!/bin/bash
 set -euo pipefail
