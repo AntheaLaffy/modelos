@@ -392,21 +392,14 @@ fn a_posted_chunk_keeps_its_rows_while_the_owner_prepares_its_successor() {
     assert_eq!(c.accounting().live, 0);
 }
 #[test]
-fn a_device_failure_resets_the_instance_and_drains_its_requests() {
+fn a_failed_completion_keeps_its_error_after_model_retirement() {
     let mut c = delayed();
-    let mut events = [None; TEST_ROWS];
-    let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
+    c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step(0).unwrap();
-    c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
-    assert_eq!(c.state(), InstanceState::Quiescing);
-    assert!(!c.step_in_flight());
-    assert!(c.admit(admission(2, 10), &[3, 4]).is_err());
-    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
-    assert!(events[0].unwrap().cancelled);
-    c.acknowledge(1, h, 1).unwrap();
-    assert_eq!(c.state(), InstanceState::Drained);
-    assert_eq!(c.accounting().live, 0);
+    c.knobs.polls.set(0);
+    c.knobs.fail_completion.set(Some(Error::Capacity));
+    assert_eq!(c.engine.poll_batch(&mut [u32::MAX]), Err(Error::Capacity));
+    assert!(c.engine.task.is_none());
 }
 #[test]
 fn a_failed_post_resets_the_instance_and_it_serves_again() {
@@ -562,37 +555,43 @@ fn a_refused_wake_leaves_the_instance_retained_for_the_next_request() {
 
 #[test]
 fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
-    let mut c = delayed();
-    let mut events = [None; TEST_ROWS];
-    let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
-    c.submit_step(0).unwrap();
-    c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
-    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
-    assert!(events[0].unwrap().cancelled);
-    c.acknowledge(1, h, 1).unwrap();
-    assert_eq!(c.state(), InstanceState::Drained);
-    // The Image owner parks the drained Instance with its device state
-    // released, and the next Request wakes it from its Image.
-    c.knobs.fail_poll.set(false);
-    c.park().unwrap();
-    finish_park(&mut c);
-    assert_eq!(c.state(), InstanceState::Retained);
-    wake(&mut c);
-    assert_eq!(c.state(), InstanceState::Ready);
-    // The pre-failure handle names nothing once its slot is reused; a new
-    // Request runs to its end.
-    let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
-    assert_ne!(next, h);
-    assert_eq!(c.cancel(1, h), Err(Error::Invalid));
-    c.knobs.polls.set(0);
-    for sequence in 1..=2 {
-        assert_eq!(drive_step(&mut c, &mut events), Ok(1));
-        assert_eq!(events[0].unwrap().sequence, sequence);
-        c.acknowledge(1, next, 1).unwrap();
+    for completed in [false, true] {
+        let mut c = delayed();
+        let mut events = [None; TEST_ROWS];
+        let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
+        c.submit_step(0).unwrap();
+        c.knobs.fail_poll.set(!completed);
+        c.knobs.fail_completion.set(completed.then_some(Error::Capacity));
+        c.knobs.polls.set(0);
+        assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
+        assert_eq!(c.state(), InstanceState::Quiescing);
+        assert!(!c.step_in_flight());
+        assert!(events.iter().all(Option::is_none));
+        assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
+        assert!(events[0].unwrap().cancelled);
+        c.acknowledge(1, h, 1).unwrap();
+        assert_eq!(c.state(), InstanceState::Drained);
+        // The Image owner parks the drained Instance with its device state
+        // released, and the next Request wakes it from its Image.
+        c.knobs.fail_poll.set(false);
+        c.knobs.fail_completion.set(None);
+        c.park().unwrap();
+        finish_park(&mut c);
+        assert_eq!(c.state(), InstanceState::Retained);
+        wake(&mut c);
+        assert_eq!(c.state(), InstanceState::Ready);
+        let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
+        assert_ne!(next, h);
+        assert_eq!(c.cancel(1, h), Err(Error::Invalid));
+        c.knobs.polls.set(0);
+        for sequence in 1..=2 {
+            assert_eq!(drive_step(&mut c, &mut events), Ok(1));
+            assert_eq!(events[0].unwrap().sequence, sequence);
+            c.acknowledge(1, next, 1).unwrap();
+        }
+        c.acknowledge(1, next, 2).unwrap();
+        assert_eq!(c.accounting().live, 0);
     }
-    c.acknowledge(1, next, 2).unwrap();
-    assert_eq!(c.accounting().live, 0);
 }
 
 #[test]

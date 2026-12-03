@@ -522,9 +522,10 @@ impl<'a> Gpu<'a> {
         let Some(proof) = (unsafe { task.retirement() }) else {
             return Ok(false);
         };
-        let refusal = match proof.status() {
-            Status::Failed(error) if !proof.was_accepted() => Some(error),
-            _ => None,
+        let completion = match proof.status() {
+            Status::Complete => Ok(()),
+            Status::Failed(error) => Err(error),
+            _ => Err(Error::State),
         };
         let result = if let Some(job) = self.training.as_mut() {
             native.device_mut().clear_prepared()?;
@@ -535,8 +536,7 @@ impl<'a> Gpu<'a> {
             } else { Ok(()) }
         } else { native.retire(proof, output) };
         self.end_task();
-        refusal.map_or(result, Err)?;
-        Ok(true)
+        completion.and(result).map(|_| true)
     }
 
     /// Add the time since the last call to `wait_ns` while a CPU Op of the

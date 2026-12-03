@@ -593,22 +593,19 @@ impl<'a> FlashSlot<'a> {
         Ok((layers, seq, flag))
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        let publish = proof.succeeded();
         self.clear_program()?;
-        let r = self.native.as_mut().ok_or(Error::State)?;
-        if publish {
+        unsafe { self.filler.finish_prompt_inputs() }?;
+        if proof.succeeded() {
+            let r = self.native.as_mut().ok_or(Error::State)?;
             if let (Some(window), Some(tail)) = (r.window.filter(|window| !window.self_commits()), r.native_tail.as_mut()) {
                 tail.keep = window.accepted_keep()?;
             }
-        }
-        unsafe { self.filler.finish_prompt_inputs() }?;
-        if r.device_plan {
-            let error = self.native_execution.readbacks.get()[1];
-            if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
-                return Err(Error::Engine);
+            if r.device_plan {
+                let error = self.native_execution.readbacks.get()[1];
+                if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
+                    return Err(Error::Engine);
+                }
             }
-        }
-        if publish {
             self.publish_native_batch(out)?;
             let r = self.native.as_ref().ok_or(Error::State)?;
             if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {

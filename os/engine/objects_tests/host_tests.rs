@@ -24,6 +24,7 @@ pub(crate) struct Knobs {
     /// Device polls that answer "running" before a Step fences.
     pub polls: Cell<u32>,
     pub fail_poll: Cell<bool>,
+    pub fail_completion: Cell<Option<Error>>,
     pub fail_post: Cell<bool>,
     /// The error the next prepared Step refuses with.
     pub fail_prepare: Cell<Option<Error>>,
@@ -63,7 +64,7 @@ impl Device for HostCpu {
         }
         Ok(self.ticket.take().map(|ticket| Completion {
             ticket,
-            result: Ok(()),
+            result: self.knobs.fail_completion.get().map_or(Ok(()), Err),
             busy_ns: 0,
         }))
     }
