@@ -7,8 +7,11 @@ final Channel fence remain distinct results of the original Step.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the
-prompt graph; ordinary prompt recording composes its full layer range in one
-Part. E-9 binds capacity and unit-count facts to its recorded template.
+prompt graph. The Image's prompt/window recipes declare complete fragment order,
+layer ranges and segment masks: inputs, body layers, PLE, head, acceptance,
+Commit and MTP. The OS `compose_program` expands those records over Flash's
+actual frame and bank bindings; Flash has no private Part list or graph driver.
+E-9 binds capacity and unit-count facts to its recorded template.
 Model initialization parses the four immutable E-9 declarations once; prompt
 chunks and recordings attach their changing facts to those retained views.
 Each native layer record already connects HC, GDN/QSA and FFN, with its
@@ -92,7 +95,7 @@ and known-input windows append their MTP fronts to the body recording, with
 separate bounds, position and bank bindings for each row. The head
 publishes sampled IDs into the next-input token cells with GPU copies. Solo speculative
 windows retain catch-up fronts and every draft in the same body Program.
-MTP fronts and drafts use one ordered list of recording parts and retained operand
+The Image recipe orders MTP fronts and drafts over their retained operand
 views. The original indexed-copy kernel reads GPU keep−1 to select the first draft's
 raw residual, token, step and rotary positions. Drafts chain on device into
 separate proposal cells, after one declared counter-reset Move. The MTP layout uses the
@@ -213,8 +216,8 @@ manifest with finish_template. The common binder patches worker and COPY
 flags from the charged frame on every binding, including cached replays.
 Activation binds the frame's fixed layer flags and references once;
 subsequent Steps update only the prelude and captured dependency tail.
-Recording parts use one bank-group slice, including a single bank at row zero, and carry shape and
-operand views; runtime Work stays with the owner. E-9 and native
+Fragment bindings use one bank-group slice, including a single bank at row zero,
+and carry actual geometry and operand views; runtime Work stays with the owner. E-9 and native
 MTP stage only kernel row records, without a second retained Work copy.
 Record staging uses admitted tokens, selected batches and parsed head counts
 directly; the native and E-9 writers do not repeat admission checks.

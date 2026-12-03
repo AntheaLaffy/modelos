@@ -39,7 +39,6 @@ pub struct DraftBatch<'a, 'image> {
     operands: &'a [&'a Mapping],
     pub arena: MappedRange<'a>,
     pub rows: u32,
-    pub segments: u32,
     ports: [MappedRange<'a>; 6],
 }
 impl Places for DraftBatch<'_, '_> {
@@ -174,12 +173,6 @@ impl<'a> DraftRound<'a> {
         Ok(DraftBatch {
             arena: self.arena,
             rows: batch.rows,
-            segments: (1 << arch::segment::MTP)
-                | if batch.first == self.first {
-                    1 << arch::segment::MTP_SETUP
-                } else {
-                    0
-                },
             model,
             operands,
             ports: [

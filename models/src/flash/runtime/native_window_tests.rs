@@ -192,7 +192,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let ple_inputs =
                             unsafe { window.inputs().prepare_ple_with(core::iter::repeat([33, 22]).take(rows as usize)) };
                         assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
-                        let places = window.places(&Base, Stage::Head { acceptance: false });
+                        let places = window.places(&Base, Stage::Head);
                         let source = places.live(1, V::PLE_INPUT).unwrap();
                         assert_eq!(
                             ple_inputs.ple_output as usize,
@@ -215,7 +215,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             u64::from(rows) * 4
                         );
                         let readback = window
-                            .places(&Base, Stage::Head { acceptance: false })
+                            .places(&Base, Stage::Head)
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
                         assert_eq!(readback.1, u64::from(rows) * 4);

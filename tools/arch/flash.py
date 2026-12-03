@@ -454,6 +454,29 @@ def native_mtp(g, per_stream, head):
             encode(facts + ports, full_buffers, setup + full_stages)]
 
 
+def program(g, window):
+    """Complete fragment order; segment is the fragment's selection mask.
+
+    Repeated front/tail/draft records consume the owner's existing bindings.
+    Address bindings never choose the order or insert another fragment.
+    """
+    body = sum(1 << s for s in (0, 1, 2, 3, 7))
+    entries = [('prompt', 0, g['layers'] - 1, body | (1 << 4)),
+               ('draft_setup', 0, 0, 1 << 12), ('draft', 0, 0, 1 << 6)]
+    if window:
+        entries = [('inputs', 0, 0, 1 << 4)]
+        for layer in range(g['layers']):
+            entries.append(('layer', layer, layer, body))
+            if layer == 0:
+                entries.append(('ple', 1, 1, 1 << 0))
+        entries += [('head', 0, 0, 1 << 5), ('acceptance', 0, 0, 0),
+                    ('commit', 0, g['layers'] - 1, 1 << 13),
+                    ('front', 0, 0, (1 << 12) | (1 << 6)),
+                    ('tail', 0, 0, 0xffff_ffff)]
+    return encode([], [], [(name, first, last, 0, 0, mask, [])
+                           for name, first, last, mask in entries])
+
+
 def records(geometry, pooled, *, block=4, head=None, draft_head=None, per_stream=False):
     graphs = [prompt(geometry, pooled),
               *(draft(geometry, per_stream, cache)
@@ -464,7 +487,9 @@ def records(geometry, pooled, *, block=4, head=None, draft_head=None, per_stream
         qsa = layer % geometry['attention_interval'] == geometry['attention_interval'] - 1
         graphs += [native(geometry, layer, 'qsa' if qsa else 'gdn', pooled, block),
                    b'' if qsa else native(geometry, layer, 'gdn-keep', pooled)]
-    return graphs + [ple(geometry), commit(geometry)] + (native_mtp(geometry, per_stream, draft_head) if draft_head else [])
+    return (graphs + [ple(geometry), commit(geometry)]
+            + (native_mtp(geometry, per_stream, draft_head) if draft_head else [b''] * 5)
+            + [program(geometry, False), program(geometry, True)])
 
 
 def from_weights(data, pooled, block):

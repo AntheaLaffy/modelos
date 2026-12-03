@@ -42,6 +42,16 @@ Native
 prelude replaces its row-capacity fact; E-9 replaces its capacity, quantized
 extent, stream count and unit-count facts. Its topology remains in the Image.
 
+Two final records, `14 + 2 * layers` (prompt) and `15 + 2 * layers`
+(window), declare complete Program recipes. Each recipe record names a bound
+fragment, its inclusive layer interval and its segment bit mask. The OS
+`compose_program` follows that order and expands repeated bindings. Window
+inputs, layers, the PLE insertion, head, acceptance, Commit and native MTP are
+ordered here; prompt E-9 setup precedes its repeated batches. Flash supplies
+actual frames, banks and ABI bindings. Capture imports the original target
+Program and uses the same declared MTP suffix. Missing MTP catalogue entries
+reserve their five positions even for Images without a drafter.
+
 All architecture ports use the existing buffer, weight, state, Live, fact and
 constant operand kinds. The launch-frame format in `recipe.rs` has no Flash
 entry catalogue or host Join/Expert-group callback protocol; those operations

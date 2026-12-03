@@ -23,7 +23,7 @@ use super::{
 };
 use modelos_core::image::{retained_range, BankBinding};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{compose, Graph, Places, Resolved};
+use modelos_core::model::graph::{Places, Resolved};
 use modelos_core::{
     gpu::{
         self,
@@ -137,19 +137,6 @@ pub fn write_mtp_records(
         ]);
         positions[i * heads as usize..(i + 1) * heads as usize].fill(cell as i32);
     }
-}
-
-/// One graph's share of a recorded Program: its `layers`, the stages of
-/// its `segments` (a bit a segment), its buffers in the arena at `arena` and
-/// the places its operands resolve through.
-pub struct Part<'p, 'a> {
-    pub banks: BankGroups<'p, 'a>,
-    pub rows: u32,
-    pub graph: &'p Graph<'p>,
-    pub layers: core::ops::Range<u32>,
-    pub segments: u32,
-    pub arena: u64,
-    pub places: PlanPlaces<'p, 'p, 'p>,
 }
 
 /// The plan and its membership arrays may be discarded after recording.
@@ -331,7 +318,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
         retained_range(self.operands, r.value, r.bytes)
     }
-    fn emit(
+    pub(in crate::flash) fn emit(
         &self,
         sequence: &mut Sequence<'_>,
         op: &str,
@@ -1338,76 +1325,7 @@ impl<'image> Model<'image> {
     ) -> modelos_core::Result<bool> {
         Ok(!self.composed_draft_declared()? || self.mtp_bank_ranges(bank).is_ok())
     }
-
-    /// A round composed by the OS's one composer from architecture graphs
-    /// (`flash::arch`): each part's `layers` of its graph and the stages of
-    /// its `segments` (a bit a segment) for `rows` rows, its buffers in its
-    /// arena, in order, recorded into one Program over this Request's state
-    /// `bank`, with the round's QSA position records when it has QSA layers.
-    /// The arena and every weight the operations read are among `operands`.
-    /// `plans` are the walk's layer plans; EXPERTS requires one, even when
-    /// there are no GPU groups (all routed rows came from CPU Experts).
-    /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
-    /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
-    /// ROUTE_READBACK after the router, before its completion is published.
-    /// Each part supplies its row count; input values live in the retained row tables.
-    /// `copied` is the flag the round's declared COPY Move raises when its copies
-    /// are done; the Program waits for it before its first launch.
-    /// Returns the declared E-9 token/residual COPY ports beside the recording.
-    /// Grouped banks must cover exactly the graph's row count.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_graph<'a, 'p>(
-        &'a self,
-        parts: impl IntoIterator<Item = &'p Part<'p, 'a>>,
-        plans: &[GroupPlan<'_, 'a, 'image>],
-        positions: Option<PositionRows<'a>>,
-        registry: Registry<'a>,
-        sequence: &mut Sequence<'_>,
-        operands: &'a [&'a Mapping],
-        copied: Option<&gpu::program::CoherentFlag<'_>>,
-        captured: Option<(modelos_core::image::GraphTemplate<'image>, &super::runtime::NativeWindowFrame<'a>)>,
-    ) -> gpu::Result<Vec<CopySlot>>
-    where 'a: 'p, 'image: 'p,
-    {
-        if let Some(flag) = copied {
-            sequence.wait_external(flag)?;
-        }
-        if let Some((template, window)) = captured {
-            sequence.import_captured(template, |role| {
-                window.inputs().live(role).map_err(|_| gpu::Error::Invalid)?
-                    .map(|range| range.address()).ok_or(gpu::Error::Missing)
-            }, |sequence| window.captured_outputs(self, registry, operands, sequence))?;
-        }
-        let mut copies = Vec::new();
-        for part in parts {
-            if captured.is_some() && part.places.window.is_some() { continue; }
-            let mut banks = part.banks;
-            if let Some((window, super::runtime::Stage::Commit { banked: true })) = part.places.window {
-                banks = banks.for_commit(window.layout().capacity);
-            }
-            let vocabulary = Vocabulary {
-                model: self, banks, operands,
-                registry, plans, positions,
-            };
-            sequence.append(|sequence| {
-                compose(
-                    part.graph,
-                    &PlanPlaces { places: part.places.places, window: part.places.window, plans },
-                    part.layers.clone(),
-                    part.segments,
-                    part.rows,
-                    part.arena,
-                    gpu::Error::from,
-                    |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands, &mut copies),
-                )
-            })?;
-            if let Some((window, super::runtime::Stage::Head { acceptance: true })) = part.places.window {
-                window.record_acceptance(self, registry, sequence)?;
-            }
-        }
-        Ok(copies)
-    }
 }
 #[cfg(test)]
 #[path = "vocabulary_tests.rs"]
-mod tests;
+pub(super) mod tests;

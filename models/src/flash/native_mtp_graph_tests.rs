@@ -190,13 +190,10 @@ fn record_mtp<'a, 'image>(
     copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
 ) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>, Vec<modelos_core::gpu::program::CopySlot>)> {
     let places = mtp.places(model, maps, input).map_err(|_| modelos_core::gpu::Error::Invalid)?;
-    support::record(storage, &copied.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&[flash::vocabulary::Part {
-        banks: flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank, first: 0, rows: 1 }], 1), rows: 1,
-        graph: mtp.graph(), layers: 0..1,
-        segments: if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
-        arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
-        places: flash::vocabulary::PlanPlaces::new(&places),
-    }], &[], None, registry, sequence, maps, copied, None))
+    support::record(storage, &copied.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) }, modelos_core::model::graph::Fragment {
+            graph: Some(*mtp.graph()), places: flash::vocabulary::PlanPlaces::new(&places), context: flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank, first: 0, rows: 1 }], 1),
+            rows: 1, arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+        })], &[], None, registry, sequence, maps, copied))
 }
 #[test]
 fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publications() {
@@ -388,18 +385,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     local,
                                     timing: None,
                                     initialize_context: true,
-                                }), &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&[crate::flash::vocabulary::Part {
-                                    banks: crate::flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }], 1),
-                                    rows: 1,
-                                    graph: &graph,
-                                    layers: 0..1,
-                                    segments: mask,
-                                    arena: arena.virtual_address(),
-                                    places: crate::flash::vocabulary::PlanPlaces::new(&ports),
-                                }], &[], None, Registry {
+                                }), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, mask, modelos_core::model::graph::Fragment {
+                                    graph: Some(graph), places: crate::flash::vocabulary::PlanPlaces::new(&ports), context: crate::flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }], 1),
+                                    rows: 1, arena: arena.virtual_address(),
+                                })], &[], None, Registry {
                                     entries: &entries,
                                     functions: &functions,
-                                }, sequence, &maps, None, None))
+                                }, sequence, &maps, None))
                             .unwrap_or_else(|e| {
                                 panic!("mode={mode} capacity={capacity} mask={mask}: {e:?}")
                             });
@@ -415,13 +407,11 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         assert!(unsafe { support::submission(&p.1, p.0, &maps) }.is_ok());
                         if mode == 1 {
                             let single_group = [flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }];
-                            let parts: Vec<_> = (0..2).map(|_| crate::flash::vocabulary::Part {
-                                    banks: crate::flash::vocabulary::BankGroups::new(&single_group, 1),
-                                rows: 1, graph: &graph, layers: 0..1,
-                                segments: mask, arena: arena.virtual_address(),
-                                places: crate::flash::vocabulary::PlanPlaces::new(&ports),
-                            }).collect();
-                            let combined = support::record(&mut Some(p.1), &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&parts, &[], None, Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
+                            let parts: Vec<_> = (0..2).map(|_| (0..1, mask, modelos_core::model::graph::Fragment {
+                                graph: Some(graph), places: crate::flash::vocabulary::PlanPlaces::new(&ports), context: crate::flash::vocabulary::BankGroups::new(&single_group, 1),
+                                rows: 1, arena: arena.virtual_address(),
+                            })).collect();
+                            let combined = support::record(&mut Some(p.1), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
                             assert_eq!(combined.0.kernels, 2 * prefix_kernels);
                             assert_eq!(combined.0.copies, 6);
                             assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
@@ -588,18 +578,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             // Only retained operand mappings outlive this local recording view.
             let program = {
                 let places = mtp.places(&model, &maps, input).unwrap();
-                support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&[crate::flash::vocabulary::Part {
-                                    banks: crate::flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }], 1),
-                            rows: 1,
-                            graph: mtp.graph(),
-                            layers: 0..1,
-                            segments: u32::MAX,
-                            arena: mtp.arena().unwrap().address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(&places),
-                        }], &[], None, Registry {
+                support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, u32::MAX, modelos_core::model::graph::Fragment {
+                    graph: Some(*mtp.graph()), places: crate::flash::vocabulary::PlanPlaces::new(&places), context: crate::flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }], 1),
+                    rows: 1, arena: mtp.arena().unwrap().address(),
+                })], &[], None, Registry {
                             entries: &entries,
                             functions: &functions,
-                        }, sequence, &maps, None, None))
+                        }, sequence, &maps, None))
                     .unwrap()
             };
             assert_eq!((&program.1.descriptor_bytes[..program.0.bytes]), full_descriptors);
@@ -624,13 +609,11 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(views[2].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0,
                 views[1].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0 + 4);
             let single_group = [flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }];
-            let parts: Vec<_> = chain.iter().zip(&views).map(|((frame, _, complete), places)| flash::vocabulary::Part {
-                banks: flash::vocabulary::BankGroups::new(&single_group, 1), rows: 1,
-                graph: frame.graph(), layers: 0..1,
-                segments: if *complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
-                arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
-            }).collect();
-            let combined = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&parts, &[], None, Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
+            let parts: Vec<_> = chain.iter().zip(&views).map(|((frame, _, complete), places)| (0..1, if *complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) }, modelos_core::model::graph::Fragment {
+                graph: Some(*frame.graph()), places: flash::vocabulary::PlanPlaces::new(places), context: flash::vocabulary::BankGroups::new(&single_group, 1),
+                rows: 1, arena: frame.arena().unwrap().address(),
+            })).collect();
+            let combined = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
             assert_eq!(combined.0.copies, 9);
             assert_eq!(combined.0.kernels, (full_kernels + 1) * 3 - suffix);
             assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
@@ -719,23 +702,20 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&model, &maps, *input).unwrap()).collect();
                     let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&model, &maps, frame.chain_input().unwrap()).unwrap()).collect();
                     let single_group = [flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }];
-                    let mut parts = std::vec![flash::vocabulary::Part {
-                        banks: flash::vocabulary::BankGroups::new(&single_group, 1), rows, graph: &head,
-                        layers: 0..1, segments: 1 << segment::HEAD, arena: 0,
-                        places: window.places(&Addresses, Stage::Head { acceptance: true }),
-                    }];
-                    parts.extend(fronts.iter().zip(&views).map(|((frame, _), places)| flash::vocabulary::Part {
-                        banks: flash::vocabulary::BankGroups::new(&single_group, 1), rows: 1,
-                        graph: frame.graph(), layers: 0..1, segments: (1 << segment::MTP_SETUP) | (1 << segment::MTP),
-                        arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
-                    }));
-                    parts.extend(drafts.iter().flatten().zip(&draft_views).map(|(frame, places)| flash::vocabulary::Part {
-                        banks: flash::vocabulary::BankGroups::new(&single_group, 1), rows: 1,
-                        graph: frame.graph(), layers: 0..1, segments: u32::MAX,
-                        arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
-                    }));
+                    let mut parts = std::vec![(0..1, 1 << segment::HEAD, modelos_core::model::graph::Fragment {
+                    graph: Some(head), places: window.places(&Addresses, Stage::Head), context: flash::vocabulary::BankGroups::new(&single_group, 1),
+        rows: rows, arena: 0,
+    })];
+                    parts.extend(fronts.iter().zip(&views).map(|((frame, _), places)| (0..1, (1 << segment::MTP_SETUP) | (1 << segment::MTP), modelos_core::model::graph::Fragment {
+                        graph: Some(*frame.graph()), places: flash::vocabulary::PlanPlaces::new(places), context: flash::vocabulary::BankGroups::new(&single_group, 1),
+                        rows: 1, arena: frame.arena().unwrap().address(),
+                    })));
+                    parts.extend(drafts.iter().flatten().zip(&draft_views).map(|(frame, places)| (0..1, u32::MAX, modelos_core::model::graph::Fragment {
+                        graph: Some(*frame.graph()), places: flash::vocabulary::PlanPlaces::new(places), context: flash::vocabulary::BankGroups::new(&single_group, 1),
+                        rows: 1, arena: frame.arena().unwrap().address(),
+                    })));
                     let registry = Registry { entries: &entries, functions: &functions };
-                    let prefix = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&parts[..1], &[], None, registry, sequence, &maps, None, None)).unwrap();
+                    let prefix = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts[..1], &[], None, registry, sequence, &maps, None)).unwrap();
                     let prefix_kernels = prefix.0.kernels;
                     storage = prefix.1;
                     let commit = window.places(&Addresses, Stage::Commit { banked: false }).live(0, V::NATIVE_COMMIT_HOST).unwrap().0;
@@ -744,7 +724,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         // token arithmetic or model outputs are emulated.
                         unsafe { window_cpu.add((commit - window_host.virtual_address()) as usize)
                             .cast::<i32>().add(1).write(keep as i32 - 1); }
-                        let program = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&parts, &[], None, registry, sequence, &maps, None, None)).unwrap();
+                        let program = support::record(&mut Some(storage), &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, registry, sequence, &maps, None)).unwrap();
                         assert_eq!(program.0.kernels, prefix_kernels + (rows - 1) * (full_kernels + 1 - suffix) + 4 * (full_kernels + 1));
                         assert_eq!(program.0.copies, 3 * (rows - 1 + 4));
                         assert!(unsafe { support::submission(&program.1, program.0, &maps) }.is_ok());

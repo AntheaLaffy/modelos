@@ -205,7 +205,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                             &graph,
                             &prepared,
                             0..1,
-                            prepared.segments,
+                            if setup { u32::MAX } else { 1 << arch::segment::MTP },
                             rows,
                             prepared.arena.address(),
                             core::convert::identity,
@@ -254,7 +254,6 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     let after_copies = unsafe { shifted.prepare(batch) };
                     let after = shifted.record(batch, &model, &mappings).unwrap();
                     assert_eq!(before.rows, after.rows);
-                    assert_eq!(before.segments, after.segments);
                     if after.rows == 3 || batch.first == 2 {
                         bound_e9_matches_fresh(&mut owner, &model, &mappings, &front,
                             (before, before_copies), (&after, &after_copies));
@@ -362,16 +361,15 @@ fn bound_e9_matches_fresh(
         }
         // The unchanged E-9 front contains both mutable COPY inputs. Its
         // cache suffix uses the same exact active width in production.
-        let part = |batch| vocabulary::Part {
-            banks: vocabulary::BankGroups::new(&[], before.rows), rows: before.rows,
-            graph, layers: 0..1, segments: before.segments,
-            arena: before.arena.address(), places: vocabulary::PlanPlaces::new(batch),
-        };
+        let part = |batch| (0..1, u32::MAX, modelos_core::model::graph::Fragment {
+            graph: Some(*graph), places: vocabulary::PlanPlaces::new(batch), context: vocabulary::BankGroups::new(&[], before.rows),
+            rows: before.rows, arena: before.arena.address(),
+        });
         let mut commands = storage(areas, &mut descriptors, &mut push, &signal, windows, local);
         let mut source_sites = vec![core::mem::MaybeUninit::uninit(); 4096];
         let mut sequence = commands.record(Some(RelocationSlot::initialize(&mut source_sites)), &[]);
-        let ports = model.compile_graph(&[part(before)], &[], None, registry,
-            &mut sequence, mappings, None, None).unwrap();
+        let ports = crate::flash::vocabulary::tests::record_graph(&model, &[part(before)], &[], None, registry,
+            &mut sequence, mappings, None).unwrap();
         let recorded = sequence.finish_template().unwrap();
         let recording = recorded.recording;
         assert_eq!(ports.len(), 2);
@@ -387,8 +385,8 @@ fn bound_e9_matches_fresh(
             let mut direct_push = vec![0; (1 << 20) / 4];
             let direct = support::record(
                 &mut Some(storage(areas, &mut direct_descriptors, &mut direct_push, &signal, windows, local)), &[],
-                |sequence| model.compile_graph(&[part(batch)], &[], None, registry,
-                    sequence, mappings, None, None)).unwrap();
+                |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[part(batch)], &[], None, registry,
+                    sequence, mappings, None)).unwrap();
             assert_eq!(direct.0, recording);
             let bound = unsafe { bind(&installed, slots.reserve().unwrap(),
                 storage(areas, &mut descriptors, &mut push, &signal, windows, local), (copies, &|port| [][port]), &[]) }.unwrap();

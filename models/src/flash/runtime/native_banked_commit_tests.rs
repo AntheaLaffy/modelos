@@ -485,18 +485,13 @@ pub(super) fn exercise(
             commands.value = template.value;
             commands.initialize_context = template.initialize_context;
             let mut sequence = commands.record(Some(relocations), &[]);
-            model.compile_graph(&[crate::flash::vocabulary::Part {
-                        banks: groups,
-                        rows: 3,
-                        graph: graph,
-                        layers: 0..g.layers,
-                        segments: segments,
-                        arena: arena,
-                        places: crate::flash::vocabulary::PlanPlaces::new(places),
-                    }], &[], None, crate::flash::program::Registry {
+            crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
+                graph: Some(*graph), places: crate::flash::vocabulary::PlanPlaces::new(places), context: groups,
+                rows: 3, arena: arena,
+            })], &[], None, crate::flash::program::Registry {
                         entries: &entries,
                         functions: &functions,
-                    }, &mut sequence, &maps, None, None).unwrap();
+                    }, &mut sequence, &maps, None).unwrap();
             let program = sequence.finish_template().unwrap();
             assert_eq!(program.recording.kernels, if commit { 171 } else { 29 });
             if commit {
@@ -519,28 +514,23 @@ pub(super) fn exercise(
                     seeds[0] = Some((full(&seed).sub(0,4), known_seed));
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
                     let parts = [
-                        v::Part {
-                            banks: selected,
-                            rows: 3,
-                            graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
-                            arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { acceptance: true }),
-                        },
-                        v::Part {
-                            banks: selected,
-                            rows: 3,
-                            graph: next.commit(), layers: 0..g.layers, segments: 1 << arch::segment::COMMIT,
-                            arena: next.inputs().arena().address(),
-                            places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }),
-                        },
+                        (0..1, 1 << arch::segment::HEAD, modelos_core::model::graph::Fragment {
+                        graph: Some(head), places: next.places(&Base, crate::flash::runtime::Stage::Head), context: selected,
+        rows: 3, arena: 0,
+    }),
+                        (0..g.layers, 1 << arch::segment::COMMIT, modelos_core::model::graph::Fragment {
+                        graph: Some(*next.commit()), places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }), context: selected,
+        rows: 3, arena: next.inputs().arena().address(),
+    }),
                     ];
                     let mut storage = Some(Storage {
                         descriptor_bytes: &mut *template.descriptor_bytes,
                         push_words: &mut *template.push_words,
                         ..template
                     });
-                    let compiled = support::record(&mut storage, &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&parts, &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
+                    let compiled = support::record(&mut storage, &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &parts, &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
                     let address = seed.virtual_address();
-                    let source = next.places(&Base,crate::flash::runtime::Stage::Head { acceptance:false }).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
+                    let source = next.places(&Base,crate::flash::runtime::Stage::Head).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
                     let mut prefix = Vec::new();
                     for word in [address, source, 1] { prefix.extend_from_slice(&word.to_le_bytes()); }
                     assert!(compiled.1.descriptor_bytes[..compiled.0.bytes].windows(prefix.len()).any(|p| p == prefix));
@@ -570,12 +560,10 @@ pub(super) fn exercise(
                 let records = read(&places);
                 assert_eq!(&records[..3], &[1, 0, 50]);
                 assert_eq!(&records[stride..stride + 3], &[1, 0, 11]);
-                let second = support::record(&mut spare, &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&[crate::flash::vocabulary::Part {
-                        banks: groups,
-                        rows: 3,
-                        graph, layers: 0..g.layers, segments, arena,
-                        places,
-                    }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
+                let second = support::record(&mut spare, &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
+                    graph: Some(*graph), places: places, context: groups,
+                    rows: 3, arena: arena,
+                })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
                 assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
                 let bound = unsafe { modelos_core::model::program::bind(
                     installed, slot, second.1, (&[], &|port| arguments(groups, port)), &[],
@@ -609,11 +597,11 @@ pub(super) fn exercise(
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
                 let mut sequence = fresh.record(Some(sites), &[]);
-                model.compile_graph(&[v::Part {
-                    banks: swapped, rows: 3, graph, layers: 0..g.layers, segments, arena,
-                    places,
-                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut sequence, &maps, None, None).unwrap();
+                crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
+                    graph: Some(*graph), places: places, context: swapped,
+                    rows: 3, arena: arena,
+                })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
+                    &mut sequence, &maps, None).unwrap();
                 let reference = sequence.finish_template().unwrap();
                 let expected = (reference.descriptors.to_vec(), reference.push_words.to_vec());
                 drop(slot);
@@ -643,11 +631,10 @@ pub(super) fn exercise(
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
                 let mut sequence = commands.record(Some(relocations), &[]);
-            model.compile_graph(&[v::Part {
-                    banks: short_groups, rows: 2,
-                    graph, layers: 0..g.layers, segments, arena,
-                    places,
-                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, &mut sequence, &maps, None, None).unwrap();
+            crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
+                graph: Some(*graph), places: places, context: short_groups,
+                rows: 2, arena: arena,
+            })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, &mut sequence, &maps, None).unwrap();
             let short = sequence.finish_template().unwrap();
                 let short_descriptors = short.descriptors.to_vec();
                 let short_push = short.push_words.to_vec();
@@ -672,10 +659,11 @@ pub(super) fn exercise(
                 fresh.push = fresh.push.sub((short_commands.1.start * 4) as u64, (short_commands.1.len() * 4) as u64);
                 fresh.push_words = &mut fresh.push_words[short_commands.1.clone()];
                 let mut sequence = fresh.record(Some(sites), &[]);
-                model.compile_graph(&[v::Part {
-                    banks: short_groups, rows: 2, graph, layers: 0..g.layers, segments, arena, places,
-                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut sequence, &maps, None, None).unwrap();
+                crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
+                    graph: Some(*graph), places: places, context: short_groups,
+                    rows: 2, arena: arena,
+                })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
+                    &mut sequence, &maps, None).unwrap();
                 let reference = sequence.finish_template().unwrap();
                 let short_descriptors = reference.descriptors.to_vec();
                 let short_push = reference.push_words.to_vec();

@@ -5,10 +5,9 @@
 use super::*;
 use crate::activation::preparation::retention_error;
 use crate::flash::{
-    arch::segment as S,
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
-    vocabulary::{BankGroup, BankGroups, GroupPlan, Part},
+    vocabulary::{BankGroup, BankGroups, GroupPlan, PlanPlaces, Vocabulary},
     walk::MAX_LAYERS,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
@@ -305,8 +304,6 @@ impl<'a> FlashSlot<'a> {
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
     fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
-        let segments = (1 << S::PRELUDE) | (1 << S::ATTENTION) | (1 << S::ROUTE)
-            | (1 << S::SHARED) | (1 << S::GROUPS) | (1 << S::EXPERTS);
         let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
             .map(NativeMtpFrame::counter_copy).transpose()?;
         let c = self.composition;
@@ -452,134 +449,87 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
-            let front_groups = round.fronts.each_ref().map(|front| front.as_ref().map(|(_, _, bank, _)| BankGroup {
-                bank, first: round.groups.iter().flatten().find(|g| g.bank as u32 == bank.selected()).unwrap().first, rows: 1,
-            }));
+            let fronts = round.fronts.iter().flatten().map(|(frame, input, bank, _)| {
+                let group = round.groups.iter().flatten().find(|g| g.bank as u32 == bank.selected()).unwrap();
+                Ok((frame, frame.places(model, operands, *input)?,
+                    [BankGroup { bank: *bank, first: group.first, rows: 1 }]))
+            }).collect::<Result<Vec<_>>>()?;
+            let tails = round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
+                .map(|frame| Ok((frame, frame.places(model, operands, frame.chain_input()?)?)))
+                .collect::<Result<Vec<_>>>()?;
+            let draft_graph = round.draft.as_ref().map(|draft|
+                crate::flash::arch::draft_graph(model, draft.options, true, &draft.facts)).transpose()?;
+            let recipe = modelos_core::model::graph::Graph::parse(model.architecture(
+                14 + 2 * layers as u32 + u32::from(round.window.is_some()))?)?;
             let mut sequence = commands.record(Some(relocations), workers);
-            let compiled = if let Some(window) = round.window {
-                (|| {
-                    let roles = self.model.live().roles;
-                    let body = window.places(
-                        c,
-                        Stage::Body {
-                            ids: (roles.ids.va, roles.ids.bytes),
-                        },
-                    );
-                    let head = window.places(c, Stage::Head { acceptance: false });
-                    let prelude = window.places(c, Stage::Inputs);
-                    let mtp = round.fronts.iter().zip(&front_groups).filter_map(|(front, group)| Some((front.as_ref()?, group.as_ref()?)))
-                        .map(|((frame, input, _, _), group)| (frame, Ok(*input),
-                            BankGroups::new(core::slice::from_ref(group), 1), (1 << S::MTP_SETUP) | (1 << S::MTP)))
-                        .chain(round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
-                            .map(|frame| (frame, frame.chain_input(), banks, u32::MAX)));
-                    let mtp_places = mtp.clone().map(|(frame, input, _, _)| {
-                        frame.places(self.model, round.operands, input?)
-                    }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    let mut parts: [Option<Part<'_, 'a>>; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW] =
-                        [const { None }; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW];
-                    parts[0] = Some(Part {
-                        banks,
-                        rows: round.rows,
-                        graph: window.inputs().graph(),
-                        layers: 0..1,
-                        segments: 1 << S::PRELUDE,
-                        arena: window.inputs().arena().address(),
-                        places: prelude,
-                    });
-                    let segments = segments & !(1 << S::PRELUDE);
-                    let count = self.model.experts().layers() as usize;
-                    if count > crate::flash::walk::MAX_LAYERS {
-                        return Err(modelos_core::gpu::Error::Bounds);
+            if let Some(flag) = copied { sequence.wait_external(flag).map_err(retention_error)?; }
+            if let (Some((_, template, _)), Some(window)) = (round.captured, round.window) {
+                sequence.import_captured(template, |role| {
+                    window.inputs().live(role).map_err(|_| modelos_core::gpu::Error::Invalid)?
+                        .map(|range| range.address()).ok_or(modelos_core::gpu::Error::Missing)
+                }, |sequence| window.captured_outputs(model, registry, operands, sequence))
+                    .map_err(retention_error)?;
+            }
+            let mut compiled = Vec::new();
+            sequence.append(|sequence| modelos_core::model::graph::compose_program(
+                &recipe, modelos_core::gpu::Error::from,
+                |name, layer, index| {
+                    use modelos_core::model::graph::Fragment;
+                    let mut selected_banks = banks;
+                    let (graph, arena, rows, mut places) = match name {
+                        "prompt" if index == 0 => (Some(c.graph), c.arena.address(), round.rows, PlanPlaces::new(c)),
+                        "draft_setup" | "draft" => {
+                            let Some(batch) = batches.get(if name == "draft_setup" { 0 } else { index })
+                                .filter(|_| name != "draft_setup" || index == 0) else { return Ok(None) };
+                            (draft_graph, batch.arena.address(), batch.rows, PlanPlaces::new(batch))
+                        }
+                        "front" => {
+                            let Some((frame, places, group)) = fronts.get(index) else { return Ok(None) };
+                            selected_banks = BankGroups::new(group, 1);
+                            (Some(*frame.graph()), frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                                1, PlanPlaces::new(places))
+                        }
+                        "tail" => {
+                            let Some((frame, places)) = tails.get(index) else { return Ok(None) };
+                            (Some(*frame.graph()), frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                                1, PlanPlaces::new(places))
+                        }
+                        _ => {
+                            let Some(window) = round.window.as_ref().filter(|_| index == 0 && round.captured.is_none())
+                                else { return Ok(None) };
+                            let (graph, arena, stage) = match name {
+                                "inputs" => (Some(*window.inputs().graph()), window.inputs().arena().address(), Stage::Inputs),
+                                "layer" => {
+                                    let frame = window.layer(layer).map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                                    (Some(*frame.graph()), frame.arena().address(), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
+                                }
+                                "ple" => (Some(*window.ple()), window.ple_arena().address(), Stage::Head),
+                                "head" => (Some(*window.head()), window.head_arena().address(), Stage::Head),
+                                "acceptance" => (None, 0, Stage::Head),
+                                "commit" if !window.self_commits() => {
+                                    let banked = round.native_tail.is_none();
+                                    if banked { selected_banks = banks.for_commit(window.layout().capacity); }
+                                    (Some(*window.commit()), window.inputs().arena().address(), Stage::Commit { banked })
+                                }
+                                "commit" => return Ok(None),
+                                _ => return Err(modelos_core::gpu::Error::Unsupported),
+                            };
+                            (graph, arena, round.rows, window.places(c, stage))
+                        }
+                    };
+                    places.plans = plans;
+                    Ok(Some(Fragment { graph, arena, rows, places, context: selected_banks }))
+                },
+                |banks, op, layer, rows, operands| {
+                    if op == "acceptance" {
+                        round.window.unwrap().record_acceptance(model, registry, sequence)
+                    } else {
+                        Vocabulary { model, banks: *banks, operands: round.operands, registry, plans,
+                            positions: round.window.is_none().then(|| unsafe { round.inputs.coherent_positions() }) }
+                            .emit(sequence, op, layer, rows, operands, &mut compiled)
                     }
-                    for layer in 0..count as u32 {
-                        let frame = window
-                            .layer(layer)
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        let at = 1 + layer as usize + usize::from(layer > 0);
-                        parts[at] = Some(Part {
-                            banks,
-                            rows: round.rows,
-                            graph: frame.graph(),
-                            layers: layer..layer + 1,
-                            segments,
-                            arena: frame.arena().address(),
-                            places: body,
-                        });
-                    }
-                    parts[2] = Some(Part {
-                        banks,
-                        rows: round.rows,
-                        graph: window.ple(),
-                        layers: 1..2,
-                        segments: 1 << S::ATTENTION,
-                        arena: window.ple_arena().address(),
-                        places: head,
-                    });
-                    parts[count + 2] = Some(Part {
-                        banks,
-                        rows: round.rows,
-                        graph: window.head(),
-                        layers: 0..1,
-                        segments: 1 << S::HEAD,
-                        arena: window.head_arena().address(),
-                        places: window.places(c, Stage::Head { acceptance: true }),
-                    });
-                    if !window.self_commits() {
-                        parts[count + 3] = Some(Part {
-                            banks,
-                            rows: round.rows,
-                            graph: window.commit(),
-                            layers: 0..count as u32,
-                            segments: 1 << S::COMMIT,
-                            arena: window.inputs().arena().address(),
-                            places: window.places(c, Stage::Commit { banked: round.native_tail.is_none() }),
-                        });
-                    }
-                    for (j, ((frame, _, banks, segments), places)) in mtp.zip(&mtp_places).enumerate() {
-                        parts[count + 4 + j] = Some(Part {
-                            banks, rows: 1, graph: frame.graph(), layers: 0..1,
-                            segments, arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(places),
-                        });
-                    }
-                    self.model.compile_graph(
-                        parts.iter().flatten(), plans, None, registry, &mut sequence,
-                        round.operands, copied, round.captured.map(|entry| (entry.1, &window)),
-                    )
-                })()
-            } else {
-                (|| {
-                    let mut parts = Vec::from([Part {
-                        banks,
-                        rows: round.rows,
-                        graph: &c.graph, layers: 0..self.model.experts().layers(),
-                        segments,
-                        arena: c.arena.address(),
-                        places: crate::flash::vocabulary::PlanPlaces::new(c),
-                    }]);
-                    let graph = round.draft.as_ref().map(|draft| crate::flash::arch::draft_graph(self.model, draft.options, true, &draft.facts))
-                        .transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    for batch in &batches {
-                        parts.push(Part {
-                            banks,
-                            rows: batch.rows,
-                            graph: graph.as_ref().unwrap(), layers: 0..1, segments: batch.segments,
-                            arena: batch.arena.address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(batch),
-                        });
-                    }
-                    self.model.compile_graph(
-                        &parts,
-                        plans,
-                        Some(unsafe { round.inputs.coherent_positions() }),
-                        registry,
-                        &mut sequence,
-                        round.operands,
-                        copied,
-                        None,
-                    )
-                })()
-            }.map_err(retention_error)?;
+                },
+            )).map_err(retention_error)?;
             let recorded = sequence.finish_template().map_err(retention_error)?;
             unsafe { preparation.retain_and_install(&recorded,
                 &compiled[..copies.len()], key) }?

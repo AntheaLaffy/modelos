@@ -14,7 +14,7 @@
 mod compose;
 mod schema;
 
-pub use compose::{compose, visit, Places, Resolved};
+pub use compose::{compose, compose_program, visit, Fragment, Places, Resolved};
 pub use schema::{
     place, BufferSpec, Graph, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
     TemplateKey, Term, Writer, MAX_BUFFERS, OPERANDS,

@@ -465,7 +465,7 @@ pub enum Stage {
     Inputs,
     /// Head and MTP consume the final raw residual, independently of the head's
     /// mixed output. Its final layer write must have fenced before their use.
-    Head { acceptance: bool },
+    Head,
     /// Every layer: its own frame, the residual, and the previous layer's
     /// combined output and injection. `ids` is the walk's Live routing readback.
     Body { ids: (u64, u64) },
@@ -481,7 +481,7 @@ impl NativeWindowFrame<'_> {
                 None => return Ok(None),
             },
             Stage::Body { ids } if role == V::ROUTE_READBACK => return Ok(Some(ids)),
-            Stage::Head { .. } if role == V::NATIVE_TARGET_IDS => {
+            Stage::Head if role == V::NATIVE_TARGET_IDS => {
                 let rows = u64::from(window.inputs.rows());
                 return Ok(Some((window.target_host.address(), rows * 4)));
             }

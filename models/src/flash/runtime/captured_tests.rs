@@ -162,8 +162,10 @@ with tempfile.TemporaryDirectory() as d:
                 } else {
                     let base = storage.descriptors.address();
                     let mut sequence = storage.record(Some(relocations), workers);
-                    model.compile_graph(&[], &[], None, registry, &mut sequence,
-                        &mappings, None, Some((template, &window))).unwrap();
+                    sequence.import_captured(template, |role| window.inputs().live(role)
+                        .map_err(|_| modelos_core::gpu::Error::Invalid)?
+                        .map(|range| range.address()).ok_or(modelos_core::gpu::Error::Missing),
+                        |sequence| window.captured_outputs(&model, registry, &mappings, sequence)).unwrap();
                     let compiled = sequence.finish_template().unwrap();
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);
