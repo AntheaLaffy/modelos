@@ -585,16 +585,13 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         *free = (owner, bytes);
         Ok(())
     }
-    pub fn release_holds(&mut self) {
-        self.holds = [(0, 0); HOLDS];
-    }
     /// RAM held back for every evicted Instance's wake.
     pub fn held(&self) -> u64 {
         self.holds
             .iter()
             .fold(0u64, |sum, h| sum.saturating_add(h.1))
     }
-    /// `owner`'s RAM share, which the RAM budget writes each pass
+    /// `owner`'s RAM share, which the RAM budget writes on owner changes
     /// (`policy::budget::divide` over RAM): the RAM it may hold, its caches
     /// included.
     pub fn set_ram_share(&mut self, owner: u64, bytes: u64) -> Result<()> {
@@ -610,8 +607,10 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         *free = (owner, bytes);
         Ok(())
     }
-    pub fn clear_ram_shares(&mut self) {
-        self.shares = [(0, 0); HOLDS];
+    pub fn retain_ram_shares(&mut self, owners: &[u64]) {
+        for row in &mut self.shares {
+            if !owners.contains(&row.0) { *row = (0, 0); }
+        }
     }
     /// `owner`'s RAM share; `None` while the budget has written none.
     pub fn ram_share(&self, owner: u64) -> Option<u64> {
@@ -1284,7 +1283,6 @@ mod tests {
         let plan = m.begin_move(body, Tier::Vram, 2 * MIB).unwrap();
         m.commit_move(plan).unwrap();
         assert_eq!(m.owned(2, Tier::Vram), (1, 16 * MIB));
-        m.release_holds();
         for owner in 1..=HOLDS as u64 {
             m.hold(owner, MIB).unwrap();
         }
@@ -1304,7 +1302,6 @@ mod tests {
         let body = m.allocate(Kind::Tensor, Tier::Ram, 12 * MIB, MIB).unwrap();
         let cache = m.allocate(Kind::Program, Tier::Ram, 4 * MIB, MIB).unwrap();
         m.set_ram_share(1, 20 * MIB).unwrap();
-        assert_eq!(m.ram_share(1), Some(20 * MIB));
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 8 * MIB);
         assert_eq!(m.cache_room(1, 0, 0), 4 * MIB, "what more it may take");
         // A share below what it holds leaves the cache less than it holds:
@@ -1318,9 +1315,11 @@ mod tests {
         assert_eq!(m.cache_room(2, 0, 0), 40 * MIB, "no share: free less holds");
         m.free(cache).unwrap();
         m.free(body).unwrap();
-        // The table is rewritten each pass; the system holds no share.
-        m.clear_ram_shares();
+        // Exiting owners lose their share; the system holds no share.
+        m.set_ram_share(2, MIB).unwrap();
+        m.retain_ram_shares(&[2]);
         assert_eq!(m.ram_share(1), None);
+        assert_eq!(m.ram_share(2), Some(MIB));
         for owner in 1..=HOLDS as u64 {
             m.set_ram_share(owner, MIB).unwrap();
         }

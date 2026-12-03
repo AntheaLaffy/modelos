@@ -35,7 +35,7 @@ impl Measured {
     }
     /// These inputs over the `ram` bytes the Instance holds in RAM in
     /// place of its VRAM: the RAM budget values an Instance's RAM by the
-    /// same demand and wake time (`Retained::write_ram_shares`).
+    /// same demand and wake time (`Retained::write_shares`).
     pub fn in_ram(self, ram: u64) -> Self {
         Self {
             vram_bytes: ram,
@@ -254,7 +254,7 @@ pub struct Claim {
 ///    a positive value, the rest is split equally.
 ///
 /// Shares round down, so less than one byte per Instance stays undivided.
-/// The RAM budget divides RAM by the same rule (`Retained::write_ram_shares`).
+/// The RAM budget divides RAM by the same rule (`Retained::write_shares`).
 pub fn divide(device: u64, claims: &[Claim], shares: &mut [u64]) {
     let open = || claims.iter().filter(|c| c.fixed.is_none());
     let fixed = claims

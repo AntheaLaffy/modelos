@@ -42,7 +42,7 @@ pub const POOL_RESERVE: u64 = 1 << 30;
 ///
 /// The held-back RAM is the ledger's holds (`ObjectMemory::hold`), which the
 /// activation owner writes for evicted Images and wakes in flight, and the
-/// share is the RAM budget's (`Retained::write_ram_shares`): the RAM side of
+/// share is the RAM budget's (`Retained::write_shares`): the RAM side of
 /// one budget across models. design.md: "each Instance has its own VRAM and
 /// RAM budget, so one model cannot take memory" another needs. Without it a
 /// Flash pool adopted every free byte, and the 27B's wake beside it waited

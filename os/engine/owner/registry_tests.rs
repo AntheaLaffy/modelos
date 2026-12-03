@@ -143,6 +143,8 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         let turns = Rc::new(RefCell::new(Vec::new()));
         let mut live = crate::engine::Live::new();
         let mut turn = activation(id, turns.clone());
+        let budgets = Rc::new(RefCell::new(Vec::new()));
+        let published = budgets.clone();
         let actual = crate::gpu::runlist::Runlists::of(
             [
                 crate::gpu::channel::Engine::Compute,
@@ -152,19 +154,11 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         )
         .with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
         assert!(live
-            .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule, _| {
-                assert_eq!(
-                    schedule.priority,
-                    now == 10 && !cfg!(feature = "no-runlist-priority")
-                );
-                assert_eq!(
-                    schedule.preemption,
-                    now == 10 && !cfg!(feature = "no-compute-preemption")
-                );
-                assert_eq!(
-                    copy.independent,
-                    now == 10 && !cfg!(feature = "no-copy-engines")
-                );
+            .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule, _, budgets_only| {
+                if budgets_only { published.borrow_mut().push(now); return false; }
+                assert_eq!(schedule.priority, now == 10 && !cfg!(feature = "no-runlist-priority"));
+                assert_eq!(schedule.preemption, now == 10 && !cfg!(feature = "no-compute-preemption"));
+                assert_eq!(copy.independent, now == 10 && !cfg!(feature = "no-copy-engines"));
                 *runlists = actual;
                 turn(now)
             }))
@@ -172,7 +166,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         // A replacement cannot discard the owner of an accepted activation.
         let mut replacement = activation(id, turns.clone());
         let rejected = live
-            .install_activation_with_scheduling(Box::new(move |now, _, _, _, _| replacement(now)))
+            .install_activation_with_scheduling(Box::new(move |now, _, _, _, _, _| replacement(now)))
             .err()
             .unwrap();
         drop(rejected);
@@ -199,6 +193,9 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         };
         let next = crate::engine::pass_once(&mut live, 20).unwrap();
         assert!(!next.activation && !next.active());
+        assert!(budgets.borrow().is_empty());
+        assert!(!live.activation_turn(30, true));
+        assert_eq!(&*budgets.borrow(), &[30]);
         assert_eq!(&*turns.borrow(), &[10, 20]);
         assert_eq!(get(id).unwrap().state(), InstanceState::Ready);
         retire_fixture(id);

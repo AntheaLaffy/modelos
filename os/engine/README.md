@@ -16,6 +16,9 @@ scene on this path is pending; host proofs are not GPU results.
 
 `owner_loop::pass_once(&mut Live, now)` is the engine's public running pass.
 The server owns admission/transport and calls it between input and output.
+Admission and fenced Step completion publish the retained owners' RAM/VRAM
+budgets through the same activation callback. Placement changes publish there
+too; waiting for a device leaves both share tables and wake holds in place.
 Request lifecycle eligibility and circular slot traversal share the same helpers
 across admission, scheduling, deadlines and completion polling.
 Batch selection queries each Request's committed output once and records ready activity

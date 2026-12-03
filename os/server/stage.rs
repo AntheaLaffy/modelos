@@ -402,6 +402,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
         ));
     }
     crate::engine::policy::admission::table(now, rows);
+    let mut admitted_any = false;
     for row in rows.drain(..) {
         let (index, id) = (row.pending.key, row.pending.instance);
         // Safety: as above; this borrow too ends before `pass` runs.
@@ -420,12 +421,14 @@ fn serve(live: &mut Live, now: u64) -> bool {
         if instance.state() != crate::InstanceState::Ready {
             instance.note_waiting_deadline(connections[index].request_deadline);
         }
+        let before = connections[index].admitted_rows;
         let outcome = crate::server::serve::admit_body(
             (id, instance),
             now,
             &mut connections[index],
             words,
         );
+        admitted_any |= connections[index].admitted_rows != before;
         // A refused admission leaves the body buffered, so a later pass retries it.
         if let Ok((admitted, _)) = outcome {
             moved += admitted;
@@ -445,6 +448,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
         },
         crate::net::reclaim_idle,
     );
+    if admitted_any { live.engine.activation_turn(now, true); }
     moved != 0
 }
 

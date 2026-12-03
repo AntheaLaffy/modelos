@@ -131,7 +131,7 @@ mod kernel_entry {
         if stage
             .engine
             .install_activation_with_scheduling(alloc::boxed::Box::new(
-                move |_now, runlists, copy, schedule, plan| {
+                move |_now, runlists, copy, schedule, plan, budgets_only| {
                     activation.set_schedule_table(*schedule);
                     activation.set_copy_table(*copy);
                     // Consume the preceding policy publication before polling
@@ -139,7 +139,7 @@ mod kernel_entry {
                     if let Some(plan) = plan {
                         activation.post_schedule(&plan);
                     }
-                    let moved = activation.poll();
+                    let moved = activation.poll(budgets_only);
                     if let Some(actual) = activation.runlists() {
                         *runlists = actual;
                     }

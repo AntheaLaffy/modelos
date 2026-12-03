@@ -57,7 +57,9 @@ pub fn pass<'a>(
                 continue;
             };
             if instance.needs_poll() {
+                let in_flight = instance.step_in_flight();
                 let result = poll(instance, &mut events[pass.events..], now);
+                pass.completed += usize::from(in_flight && !instance.step_in_flight());
                 let emitted = match result { Ok(count) | Err((_, count)) => count };
                 pass.polled += emitted;
                 pass.events += emitted;
@@ -110,6 +112,8 @@ pub fn pass<'a>(
 pub struct Pass {
     /// Activation advanced independently of model output publications.
     pub activation: bool,
+    /// Fenced Steps, including completions that emit no token.
+    pub completed: usize,
     pub polled: usize,
     pub posted: usize,
     pub events: usize,
@@ -122,7 +126,7 @@ pub struct Pass {
 impl Pass {
     /// Whether anything moved.
     pub fn active(&self) -> bool {
-        self.activation || self.polled > 0 || self.posted > 0
+        self.activation || self.completed > 0 || self.polled > 0 || self.posted > 0
     }
 }
 
@@ -362,7 +366,8 @@ pub fn admitted_output(plan: &crate::engine::policy::Plan, budget: u32) -> u32 {
 }
 
 /// The activation owner's per-pass turn: runlists, copy table and schedule
-/// table in, whether it still has work out.
+/// table in, whether it still has work out. The final flag requests budget
+/// publication only, without polling activation or consuming schedule output.
 pub type ActivationTurn = alloc::boxed::Box<
     dyn FnMut(
         u64,
@@ -370,6 +375,7 @@ pub type ActivationTurn = alloc::boxed::Box<
         &crate::gpu::copy::Table,
         &crate::engine::policy::schedule::Table,
         Option<crate::gpu::runlist::Runlists>,
+        bool,
     ) -> bool,
 >;
 
@@ -415,6 +421,20 @@ impl Live {
         self.activation = Some(turn);
         Ok(())
     }
+    /// Run activation, or publish budgets at an admission/Step boundary.
+    pub(crate) fn activation_turn(&mut self, now: u64, budgets_only: bool) -> bool {
+        match self.activation.as_mut() {
+            Some(turn) => turn(
+                now,
+                &mut self.runlists,
+                &self.copy_table,
+                &self.schedule_table,
+                if budgets_only { None } else { self.schedule.take() },
+                budgets_only,
+            ),
+            None => false,
+        }
+    }
     /// The events this pass published, in the order it published them.
     pub fn published(&self, pass: &Pass) -> &[Option<Event>] {
         &self.events[..pass.events]
@@ -435,16 +455,7 @@ impl Live {
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass, (crate::Error, Pass)> {
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
-    let activation = match live.activation.as_mut() {
-        Some(turn) => turn(
-            now,
-            &mut live.runlists,
-            &live.copy_table,
-            &live.schedule_table,
-            live.schedule.take(),
-        ),
-        None => false,
-    };
+    let activation = live.activation_turn(now, false);
     let mut candidates = [Candidate::default(); MAX_INSTANCES];
     let mut count = 0;
     let mut found: [Option<&mut Instance<'static>>; MAX_INSTANCES] = [const { None }; MAX_INSTANCES];
@@ -479,6 +490,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass,
         now,
     );
     crate::platform::objects::act_for(0);
+    let done = match &result { Ok(pass) | Err((_, pass)) => pass };
+    if done.completed > 0 || done.polled > 0 { live.activation_turn(now, true); }
     let mut result = result.map_err(|(error, mut pass)| {
         pass.activation = activation;
         (error, pass)

@@ -1063,7 +1063,7 @@ mod tests {
             assert_eq!(b.shed(0).unwrap(), frame);
             assert_eq!(objects::with_memory(|m| m.owned(2, Tier::Ram)), (0, 0));
             assert_eq!(a.shed(0).unwrap(), 2 * frame);
-            objects::with_memory(|m| m.clear_ram_shares());
+            objects::with_memory(|m| m.retain_ram_shares(&[]));
         }
     }
     #[test]
@@ -1091,7 +1091,7 @@ mod tests {
             a.frames[1].entry.readers = 0;
             a.frames[2].entry.readers = 0;
             assert_eq!(a.shed(0).unwrap(), 2 * frame);
-            objects::with_memory(|m| m.clear_ram_shares());
+            objects::with_memory(|m| m.retain_ram_shares(&[]));
         }
     }
     pub(super) fn saved() -> (Store, ObjectMemory<16, 32>, usize) {

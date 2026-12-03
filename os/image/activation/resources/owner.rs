@@ -1316,18 +1316,19 @@ impl<'c> Resources<'c> {
     }
     /// Optional growth uses the same C7 grant owner as activation, at a Step
     /// boundary, once per completed Step. C6 only attaches the original pins.
-    pub(crate) unsafe fn grow_experts(&mut self, step: u64) -> Result<()> {
-        if step == self.expert_step { return Ok(()) }
+    pub(crate) unsafe fn grow_experts(&mut self, step: u64) -> Result<bool> {
+        if step == self.expert_step { return Ok(false) }
         self.expert_step = step;
-        let Some(tier) = self.model.ram_tier().filter(|tier| tier.ready()) else { return Ok(()) };
+        let Some(tier) = self.model.ram_tier().filter(|tier| tier.ready()) else { return Ok(false) };
         let room = self.expert_room();
-        let Some(grant) = self.model.expert_requirements(room)? else { return Ok(()) };
-        if grant.slots <= tier.slots() { return Ok(()) }
+        let Some(grant) = self.model.expert_requirements(room)? else { return Ok(false) };
+        if grant.slots <= tier.slots() { return Ok(false) }
         let previous = self.requirements.expert.replace(grant);
-        if self.reserve_experts().is_ok() { tier.grow(&grant, &mut self.expert_grant); }
+        let grew = self.reserve_experts().is_ok();
+        if grew { tier.grow(&grant, &mut self.expert_grant); }
         else { self.requirements.expert = previous; }
         for slot in &mut self.expert_grant { super::retirement::buffer(slot)?; }
-        Ok(())
+        Ok(grew)
     }
     fn own(&self) -> usize {
         self.upstream.len() + self.tensors.len()

@@ -71,7 +71,7 @@ impl PrefixCache {
     }
     /// The RAM a Ready Instance's Store may hold, from its RAM share by the
     /// one ledger's cache rule (`ObjectMemory::cache_room`, written by
-    /// `Retained::write_ram_shares`), never from all free RAM: nothing
+    /// `Retained::write_shares`), never from all free RAM: nothing
     /// until the budget writes its share. The Store gives back what the
     /// share no longer covers (`Store::shed`), and the Instance's charge
     /// ceiling follows (`Instance::set_prefix_ram`). A room that moved by

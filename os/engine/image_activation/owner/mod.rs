@@ -74,7 +74,7 @@ pub(crate) struct Owner {
     restore_tokens: u32,
     restore_growth: Option<crate::image::activation::resources::ReservedState>,
     next_activation_step: u64,
-    pub(super) retained_activations: Option<crate::engine::image_activation::Retained>,
+    pub(in crate::engine) retained_activations: Option<crate::engine::image_activation::Retained>,
     cache_probed: bool,
     refused_activation: Option<crate::engine::image_activation::Resident>,
     native_catalogue_done: bool,
@@ -620,9 +620,10 @@ impl Owner {
             ..super::Resident::deferred(image, source, instance, 0, self.next_activation_step)
         };
         let retained = self.retained_activations.as_mut().unwrap();
-        retained.waking.retain(|&(id, _)| id != instance);
+        crate::platform::objects::with_memory(|m| { let _ = m.hold(instance, 0); });
         let paused = owner.suspended.is_some();
         retained.slots.push(owner);
+        retained.write_shares();
         self.restoring = None;
         self.restore_failed = false;
         self.current_source = None;

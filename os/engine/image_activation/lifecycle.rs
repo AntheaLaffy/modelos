@@ -72,7 +72,7 @@ pub struct Resident {
     pub(super) down: Option<Down>,
     /// RAM the stages held when pressure evicted them: what this Image's
     /// wake needs back, held for it only once its wake starts
-    /// (`Retained::write_holds`). Zero while resident.
+    /// (`ObjectMemory::hold`). Zero while resident.
     pub(crate) wake_ram: u64,
     /// A live pool giving chunks back (`shrink_pool`): the chunks it keeps,
     /// and whether the tier has stopped naming the rest.
@@ -174,6 +174,7 @@ impl Resident {
         self.growing && self.growth.as_ref().is_some_and(ReservedState::in_place)
     }
     /// The original owner progresses this Image's placement once per pass.
+    /// Returns service progress and actual memory-budget changes separately.
     /// # Safety
     /// Serialized with the registry/model owner and the same GPU Space. All
     /// returned/refused backing stays in this charged table through recovery.
@@ -181,19 +182,20 @@ impl Resident {
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
         block: &mut Option<alloc::boxed::Box<crate::gpu::device::kv_move::BlockMove>>,
-    ) -> Result<bool> {
+    ) -> Result<(bool, bool)> {
         let instance = crate::engine::owner::registry::get(self.instance)?;
         if let Some(moving) = block.as_mut().filter(|b| b.instance == self.instance) {
             if !moving.poll(space, instance.engine.native.as_mut().ok_or(Error::State)?.device_mut(), self.down == Some(Down::Draining))? {
-                return Ok(false);
+                return Ok((false, false));
             }
             *block = None;
             instance.kv_placement = false;
-            return Ok(true);
+            return Ok((true, true));
         }
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
-        let prefix_progress = instance.service_prefix(
+        let host = instance.accounting().host;
+        let progress = instance.service_prefix(
             space,
             matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
             &mut |space, regions| match self.resources.as_mut() {
@@ -201,7 +203,8 @@ impl Resident {
                 None => Ok(true),
             },
         )?;
-        if instance.kv_placement { return Ok(prefix_progress); }
+        let mut budget = host != instance.accounting().host;
+        if instance.kv_placement { return Ok((progress, budget)); }
         if self.down == Some(Down::Draining) {
             if instance.state() == crate::InstanceState::Drained
                 && !instance.holds_requests()
@@ -217,18 +220,18 @@ impl Resident {
             let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
             if boundary && instance.state() == crate::InstanceState::Ready
                 && self.shrinking.is_none() && self.operation.is_none() && !self.growing {
-                if let Some(resources) = self.resources.as_mut() { resources.grow_experts(instance.engine.serial)?; }
+                if let Some(resources) = self.resources.as_mut() { budget |= resources.grow_experts(instance.engine.serial)?; }
             }
             self.map_pool(space, boundary);
             if self.operation.is_none() && !self.growing {
-                self.shrink_pool(space, boundary, instance.engine.serial)?;
+                budget |= self.shrink_pool(space, boundary, instance.engine.serial)?;
             }
         }
         if self.down == Some(Down::Evicting) {
             if instance.engine.prefix.enabled() {
-                return Ok(true);
+                return Ok((true, budget));
             }
-            return self.evict_ram(space);
+            return self.evict_ram(space).map(|progress| (progress, budget));
         }
         // Demand is data from retained wires. Reserve the physical budget
         // before stopping admission; accepted Requests continue to drain.
@@ -354,24 +357,24 @@ impl Resident {
             }
             self.next = self.next.max(instance.engine.serial).max(1);
             if !self.retire_stages(space, false)? {
-                return Ok(true);
+                return Ok((true, budget));
             }
             self.down = None;
             // An unloaded Image holds no RAM back for a wake.
             self.wake_ram = 0;
         }
         let Some(request) = instance.placement_request() else {
-            return Ok(prefix_progress);
+            return Ok((progress || budget, budget));
         };
         // A resident request goes to the one activation pipeline, which wakes
         // this Image over what its park retained (`Retained::take_wake`).
         if request.resident && self.operation.is_none() {
-            return Ok(prefix_progress);
+            return Ok((progress || budget, budget));
         }
         if self.operation.is_none() {
             let (id, rm_handle, compute) =
                 self.code.as_ref().ok_or(Error::State)?.channel_facts();
-            let Some(channel) = instance.detach_placement_channel()? else { return Ok(prefix_progress); };
+            let Some(channel) = instance.detach_placement_channel()? else { return Ok((progress || budget, budget)); };
             self.operation = Some(request);
             self.next = request.ticket;
             self.channel = Some(crate::gpu::device::channels::Taken {
@@ -383,7 +386,7 @@ impl Resident {
             self.code.as_ref().ok_or(Error::State)?.model()?.retire();
         }
         if !self.retire_stages(space, !matches!(self.down, Some(Down::Pressure | Down::Evicting)))? {
-            return Ok(true);
+            return Ok((true, budget));
         }
         // These immutable backings are already charged and pinned in
         // RAM. Parking releases GPU state, never spends the retained RAM
@@ -392,7 +395,7 @@ impl Resident {
         self.operation = None;
         if self.down == Some(Down::Pressure) { self.down = Some(Down::Evicting); }
         self.log(b"ROLE_IMAGE parked instance=");
-        Ok(true)
+        Ok((true, true))
     }
     /// Map the model's RAM tier pool for the GPU in place, one MMU step a
     /// pass, and give the model each chunk's address once every map
@@ -493,14 +496,14 @@ impl Resident {
         space: &mut crate::gpu::device::space::Space<'_>,
         boundary: bool,
         serial: u64,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         use crate::memory::tier::{shrink_step, Shrink};
         let Some((keep, detached)) = self.shrinking else {
-            return Ok(());
+            return Ok(false);
         };
         let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else {
             self.shrinking = None;
-            return Ok(());
+            return Ok(false);
         };
         let chunks = body.ram_tier_chunks();
         let model = body.model();
@@ -509,11 +512,11 @@ impl Resident {
         match shrink_step(keep, detached, mapped, chunks) {
             Shrink::Detach => {
                 if !boundary {
-                    return Ok(());
+                    return Ok(false);
                 }
                 if !model.ram_tier().is_some_and(|tier| unsafe { tier.detach(keep) }) {
                     self.shrinking = None;
-                    return Ok(());
+                    return Ok(false);
                 }
                 // Steps compiled from here on see only the kept mappings.
                 if memory.pool_published {
@@ -529,14 +532,14 @@ impl Resident {
                 // Retirement serials build on the engine's own, as unload's do.
                 self.next = self.next.max(serial).max(1);
                 let pool = memory.pool.as_mut().ok_or(Error::State)?;
-                unsafe { pool.retire_to(keep, space) }?;
+                return pool.retire_to(keep, space);
             }
             Shrink::Free(index) => unsafe { model.ram_tier().ok_or(Error::State)?.give_back(index) }?,
             Shrink::Done => {
                 self.shrinking = None;
             }
         }
-        Ok(())
+        Ok(true)
     }
     /// The walk is drained: take the pool's addresses back from the model
     /// before its maps retire (with no body, no model holds them).
@@ -695,9 +698,6 @@ impl Resident {
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
 pub struct Retained {
     pub(crate) slots: Vec<Resident>,
-    /// Evicted Images taken for a wake, with the RAM they need back: held
-    /// out of the RAM caches until the woken Image returns here (`push`).
-    pub(crate) waking: Vec<(u64, u64)>,
     /// The last RAM refusal named (Instance, need), so a refusal repeated
     /// pass after pass is one line until it changes or the wake goes.
     refused: Option<(u64, u64)>,
@@ -712,7 +712,6 @@ impl Retained {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             slots,
-            waking: Vec::new(),
             refused: None,
         })
     }
@@ -723,8 +722,7 @@ impl Retained {
             return Err((error, completed));
         }
         // A woken Image is resident again: its RAM is its own, not held back.
-        self.waking
-            .retain(|&(instance, _)| instance != completed.instance);
+        unsafe { crate::platform::objects::with_memory(|m| { let _ = m.hold(completed.instance, 0); }); }
         // Its Instance learns the most KV its model lays out, which bounds
         // every request it admits (`Instance::state_ceiling`).
         if completed.body.as_ref().is_some_and(|body| body.is_native()) {
@@ -738,23 +736,8 @@ impl Retained {
             }
         }
         self.slots.push(completed);
+        unsafe { self.write_shares(); }
         Ok(())
-    }
-    /// RAM held back for wakes in flight, each as its Instance's hold in
-    /// the one ledger (`ObjectMemory::hold`): the RAM side of one budget
-    /// across models. The RAM tier sizes its pool from the free RAM less
-    /// every hold. Written each pass, between Steps. An evicted Image holds
-    /// nothing until its wake starts.
-    /// # Safety
-    /// The serialized owner, as every `objects::with_memory` call.
-    pub unsafe fn write_holds(&mut self) {
-        let waking = &self.waking;
-        crate::platform::objects::with_memory(|memory| {
-            memory.release_holds();
-            for &(instance, bytes) in waking {
-                let _ = memory.hold(instance, bytes);
-            }
-        });
     }
     /// Whether a neighbour's pressure park or its RAM eviction is still
     /// under way. Its VRAM and RAM come back only once it finishes, so a
@@ -786,6 +769,13 @@ impl Retained {
         block: &mut Option<alloc::boxed::Box<crate::gpu::device::kv_move::BlockMove>>,
     ) -> bool {
         let mut moved = false;
+        let mut changed = false;
+        let placement = |owner: &Resident| (
+            owner.down, owner.operation, owner.shrinking, owner.growing,
+            owner.resources.as_ref().map(Resources::parked_state),
+            owner.body.as_ref().map(|body| (body.banks.pool.is_some(), body.banks.pool_settled)),
+            owner.upload.is_some(), owner.code.is_some(),
+        );
         for i in 0..self.slots.len() {
             if self.slots[i].suspended.is_some() { continue; }
             let exclude = (*self.slots.as_ptr().add(i)).instance;
@@ -793,8 +783,12 @@ impl Retained {
             let previous = crate::platform::objects::act_for(exclude);
             let (waiting_save, growth_wait) = {
                 let owner = &mut *self.slots.as_mut_ptr().add(i);
+                let before = placement(owner);
                 match owner.poll(space, block) {
-                    Ok(progress) => moved |= progress,
+                    Ok((progress, budget)) => {
+                        moved |= progress;
+                        changed |= budget;
+                    },
                     Err(error) => {
                         if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
                             instance.reset(b"ROLE_INSTANCE_FAILED step=owner image_layout=", error);
@@ -802,6 +796,7 @@ impl Retained {
                         owner.down = Some(Down::Draining);
                     }
                 }
+                changed |= before != placement(owner);
                 // A Ready Instance's growth that found no backing waits for RAM.
                 let growth_wait = owner.growth_wait.is_some()
                     && !owner.growing
@@ -823,16 +818,13 @@ impl Retained {
             }
         }
         moved |= self.reclaim_suspended();
-        self.write_holds();
-        self.write_ram_shares();
-        self.write_vram_shares();
+        if changed { self.write_shares(); }
         moved
     }
-    /// The RAM share table (design.md 6, quote 186: "each Instance has its
-    /// own VRAM and RAM budget"), divided as the VRAM one is
+    /// RAM and VRAM shares (design.md 6, quote 186), divided together
     /// (`policy::budget::divide`) and written into the one ledger
-    /// (`ObjectMemory::set_ram_share`) each pass. Each Instance of this
-    /// table claims as its floor the RAM it holds besides its saved
+    /// (`ObjectMemory::set_ram_share`) on admission, Step completion or placement.
+    /// Each Instance claims as its floor the RAM it holds besides its saved
     /// prefixes. The rest,
     /// which is the free RAM less every hold plus what the prefix stores
     /// hold, goes in proportion to the value of each
@@ -840,10 +832,11 @@ impl Retained {
     /// holds). Every RAM cache sizes by it (`ObjectMemory::cache_room`): a
     /// prefix store holds at most its Instance's part, a RAM tier pool grows
     /// only within it. A share that moved by more than an eighth is one
-    /// `ROLE_RAM_SHARE` line.
+    /// `ROLE_RAM_SHARE` line. VRAM floors count fixed Objects and one full
+    /// Request's KV; explicit shares and activating Instances keep their values.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
-    pub unsafe fn write_ram_shares(&self) {
+    pub(crate) unsafe fn write_shares(&self) {
         use crate::engine::{owner::registry, policy::budget};
         use crate::platform::objects;
         let now = crate::platform::envelope::role_now_ns();
@@ -853,10 +846,13 @@ impl Retained {
             value: None,
             fixed: None,
         }; 32];
+        let mut vram_ids = ids;
+        let mut vram_claims = claims;
+        let mut vram_found = 0usize;
         let mut found = 0usize;
         let mut owned = 0u64;
         for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
-            if found == claims.len() {
+            if found == claims.len() && vram_found == vram_claims.len() {
                 break;
             }
             if owner.down == Some(Down::Retiring) {
@@ -865,25 +861,44 @@ impl Retained {
             let Ok(instance) = registry::get(owner.instance) else {
                 continue;
             };
-            let held =
-                objects::with_memory(|m| m.owned(owner.instance, crate::memory::Tier::Ram).1);
-            let prefixes = instance.engine.prefix.ram_bytes();
-            ids[found] = owner.instance;
-            claims[found] = budget::Claim {
-                floor: held.saturating_sub(prefixes),
-                value: budget::value(instance.budget_measured(now).in_ram(held)),
-                fixed: None,
+            let measured = instance.budget_measured(now);
+            if found < claims.len() {
+                let held =
+                    objects::with_memory(|m| m.owned(owner.instance, crate::memory::Tier::Ram).1);
+                let prefixes = instance.engine.prefix.ram_bytes();
+                ids[found] = owner.instance;
+                claims[found] = budget::Claim {
+                    floor: held.saturating_sub(prefixes),
+                    value: budget::value(measured.in_ram(held)),
+                    fixed: None,
+                };
+                owned = owned.saturating_add(held);
+                found += 1;
+            }
+            if vram_found == vram_claims.len() { continue; }
+            let Some(resources) = owner.resources.as_ref().filter(|r| !r.parked_state()) else {
+                continue;
             };
-            owned = owned.saturating_add(held);
-            found += 1;
+            let Ok(fixed) = registry::explicit_vram_share(owner.instance) else { continue };
+            let bounds = instance.image().bounds();
+            let kv = resources.kv_bytes();
+            let one_request = (kv / u64::from(resources.kv_slots().max(1)))
+                .saturating_mul(u64::from(bounds.max_sequence))
+                .min(kv);
+            vram_ids[vram_found] = owner.instance;
+            vram_claims[vram_found] = native_vram_claim(
+                bounds.weights_device,
+                resources.fixed_vram_bytes(),
+                resources.kv_vram_bytes(),
+                one_request,
+                measured,
+                fixed,
+            );
+            vram_found += 1;
         }
-        let waking = self
-            .waking
-            .iter()
-            .fold(0u64, |sum, &(_, bytes)| sum.saturating_add(bytes));
-        let divisible = objects::with_memory(|m| m.stats(crate::memory::Tier::Ram).free_bytes)
-            .saturating_add(owned)
-            .saturating_sub(waking);
+        let divisible = objects::with_memory(|m| {
+            m.stats(crate::memory::Tier::Ram).free_bytes.saturating_add(owned).saturating_sub(m.held())
+        });
         let mut shares = [0u64; 32];
         budget::divide(divisible, &claims[..found], &mut shares[..found]);
         let mut before = [None; 32];
@@ -891,7 +906,7 @@ impl Retained {
             for (old, &id) in before.iter_mut().zip(&ids[..found]) {
                 *old = m.ram_share(id);
             }
-            m.clear_ram_shares();
+            m.retain_ram_shares(&ids[..found]);
             for (&id, &share) in ids[..found].iter().zip(&shares[..found]) {
                 let _ = m.set_ram_share(id, share);
             }
@@ -910,6 +925,11 @@ impl Retained {
                     (b" divisible=", divisible as u64),
                 ],
             );
+        }
+        let device = objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).total_bytes);
+        budget::divide(device, &vram_claims[..vram_found], &mut shares[..vram_found]);
+        for (&id, &bytes) in vram_ids[..vram_found].iter().zip(&shares[..vram_found]) {
+            let _ = registry::write_policy_vram_share(id, bytes);
         }
     }
     /// A wake the RAM budget refused (`policy::budget::admit_ram`: its need
@@ -954,70 +974,6 @@ impl Retained {
         );
         true
     }
-    /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
-    /// the device's VRAM divided among the Instances whose state is active
-    /// in VRAM, each from its floor (fixed resident Objects plus one
-    /// full-sequence Request's KV) and its VRAM's value per byte, and written into
-    /// `registry::vram_share` unless the operator set that share. Written
-    /// each pass of this table, between Steps, so it follows activations,
-    /// wakes, parks and demand; an Instance in the activation pipeline
-    /// keeps the share it had until it is retained here again.
-    /// # Safety
-    /// Same serialized owner, registry and retained-stage table as poll.
-    pub unsafe fn write_vram_shares(&self) {
-        use crate::engine::{owner::registry, policy::budget};
-        let now = crate::platform::envelope::role_now_ns();
-        let mut ids = [0u64; 32];
-        let mut claims = [budget::Claim {
-            floor: 0,
-            value: None,
-            fixed: None,
-        }; 32];
-        let mut found = 0usize;
-        for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
-            if found == claims.len() {
-                break;
-            }
-            if owner.down == Some(Down::Retiring) {
-                continue;
-            }
-            let Some(resources) = owner.resources.as_ref().filter(|r| !r.parked_state()) else {
-                continue;
-            };
-            let (Ok(instance), Ok(fixed)) = (
-                registry::get(owner.instance),
-                registry::explicit_vram_share(owner.instance),
-            ) else {
-                continue;
-            };
-            let bounds = instance.image().bounds();
-            let kv = resources.kv_bytes();
-            let one_request = (kv / u64::from(resources.kv_slots().max(1)))
-                .saturating_mul(u64::from(bounds.max_sequence))
-                .min(kv);
-            ids[found] = owner.instance;
-            claims[found] = native_vram_claim(
-                bounds.weights_device,
-                resources.fixed_vram_bytes(),
-                resources.kv_vram_bytes(),
-                one_request,
-                instance.budget_measured(now),
-                fixed,
-            );
-            found += 1;
-        }
-        if found == 0 {
-            return;
-        }
-        let device = crate::platform::objects::with_memory(|m| {
-            m.stats(crate::memory::Tier::Vram).total_bytes
-        });
-        let mut shares = [0u64; 32];
-        budget::divide(device, &claims[..found], &mut shares[..found]);
-        for (&id, &bytes) in ids[..found].iter().zip(&shares[..found]) {
-            let _ = registry::write_policy_vram_share(id, bytes);
-        }
-    }
     /// Serve the faults the GPU's ring drained this pass:
     /// each goes to the Instance whose channel its binding names, whose
     /// Resources place it in the KV tail they declared, owned by that
@@ -1030,6 +986,7 @@ impl Retained {
         space: &mut crate::gpu::device::space::Space<'_>,
         faults: &[Option<(crate::gpu::fault::Fault, crate::gpu::fault::Binding)>],
     ) {
+        let mut placed = false;
         for (fault, binding) in faults.iter().flatten() {
             for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
                 let Some(resources) = owner.resources.as_mut() else {
@@ -1048,10 +1005,10 @@ impl Retained {
                 });
                 crate::platform::objects::act_for(previous);
                 match served {
-                    Ok(crate::gpu::page_tables::demand::Served::Mapped) => crate::log::note(
+                    Ok(crate::gpu::page_tables::demand::Served::Mapped) => { placed = true; crate::log::note(
                         b"ROLE_GPU_FAULT placed instance=",
                         &[(b"", owner.instance), (b" address=", fault.address)],
-                    ),
+                    ); },
                     Ok(_) => continue,
                     Err(code) => crate::log::note(
                         b"ROLE_GPU_FAULT place_refused code=",
@@ -1073,6 +1030,7 @@ impl Retained {
                 crate::log::note(b"ROLE_GPU_FAULT replay_refused code=", &[(b"", code as u64), (b" instance=", owner.instance as u64)]);
             }
         }
+        if placed { self.write_shares(); }
     }
     /// Attribute through each original Resources owner's retained KV alias.
     /// No policy table is changed while its accepted Step is running.
@@ -1402,6 +1360,7 @@ impl Retained {
                 Ok(0) => {}
                 Ok(_bytes) => {
                     crate::log::note(b"ROLE_PREFIX_RAM reclaimed instance=", &[(b"", id as u64), (b" bytes=", _bytes as u64), (b" for=", exclude as u64)]);
+                    self.write_shares();
                     return true;
                 }
                 Err(_error) => {
@@ -1557,14 +1516,13 @@ impl Retained {
             return Err(Error::State);
         }
         // The wake still needs its RAM back; keep it held until it returns.
-        if owner.wake_ram != 0 && self.waking.try_reserve(1).is_ok() {
-            self.waking.push((instance, owner.wake_ram));
-        }
+        unsafe { crate::platform::objects::with_memory(|m| { let _ = m.hold(instance, owner.wake_ram); }); }
         if self.refused.is_some_and(|(refused, _)| refused == instance) {
             self.refused = None;
         }
         owner.channel = channel;
         owner.request = request;
+        unsafe { self.write_shares(); }
         Ok(owner)
     }
     /// A new graph's capture addresses must not alias a Ready neighbour.
