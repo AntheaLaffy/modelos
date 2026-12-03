@@ -59,7 +59,7 @@ impl<'a> Preparation<'a> {
         }
         let facts = crate::qwen::arch::dense_facts(&plan.config, plan.config.outputs);
         let graph = model.architecture().with_facts(&facts);
-        slot.begin_recording((&*self.cache.get()).iter().map(|(_, program)| program));
+        slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
         let readback = slot.storage().readback;
         let mut sequence = storage.record(Some(relocations), &[]);

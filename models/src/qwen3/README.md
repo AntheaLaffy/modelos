@@ -54,3 +54,8 @@ COPY sources and bound state addresses remain in the binding manifest. Hybrid
 workspace layouts are retained once per shape in model preparation and outlive
 command arena reclamation. `Source` carries the selected backend's rounds and
 model reference together.
+
+Retained source offsets identify templates independently of the binding slots.
+Each slot stages just its candidate at offset zero and resolves ports after
+Commit; changing its source replaces that slot's materialization and fence
+record. A repeated source keeps its CPU relocation and successful device fence.

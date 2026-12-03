@@ -35,7 +35,7 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         step.seal();
         StepTicket {
             step,
-            image: Some(&self.record.images[self.slot.index()]),
+            image: Some(&self.slot.slot.image),
             resources: ManuallyDrop::new(Some(self)),
             output,
         }

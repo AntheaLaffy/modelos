@@ -202,7 +202,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     ].into_iter().enumerate() {
         let program = &programs[selected];
         let slot = slots.reserve().unwrap();
-        if round == 2 { slot.begin_recording(&programs); storage.descriptor_bytes.fill(0xa5); }
+        if round == 2 { slot.begin_recording(); storage.descriptor_bytes.fill(0xa5); }
         let bound = unsafe { bind(program, slot, storage,
             (&[operands], &|port| [areas.rows.address() + patch][port]), &[]) }.unwrap();
         assert_eq!(bound.recording.start, skip);
@@ -210,11 +210,11 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
             let words = &bound.storage.push_words;
             let at = ((u64::from(words[5]) << 32 | u64::from(words[6])) - bound.storage.descriptors.address()) as usize;
             let bytes = words[8] as usize;
-            assert_eq!((at, bytes), if [0, 1, 7].contains(&round) { (0, bound.recording.bytes) } else { (0x380, 8) });
-            let start = program.commands.0.start + at;
+            assert_eq!((at, bytes), if [0, 1, 2, 4, 5, 6, 7].contains(&round) { (0, bound.recording.bytes) } else { (0x380, 8) });
+            let start = at;
             device[start..start + bytes].copy_from_slice(&bound.storage.descriptor_bytes[at..at + bytes]);
         }
-        assert_eq!(&device[program.commands.0.clone()], bound.storage.descriptor_bytes);
+        assert_eq!(&device[..program.commands.0.len()], bound.storage.descriptor_bytes);
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
@@ -222,9 +222,9 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         open.append(nodes[0]).unwrap();
         let mut step = unsafe { bound.prepare_step(open, None) };
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
-        assert_eq!(fifo[round % 2], areas.push.address() + ((program.commands.1.start + skip) * 4) as u64
+        assert_eq!(fifo[round % 2], areas.push.address() + (skip * 4) as u64
             | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
-        assert_eq!(program.images[0].get(), 1, "post does not publish a device range");
+        assert_eq!(slots.first.image.get(), 1, "post does not publish a device range");
         if cancel { step.cancel(); }
         unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
         assert!(unsafe { step.retirement() }.is_none());
@@ -232,7 +232,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         unsafe { signal.get().write_volatile(91) };
         unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
-        assert_eq!(program.images[0].get(), if cancel { 1 } else { 3 });
+        assert_eq!(slots.first.image.get(), if cancel { 1 } else { 3 });
         gpu.clear_prepared().unwrap();
         let BoundProgram { slot, storage: returned, .. } = step.retire().ok().unwrap().unwrap();
         drop(slot);
@@ -244,7 +244,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
 
 #[test]
 fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
-    for offsets in [(0, 0), (512, 16)] { recording_rebinds_at(offsets); }
+    for offsets in [(0, 0), (65536, 4096)] { recording_rebinds_at(offsets); }
 }
 
 fn recording_rebinds_at(offsets: (usize, usize)) {
@@ -314,10 +314,6 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         }, offsets,
     );
 
-    let mut arena = Descriptors([0; 8192]);
-    arena.0[offsets.0..offsets.0 + recording.descriptors.len()].copy_from_slice(recording.descriptors);
-    let mut arena_push = [0; 256];
-    arena_push[offsets.1..offsets.1 + recording.push_words.len()].copy_from_slice(recording.push_words);
     let mut successor_descriptors = Descriptors([0; 8192]);
     let mut successor_push = [0; 256];
     let successor_signal = UnsafeCell::new(0);
@@ -373,7 +369,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             // A recorder can overwrite a prefix and fail before installing.
             // Returning that lease must force the previous Program to restore.
             let BoundProgram { slot, storage, .. } = rebound;
-            slot.begin_recording([&program]);
+            slot.begin_recording();
             storage.descriptor_bytes[..recording.descriptors.len()].fill(0xa5);
             drop(slot);
             let slot = slots.reserve().unwrap();
@@ -422,19 +418,16 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             assert!(slots.reserve().is_none());
             let next = leases[1].as_ref().unwrap();
             let next_storage = successor_storage.as_mut().unwrap();
-            unsafe { next.prepare_commands(next_storage,
-                &arena.0[..offsets.0 + recording.descriptors.len()],
-                &arena_push[..offsets.1 + recording.push_words.len()], [&program]) };
-            assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x380..offsets.0 + 0x388],
+            unsafe { next.prepare_commands(next_storage, &program) };
+            assert_eq!(&next_storage.descriptor_bytes[0x380..0x388],
                 &original.readback.address().to_le_bytes(), "slot relocation waits for the selected shape");
-            assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x388..offsets.0 + 0x390],
+            assert_eq!(&next_storage.descriptor_bytes[0x388..0x390],
                 &(original.rows.address() + 16).to_le_bytes(),
                 "the next row's dynamic argument waits for sealing");
-            next_storage.descriptor_bytes[offsets.0 + 0x3f0] = 0x73;
-            unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push, [&program]) };
-            assert_eq!(next_storage.descriptor_bytes[offsets.0 + 0x3f0], 0x73,
-                "appending a template copies only the new arena suffix");
-            assert_eq!(next_storage.descriptor_bytes[8191], arena.0[8191]);
+            next_storage.descriptor_bytes[0x3f0] = 0x73;
+            unsafe { next.prepare_commands(next_storage, &program) };
+            assert_eq!(next_storage.descriptor_bytes[0x3f0], 0x73,
+                "preparing the same source preserves its staged commands");
             assert_eq!(gpu.in_flight(), 1);
             assert!(gpu.prepared().unwrap().requires_compute());
             assert!(unsafe { flight.retirement() }.is_none());

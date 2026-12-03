@@ -29,11 +29,13 @@ pub struct SlotStorage<'a> {
     pub extra: Option<MappedRange<'a>>,
 }
 
-struct SlotCell<'a> {
+pub(super) struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
-    /// Prefixes of the retained arena copied into this CPU slot.
-    prepared: Cell<(usize, usize)>,
+    /// Retained source selected in this slot; its arena offset is only an identity.
+    source: Cell<Option<(usize, usize)>>,
+    /// CPU relocation (1), successful device fence (2), unrelocated source (4).
+    pub(super) image: Cell<u8>,
 }
 
 impl<'a> SlotCell<'a> {
@@ -41,7 +43,8 @@ impl<'a> SlotCell<'a> {
         Self {
             storage,
             held: Cell::new(false),
-            prepared: Cell::new((0, 0)),
+            source: Cell::new(None),
+            image: Cell::new(0),
         }
     }
 }
@@ -61,10 +64,11 @@ impl<'a> BindingSlots<'a> {
         }
     }
 
-    /// Reclaiming the retained command arena replaces its prepared prefixes.
+    /// Reclaiming the retained command arena replaces its source identities.
     pub fn invalidate_preparations(&self) {
         for slot in core::iter::once(&self.first).chain(&self.second) {
-            slot.prepared.set((0, 0));
+            slot.source.set(None);
+            slot.image.set(0);
         }
     }
 
@@ -87,7 +91,7 @@ impl<'a> BindingSlots<'a> {
 /// this value with their other owners for every accepted reader and writer.
 #[must_use]
 pub struct SlotLease<'s, 'a> {
-    slot: &'s SlotCell<'a>,
+    pub(super) slot: &'s SlotCell<'a>,
     index: usize,
 }
 
@@ -100,29 +104,25 @@ impl<'a> SlotLease<'_, 'a> {
         self.slot.storage
     }
 
-    /// Copy the new arena suffix while the predecessor uses another slot.
+    /// Stage the selected source at the start of this slot while its predecessor runs.
     /// # Safety
     /// These are this lease's exclusive CPU aliases and retained immutable bytes.
-    /// `programs` includes every retained range in the supplied arena.
-    pub unsafe fn prepare_commands<'p>(&self, storage: &mut Storage<'_>, descriptors: &[u8], push: &[u32],
-        programs: impl IntoIterator<Item = &'p InstalledProgram<'a>>) where 'a: 'p {
-        let (bytes, words) = self.slot.prepared.get();
-        if (bytes, words) != (descriptors.len(), push.len()) {
-            storage.descriptor_bytes[bytes..descriptors.len()].copy_from_slice(&descriptors[bytes..]);
-            storage.push_words[words..push.len()].copy_from_slice(&push[words..]);
-            self.begin_recording(programs.into_iter().filter(|program|
-                program.commands.0.end > bytes || program.commands.1.end > words));
-            self.slot.prepared.set((descriptors.len(), push.len()));
+    pub unsafe fn prepare_commands(&self, storage: &mut Storage<'_>, program: &InstalledProgram<'a>) {
+        let source = Some((program.commands.0.start, program.commands.1.start));
+        if self.slot.source.replace(source) != source {
+            self.slot.image.set(0);
+        }
+        if self.slot.image.get() & 5 == 0 {
+            program.template.stage(storage);
+            self.slot.image.set(self.slot.image.get() | 4);
         }
     }
 
-    /// Discard CPU relocation for every range the recorder can overwrite.
+    /// Discard CPU relocation before the recorder overwrites this slot.
     /// Separate device storage retains its fenced immutable bytes.
-    pub fn begin_recording<'p>(&self, programs: impl IntoIterator<Item = &'p InstalledProgram<'a>>)
-    where 'a: 'p {
+    pub fn begin_recording(&self) {
         let keep = if self.slot.storage.descriptor_source.is_some() { 2 } else { 0 };
-        for program in programs { program.images[self.index].set(program.images[self.index].get() & keep); }
-        self.slot.prepared.set((0, 0));
+        self.slot.image.set(self.slot.image.get() & keep);
     }
 }
 
@@ -133,10 +133,8 @@ impl Drop for SlotLease<'_, '_> {
 }
 
 pub struct InstalledProgram<'a> {
-    /// Per-slot bits for this range: CPU relocation (1), successful device fence (2).
-    pub(super) images: [Cell<u8>; 2],
     template: ProgramTemplate<'a>,
-    /// Descriptor bytes and push words within each charged binding slot.
+    /// Descriptor bytes and push words in the immutable retained source arena.
     pub commands: (core::ops::Range<usize>, core::ops::Range<usize>),
 }
 
@@ -148,7 +146,6 @@ pub fn install<'a>(
     offsets: (usize, usize),
 ) -> InstalledProgram<'a> {
     InstalledProgram {
-        images: [Cell::new(0), Cell::new(0)],
         template: ProgramTemplate::retain(recorded, copies, storage),
         commands: (offsets.0..offsets.0 + recorded.descriptors.len(),
             offsets.1..offsets.1 + recorded.push_words.len()),
@@ -160,7 +157,7 @@ pub fn install<'a>(
 /// # Safety
 /// The owner uses a lease from the same preparation that recorded the template.
 /// Storage's CPU aliases cover the full charged slot; binding applies the
-/// installed template's offsets once. They are exclusive views of these mapped
+/// selected template at offset zero. They are exclusive views of these mapped
 /// regions. The template's private CPU buffers are independent of every
 /// writable slot and device QMD. A patched address still names a retained
 /// Mapping with the original parameter's access rights. For relocation,
@@ -178,21 +175,16 @@ pub unsafe fn bind<'s, 'a, 'd>(
     patches: (&[CopyOperands], &impl Fn(usize) -> u64),
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
-    let window = |range: MappedRange<'d>, at: usize, bytes: usize| MappedRange::over(
-        range.mapping(), range.more(),
-        range.address() - range.mapping().virtual_address() + at as u64,
-        bytes as u64,
-    );
     let (descriptors, push) = &record.commands;
-    storage.descriptors = window(storage.descriptors, descriptors.start, descriptors.len());
-    storage.descriptor_source = storage.descriptor_source.map(|r| window(r, descriptors.start, descriptors.len()));
-    storage.descriptor_bytes = &mut storage.descriptor_bytes[descriptors.clone()];
-    storage.push = window(storage.push, push.start * 4, push.len() * 4);
-    storage.push_words = &mut storage.push_words[push.clone()];
+    storage.descriptors = storage.descriptors.sub(0, descriptors.len() as u64);
+    storage.descriptor_source = storage.descriptor_source.map(|r| r.sub(0, descriptors.len() as u64));
+    storage.descriptor_bytes = &mut storage.descriptor_bytes[..descriptors.len()];
+    storage.push = storage.push.sub(0, (push.len() * 4) as u64);
+    storage.push_words = &mut storage.push_words[..push.len()];
     let areas = slot.storage();
-    let image = record.images[slot.index()].replace(0);
-    let (bytes, words) = slot.slot.prepared.get();
-    let prepared = (bytes >= descriptors.end && words >= push.end) || image & 1 != 0;
+    let image = slot.slot.image.replace(0);
+    let source = Some((descriptors.start, push.start));
+    let image = if slot.slot.source.replace(source) == source { image } else { 0 };
     let recording = record
         .template
         .prepare(
@@ -200,12 +192,12 @@ pub unsafe fn bind<'s, 'a, 'd>(
             patches,
             image & 2 != 0,
             image & 1 != 0,
-            prepared,
+            image & 5 != 0,
             workers,
             Some(areas.readback),
         )
         .map_err(|_| Error::Invalid)?;
-    record.images[slot.index()].set(1);
+    slot.slot.image.set(1);
     Ok(BoundProgram {
         record,
         slot,

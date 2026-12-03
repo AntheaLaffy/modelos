@@ -25,6 +25,12 @@ pub struct ProgramTemplate<'a> {
 }
 
 impl<'a> ProgramTemplate<'a> {
+    /// Copy this immutable source into one leased slot without resolving its ports.
+    pub fn stage(&self, storage: &mut Storage<'_>) {
+        storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
+        storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
+    }
+
     /// Retain sealed commands and their declared patch sites.
     /// Ordinary and worker COPY slots share the operand order given by copy_slots.
     pub fn retain(
@@ -65,8 +71,7 @@ impl<'a> ProgramTemplate<'a> {
     ) -> Result<Recording> {
         let readback = readback.map(|target| target.address());
         if !prepared {
-            storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
-            storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
+            self.stage(storage);
         }
         let addresses = relocation::SlotAddresses::for_storage(storage);
         if !materialized {

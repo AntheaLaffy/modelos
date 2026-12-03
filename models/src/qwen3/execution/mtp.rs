@@ -418,7 +418,7 @@ impl<'a> Binding<'a> {
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             let cached = preparation.cached(&key);
             let mut recording = if cached.is_none() {
-                slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program));
+                slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
             } else { None };
             let mut sequence = recording.as_mut().map(|(storage, relocations)|

@@ -195,12 +195,12 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight") };
         let key = flight.round.template_key(preparation.image, &[target_rows; ROWS]);
         let installed = unsafe { preparation.cached(&key) }.unwrap();
-        let bytes = &bytes[installed.commands.0.clone()];
+        let bytes = &bytes[..installed.commands.0.len()];
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
             areas.push.bytes() as usize / 4) };
-        let parameters = kernel_parameters(bytes, &push[installed.commands.1.clone()],
-            areas.descriptors.address() + installed.commands.0.start as u64);
+        let parameters = kernel_parameters(bytes, &push[..installed.commands.1.len()],
+            areas.descriptors.address());
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;
@@ -224,7 +224,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             geometry.mtp_hidden(whole(&state), work.handle.slot, 0).unwrap().address()] {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
-        let push = &push[installed.commands.1.clone()];
+        let push = &push[..installed.commands.1.len()];
         assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
             (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
             "both draft passes share one page-list COPY");

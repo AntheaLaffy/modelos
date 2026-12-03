@@ -63,11 +63,13 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             output_weight:l.output.address,post_norm:l.output_norm.address,gate_up_weight:l.gate_up.address,down_weight:l.down.address }
     }).collect();
     let step_bytes = crate::activation::preparation::StepStorage::new::<()>(1).bytes;
-    let mut staging = model.native_staging_layout_for_bank(registry.largest_constant_bank().unwrap()).unwrap();
-    staging.descriptors *= 4; staging.push_words *= 4; staging.kernels *= 4;
-    let layout = crate::activation::preparation::preparation_layout(
+    let staging = model.native_staging_layout_for_bank(registry.largest_constant_bank().unwrap()).unwrap();
+    let mut layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,
         (step_bytes+4*core::mem::size_of::<CopyOperands>()) as u64).unwrap();
+    for region in [&mut layout.template_descriptors, &mut layout.template_push, &mut layout.template_relocations] {
+        *region = core::alloc::Layout::from_size_align(region.size()*4, region.align()).unwrap();
+    }
     let map = owner.map_in(Tier::Ram,0xf100000000,charged::capacity(layout));
     let alignment = charged::alignment(layout);
     let mut cpu = vec![0;map.bytes() as usize+alignment];

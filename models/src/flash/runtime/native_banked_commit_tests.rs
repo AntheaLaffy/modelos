@@ -592,7 +592,7 @@ pub(super) fn exercise(
                 let (places, swapped) = unsafe { next.prepare_banked_commit(swapped, &[2, 1], &Base) }.unwrap();
                 let installed = unsafe { preparation.cached(&key) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
-                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program)) };
+                slot.begin_recording();
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
@@ -614,8 +614,8 @@ pub(super) fn exercise(
                 drop(bound);
                 let slot = preparation.slots().reserve().unwrap();
                 let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
-                assert_eq!(&replay.descriptor_bytes[installed.commands.0.clone()], expected.0);
-                assert_eq!(&replay.push_words[installed.commands.1.clone()], expected.1);
+                assert_eq!(&replay.descriptor_bytes[..installed.commands.0.len()], expected.0);
+                assert_eq!(&replay.push_words[..installed.commands.1.len()], expected.1);
                 drop(slot);
                 // Record a genuinely different width, then alternate both
                 // original CUBIN command images through the same public slot.
@@ -627,6 +627,7 @@ pub(super) fn exercise(
                 let next = unsafe { native.window_rows(&[29, 31], &[50, 11], false) }.unwrap();
                 let (places, short_groups) = unsafe { next.prepare_banked_commit(short_groups, &[1, 1], &Base) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
+                slot.begin_recording();
                 let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
@@ -644,20 +645,13 @@ pub(super) fn exercise(
                 let installed = unsafe { preparation.retain_and_install(&short, &[], short_key) }.unwrap();
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &|port| arguments(short_groups, port)), &[]) }.unwrap();
                 drop(bound);
-                // Independently record the original kernels at the selected
-                // arena window, then compare every descriptor and push word.
-                let short_commands = installed.commands.clone();
+                // Independently record the original kernels at the binding
+                // slot origin, then compare every descriptor and push word.
                 let slot = preparation.slots().reserve().unwrap();
-                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program)| program)) };
+                slot.begin_recording();
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
-                fresh.descriptors = fresh.descriptors.sub(short_commands.0.start as u64, short_commands.0.len() as u64);
-                fresh.descriptor_source = fresh.descriptor_source.map(|source|
-                    source.sub(short_commands.0.start as u64, short_commands.0.len() as u64));
-                fresh.descriptor_bytes = &mut fresh.descriptor_bytes[short_commands.0.clone()];
-                fresh.push = fresh.push.sub((short_commands.1.start * 4) as u64, (short_commands.1.len() * 4) as u64);
-                fresh.push_words = &mut fresh.push_words[short_commands.1.clone()];
                 let mut sequence = fresh.record(Some(sites), &[]);
                 crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
                     graph: Some(*graph), places: places, context: short_groups,
@@ -683,8 +677,8 @@ pub(super) fn exercise(
                     drop(bound);
                     let slot = preparation.slots().reserve().unwrap();
                     let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
-                    assert_eq!(&commands.descriptor_bytes[installed.commands.0.clone()], descriptors);
-                    assert_eq!(&commands.push_words[installed.commands.1.clone()], push);
+                    assert_eq!(&commands.descriptor_bytes[..installed.commands.0.len()], descriptors);
+                    assert_eq!(&commands.push_words[..installed.commands.1.len()], push);
                 }
             }
         }

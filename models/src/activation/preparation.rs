@@ -6,7 +6,7 @@
 //! moving this adapter does not create a self-reference.
 extern crate alloc;
 use alloc::vec::Vec;
-use core::{alloc::Layout, cell::UnsafeCell};
+use core::{alloc::Layout, cell::{Cell, UnsafeCell}};
 use modelos_core::{
     gpu::{
         self,
@@ -77,9 +77,10 @@ pub struct Preparation<'a> {
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
-    // Entries consume disjoint prefixes of the one charged arena. Its byte
-    // capacity bounds retention; no geometry allocates another command arena.
+    // Immutable sources consume the charged arena; each binding slot holds
+    // only its selected source, independently of that source's arena offset.
     pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>)>>,
+    selected: Cell<usize>,
     // One layout per shape for this model, independent of command arena reuse.
     pub(crate) hybrid_layouts: UnsafeCell<Vec<crate::qwen3_5::workspace::Layout>>,
 }
@@ -126,6 +127,7 @@ impl<'a> Preparation<'a> {
             slots: BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]),
             aliases: slots.map(UnsafeCell::new),
             cache: UnsafeCell::new(Vec::new()),
+            selected: Cell::new(0),
             hybrid_layouts: UnsafeCell::new(Vec::new()),
         })
     }
@@ -137,24 +139,23 @@ impl<'a> Preparation<'a> {
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
-        (&*self.cache.get()).iter()
-            .find_map(|(shape, installed)| (shape == key).then_some(installed))
+        let cache = &*self.cache.get();
+        let index = cache.iter().position(|(shape, _)| shape == key)?;
+        self.selected.set(index);
+        Some(&cache[index].1)
     }
 
-    /// Stage every retained shape at its own offset in the existing charged
-    /// slot. Shape selection and dynamic ports wait for predecessor Commit.
+    /// Stage the previous shape as the next candidate in an independent slot.
+    /// Final shape selection and dynamic ports wait for predecessor Commit.
     /// # Safety
     /// The owner holds this idle slot; accepted work uses the other slot.
     pub(crate) unsafe fn prepare_program_step(
         &self, slot: &SlotLease<'_, 'a>, windows: DriverWindows, local: LocalStorage,
     ) -> Result<()> {
-        let free = (&*self.template.get()).as_ref().unwrap();
-        let (descriptors, push, _) = self.template_memory;
-        let (mut storage, _) = self.slot_recording_storage(slot, windows, local)?;
-        slot.prepare_commands(&mut storage,
-            &(&*descriptors)[..descriptors.len() - free.descriptors.len()],
-            &(&*push)[..push.len() - free.push_words.len()],
-            (&*self.cache.get()).iter().map(|(_, program)| program));
+        if let Some((_, program)) = (&*self.cache.get()).get(self.selected.get()) {
+            let (mut storage, _) = self.slot_recording_storage(slot, windows, local)?;
+            slot.prepare_commands(&mut storage, program);
+        }
         Ok(())
     }
 
@@ -269,6 +270,7 @@ impl<'a> Preparation<'a> {
         let installed = install(recorded, copy_slots,
             TemplateStorage { descriptors, push_words, relocations }, offsets);
         cache.push((key, installed));
+        self.selected.set(cache.len() - 1);
         Ok(&cache.last().unwrap().1)
     }
 }
