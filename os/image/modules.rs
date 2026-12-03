@@ -10,9 +10,8 @@ use crate::{
         program::Sequence,
         Result,
     },
-    image::{Program, ProgramPayload},
+    image::{modules::upload::ModuleInfo, Program},
 };
-use core::str;
 /// The original module relocation/upload plan on the shared Step/GpuDevice path.
 pub mod upload;
 /// Actual Image symbol, original module template and retained uploaded code.
@@ -26,26 +25,25 @@ pub struct Entry<'a> {
 }
 impl<'a> Entry<'a> {
     /// # Safety
-    /// The owner has loaded this exact full module with the one Cubin loader
+    /// `info` is parsed by Layout::for_image. The owner has loaded this exact
+    /// full module with the one Cubin loader
     /// and fenced its upload to `code`. The original module, template Object,
     /// mapping and constant-window resources stay owned through all users.
     /// This CPU constructor neither initializes device bytes nor fences work.
     pub unsafe fn after_module_upload(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
+        info: &ModuleInfo<'a>,
         code: &'a Mapping,
         template: &'a mut [u8],
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
+        let source = info.source;
         if source.function_only {
             return Err(gpu::Error::Unsupported);
         }
-        let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
-        let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
         let resources = gpu::entry::template(
-            gpu::Cubin::parse(bytes)?,
-            name,
+            info.kernel.unwrap(),
+            info.requirements.as_ref().unwrap(),
             code.virtual_address(),
             template_va,
             template,
@@ -100,19 +98,16 @@ impl<'a> Function<'a> {
     /// As for Entry::after_module_upload, the exact full module was loaded,
     /// relocated and uploaded with a completed fence to this retained mapping.
     pub unsafe fn after_module_upload(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
+        info: &ModuleInfo<'a>,
         code: &'a Mapping,
     ) -> Result<Self> {
+        let source = info.source;
         if !source.function_only {
             return Err(gpu::Error::Unsupported);
         }
-        let module = gpu::Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
-        let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let offset = module.function_offset(name)? as u64;
         let address = code
             .virtual_address()
-            .checked_add(offset)
+            .checked_add(info.function_offset)
             .ok_or(gpu::Error::Bounds)?;
         Ok(Self {
             source,

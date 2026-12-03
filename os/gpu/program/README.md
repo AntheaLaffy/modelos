@@ -1,7 +1,7 @@
 # GPU Program construction
 
 `image::modules::Entry::after_module_upload` binds an original full module and
-entry through the one CUBIN/entry implementation. Qwen and Flash retain their
+entry from the parsed Image metadata and current device addresses. Qwen and Flash retain their
 selected Image identity in the same code/template entry. The unsafe caller
 must retain the real uploaded code, Mapping, constant windows and template.
 Construction supplies no upload fence or Ready transition.

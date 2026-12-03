@@ -658,7 +658,7 @@ mod metadata_admission_tests {
             table.code = Some((1, cached)); // No module payload is loaded in this fixture.
             let requests = table.requests.as_ptr();
             for _ in 0..2 {
-                let (layout, asks) = body.code_requests().unwrap();
+                let (layout, asks, _) = body.code_requests().unwrap();
                 assert_eq!((layout, asks.as_ptr(), asks.len()), (cached, requests, 1));
                 assert_eq!(asks[0], crate::memory::Ask::from((4096, 4096)));
             }
@@ -686,10 +686,11 @@ mod metadata_admission_tests {
 mod program_tests {
     use super::*;
     #[test]
-    fn program_layout_places_requests_after_the_programs() {
+    fn program_layout_places_modules_and_requests_after_the_programs() {
         let layout = MetadataLayout::new(7, 3).unwrap();
         assert!(layout.programs >= core::mem::size_of::<Read>() * 7);
-        assert!(layout.requests >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3);
+        assert!(layout.modules >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3);
+        assert!(layout.requests >= layout.modules + core::mem::size_of::<crate::image::modules::upload::ModuleInfo<'_>>() * 3);
         assert_eq!(layout.requests % core::mem::align_of::<crate::memory::Ask>(), 0);
         // One code allocation per Program, four Resources asks and one workspace.
         assert_eq!(layout.request_count, 8);

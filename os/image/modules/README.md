@@ -19,3 +19,9 @@ Dependencies are Image views, the sole CUBIN/entry implementations, retained
 Mapping owners and the GPU owner's BAR1 mapping. Run `qwen_module_activation`,
 `qwen_native_program` and `qwen_program` through `models/Cargo.toml`. These CPU
 consumers substitute hardware and do not supply a GPU serving receipt.
+
+The Body's charged Program table retains each parsed CUBIN, kernel, relative
+entry resources and first module owner. Initial parsing groups records by
+module extent and restores directory order; all later allocation, mapping,
+relocation and template binding read those records. Binding supplies the real
+code/constant addresses and driver windows without parsing requirements again.

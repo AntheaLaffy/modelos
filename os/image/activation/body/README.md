@@ -43,3 +43,8 @@ Image offsets remain absolute in Directory and ProgramPayload views. Disposable
 weight and rotary payloads before that suffix stay on disk until Body reads
 them into its two bounded RAM pieces. Flash retains its table and Request reset
 initializers; placement, Copy and MMU retirement use the existing Step path.
+
+The same charged metadata frame holds parsed module/entry resources and the
+first code owner index per Program. Module extents are grouped once in sorted
+order and entry order is restored before demand publication. Admission retries,
+Code and fresh Resources borrow that immutable metadata through retirement.

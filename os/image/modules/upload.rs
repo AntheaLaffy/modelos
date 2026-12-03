@@ -4,7 +4,7 @@
 use super::{Entry, Function};
 use crate::{
     gpu::{self, entry::DriverWindows, page_tables::Mapping, Cubin, Result},
-    image::{Program, ProgramPayload, Programs},
+    image::{Program, ProgramPayload},
 };
 use core::str;
 /// Exact charged storage requirements, from ALL original Image modules.
@@ -25,99 +25,82 @@ pub struct Layout {
     pub local_bytes: u32,
     pub largest_constant: usize,
 }
-/// One original module's exact loaded extent and entry requirements.
-#[derive(Clone, Copy, Debug)]
+/// One Image entry's parsed module, relative resources and first code owner.
+#[derive(Clone, Copy)]
 pub struct ModuleInfo<'a> {
-    /// The SAME Image source, not an entry-name substitute.
     pub source: Program<'a>,
-    /// Complete relocated image, including the original prefetch guard.
+    /// First directory index with the same module extent.
+    pub owner: usize,
     pub image_bytes: usize,
-    /// Kernel CB0 requirement; zero for a callable-only device function.
     pub template_bytes: usize,
-    /// Actual original callable target; zero for a dispatchable kernel.
-    pub function_address: u64,
-    local_bytes: u32,
+    /// Relative callable target; relocated only when bound to a Mapping.
+    pub function_offset: u64,
+    index: usize,
+    pub(super) cubin: Option<Cubin<'a>>,
+    pub(super) kernel: Option<gpu::cubin::Kernel<'a>>,
+    pub(super) requirements: Option<gpu::entry::Prepared>,
 }
-/// The first program whose module is the same bytes as program `index`. A
-/// module that holds several entries (a graph Image's modules hold dozens)
-/// is staged, uploaded and mapped once; every entry of it binds against that
-/// one copy.
-pub fn owner(programs: &Programs<'_>, index: usize) -> Result<usize> {
-    let p = programs
-        .program(index as u32)
-        .map_err(|_| gpu::Error::Invalid)?;
-    for j in 0..index {
-        let q = programs
-            .program(j as u32)
-            .map_err(|_| gpu::Error::Invalid)?;
-        if q.offset == p.offset && q.bytes == p.bytes {
-            return Ok(j);
+impl<'a> ModuleInfo<'a> {
+    /// Reserve a record beside the original Program, before its payload arrives.
+    pub fn new(source: Program<'a>, index: usize) -> Self {
+        Self {
+            source, owner: index, index, image_bytes: 0, template_bytes: 0,
+            function_offset: 0, cubin: None, kernel: None, requirements: None,
         }
     }
-    Ok(index)
-}
-fn describe<'a>(
-    source: Program<'a>,
-    payload: ProgramPayload<'_>,
-    base: u64,
-) -> Result<ModuleInfo<'a>> {
-    let module = Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
-    let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-    let image_bytes = module.image_bytes()?;
-    let (template_bytes, function_address, local_bytes) = if source.function_only {
-        (
-            0,
-            base.checked_add(module.function_offset(name)? as u64)
-                .ok_or(gpu::Error::Bounds)?,
-            0,
-        )
-    } else {
-        let entry = gpu::entry::requirements(module, name)?;
-        (entry.constant0_bytes, 0, entry.local_bytes)
-    };
-    Ok(ModuleInfo {
-        source,
-        image_bytes,
-        template_bytes,
-        function_address,
-        local_bytes,
-    })
 }
 impl Layout {
-    /// Size only: reserve no Objects, invent no VA and publish no Ready state.
-    pub fn for_image(directory: &Programs<'_>, payload: ProgramPayload<'_>) -> Result<Self> {
-        let mut layout = Self {
-            scratch_bytes: 0,
-            modules: 0,
-            entries: 0,
-            template_bytes: 0,
-            functions: 0,
-            local_bytes: 0,
-            largest_constant: 0,
-        };
-        for (index, source) in directory.iter().enumerate() {
-            let source = source.map_err(|_| gpu::Error::Invalid)?;
-            let info = describe(source, payload, 0)?;
-            let shared = owner(directory, index)? != index;
-            layout.modules = layout.modules.checked_add(1).ok_or(gpu::Error::Bounds)?;
+    /// Parse immutable Image metadata once in the Body's charged Program table.
+    pub fn for_image<'image>(modules: &mut [ModuleInfo<'image>], payload: ProgramPayload<'image>) -> Result<Self> {
+        modules.sort_unstable_by_key(|m| (m.source.offset, m.source.bytes, m.index));
+        let mut current = None;
+        let mut range = None;
+        let mut owner = 0;
+        let mut image_bytes = 0;
+        for info in modules.iter_mut() {
+            let source = info.source;
+            if range != Some((source.offset, source.bytes)) {
+                let cubin = Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
+                image_bytes = cubin.image_bytes()?;
+                current = Some(cubin);
+                range = Some((source.offset, source.bytes));
+                owner = info.index;
+            }
+            let cubin = current.unwrap();
+            info.cubin = current;
+            info.image_bytes = image_bytes;
+            info.owner = owner;
+            let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
             if source.function_only {
+                info.function_offset = cubin.function_offset(name)? as u64;
+            } else {
+                let kernel = cubin.kernel(name)?;
+                let requirements = gpu::entry::requirements(cubin, kernel, image_bytes)?;
+                info.template_bytes = requirements.constant0_bytes;
+                info.kernel = Some(kernel);
+                info.requirements = Some(requirements);
+            }
+        }
+        modules.sort_unstable_by_key(|m| m.index);
+        let mut layout = Self {
+            scratch_bytes: 0, modules: modules.len(), entries: 0,
+            template_bytes: 0, functions: 0, local_bytes: 0, largest_constant: 0,
+        };
+        for info in modules.iter() {
+            if info.source.function_only {
                 layout.functions += 1;
             } else {
                 layout.entries += 1;
-                layout.template_bytes = layout
-                    .template_bytes
-                    .checked_next_multiple_of(256)
-                    .ok_or(gpu::Error::Bounds)?
-                    .checked_add(info.template_bytes)
-                    .ok_or(gpu::Error::Bounds)?;
+                layout.template_bytes = layout.template_bytes.checked_next_multiple_of(256)
+                    .and_then(|n| n.checked_add(info.template_bytes)).ok_or(gpu::Error::Bounds)?;
                 layout.largest_constant = layout.largest_constant.max(info.template_bytes);
-                let local = info.local_bytes.checked_add(15).ok_or(gpu::Error::Bounds)? & !15;
+                let local = info.requirements.unwrap().local_bytes.checked_add(15)
+                    .ok_or(gpu::Error::Bounds)? & !15;
                 layout.local_bytes = layout.local_bytes.max(local);
             }
-            if shared {
-                continue;
+            if info.owner == info.index {
+                layout.scratch_bytes = layout.scratch_bytes.max(info.image_bytes);
             }
-            layout.scratch_bytes = layout.scratch_bytes.max(info.image_bytes);
         }
         if layout.modules == 0 || layout.scratch_bytes > isize::MAX as usize {
             return Err(gpu::Error::Bounds);
@@ -128,8 +111,8 @@ impl Layout {
 /// Original modules after their owner drained every BAR1 write. Only this
 /// admitted source/code set can produce kernel/function bindings.
 pub struct Uploaded<'a, 'image> {
-    directory: Programs<'image>,
-    payload: ProgramPayload<'image>,
+    modules: &'a [ModuleInfo<'image>],
+    key: u64,
     code: &'a [&'a Mapping],
     layout: Layout,
 }
@@ -137,47 +120,34 @@ impl<'a, 'image> Uploaded<'a, 'image> {
     /// Relocate each distinct module in one reusable CPU scratch and drain its
     /// BAR1 stores before publishing Uploaded. No GPU source mapping or CE Op.
     /// # Safety
-    /// `write` writes the exact retained fresh code Object through its owner's
-    /// fenced BAR1 mapping, drains posted writes, and excludes GPU users until
-    /// this call returns. Keep all code mappings through every executable user.
+    /// `modules` is the parsed metadata from Layout::for_image. `write` writes
+    /// the exact retained fresh code Object through its owner's fenced BAR1
+    /// mapping, drains posted writes, and excludes GPU users until this returns.
+    /// Keep all code mappings and the Image metadata through executable users.
     pub unsafe fn load(
-        directory: Programs<'image>,
-        payload: ProgramPayload<'image>,
+        modules: &'a [ModuleInfo<'image>],
+        key: u64,
         code: &'a [&'a Mapping],
         layout: Layout,
         scratch: &mut [u8],
         mut write: impl FnMut(&Mapping, &[u8]) -> Result<()>,
     ) -> Result<Self> {
-        let modules = Self {
-            directory,
-            payload,
-            code,
-            layout,
-        };
-        for i in 0..layout.modules {
-            if owner(&modules.directory, i)? != i {
+        let uploaded = Self { modules, key, code, layout };
+        for (i, info) in modules.iter().enumerate() {
+            if info.owner != i {
                 continue;
             }
-            let info = modules.module(i)?;
-            let cubin = Cubin::parse(
-                modules
-                    .payload
-                    .module(info.source)
-                    .map_err(|_| gpu::Error::Invalid)?,
-            )?;
             let bytes = &mut scratch[..info.image_bytes];
-            cubin.load_with(bytes, code[i].virtual_address(), |name| {
-                modules.resolve(name)
+            info.cubin.unwrap().load_with(bytes, code[i].virtual_address(), |name| {
+                uploaded.resolve(name)
             })?;
             write(code[i], bytes)?;
         }
-        Ok(modules)
+        Ok(uploaded)
     }
-    /// Program identity from this SAME selected Image.
     pub fn image_key(&self) -> u64 {
-        self.directory.key
+        self.key
     }
-    /// The same exact requirements used before allocation.
     pub fn layout(&self) -> Layout {
         self.layout
     }
@@ -185,32 +155,21 @@ impl<'a, 'image> Uploaded<'a, 'image> {
     pub fn code(&self, index: usize) -> Result<&'a Mapping> {
         self.code.get(index).copied().ok_or(gpu::Error::Bounds)
     }
-    /// Inspect one original module and its checked address/extent.
-    pub fn module(&self, index: usize) -> Result<ModuleInfo<'image>> {
-        let source = self
-            .directory
-            .program(index as u32)
-            .map_err(|_| gpu::Error::Invalid)?;
-        describe(
-            source,
-            self.payload,
-            self.code
-                .get(index)
-                .ok_or(gpu::Error::Bounds)?
-                .virtual_address(),
-        )
+    /// The same immutable requirements used before allocation.
+    pub fn module(&self, index: usize) -> Result<&ModuleInfo<'image>> {
+        self.modules.get(index).ok_or(gpu::Error::Bounds)
     }
     fn resolve(&self, name: &str) -> Option<u64> {
         // Callable modules export more symbols than their directory entry.
-        self.directory.iter().enumerate().find_map(|(i, source)| {
-            let source = source.ok().filter(|p| p.function_only)?;
-            let cubin = Cubin::parse(self.payload.module(source).ok()?).ok()?;
-            let offset = cubin.function_offset(name).ok()? as u64;
+        self.modules.iter().enumerate().find_map(|(i, info)| {
+            if !info.source.function_only {
+                return None;
+            }
+            let offset = info.cubin?.function_offset(name).ok()? as u64;
             self.code.get(i)?.virtual_address().checked_add(offset)
         })
     }
-    /// Build a zero-parameter template using the ORIGINAL entry constructor.
-    /// The caller retains charged template RAM and its actual constant VA.
+    /// Build a zero-parameter template from the original cached entry metadata.
     pub fn entry<'entry>(
         &'entry self,
         index: usize,
@@ -218,28 +177,13 @@ impl<'a, 'image> Uploaded<'a, 'image> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Entry<'entry>> {
-        let source = self
-            .directory
-            .program(index as u32)
-            .map_err(|_| gpu::Error::Invalid)?;
         unsafe {
-            Entry::after_module_upload(
-                source,
-                self.payload,
-                self.code[index],
-                template,
-                template_va,
-                windows,
-            )
+            Entry::after_module_upload(self.module(index)?, self.code[index], template, template_va, windows)
         }
     }
-    /// Bind the actual uploaded callable implementation, using the SAME loader.
+    /// Bind the actual uploaded callable implementation at its current VA.
     pub fn function(&self, index: usize) -> Result<Function<'_>> {
-        let source = self
-            .directory
-            .program(index as u32)
-            .map_err(|_| gpu::Error::Invalid)?;
-        unsafe { Function::after_module_upload(source, self.payload, self.code[index]) }
+        unsafe { Function::after_module_upload(self.module(index)?, self.code[index]) }
     }
 }
 #[cfg(test)]
@@ -249,7 +193,7 @@ mod tests {
     fn program(offset: u64, bytes: u64) -> Program<'static> {
         Program {
             role: b"graph",
-            entry: b"k",
+            entry: b"native_affine",
             offset,
             bytes,
             max_sequences: 0,
@@ -260,22 +204,18 @@ mod tests {
     }
     #[test]
     fn programs_over_the_same_module_bytes_share_the_first_owner() {
-        let list = [
-            program(0, 64),
-            program(64, 64),
-            program(0, 64),
-            program(0, 32),
-            program(64, 64),
-        ];
-        let programs = Programs {
-            list: &list,
-            key: 1,
-        };
-        let owners: Result<alloc::vec::Vec<usize>> =
-            (0..list.len()).map(|i| owner(&programs, i)).collect();
-        // Same offset with a different length is a different module.
-        assert_eq!(owners.unwrap(), [0, 1, 0, 3, 1]);
-        assert!(owner(&programs, list.len()).is_err());
+        let bytes = include_bytes!("../../../tests/fixtures/native/open.cubin");
+        let mut data = alloc::vec::Vec::from(&bytes[..]);
+        data.extend_from_slice(bytes);
+        data.push(0);
+        let n = bytes.len() as u64;
+        let payload = ProgramPayload::new(FileRange { offset: 0, bytes: data.len() as u64 }, &data).unwrap();
+        let mut modules = [program(n, n), program(0, n), program(n, n), program(n, n + 1), program(0, n)]
+            .map(|p| ModuleInfo::new(p, 0));
+        for (i, m) in modules.iter_mut().enumerate() { m.index = i; }
+        Layout::for_image(&mut modules, payload).unwrap();
+        assert_eq!(modules.map(|m| m.owner), [0, 1, 0, 3, 1]);
+        assert!(modules.iter().all(|m| m.image_bytes > 0 && m.template_bytes > 0));
     }
     #[test]
     fn a_layout_is_refused_for_an_empty_list_or_a_module_that_is_not_an_elf() {
@@ -288,20 +228,11 @@ mod tests {
             &data,
         )
         .unwrap();
-        let empty = Programs { list: &[], key: 1 };
-        assert!(Layout::for_image(&empty, payload).is_err());
-        let list = [program(0, 64)];
-        let junk = Programs {
-            list: &list,
-            key: 1,
-        };
-        assert!(Layout::for_image(&junk, payload).is_err());
+        assert!(Layout::for_image(&mut [], payload).is_err());
+        let mut junk = [ModuleInfo::new(program(0, 64), 0)];
+        assert!(Layout::for_image(&mut junk, payload).is_err());
         // A program outside the payload view is refused before any parsing.
-        let outside = [program(64, 64)];
-        let outside = Programs {
-            list: &outside,
-            key: 1,
-        };
-        assert!(Layout::for_image(&outside, payload).is_err());
+        let mut outside = [ModuleInfo::new(program(64, 64), 0)];
+        assert!(Layout::for_image(&mut outside, payload).is_err());
     }
 }

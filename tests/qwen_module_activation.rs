@@ -2,7 +2,6 @@
 //! Full original modules and actual Rust allocation/MMU transactions. No
 //! physical alias/copy/init/device-completion or numerical qualification.
 use modelos_core::{
-    image::modules::upload::Layout,
     image::{MappedPart, NativeBinding, ProgramPayload},
     memory,
 };
@@ -41,27 +40,22 @@ fn actual() {
             .is_err()
             .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
-        let layout =
-            Layout::for_image(&modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key }, payload).unwrap();
+        let sources: Vec<_> = directory.programs().map(Result::unwrap).collect();
+        let programs = modelos_core::image::Programs { list: &sources, key: directory.metadata().key };
+        let (layout, modules) = model_modules::metadata(programs, payload);
         assert!(layout.entries > 0);
         assert_eq!(layout.modules, layout.entries + layout.functions);
-        // A module named by several programs is mapped once, by its first
-        // program (`upload::owner`); the others name that same mapping.
-        let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
-        let owners: Vec<_> = (0..layout.modules)
-            .map(|i| modelos_core::image::modules::upload::owner(&programs, i).unwrap())
-            .collect();
+        let owners: Vec<_> = modules.iter().map(|m| m.owner).collect();
         let mut code = Vec::new();
         let mut slot = vec![usize::MAX; layout.modules];
         let mut va = 0x2000000000;
         for (i, source) in directory.programs().enumerate() {
-            let source = source.unwrap();
+            let _ = source.unwrap();
             if owners[i] != i {
                 slot[i] = slot[owners[i]];
                 continue;
             }
-            let c = modelos_core::gpu::Cubin::parse(payload.module(source).unwrap()).unwrap();
-            let map = owner.map(va, c.image_bytes().unwrap() as u64);
+            let map = owner.map(va, modules[i].image_bytes as u64);
             va += (map.bytes() + (2 << 20) - 1) & !((2 << 20) - 1);
             slot[i] = code.len();
             code.push(map);
@@ -88,7 +82,7 @@ fn actual() {
             let m = ready.module(i).unwrap();
             if m.source.function_only {
                 let f = ready.function(i).unwrap();
-                assert_eq!(f.address(), m.function_address);
+                assert_eq!(f.address(), refs[i].virtual_address() + m.function_offset);
                 assert_eq!(f.code().object(), refs[i].object());
             } else {
                 let mut template = vec![0; m.template_bytes];

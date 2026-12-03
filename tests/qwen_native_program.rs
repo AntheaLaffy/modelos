@@ -255,9 +255,10 @@ fn actual_image_projection(
     let mut max_local = 16;
     let mut va = 0x2000000000;
     // A module named by several programs is mapped once, by its first
-    // program (`upload::owner`); the others name that same mapping.
+    // program (the cached owner); the others name that same mapping.
     let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
     let mut slot = Vec::new();
+    let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(h.programs(), &data).unwrap());
     for (i, s) in sources.iter().enumerate() {
         let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
         let bytes = if s.function_only {
@@ -266,7 +267,7 @@ fn actual_image_projection(
                 .unwrap();
             0
         } else {
-            let p = gpu::entry::requirements(module, std::str::from_utf8(s.entry).unwrap())
+            let p = gpu::entry::requirements(module, module.kernel(std::str::from_utf8(s.entry).unwrap()).unwrap(), module.image_bytes().unwrap())
                 .unwrap_or_else(|e| {
                     panic!(
                         "actual0.6 kernel {}: {e:?}",
@@ -276,7 +277,7 @@ fn actual_image_projection(
             max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
             p.constant0_bytes
         };
-        let first = modelos_core::image::modules::upload::owner(&programs, i).unwrap();
+        let first = modules[i].owner;
         if first == i {
             let mapping = owner.map(va, module.image_bytes().unwrap() as u64);
             va += (mapping.bytes() + ((2 << 20) - 1)) & !((2 << 20) - 1);

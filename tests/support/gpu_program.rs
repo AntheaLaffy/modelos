@@ -273,3 +273,10 @@ pub fn record<'a>(
     let recording = recorded.recording;
     Ok((recording, storage.take().unwrap(), copies))
 }
+
+pub fn module_info<'a>(source: modelos_core::image::Program<'a>, payload: modelos_core::image::ProgramPayload<'a>) -> modelos_core::image::modules::upload::ModuleInfo<'a> {
+    use modelos_core::image::modules::upload::{Layout, ModuleInfo};
+    let mut info = [ModuleInfo::new(source, 0)];
+    Layout::for_image(&mut info, payload).unwrap();
+    info[0]
+}

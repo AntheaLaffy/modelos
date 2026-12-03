@@ -174,14 +174,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
             let payload = modelos_core::image::ProgramPayload::new(
                 modelos_core::image::FileRange { offset: 0, bytes: source.bytes }, &blobs[i],
             ).unwrap();
-            modelos_core::image::modules::Entry::after_module_upload(
-                source,
-                payload,
-                &code[i],
-                &mut bank,
-                constants.virtual_address() + i as u64 * 2048,
-                &windows,
-            )
+            modelos_core::image::modules::Entry::after_module_upload(&support::module_info(source, payload), &code[i], &mut bank, constants.virtual_address() + i as u64 * 2048, &windows)
         }
         .unwrap();
         let operands = views::capture_views(&maps, &c.views);

@@ -12,8 +12,8 @@ use crate::{
         execution::GpuDevice,
     },
     image::{
-        modules::upload::{Layout, Uploaded},
-        MappedPart, NativeBinding, NativeDirectory, ProgramPayload,
+        modules::upload::{Layout, ModuleInfo, Uploaded},
+        MappedPart, NativeBinding, NativeDirectory,
     },
     memory::{self, Kind, Tier},
     model::activation::{Factory, Model},
@@ -45,12 +45,12 @@ pub struct Code<'c> {
     factory: &'static dyn Factory,
     /// The programs this Code uploads, and the native directory when the
     /// Image is native (its model is bound here from it).
-    programs: crate::image::Programs<'static>,
+    modules: &'static [ModuleInfo<'static>],
+    key: u64,
     pub(super) native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
     slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
     uploaded: *mut Option<Uploaded<'static, 'static>>,
-    payload: ProgramPayload<'static>,
     /// The model's tensor mappings: a native Image's two parts, or a graph
     /// Image's banks at their alias VAs.
     operands: &'static [&'static gpu::page_tables::Mapping],
@@ -151,21 +151,18 @@ fn reserve_ram<T>(
 }
 
 impl<'c> Code<'c> {
-    pub(crate) fn device_requests(
-        programs: crate::image::Programs<'_>,
-        payload: ProgramPayload<'_>,
+    pub(crate) fn device_requests<'image>(
+        modules: &mut [ModuleInfo<'image>],
+        payload: crate::image::ProgramPayload<'image>,
         out: &mut [memory::Ask],
     ) -> Result<(usize, Layout)> {
-        let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
+        let layout = Layout::for_image(modules, payload).map_err(|_| Error::Invalid)?;
         let mut count = 0;
-        for i in 0..layout.modules {
-            if crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i {
+        for (i, info) in modules.iter().enumerate() {
+            if info.owner != i {
                 continue;
             }
-            let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
-            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
-            let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
+            let bytes = large(info.image_bytes as u64)?;
             *out.get_mut(count).ok_or(Error::Capacity)? = memory::Ask::from((bytes, 2 << 20));
             count += 1;
         }
@@ -183,11 +180,10 @@ impl<'c> Code<'c> {
         factory: &'static dyn Factory,
         admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
-        let payload = body.program_payload().map_err(|e| (e, None))?;
-        let programs = body.programs().map_err(|e| (e, None))?;
+        let key = body.programs().map_err(|e| (e, None))?.key;
         let native = body.is_native().then(|| body.native_directory())
             .transpose().map_err(|e| (e, None))?;
-        let (layout, modules) = body.code_requests().map_err(|e| (e, None))?;
+        let (layout, requests, modules) = body.code_requests().map_err(|e| (e, None))?;
         let native = native.map(|directory| {
             factory.native_layout(&directory).map(|layout| (directory, layout))
         }).transpose().map_err(|e| (e, None))?;
@@ -196,7 +192,7 @@ impl<'c> Code<'c> {
         let mut asks = alloc::vec::Vec::new();
         asks.try_reserve_exact(layout.modules + 2).map_err(|_| (Error::Capacity, None))?;
         asks.extend(ram.asks.into_iter().map(|ask| (Tier::Ram, memory::Ask::from(ask))));
-        asks.extend(modules.iter().copied().map(|ask| (Tier::Vram, ask)));
+        asks.extend(requests.iter().copied().map(|ask| (Tier::Vram, ask)));
         if !admit(&asks) {
             return Ok(None);
         }
@@ -209,12 +205,12 @@ impl<'c> Code<'c> {
             source: None,
             model: None,
             factory,
-            programs,
+            modules,
+            key,
             native,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             uploaded: ptr::null_mut(),
-            payload,
             operands: &[],
             layout,
             mapped: 0,
@@ -274,11 +270,9 @@ impl<'c> Code<'c> {
         for i in 0..count {
             self.slots.add(i).write(Allocation::new());
         }
-        let programs = self.programs;
         let mut modules = modules.iter();
         for i in 0..count {
-            if crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
-            {
+            if self.modules[i].owner != i {
                 continue;
             }
             let (_, ask) = modules.next().unwrap();
@@ -567,16 +561,15 @@ impl<'c> Code<'c> {
         if !space.bar_ready().map_err(|_| Error::Engine)? { return Ok(false); }
         if tensors.completed_step().is_err() { return Ok(false); }
         self.bind_model(body, tensors)?;
-        let programs = self.programs;
         for i in 0..count {
-            let first = crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?;
+            let first = self.modules[i].owner;
             let mapping = (*self.slots.add(first)).mapped.as_ref().ok_or(Error::State)?.mapping();
             self.refs.add(i).write(mapping);
         }
         let code = core::slice::from_raw_parts(self.refs, count);
         let scratch = self.source.as_ref().unwrap();
         let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
-        let uploaded = Uploaded::load(self.programs, self.payload, code, self.layout, scratch, |mapping, bytes| {
+        let uploaded = Uploaded::load(self.modules, self.key, code, self.layout, scratch, |mapping, bytes| {
             space.write_code(mapping, bytes);
             Ok(())
         }).map_err(|_| Error::Invalid)?;

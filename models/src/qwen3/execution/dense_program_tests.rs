@@ -39,7 +39,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let mut address = 0x2000000000;
     for source in &sources {
         let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
-        let r = gpu::entry::requirements(module,core::str::from_utf8(source.entry).unwrap()).unwrap();
+        let r = gpu::entry::requirements(module, module.kernel(core::str::from_utf8(source.entry).unwrap()).unwrap(), module.image_bytes().unwrap()).unwrap();
         max_local = max_local.max(r.local_bytes.div_ceil(16)*16);
         templates.push(vec![0;r.constant0_bytes]);
         let map = owner.map(address,module.image_bytes().unwrap() as u64);
@@ -48,7 +48,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     }
     let frame = owner.map_in(Tier::Ram,0x4000000000,4<<20);
     let entries:Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source,map),template)| unsafe {
-        Entry::after_module_upload(source,payload,map,template,frame.virtual_address(),&windows).unwrap()
+        Entry::after_module_upload(&support::module_info(source, payload), map, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
     let registry = Registry { entries:&entries,functions:&[] };
     let local_map = owner.map(0x6000000000,LocalStorage::requirements(max_local,512).unwrap().1);

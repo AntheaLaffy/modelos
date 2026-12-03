@@ -40,21 +40,14 @@ fn main() {
                 .collect::<Vec<_>>()
                 .join(";");
             let diff = usize::from(expected != k.parameter_bytes) + usize::from(layout != v[3]);
-            let r = entry::requirements(c, name)?;
+            let r = entry::requirements(c, k, c.image_bytes()?)?;
             let mut bank = vec![0; r.constant0_bytes];
             // Diagnostic aligned aliases exercise original common preparation;
             // they grant no Mapping, charged allocation or submission authority.
-            let r = entry::template(
-                c,
-                name,
-                0x400000000,
-                0x500000000,
-                &mut bank,
-                &DriverWindows {
+            let r = entry::template(k, &r, 0x400000000, 0x500000000, &mut bank, &DriverWindows {
                     shared: 0x700000000,
                     local: 0x800000000,
-                },
-            )?;
+                })?;
             if bank[0x358..0x360] != [0; 8] || bank[0x37c..0x380] != 0xfffdc0u32.to_le_bytes() {
                 return Err(Error::Invalid);
             }

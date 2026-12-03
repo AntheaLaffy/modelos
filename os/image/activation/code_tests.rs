@@ -3,6 +3,7 @@
 //! allocation is real ObjectMemory; upload completion is CPU-emulated, and no
 //! executable module, MMU completion, GPU DMA or Ready capability is claimed.
 use super::*;
+use crate::image::ProgramPayload;
 use crate::engine::{Device, Step};
 use crate::resources::{Completion, Posted, Ticket};
 mod paths {
@@ -75,19 +76,12 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             source: None,
             model: None,
             factory: &FACTORY,
-            programs: crate::image::Programs { list: &[], key: 0 },
+            modules: &[],
+            key: 0,
             native: Some((directory, core::alloc::Layout::new::<u8>())),
             slots: &mut allocation,
             refs: ptr::null_mut(),
             uploaded: ptr::null_mut(),
-            payload: ProgramPayload::new(
-                crate::image::FileRange {
-                    offset: 0,
-                    bytes: 1,
-                },
-                &[0],
-            )
-            .unwrap(),
             operands: &[],
             layout: core::mem::zeroed(),
             mapped: 1,
@@ -156,6 +150,12 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
     }
 }
 
+fn module_info<'a>(source: crate::image::Program<'a>, payload: ProgramPayload<'a>) -> ModuleInfo<'a> {
+    let mut info = [ModuleInfo::new(source, 0)];
+    Layout::for_image(&mut info, payload).unwrap();
+    info[0]
+}
+
 fn first_program(
     f: impl FnOnce(&[crate::image::Program<'_>; 2], ProgramPayload<'_>, &[u8]),
 ) {
@@ -190,12 +190,12 @@ fn two_entries_of_one_module_ask_for_one_original_cubin_sized_allocation() {
     first_program(|programs, payload, bytes| {
         let module = large(gpu::Cubin::parse(bytes).unwrap().image_bytes().unwrap() as u64).unwrap();
         let mut requests = [memory::Ask::from((0, 0)); 4];
-        let programs = crate::image::Programs { list: programs, key: 9 };
-        let (count, _) = Code::device_requests(programs, payload, &mut requests).unwrap();
+        let mut modules = [ModuleInfo::new(programs[0], 0), ModuleInfo::new(programs[1], 1)];
+        let (count, _) = Code::device_requests(&mut modules, payload, &mut requests).unwrap();
         assert_eq!(count, 1);
         assert_eq!(requests[0], memory::Ask::from((module, 2 << 20)));
         let mut none = [];
-        assert_eq!(Code::device_requests(programs, payload, &mut none), Err(Error::Capacity));
+        assert_eq!(Code::device_requests(&mut modules, payload, &mut none), Err(Error::Capacity));
     });
 }
 
@@ -204,8 +204,9 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
     first_program(|programs, payload, bytes| {
         let program = programs[0];
         let mut requests = [memory::Ask::from((0, 4096)); 1];
+        let mut modules = [ModuleInfo::new(programs[0], 0), ModuleInfo::new(programs[1], 1)];
         let (_, layout) = Code::device_requests(
-            crate::image::Programs { list: programs, key: 9 },
+            &mut modules,
             payload,
             &mut requests,
         )
@@ -216,8 +217,9 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
         let name = core::str::from_utf8(program.entry).unwrap();
         let mut template = std::vec![0u8; 1 << 16];
         let windows = gpu::entry::DriverWindows { shared: 0, local: 0 };
+        let requirements = gpu::entry::requirements(cubin, cubin.kernel(name).unwrap(), cubin.image_bytes().unwrap()).unwrap();
         let prepared =
-            gpu::entry::template(cubin, name, 1 << 20, 2 << 20, &mut template, &windows).unwrap();
+            gpu::entry::template(cubin.kernel(name).unwrap(), &requirements, 1 << 20, 2 << 20, &mut template, &windows).unwrap();
         assert_eq!(layout.largest_constant, prepared.constant0_bytes);
         assert_eq!(layout.local_bytes, (prepared.local_bytes + 15) & !15);
         assert!(layout.largest_constant > 0);
@@ -260,29 +262,31 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
         let (mut t0, mut t1, mut t2, mut t3) =
             (std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16]);
         let template_va = 6 << 30;
-        let program = programs[0];
-        let same_a = unsafe { Entry::after_module_upload(program, payload, &code_a, &mut t0, template_va, &windows) }
+        let info = module_info(programs[0], payload);
+        let same_a = unsafe { Entry::after_module_upload(&info, &code_a, &mut t0, template_va, &windows) }
             .ok()
             .unwrap();
-        let same_b = unsafe { Entry::after_module_upload(program, payload, &code_a, &mut t1, template_va, &windows) }
+        let same_b = unsafe { Entry::after_module_upload(&info, &code_a, &mut t1, template_va, &windows) }
             .ok()
             .unwrap();
-        let other = unsafe { Entry::after_module_upload(program, payload, &code_b, &mut t2, template_va, &windows) }
+        let other = unsafe { Entry::after_module_upload(&info, &code_b, &mut t2, template_va, &windows) }
             .ok()
             .unwrap();
         assert!(same_a.resources().constant0_bytes > 0);
         assert_eq!(same_a.template(), same_b.template());
+        assert_eq!(other.resources().program - same_a.resources().program, 1 << 20);
+        assert_eq!(other.resources().constants[0].address, template_va);
 
         // A function-only source is not an Entry, and an Entry source is not a Function.
         let mut helper = programs[0];
         helper.function_only = true;
         assert_eq!(
-            unsafe { Entry::after_module_upload(helper, payload, &code_a, &mut t3, template_va, &windows) }
+            unsafe { Entry::after_module_upload(&module_info(helper, payload), &code_a, &mut t3, template_va, &windows) }
                 .err(),
             Some(gpu::Error::Unsupported)
         );
         assert_eq!(
-            unsafe { Function::after_module_upload(programs[0], payload, &code_a) }.err(),
+            unsafe { Function::after_module_upload(&module_info(programs[0], payload), &code_a) }.err(),
             Some(gpu::Error::Unsupported)
         );
 

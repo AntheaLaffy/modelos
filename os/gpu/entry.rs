@@ -35,18 +35,19 @@ pub fn constant0_bytes(k: &Kernel<'_>) -> Result<usize> {
         .size
         .max(k.parameter_base as usize + k.parameter_bytes as usize))
 }
-fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
+/// Relative resources parsed once before the owner reserves charged backing.
+pub fn requirements(c: Cubin<'_>, k: Kernel<'_>, image_bytes: usize) -> Result<Prepared> {
     let constant0_bytes = constant0_bytes(&k)?;
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
-        address: constant_va,
+        address: 0,
         bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
     };
     for (i, b) in constants.iter_mut().enumerate().skip(1) {
         match k.constant(i) {
             Ok(section) => {
                 *b = ConstantBank {
-                    address: program_va + c.section_offset(section.index)? as u64,
+                    address: c.section_offset(section.index)? as u64,
                     bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
                 }
             }
@@ -55,8 +56,8 @@ fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> R
         }
     }
     Ok(Prepared {
-        program: program_va + k.program_offset()? as u64,
-        image_bytes: c.image_bytes()?,
+        program: k.program_offset()? as u64,
+        image_bytes,
         constant0_bytes,
         code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,
         registers: k.registers,
@@ -123,22 +124,21 @@ pub fn rebind(
     out
 }
 
-/// Resource sizes are queried before the owner reserves charged backing.
-/// Program/constant addresses in this result are image-relative, not live VAs.
-pub fn requirements(c: Cubin<'_>, name: &str) -> Result<Prepared> {
-    describe(c, c.kernel(name)?, 0, 0)
-}
 /// Build an immutable zero-parameter entry template in unpublished staging.
 pub fn template(
-    c: Cubin<'_>,
-    name: &str,
+    k: Kernel<'_>,
+    requirements: &Prepared,
     program_va: u64,
     constant_va: u64,
     bank: &mut [u8],
     windows: &DriverWindows,
 ) -> Result<Prepared> {
-    let k = c.kernel(name)?;
-    let prepared = describe(c, k, program_va, constant_va)?;
+    let mut prepared = *requirements;
+    prepared.program += program_va;
+    prepared.constants[0].address = constant_va;
+    for bank in prepared.constants.iter_mut().skip(1).filter(|b| b.bytes != 0) {
+        bank.address += program_va;
+    }
     k.constant_template(bank)?;
     for p in k.parameters() {
         let p = p?;

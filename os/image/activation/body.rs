@@ -519,7 +519,12 @@ impl Body {
         for index in 0..layout.request_count {
             requests.add(index).write(crate::memory::Ask::from((0, 4096)));
         }
+        let modules = base.add(layout.modules).cast::<crate::image::modules::upload::ModuleInfo>();
+        for index in 0..count {
+            modules.add(index).write(crate::image::modules::upload::ModuleInfo::new(*target.add(index), index));
+        }
         self.programs = Some(ProgramTable {
+            modules: core::slice::from_raw_parts_mut(modules, count),
             list: core::slice::from_raw_parts(target, count),
             requests: core::slice::from_raw_parts_mut(requests, layout.request_count),
             code: None,
@@ -531,16 +536,16 @@ impl Body {
     }
     /// Inspect immutable modules once; placement and Code admission retries
     /// borrow the same layout and ordered module asks from this charged frame.
-    pub(crate) unsafe fn code_requests(&mut self) -> Result<(crate::image::modules::upload::Layout, &'static [crate::memory::Ask])> {
+    pub(crate) unsafe fn code_requests(&mut self) -> Result<(crate::image::modules::upload::Layout, &'static [crate::memory::Ask], &'static [crate::image::modules::upload::ModuleInfo<'static>])> {
         if self.programs.as_ref().ok_or(Error::State)?.code.is_none() {
-            let programs = self.programs()?;
             let payload = self.program_payload()?;
             let table = self.programs.as_mut().unwrap();
-            table.code = Some(super::code::Code::device_requests(programs, payload, table.requests)?);
+            table.code = Some(super::code::Code::device_requests(table.modules, payload, table.requests)?);
         }
         let table = self.programs.as_ref().unwrap();
         let (count, layout) = table.code.unwrap();
-        Ok((layout, core::slice::from_raw_parts(table.requests.as_ptr(), count)))
+        Ok((layout, core::slice::from_raw_parts(table.requests.as_ptr(), count),
+            core::slice::from_raw_parts(table.modules.as_ptr(), table.modules.len())))
     }
     pub(crate) fn execution_layout(&mut self, model: &'static dyn crate::model::Model<'static>, bank: usize, units: u32) -> Result<crate::model::ExecutionLayout> {
         let execution = &mut self.programs.as_mut().unwrap().execution;
@@ -555,7 +560,7 @@ impl Body {
         compute_units: Option<u32>,
     ) -> Result<&'static [crate::memory::Ask]> {
         let model = self.model();
-        let (layout, modules) = self.code_requests()?;
+        let (layout, modules, _) = self.code_requests()?;
         let code = modules.len();
         if self.programs.as_ref().unwrap().remaining.is_none() {
             let resources = super::resources::Resources::device_requests(model, layout, tokens)?;
@@ -662,6 +667,7 @@ struct MetadataLayout {
     pub layout: core::alloc::Layout,
     pub programs: usize,
     pub program_count: usize,
+    pub modules: usize,
     pub requests: usize,
     pub request_count: usize,
 }
@@ -670,6 +676,9 @@ impl MetadataLayout {
         use core::alloc::Layout;
         let (layout, programs) = Layout::array::<Read>(reads).map_err(|_| Error::Capacity)?
             .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
+            .map_err(|_| Error::Capacity)?;
+        let (layout, modules) = layout
+            .extend(Layout::array::<crate::image::modules::upload::ModuleInfo<'_>>(count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
         // Resources supplies state/local/metadata and C7 descriptor backing
         // after at most one code allocation per declared Program;
@@ -682,12 +691,14 @@ impl MetadataLayout {
             layout: layout.pad_to_align(),
             programs,
             program_count: count,
+            modules,
             requests,
             request_count,
         })
     }
 }
 struct ProgramTable {
+    modules: &'static mut [crate::image::modules::upload::ModuleInfo<'static>],
     list: &'static [crate::image::Program<'static>],
     requests: &'static mut [crate::memory::Ask],
     code: Option<(usize, crate::image::modules::upload::Layout)>,

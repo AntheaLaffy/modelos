@@ -479,12 +479,12 @@ fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
         .unwrap();
     let raw = std::fs::read(path).unwrap();
     let module = Cubin::parse(&raw).unwrap();
-    let requirements = entry::requirements(module, name).unwrap();
+    let requirements = entry::requirements(module, module.kernel(name).unwrap(), module.image_bytes().unwrap()).unwrap();
     assert_eq!(requirements.barriers, 8);
     let mut bank = vec![0; requirements.constant0_bytes];
     let windows = windows();
     let prototype =
-        entry::template(module, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
+        entry::template(module.kernel(name).unwrap(), &requirements, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
     let mut stage = Stage([0; 8192]);
     let mut push = [0; 64];
     let local = local();

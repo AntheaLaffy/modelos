@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! The runtime's one module relocation path, with a CPU substitute for BAR1.
 use super::support::Owner;
-use modelos_core::image::modules::upload::{Layout, Uploaded};
+use modelos_core::image::modules::upload::{Layout, ModuleInfo, Uploaded};
+
+pub fn metadata<'image>(programs: modelos_core::image::Programs<'image>, payload: modelos_core::image::ProgramPayload<'image>) -> (Layout, Vec<ModuleInfo<'image>>) {
+    let mut modules: Vec<_> = programs.list.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
+    let layout = Layout::for_image(&mut modules, payload).unwrap();
+    (layout, modules)
+}
 
 pub fn upload<'a, 'image>(
     _: &mut Owner,
@@ -9,13 +15,14 @@ pub fn upload<'a, 'image>(
     payload: modelos_core::image::ProgramPayload<'image>,
     code: &'a [&'a modelos_core::gpu::page_tables::Mapping],
 ) -> Uploaded<'a, 'image> {
-    let layout = Layout::for_image(&programs, payload).unwrap();
+    let (layout, modules) = metadata(programs, payload);
+    let modules = Box::leak(modules.into_boxed_slice());
     let mut scratch = vec![0; layout.scratch_bytes];
     let mut writes = 0;
     let uploaded = unsafe {
         Uploaded::load(
-            programs,
-            payload,
+            modules,
+            programs.key,
             code,
             layout,
             &mut scratch,
@@ -30,9 +37,7 @@ pub fn upload<'a, 'image>(
     .unwrap();
     assert_eq!(
         writes,
-        (0..layout.modules)
-            .filter(|&i| modelos_core::image::modules::upload::owner(&programs, i).unwrap() == i)
-            .count()
+        modules.iter().enumerate().filter(|(i, m)| *i == m.owner).count()
     );
     let mut templates = 0usize;
     for i in 0..layout.modules {

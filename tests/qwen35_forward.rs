@@ -68,6 +68,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         Vec::new()
     };
     let mut va = 0x8000000000;
+    let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes).unwrap()).1 } else { Vec::new() };
     for (i, source) in sources.iter().enumerate() {
         let payload =
             modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
@@ -75,16 +76,13 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let bank = if source.function_only {
             0
         } else {
-            let p = modelos_core::gpu::entry::requirements(
-                c,
-                std::str::from_utf8(source.entry).unwrap(),
-            )
+            let p = modelos_core::gpu::entry::requirements(c, c.kernel(std::str::from_utf8(source.entry).unwrap()).unwrap(), c.image_bytes().unwrap())
             .unwrap();
             max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
             p.constant0_bytes
         };
         templates.push(vec![0; bank]);
-        let first = modelos_core::image::modules::upload::owner(&programs, i).unwrap();
+        let first = modules[i].owner;
         if first == i {
             let map = owner.map(va, c.image_bytes().unwrap() as u64);
             va += (map.bytes() + (2 << 20) - 1) & !((2 << 20) - 1);

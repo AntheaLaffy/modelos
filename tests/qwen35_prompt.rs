@@ -187,18 +187,19 @@ fn exercise(record: bool, whole: bool) {
     };
     let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
     let mut va = 0x8000000000;
+    let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap()).1 } else { Vec::new() };
     for (i, source) in sources.iter().enumerate() {
         let p = modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap();
         let c = modelos_core::gpu::Cubin::parse(p.module(*source).unwrap()).unwrap();
         let bank = if source.function_only {
             0
         } else {
-            modelos_core::gpu::entry::requirements(c, std::str::from_utf8(source.entry).unwrap())
+            modelos_core::gpu::entry::requirements(c, c.kernel(std::str::from_utf8(source.entry).unwrap()).unwrap(), c.image_bytes().unwrap())
                 .unwrap()
                 .constant0_bytes
         };
         banks.push(vec![0; bank]);
-        let first = modelos_core::image::modules::upload::owner(&programs, i).unwrap();
+        let first = modules[i].owner;
         if first == i {
             let m = owner.map(va, c.image_bytes().unwrap() as u64);
             va += (m.bytes() + (2 << 20) - 1) & !((2 << 20) - 1);

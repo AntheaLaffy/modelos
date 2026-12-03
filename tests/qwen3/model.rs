@@ -367,8 +367,9 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                     local: 0x4000000000,
                     shared: 0x4100000000,
                 };
+                let requirements = entry::requirements(elf, entry, elf.image_bytes().unwrap()).unwrap();
                 let prototype =
-                    entry::template(elf, name, 0x4300000000, 0x4400000000, &mut bank, &windows)
+                    entry::template(entry, &requirements, 0x4300000000, 0x4400000000, &mut bank, &windows)
                         .unwrap();
                 let p = entry::rebind(&prototype, 0x4400000000, &mut bank, &parameters, &windows);
                 let config = launch::Launch {

@@ -26,3 +26,8 @@ immutable module layout and ordered asks in its charged Program table.
 Run the kernel role build and focused module activation tests. The device
 check must confirm retained BAR translations, original module relocation and
 first GPU execution on the changed source; no hardware gain is claimed.
+
+Code reads module extents and owner indices from the Body's parsed metadata.
+Each first owner allocates, maps and relocates once; aliases reuse its mapping.
+Uploaded borrows the same parsed entries for Resources and wake bindings, which
+only relocate cached relative resources and create the current constant bank.

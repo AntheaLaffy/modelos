@@ -341,7 +341,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     let mut bank_bytes = 0;
     for (i, blob) in blobs.iter().enumerate() {
         let c = Cubin::parse(blob).unwrap();
-        let r = entry::requirements(c, programs[i].1).unwrap();
+        let r = entry::requirements(c, c.kernel(programs[i].1).unwrap(), c.image_bytes().unwrap()).unwrap();
         assert_eq!((r.parameter_base, r.parameter_bytes), (896, 256));
         bank_bytes = bank_bytes.max(r.constant0_bytes);
         let parameter = c
@@ -412,14 +412,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             let payload = modelos_core::image::ProgramPayload::new(
                 modelos_core::image::FileRange { offset: 0, bytes: source.bytes }, &blobs[i],
             ).unwrap();
-            modelos_core::image::modules::Entry::after_module_upload(
-                source,
-                payload,
-                &code[i],
-                &mut bank,
-                constants.virtual_address() + i as u64 * 4096,
-                &windows,
-            )
+            modelos_core::image::modules::Entry::after_module_upload(&support::module_info(source, payload), &code[i], &mut bank, constants.virtual_address() + i as u64 * 4096, &windows)
         }
         .unwrap();
         binding.launch(&mut sequence, &call.parameters[..call.bytes], call.grid, call.block, call.shared, None).unwrap();

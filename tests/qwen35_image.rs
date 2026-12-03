@@ -3,7 +3,7 @@
 use modelos_core::{
     gpu::Cubin,
     image::{
-        modules::upload::{owner, Layout},
+        modules::upload::{ModuleInfo, Layout},
         NativeHeader, ProgramPayload, Programs,
     },
 };
@@ -92,7 +92,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = h.programs();
     let payload = ProgramPayload::new(source, &code)?;
     let programs = Programs { list: Box::leak(d.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: d.metadata().key };
-    let layout = model(Layout::for_image(&programs, payload))?;
+    let mut modules: Vec<_> = programs.list.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
+    let layout = model(Layout::for_image(&mut modules, payload))?;
     let mut functions = Vec::new();
     for i in 0..programs.count() {
         let p = programs.program(i)?;
@@ -101,12 +102,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let c = model(Cubin::parse(payload.module(p)?))?;
         let name = std::str::from_utf8(p.entry)?;
-        let base = 0x400000000 + model(owner(&programs, i as usize))? as u64 * (1 << 28);
+        let base = 0x400000000 + modules[i as usize].owner as u64 * (1 << 28);
         functions.push((name, base + model(c.function_offset(name))? as u64));
     }
     let mut linked = 0;
     for i in 0..programs.count() {
-        if model(owner(&programs, i as usize))? != i as usize {
+        if modules[i as usize].owner != i as usize {
             continue;
         }
         let p = programs.program(i)?;

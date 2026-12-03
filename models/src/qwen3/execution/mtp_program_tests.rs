@@ -40,7 +40,7 @@ fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Pr
     let mut address = 0x8000000000;
     for source in sources {
         let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
-        let resources = gpu::entry::requirements(module, core::str::from_utf8(source.entry).unwrap()).unwrap();
+        let resources = gpu::entry::requirements(module, module.kernel(core::str::from_utf8(source.entry).unwrap()).unwrap(), module.image_bytes().unwrap()).unwrap();
         max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
         templates.push(vec![0; resources.constant0_bytes]);
         let map = owner.map(address, module.image_bytes().unwrap() as u64);
@@ -97,7 +97,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
     let (code, mut templates, frame, local_map, local) = module_storage(&mut owner, &sources, payload);
     let entries: Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source, code), template)| unsafe {
-        Entry::after_module_upload(source, payload, code, template, frame.virtual_address(), &windows).unwrap()
+        Entry::after_module_upload(&support::module_info(source, payload), code, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
     let registry = Registry { entries: &entries, functions: &[] };
     let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 64).unwrap();
@@ -474,7 +474,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
     let (code, mut templates, frame, local_map, local) = module_storage(&mut owner, &sources, payload);
     let entries: Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source, code), template)| unsafe {
-        Entry::after_module_upload(source, payload, code, template, frame.virtual_address(), &windows).unwrap()
+        Entry::after_module_upload(&support::module_info(source, payload), code, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
     let registry = Registry { entries: &entries, functions: &[] };
     let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 256).unwrap();

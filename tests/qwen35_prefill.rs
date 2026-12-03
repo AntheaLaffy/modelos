@@ -140,7 +140,7 @@ fn original_prefill_cubins_admit_the_same_parameter_extents() {
     let maps = views::captured_maps(&mut owner, &all);
     for ((stage, c), (path, entry)) in cases.into_iter().enumerate().zip(paths) {
         let raw = std::fs::read(path).unwrap();
-        let e = modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(), entry).unwrap();
+        let e = { let c = Cubin::parse(&raw).unwrap(); modelos_core::gpu::entry::requirements(c, c.kernel(entry).unwrap(), c.image_bytes().unwrap()) }.unwrap();
         let operands = views::capture_views(&maps, &c.views);
         let call = c.launch(&recipe, stage, &operands);
         assert_eq!(e.parameter_bytes as usize, call.bytes);

@@ -126,7 +126,7 @@ fn original_fp4_entry_rebinds_cluster_builtins_without_changing_model_parameters
     let (path, name) = row.split_once('\t').unwrap();
     let raw = std::fs::read(path).unwrap();
     let c = Cubin::parse(&raw).unwrap();
-    let r = entry::requirements(c, name).unwrap();
+    let r = entry::requirements(c, c.kernel(name).unwrap(), c.image_bytes().unwrap()).unwrap();
     assert_eq!(
         (
             r.parameter_base,
@@ -142,7 +142,7 @@ fn original_fp4_entry_rebinds_cluster_builtins_without_changing_model_parameters
         local: 0xa00000000,
     };
     let template =
-        entry::template(c, name, 0x400000000, 0x500000000, &mut bytes, &windows).unwrap();
+        entry::template(c.kernel(name).unwrap(), &r, 0x400000000, 0x500000000, &mut bytes, &windows).unwrap();
     // Reuse of a staging arena must still take this generated QMD's geometry.
     bytes[0x2a0..0x2a4].copy_from_slice(&8u32.to_le_bytes());
     let reference = bank().remove(0).reference;

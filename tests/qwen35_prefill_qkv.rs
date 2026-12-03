@@ -123,7 +123,7 @@ fn original_materialization_module_passes_the_same_entry_reader() {
     let row = include_str!("fixtures/qwen35-prefill-qkv-module.txt").trim();
     let (path, name) = row.split_once('\t').unwrap();
     let raw = std::fs::read(path).unwrap();
-    let r = modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(), name).unwrap();
+    let r = { let c = Cubin::parse(&raw).unwrap(); modelos_core::gpu::entry::requirements(c, c.kernel(name).unwrap(), c.image_bytes().unwrap()) }.unwrap();
     assert_eq!(r.parameter_bytes, 96);
     assert_eq!(r.local_bytes, 0);
 }
@@ -138,7 +138,7 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
         let (path, name) = row.split_once('\t').unwrap();
         let raw = std::fs::read(path).unwrap();
         let cubin = Cubin::parse(&raw).unwrap();
-        let original = entry::requirements(cubin, name).unwrap();
+        let original = entry::requirements(cubin, cubin.kernel(name).unwrap(), cubin.image_bytes().unwrap()).unwrap();
         assert_eq!(
             (
                 original.registers,
@@ -153,7 +153,7 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
             local: 0x800000000,
         };
         let prepared =
-            entry::template(cubin, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
+            entry::template(cubin.kernel(name).unwrap(), &original, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
         assert_eq!(&bank[0x110..0x118], &0x500000000u64.to_le_bytes());
         let args = vec![0; 640];
         let rebound = entry::rebind(&prepared, 0x600000000, &mut bank, &args, &windows);
@@ -171,7 +171,7 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
             .unwrap();
         let mut linked = raw.clone();
         linked[global + 40..global + 44].copy_from_slice(&(table as u32).to_le_bytes());
-        let explicit = entry::requirements(Cubin::parse(&linked).unwrap(), name).unwrap();
+        let explicit = { let c = Cubin::parse(&linked).unwrap(); entry::requirements(c, c.kernel(name).unwrap(), c.image_bytes().unwrap()) }.unwrap();
         assert_eq!(
             (
                 explicit.registers,
@@ -186,7 +186,7 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
         );
         linked[global + 40..global + 44].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(
-            entry::requirements(Cubin::parse(&linked).unwrap(), name).err(),
+            { let c = Cubin::parse(&linked).unwrap(); c.kernel(name).and_then(|k| entry::requirements(c, k, c.image_bytes().unwrap())) }.err(),
             Some(Error::Unsupported)
         );
         // An absent link cannot choose between two index scopes. Duplicate the
@@ -199,7 +199,7 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
         ambiguous[40..48].copy_from_slice(&(at as u64).to_le_bytes());
         ambiguous[60..62].copy_from_slice(&((count + 1) as u16).to_le_bytes());
         assert_eq!(
-            entry::requirements(Cubin::parse(&ambiguous).unwrap(), name).err(),
+            { let c = Cubin::parse(&ambiguous).unwrap(); c.kernel(name).and_then(|k| entry::requirements(c, k, c.image_bytes().unwrap())) }.err(),
             Some(Error::Unsupported)
         );
     }

@@ -110,10 +110,7 @@ pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) 
     let mut max_local = 16;
     for &i in &indices {
         let e = prompt.kernel(i).unwrap().unwrap();
-        let p = gpu::entry::requirements(
-            gpu::Cubin::parse(prompt.module(e.module).unwrap()).unwrap(),
-            e.name,
-        )
+        let p = { let c = gpu::Cubin::parse(prompt.module(e.module).unwrap()).unwrap(); gpu::entry::requirements(c, c.kernel(e.name).unwrap(), c.image_bytes().unwrap()) }
         .unwrap();
         max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
         templates.push(vec![0; p.constant0_bytes]);
@@ -169,11 +166,7 @@ pub fn register_payload<'a, 'image: 'a>(
     .iter()
     .map(|&(module, name)| {
         unsafe {
-            Function::after_module_upload(
-                model.import_binding(module, name).unwrap(),
-                payload,
-                map(module),
-            )
+            Function::after_module_upload(&super::support::module_info(model.import_binding(module, name).unwrap(), payload), map(module))
         }
         .unwrap()
     })
@@ -184,14 +177,7 @@ pub fn register_payload<'a, 'image: 'a>(
         .map(|(&i, t)| {
             let e = prompt.kernel(i).unwrap().unwrap();
             unsafe {
-                Entry::after_module_upload(
-                    model.kernel_binding(i).unwrap().unwrap(),
-                    payload,
-                    map(e.module),
-                    t,
-                    frame,
-                    windows,
-                )
+                Entry::after_module_upload(&super::support::module_info(model.kernel_binding(i).unwrap().unwrap(), payload), map(e.module), t, frame, windows)
             }
             .unwrap()
         })
