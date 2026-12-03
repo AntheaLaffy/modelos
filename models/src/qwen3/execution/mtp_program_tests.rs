@@ -276,7 +276,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let zero_source = unsafe { (*extra.add(Flight::layout(true).bytes).cast::<gpu::program::CopyOperands>().add(1)).source };
         let zeros = whole(&metadata_map).sub(zero_source - metadata_map.virtual_address(), 4096);
         let mut cleared = 0;
-        geometry.initialize_rows(model.schema(), &slots, whole(&state), zeros, |command| {
+        geometry.initialize_rows(model.schema(), &slots, true, whole(&state), zeros, |command| {
             let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
             assert!(push.windows(6).any(|w| w[..4] == [(source >> 32) as u32, source as u32,
                 (destination >> 32) as u32, destination as u32] && w[5] == bytes),
@@ -284,7 +284,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             cleared += u64::from(bytes);
             Ok(())
         }).unwrap();
-        assert_eq!(cleared, 2 * u64::from(geometry.layer_counts()[0]) * geometry.cell_bytes().into_iter().sum::<u64>());
+        assert_eq!(cleared, 2 * u64::from(geometry.layer_counts()[0]) * geometry.cell_bytes()[1]);
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));

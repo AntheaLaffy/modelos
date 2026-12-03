@@ -32,15 +32,15 @@ pub struct Layout {
     bytes: u64,
 }
 impl Layout {
-    /// Clear just newly admitted GDN rows. CAB5 copies double the first row's
-    /// zeroed prefix, then copy it to the other fresh rows. Every producer is
-    /// acquired before its readers; no GPU kernel or extra owner is added.
-    /// The caller stages this after publishing immutable zero bytes and before
-    /// any state reader in the SAME Program. It publishes no Version/fence.
+    /// Initialize fresh recurrence rows before their first reader. Prompt
+    /// convolution supplies zero history itself and writes its complete state;
+    /// decode convolution still needs its explicit zero initialization.
+    /// All copies precede the reader in the same Program and publish no Version.
     pub fn initialize_rows(
         &self,
         schema: &Schema<'_>,
         rows: &[u32],
+        prefill: bool,
         state: MappedRange<'_>,
         zeros: MappedRange<'_>,
         mut emit: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
@@ -51,25 +51,12 @@ impl Layout {
         for layer in 0..schema.layers()? {
             if schema.layer(layer)? == Layer::GatedDelta {
                 let (conv, recurrent) = self.gdn(schema, layer, state)?;
-                for (bank, cell) in [(conv, self.conv_cell), (recurrent, self.recurrent_cell)] {
-                    let first = bank.address() + u64::from(self.canonical_slot(rows[0])) * cell;
+                for (bank, cell) in [(conv, self.conv_cell), (recurrent, self.recurrent_cell)]
+                    .into_iter().skip(usize::from(prefill)) {
+                    let first = bank.sub(u64::from(self.canonical_slot(rows[0])) * cell, cell);
                     for (i, &row) in rows.iter().enumerate() {
                         let destination = bank.address() + u64::from(self.canonical_slot(row)) * cell;
-                        let mut cleared = cell.min(if i == 0 { zeros.bytes() } else { cell }).min(u32::MAX as u64);
-                        emit(Step::Copy {
-                            source: if i == 0 { zeros.address() } else { first },
-                            destination,
-                            bytes: cleared as u32,
-                        })?;
-                        while cleared < cell {
-                            let next = cleared.min(cell - cleared).min(u32::MAX as u64);
-                            emit(Step::Copy {
-                                source: destination,
-                                destination: destination + cleared,
-                                bytes: next as u32,
-                            })?;
-                            cleared += next;
-                        }
+                        super::prompt::clear(destination, cell, if i == 0 { zeros } else { first }, &mut emit)?;
                     }
                 }
             }

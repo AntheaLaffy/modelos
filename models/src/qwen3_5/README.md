@@ -20,7 +20,13 @@ state, slot indices, weights and scratch. It emits convolution/unpack,
 recurrence and gated RMSNorm into the common `gpu::program::Sequence` through
 `commands::record`. Triton's specialization and the checkpoint supply all
 dimensions; no allocation, scheduling, state commit or device arithmetic lives
-here. Input and output recurrence Version banks may differ. The final norm
+here. Fresh prompt convolution uses its existing `has_initial=false` table entry:
+it supplies zero history and writes the complete convolution state, including
+short prompts. Only recurrence is cleared before that parallel prompt kernel;
+decode retains both convolution and recurrence initialization. These copies
+use the common zero-prefix encoder on the same Program and completion fence.
+
+Input and output recurrence Version banks may differ. The final norm
 may reuse dead projection scratch, as the original worker does.
 
 The full tensor binding, attention, NVFP4 MLP/head and Runtime integration are

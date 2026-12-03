@@ -374,7 +374,7 @@ impl<'a> Binding<'a> {
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
             copy_cpu.write(upload);
             let mut count = 1;
-            rounds.geometry().initialize_rows(rounds.model.schema(), target.initialize_slots,
+            rounds.geometry().initialize_rows(rounds.model.schema(), target.initialize_slots, matches!(target.round, qwen3_5::forward::Round::Prompt(..)),
                 rounds.state, target.scratch.get(Buffer::Zeros), |command| {
                     let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
                     copy_cpu.add(count).write(CopyOperands { source, destination, bytes });

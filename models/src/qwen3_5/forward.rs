@@ -295,7 +295,7 @@ impl Wave<'_, '_> {
         };
         match op {
             "embedding" => {
-                self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots,
+                self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots, matches!(self.round, Round::Prompt(..)),
                     self.stage_state(o)?, s.get(B::Zeros), &mut *sink)?;
                 self.recipe_stage(b"embedding", 0, s, o, sink)
             },

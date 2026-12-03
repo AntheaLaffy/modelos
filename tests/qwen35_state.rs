@@ -17,16 +17,7 @@ use modelos_models::{
 mod hybrid_input;
 #[path = "support/gpu_program.rs"]
 mod support;
-fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let p = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original source Image preview"),
-    );
-    (
-        std::fs::read(p.join("header.bin")).unwrap(),
-        std::fs::read(p.join("directory.bin")).unwrap(),
-        std::fs::read(p.join("schema.bin")).unwrap(),
-    )
-}
+use hybrid_input::input;
 
 #[test]
 #[ignore = "reads the sole published hybrid Image metadata; no GPU or payload copy"]
@@ -98,7 +89,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     let zero = owner.map(0x800000000, 4096);
     let state = MappedRange::new(&state, 0, layout.bytes());
     let zeros = MappedRange::new(&zero, 0, 4096);
-    for rows in [vec![0], (0..16).collect(), vec![0, 2, 3, 18]] {
+    for (prefill, rows) in [(false, vec![0]), (true, (0..16).collect()), (false, vec![0, 2, 3, 18])] {
         let mut expected = Vec::new();
         for layer in 0..schema.layers().unwrap() {
             if schema.layer(layer).unwrap() == Layer::GatedDelta {
@@ -106,7 +97,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
                 for (bank, cell) in [
                     (conv, layout.cell_bytes()[0]),
                     (recurrent, layout.cell_bytes()[1]),
-                ] {
+                ].into_iter().skip(usize::from(prefill)) {
                     for &row in &rows {
                         expected.push((
                             bank.address() + row as u64 * cell,
@@ -131,7 +122,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
         let mut bytes = 0;
         let mut copies = 0;
         layout
-            .initialize_rows(&schema, &rows, state, zeros, |command| {
+            .initialize_rows(&schema, &rows, prefill, state, zeros, |command| {
                 let Step::Copy {
                     source,
                     destination,
@@ -171,7 +162,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
                 Ok(())
             })
             .unwrap();
-        assert_eq!(bytes, rows.len() as u64 * 48 * (61440 + 3145728));
+        assert_eq!(bytes, rows.len() as u64 * 48 * (if prefill { 0 } else { 61440 } + 3145728));
         for &(a, b) in &merged {
             assert!(known.iter().any(|&(x, y)| x <= a && b <= y));
         }
@@ -179,14 +170,14 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     }
     let mut calls = 0;
     assert!(layout
-        .initialize_rows(&schema, &[0, 0], state, zeros, |_| {
+        .initialize_rows(&schema, &[0, 0], false, state, zeros, |_| {
             calls += 1;
             Ok(())
         })
         .is_err());
     assert_eq!(calls, 0);
     assert!(layout
-        .initialize_rows(&schema, &[19], state, zeros, |_| {
+        .initialize_rows(&schema, &[19], false, state, zeros, |_| {
             calls += 1;
             Ok(())
         })
@@ -287,7 +278,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let mut known = vec![(zeros.address(), zeros.address() + 4096)];
     let mut bytes = 0;
     small
-        .initialize_rows(&schema, &[0, 15], range, zeros, |c| {
+        .initialize_rows(&schema, &[0, 15], false, range, zeros, |c| {
             let Step::Copy {
                 source,
                 destination,

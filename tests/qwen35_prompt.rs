@@ -609,6 +609,9 @@ fn exercise(record: bool, whole: bool) {
             let mut gathered = 0;
                 hybrid_input::walk(&full, true, |command|{match command{
                 Step::Copy{source,destination,bytes:_bytes}=>{
+                    let (_, recurrent) = state_layout.gdn(model.schema(), 0, full.state).unwrap();
+                    assert!(destination < full.state.address() || destination >= recurrent.address(),
+                        "prompt convolution writes its own history; no preceding convolution clear");
                     copies+=1;if source>=full.scratch.get(B::Hidden).address()&&source<full.scratch.get(B::Hidden).address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).address()&&destination<full.scratch.get(B::HeadHidden).address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
                 Step::Kernel { role: (program, op), parameters, grid, block, shared }=>{kernels+=1;match op{
