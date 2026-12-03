@@ -121,20 +121,12 @@ impl<'a> MtpRound<'a> {
     ) -> Result<(Wave<'a, 'a>, Work)> {
         let w = self.work[i];
         let count = if prime { self.keep[i] } else { 1 };
-        let mut ids = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
-        for (t, token) in ids[..count as usize].iter_mut().enumerate() {
-            *token = if !prime {
-                self.first_draft
-            } else if t + 1 < count as usize {
-                unsafe { core::ptr::read_volatile(self.known[i][t + 1].get()) }
-            } else {
-                self.next[i]
-            };
-        }
+        let known = if prime && count > 1 { &self.known[i][1..count as usize] } else { &[] };
+        let next = if prime { self.next[i] } else { self.first_draft };
         let input = Work {
             position: w.position + if prime { 0 } else { self.keep[i] },
             count,
-            token: ids[0],
+            token: known.first().map_or(next, |cell| unsafe { cell.get().read_volatile() }),
             ..w
         };
         let bank = if prime { PRIME_BANK + i } else { SECOND_BANK + i };
@@ -149,7 +141,7 @@ impl<'a> MtpRound<'a> {
             0,
             output,
             None,
-            Some((&ids[..count as usize], shape_rows)),
+            Some(qwen3_5::metadata::Draft { known, next, rows: shape_rows }),
             cpu,
             scratch_layout,
         )?;
@@ -247,10 +239,6 @@ impl Flight<'_> {
     }
 }
 impl<'a> Binding<'a> {
-    pub(super) fn uses_mtp(&self) -> bool {
-        self.compiler.model.architecture().shape_class(crate::qwen::arch::HYBRID_DECODE_CLASS)
-            .is_some_and(|shape| shape.passes().len() > 1)
-    }
     /// All original passes, acceptance and handoffs are recorded in one GPU node.
     pub(super) fn prepare_hybrid_program(
         &mut self,

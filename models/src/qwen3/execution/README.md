@@ -118,9 +118,10 @@ Physical RAM reuse and disk tier remain separately qualified in job records.
 
 MTP acceptance, promotion, metadata selection and draft token/hidden handoff
 run in the same GPU Program and retire at its one fence. The Step owns every
-metadata snapshot and output bank. Draft index COPY reads the Request's original
-reserved ids bank through its retained Mapping; readback holds only the changing
-metadata prefix and output banks. Without verification, the Step reads the
+metadata snapshot and output bank. The serializer writes shifted known tokens and
+the final next/draft token directly. Draft index COPY reads the Request's original
+ids bank through its retained Mapping; readback holds the metadata prefix and
+output banks. Without verification, the Step reads the
 target sample bank directly in Request order; only verification gathers the
 accepted last column into the next-token bank. Its argument table binds Request state,
 convolution row indices, sample ranges and metadata banks; COPY ports bind

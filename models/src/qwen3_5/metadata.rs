@@ -3,7 +3,7 @@
 //! Frozen Work and retained assignments write the kernel operands directly.
 use super::{forward, image::Schema, plan, prompt, prompt_tables, state, workspace};
 use crate::qwen3::native::metadata as common;
-use core::{mem::MaybeUninit, slice};
+use core::{cell::UnsafeCell, mem::MaybeUninit, slice};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy, Debug)]
@@ -166,6 +166,13 @@ pub struct Verification<'a> {
     pub tokens: &'a [u32],
     pub previous: &'a [Option<u32>],
 }
+/// Shifted retained prefix and its final token, within the recorded row shape.
+#[derive(Clone, Copy)]
+pub struct Draft<'a> {
+    pub known: &'a [UnsafeCell<u32>],
+    pub next: u32,
+    pub rows: u32,
+}
 fn put(out: &mut [u8], span: Span, index: usize, value: u32) {
     let at = span.offset as usize + index * 4;
     out[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -185,7 +192,7 @@ impl Round<'_> {
         l: &Layout,
         out: &mut [u8],
         verification: Option<Verification<'_>>,
-        draft: Option<(&[u32], u32)>,
+        draft: Option<Draft<'_>>,
     ) -> Result<Written> {
         let b = &self.common;
         let live = b.work.len();
@@ -195,8 +202,8 @@ impl Round<'_> {
         let drafting = draft.is_some();
         let parallel = !verifying && !drafting && (b.decode_rows as usize) < live;
         let logical = b.work.iter().map(|w| w.count).sum::<u32>();
-        let rows = if let Some((_, rows)) = draft {
-            if rows > 16 { workspace::prompt_rows(rows)? } else { workspace::padded_rows(rows)? }
+        let rows = if let Some(d) = draft {
+            if d.rows > 16 { workspace::prompt_rows(d.rows)? } else { workspace::padded_rows(d.rows)? }
         } else if parallel {
             workspace::prompt_rows(logical)?
         } else {
@@ -321,7 +328,7 @@ impl Round<'_> {
             for position in w.position..w.position + w.count {
                 let token = match (&verification, &draft) {
                     (Some(v), _) => v.tokens[row],
-                    (_, Some((d, _))) => d[row],
+                    (_, Some(d)) => d.known.get(row).map_or(d.next, |cell| unsafe { cell.get().read_volatile() }),
                     _ if i < b.decode_rows as usize => w.token,
                     _ => b.prompt_words[w.handle.slot as usize * b.prompt_stride as usize + position as usize],
                 };
@@ -503,7 +510,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
-        draft: Option<(&[u32], u32)>,
+        draft: Option<Draft<'_>>,
     ) -> Result<Bound<'a>> {
         let out =
             slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len());

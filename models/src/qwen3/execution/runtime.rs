@@ -89,7 +89,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
             use crate::qwen::arch::{HYBRID_DECODE_CLASS, HYBRID_FULL_TARGET_CLASS, HYBRID_PREFILL_CLASS, HYBRID_PREFILL_TARGET_CLASS};
             let graph = self.compiler.model.architecture();
             let batch_slots = graph.shape_classes().next().unwrap().batch_slots;
-            let mtp = self.uses_mtp() && work.len() < batch_slots as usize;
+            let supports_mtp = graph.shape_class(HYBRID_DECODE_CLASS).is_some_and(|shape| shape.passes().len() > 1);
+            let mtp = supports_mtp && work.len() < batch_slots as usize;
             let class = match (phase == Phase::Decode, mtp) {
                 (true, true) => HYBRID_DECODE_CLASS, (true, false) => HYBRID_FULL_TARGET_CLASS,
                 (false, true) => HYBRID_PREFILL_CLASS, (false, false) => HYBRID_PREFILL_TARGET_CLASS,
@@ -104,7 +105,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                     request.ready_tokens.min(prompt - w.position).min(ceiling)
                 } else { 1 };
                 let capacity = self.compiler.inputs.reservation(*w).capacity();
-                let proposals = if phase == Phase::Decode && self.uses_mtp() {
+                let proposals = if phase == Phase::Decode && supports_mtp {
                     (self.compiler.inputs.speculation(*w).proposals(w.position, w.token).len() as u32)
                         .min(capacity.saturating_sub(w.position + 2))
                 } else { 0 };

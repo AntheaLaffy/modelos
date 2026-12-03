@@ -11,7 +11,7 @@ use modelos_models::{
     qwen3::native::metadata::{KvAssignment, Metadata},
     qwen3_5::{
         image::Schema,
-        metadata::{Layout, Round},
+        metadata::{Draft, Layout, Round},
         state,
     },
 };
@@ -955,13 +955,9 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         chunk: None,
     };
     let shifted_ids = [102, 103, 201];
+    let known = shifted_ids.map(std::cell::UnsafeCell::new);
     let written = round
-        .write(
-            &layout,
-            &mut out,
-            None,
-            Some((&shifted_ids, 3)),
-        )
+        .write(&layout, &mut out, None, Some(Draft { known: &known[..2], next: 201, rows: 3 }))
         .unwrap();
     let bound = unsafe { written.bind(&layout, &out, dest) };
     assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
@@ -1005,12 +1001,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         ..round
     };
     let next = round
-        .write(
-            &layout,
-            &mut out,
-            None,
-            Some((&[202], 1)),
-        )
+        .write(&layout, &mut out, None, Some(Draft { known: &[], next: 202, rows: 1 }))
         .unwrap();
     assert_eq!((next.summary.rows, next.physical_rows), (1, 1));
     assert_eq!(reservation.writer(), Some(77));

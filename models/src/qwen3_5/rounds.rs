@@ -61,7 +61,7 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
-        draft: Option<(&[u32], u32)>,
+        draft: Option<super::metadata::Draft<'_>>,
         cpu: &'a [core::cell::UnsafeCell<u8>],
         scratch_layout: impl FnOnce(u32, Option<(u32, u32)>) -> Result<workspace::Layout>,
     ) -> Result<(Wave<'a, 'a>, super::metadata::Written)> {
