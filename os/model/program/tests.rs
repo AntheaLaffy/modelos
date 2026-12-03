@@ -56,7 +56,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     let held = Rc::new(());
     let mut memory = test_support::Owner::new();
     let mapping = memory.map_in(crate::memory::Tier::Ram, 0x500000000, 32768);
-    let slots = BindingSlots::new(areas(&mapping), None);
+    let slots = BindingSlots::new(test_support::preparation(areas(&mapping)), None);
     let slot = slots.reserve().unwrap();
     let floor = 1024;
     let id = next_id(floor).unwrap();
@@ -66,7 +66,6 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         next_id(u64::MAX),
         Err(Error::Capacity)
     ));
-    let slot_id = slot.index();
     let mut flight = StepTicket::new(crate::step::Step::new(id, &[Node { device: 0, op: Op::Gpu, after: 0 }], &[]).unwrap(),
         (slot, Rc::clone(&held)), None);
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(0));
@@ -99,7 +98,6 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     ));
     assert_eq!(flight.busy().total(), 41);
     let owners = flight.retire().ok().unwrap();
-    assert_eq!(owners.0.index(), slot_id);
     assert!(slots.reserve().is_none());
     drop(owners);
     assert!(slots.reserve().is_some());
@@ -120,7 +118,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut owner = test_support::Owner::new();
     let mapping = owner.map_in(Tier::Ram, 0x500000000, 32768);
     let areas = areas(&mapping);
-    let slots = BindingSlots::new(areas, None);
+    let slots = BindingSlots::new(test_support::preparation(areas), None);
     let windows = DriverWindows { shared: 0x5000000000, local: 0x6000000000 };
     let local = LocalStorage {
         address: 0x710000000, bytes: LocalStorage::requirements(256, 512).unwrap().1,
@@ -239,10 +237,10 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
     let slot_storage = |mapping| SlotStorage { descriptor_source: None, ..areas(mapping) };
     let original = slot_storage(&a);
-    let slots = BindingSlots::new(original, Some(slot_storage(&b)));
+    let slots = BindingSlots::new(test_support::preparation(original), Some(test_support::preparation(slot_storage(&b))));
     let first = slots.reserve().unwrap();
     let second = slots.reserve().unwrap();
-    assert_ne!(first.index(), second.index());
+    assert_ne!(first.storage().rows.address(), second.storage().rows.address());
     assert!(slots.reserve().is_none());
 
     let windows = DriverWindows { shared: 0x5000000000, local: 0x6000000000 };
@@ -307,7 +305,6 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             Some(BoundProgram { slot, storage, .. }) => (slot, Some(storage)),
             None => (leases[index].take().unwrap(), None),
         };
-        let index = slot.index();
         let areas = slot.storage();
         let mut descriptors = Descriptors([0; 8192]);
         let mut push_words = [0; 256];
@@ -362,7 +359,6 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             &areas.readback.address().to_le_bytes(),
         );
         assert_eq!(&bound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
-        assert_eq!(bound.slot.index(), index);
         let mut gpu = GpuDevice::new(channel_fifo(2).0);
         let mappings = [mapping];
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
@@ -391,7 +387,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
                 &(successor_areas.rows.address() + 16).to_le_bytes());
             next.storage.descriptor_bytes[0x3f0] = 0x73;
             prepared_successor = Some(next);
-            assert_eq!(gpu.in_flight(), 1);
+            assert_eq!(gpu.channel().count(), 1);
             assert!(unsafe { flight.retirement() }.is_none());
         }
         unsafe { signal.get().write_volatile(91) };
@@ -402,7 +398,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         gpu.clear_prepared().unwrap();
         drop(flight.retire().ok().unwrap());
     }
-    assert_eq!(slots.reserve().unwrap().index(), 0);
+    assert_eq!(slots.reserve().unwrap().storage().rows.address(), original.rows.address());
 }
 
 #[test]

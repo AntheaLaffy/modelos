@@ -130,7 +130,7 @@ pub(crate) fn slots() -> &'static BindingSlots<'static> {
     let owner = Box::leak(Box::new(program::test_support::Owner::new()));
     let mapping = Box::leak(Box::new(owner.map_in(crate::memory::Tier::Ram, 0x500000000, 32768)));
     Box::leak(Box::new(BindingSlots::new(
-        SlotStorage { descriptor_source: None, ..areas(mapping) }, None,
+        program::test_support::preparation(SlotStorage { descriptor_source: None, ..areas(mapping) }), None,
     )))
 }
 

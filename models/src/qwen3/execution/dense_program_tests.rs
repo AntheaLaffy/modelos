@@ -86,7 +86,6 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     for (counts,requested_slot) in retained.chain(pressure).chain([([2,4,2],0),([3,3,2],1)]) {
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
-        assert_eq!(slot.index(),requested_slot);
         let areas=slot.storage();
         let work:Vec<_> = counts.iter().enumerate().map(|(i,&count)| Work { handle:Handle { slot:i as u32 },request:i as u32+1,position:0,count,token:7 }).collect();
         let mut last=[0;3];

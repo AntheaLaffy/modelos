@@ -119,7 +119,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let preparation = Preparation::new(slot_a_map.object(), handoff).unwrap();
     let first = preparation.slots().reserve().unwrap();
     let second = preparation.slots().reserve().unwrap();
-    assert_ne!(first.index(), second.index());
+    assert_ne!(first.storage().rows.address(), second.storage().rows.address());
     assert!(preparation.slots().reserve().is_none());
     drop((first, second));
 }

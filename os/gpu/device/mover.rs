@@ -93,7 +93,7 @@ impl<'a, 'c> Mover<'a, 'c> {
 impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Mover<'a, 'c, D> {
     /// Whether a Move is in flight.
     pub fn in_flight(&self) -> bool {
-        self.empty.is_some() || self.device.borrow().in_flight() != 0
+        self.empty.is_some() || self.device.borrow().channel().in_flight()
     }
 }
 impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {

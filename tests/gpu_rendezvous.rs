@@ -341,7 +341,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         readback: range(8712, 4),
         extra: None,
     };
-    let slots = BindingSlots::new(areas, None);
+    let slots = BindingSlots::new(support::preparation(areas), None);
     let lease = slots.reserve().unwrap();
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];

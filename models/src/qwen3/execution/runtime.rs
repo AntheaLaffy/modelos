@@ -223,7 +223,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 .prepare_assignments(batch, rounds.inputs.kv)
         };
         let prepared = (|| unsafe {
-            let aliases = preparation.slot_aliases(&slot);
+            let aliases = slot.aliases();
             let metadata = crate::qwen3::native::metadata::Metadata {
                 work: batch,
                 decode_rows: if forward.config.phase == 1 { batch.len() as u32 } else { forward.config.decode_rows },

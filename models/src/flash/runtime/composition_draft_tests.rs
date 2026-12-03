@@ -336,7 +336,7 @@ fn bound_e9_matches_fresh(
             readback: MappedRange::new(&frame, (5 << 20) + 256, 4),
             signal: MappedRange::new(&frame, (5 << 20) + 512, 4), extra: None,
         };
-        let slots = BindingSlots::new(areas, None);
+        let slots = BindingSlots::new(support::preparation(areas), None);
         let signal = core::cell::UnsafeCell::new(0);
         let local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
         let mut descriptors = vec![0; 4 << 20];

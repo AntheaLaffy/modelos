@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model ownership adapter for the activation owner's charged preparation.
 //!
-//! The CPU aliases point into C7-owned retained RAM. `BindingSlots` keeps the
-//! corresponding Mapping values, not references to these wrapper values, so
-//! moving this adapter does not create a self-reference.
+//! Each leased slot holds its device ranges and CPU aliases into C7-owned RAM.
 extern crate alloc;
 use alloc::vec::Vec;
 use core::{alloc::Layout, cell::UnsafeCell};
@@ -21,7 +19,7 @@ use modelos_core::{
     model::{
         graph::TemplateKey,
         program::{install, BindingSlots, InstalledProgram, SlotLease},
-        PreparationHandoff, PreparationLayout, PreparationSlot, PreparationSlotLayout, PREPARATION_SLOTS,
+        PreparationHandoff, PreparationLayout, PreparationSlotLayout,
     },
     Error, Result,
 };
@@ -75,7 +73,6 @@ pub struct Preparation<'a> {
     pub(crate) image: modelos_core::resources::ObjectId,
     template: alloc::rc::Rc<modelos_core::image::activation::resources::TemplateSources<'a>>,
     slots: BindingSlots<'a>,
-    aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
     // C7 retains each shape's sources; a binding slot holds only its selected source.
     pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>)>>,
     // One layout per shape for this model, retained with its command source.
@@ -112,12 +109,11 @@ impl StepStorage {
 impl<'a> Preparation<'a> {
     pub fn new(image: modelos_core::resources::ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
         let PreparationHandoff { template, slots } = preparation;
-        let storage = slots.each_ref().map(|s| s.as_ref().map(|s| s.storage));
+        let [first, second] = slots;
         Ok(Self {
             image,
             template,
-            slots: BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]),
-            aliases: slots.map(UnsafeCell::new),
+            slots: BindingSlots::new(first.ok_or(Error::Invalid)?, second),
             cache: UnsafeCell::new(Vec::new()),
             hybrid_layouts: UnsafeCell::new(Vec::new()),
         })
@@ -132,18 +128,6 @@ impl<'a> Preparation<'a> {
     pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
         let cache = &*self.cache.get();
         cache.iter().find(|(shape, _)| shape == key).map(|(_, program)| program)
-    }
-
-    /// Borrow one slot's stable CPU aliases while its matching lease is held.
-    ///
-    /// # Safety
-    /// The caller holds `slot` from this frame, owns its idle storage and
-    /// keeps the returned aliases inside the lease's lifetime.
-    pub(crate) unsafe fn slot_aliases<'s>(
-        &'s self,
-        slot: &SlotLease<'s, 'a>,
-    ) -> &'s mut PreparationSlot<'a> {
-        (&mut *self.aliases[slot.index()].get()).as_mut().unwrap()
     }
 
     /// Materialize the original recorder's private storage from one charged
@@ -162,7 +146,7 @@ impl<'a> Preparation<'a> {
         local: LocalStorage,
     ) -> (Storage<'s>, &'s mut [RelocationSlot]) {
         let areas = slot.storage();
-        let aliases = self.slot_aliases(slot);
+        let aliases = slot.aliases();
         let timing = areas.extra.map(|range| Timing::after_mapping(
             MappedRange::new(range.mapping(), range.address() - range.mapping().virtual_address(), Timing::BYTES),
             &*aliases.extra.as_ptr().cast(),
@@ -191,7 +175,7 @@ impl<'a> Preparation<'a> {
         slot: &SlotLease<'_, 'a>,
     ) -> Result<(MappedRange<'a>, *mut u8)> {
         let area = slot.storage().extra.ok_or(Error::State)?;
-        let aliases = self.slot_aliases(slot);
+        let aliases = slot.aliases();
 
         Ok((area, aliases.extra.as_mut_ptr().cast()))
     }

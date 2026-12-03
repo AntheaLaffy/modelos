@@ -98,12 +98,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.prepared = None;
         Ok(())
     }
-    pub fn depth(&self) -> usize {
-        self.channel.depth()
-    }
-    pub fn in_flight(&self) -> usize {
-        self.channel.count()
-    }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
     /// for the case where something is still in flight and the ring must stay

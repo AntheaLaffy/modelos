@@ -305,7 +305,7 @@ impl<'a> Binding<'a> {
                 .inputs
                 .prepare_assignments(batch, rounds.metadata.kv);
             round.assignments = assignments;
-            let aliases = preparation.slot_aliases(&slot);
+            let aliases = slot.aliases();
             let (readback, output) = (aliases.storage.readback, &*aliases.readback);
             let bank = |i: usize| {
                 readback
@@ -330,7 +330,7 @@ impl<'a> Binding<'a> {
                     previous[i] = (round.states[i].previous != 0).then_some(round.states[i].previous);
                 }
             }
-            let aliases = preparation.slot_aliases(&slot);
+            let aliases = slot.aliases();
             let (source, cpu) = (aliases.storage.rows, &*aliases.rows);
             let mut scratch_layout = |rows, prompt| {
                 let layouts = &mut *preparation.hybrid_layouts.get();
@@ -659,7 +659,7 @@ impl<'a> Binding<'a> {
             self.retained = Some(RetainedRound::Mtp(&mut *frame));
             Ok(step)
         })();
-        if result.is_err() && self.retained.is_none() && self.device.as_ref().unwrap().in_flight() == 0 {
+        if result.is_err() && self.retained.is_none() && !self.device.as_ref().unwrap().channel().in_flight() {
             self.device.as_mut().unwrap().clear_prepared()?;
             for a in self.compiler.inputs.assignments() {
                 if a.reservation().writer() == Some(serial) {

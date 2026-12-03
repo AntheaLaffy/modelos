@@ -220,7 +220,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     assert_eq!(channel.poll(), Some(last));
 
     let mut device = GpuDevice::new(channel);
-    assert_eq!(device.depth(), 3);
+    assert_eq!(device.channel().depth(), 3);
     let nodes: Vec<_> = (0..4).map(|_| Node { device: 0, op: Op::Gpu, after: 0 }).collect();
     // Each Program is prepared only after the prior ticket's actual fence.
     for i in 0..4 {
@@ -230,7 +230,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         }).unwrap();
         let mut step = Step::new(81 + i as u64, &nodes[i..i + 1], &[]).unwrap();
         assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-        assert_eq!(device.in_flight(), 1);
+        assert_eq!(device.channel().count(), 1);
         assert_eq!(registers.fifo(i), (mapping.virtual_address() + i as u64 * 32)
             | (8 << 42) | (1 << 41));
         assert_eq!(device.prepare(unsafe {

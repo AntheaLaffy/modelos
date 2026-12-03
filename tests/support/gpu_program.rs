@@ -149,6 +149,12 @@ impl Owner {
         self.memory.free(id).unwrap();
     }
 }
+pub fn preparation(storage: modelos_core::model::program::SlotStorage<'_>) -> modelos_core::model::PreparationSlot<'_> {
+    modelos_core::model::PreparationSlot {
+        storage, rows: &mut [], descriptor_source: &mut [], push: &mut [],
+        readback: &mut [], signal: &mut [], relocations: &mut [], extra: &mut [],
+    }
+}
 pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
     let mut f = File::open(path).unwrap();
     let size = f.metadata().unwrap().len();

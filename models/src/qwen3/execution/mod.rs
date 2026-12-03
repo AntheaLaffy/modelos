@@ -213,6 +213,6 @@ impl<'a> Binding<'a> {
         self.retained.is_none()
             && !self.in_place_failed
             && self.device.as_ref().is_some_and(|device|
-                device.in_flight() == 0 && !device.channel().in_flight())
+                !device.channel().in_flight())
     }
 }

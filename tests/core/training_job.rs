@@ -49,7 +49,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
     for phase in 0..3 {
         assert!(!unsafe { job.poll(&mut device) }.unwrap());
         assert_eq!(unsafe { *signal.get() }, !9, "the original Channel resets a reused release");
-        assert_eq!(device.in_flight(), 1);
+        assert_eq!(device.channel().count(), 1);
         assert_eq!(registers.entry(phase), (0x14000 + phase as u64 * 16) | (4 << 42) | (1 << 41));
         assert_eq!(job.fenced_updates(), 0);
         assert_eq!(job.finish(&mut owner.memory), Err(Error::State));
@@ -57,7 +57,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
         // Hardware seam: only the emulated final release completes this phase.
         unsafe { core::ptr::write_volatile(signal.get(), 9); }
         assert_eq!(unsafe { job.poll(&mut device) }.unwrap(), phase == 2);
-        assert_eq!(device.in_flight(), 0);
+        assert_eq!(device.channel().count(), 0);
         assert!(device.prepared().is_none());
         assert_eq!(job.status() == Status::Complete, phase == 2);
     }
@@ -98,7 +98,7 @@ fn cancellation_drains_the_accepted_program_without_posting_backward_or_optimize
     assert_eq!(job.finish(&mut owner.memory).unwrap(), Status::Cancelled);
     assert_eq!(job.fenced_updates(), 0);
     assert!(job.failed());
-    assert_eq!(device.in_flight(), 0);
+    assert_eq!(device.channel().count(), 0);
     assert!(device.prepared().is_none());
     assert_eq!(job.status(), Status::Cancelled);
     assert_eq!(registers.entry(1), 0, "cancellation never posts backward");

@@ -10,9 +10,10 @@ use crate::{
         },
     },
     memory::state::transfer::MappedRange,
+    model::PreparationSlot,
     Error, Result,
 };
-use core::cell::Cell;
+use core::cell::{Cell, UnsafeCell};
 
 /// Small writable regions separately reserved for each known preparation.
 /// A descriptor upload, when required, has independent CPU-written staging.
@@ -30,7 +31,7 @@ pub struct SlotStorage<'a> {
 }
 
 pub(super) struct SlotCell<'a> {
-    storage: SlotStorage<'a>,
+    preparation: UnsafeCell<PreparationSlot<'a>>,
     held: Cell<bool>,
     /// Retained CPU source selected in this slot, independently of its device ranges.
     source: Cell<Option<(usize, usize)>>,
@@ -39,9 +40,9 @@ pub(super) struct SlotCell<'a> {
 }
 
 impl<'a> SlotCell<'a> {
-    fn new(storage: SlotStorage<'a>) -> Self {
+    fn new(preparation: PreparationSlot<'a>) -> Self {
         Self {
-            storage,
+            preparation: UnsafeCell::new(preparation),
             held: Cell::new(false),
             source: Cell::new(None),
             image: Cell::new(0),
@@ -57,7 +58,7 @@ pub struct BindingSlots<'a> {
 }
 
 impl<'a> BindingSlots<'a> {
-    pub fn new(first: SlotStorage<'a>, second: Option<SlotStorage<'a>>) -> Self {
+    pub fn new(first: PreparationSlot<'a>, second: Option<PreparationSlot<'a>>) -> Self {
         Self {
             first: SlotCell::new(first),
             second: second.map(SlotCell::new),
@@ -65,15 +66,12 @@ impl<'a> BindingSlots<'a> {
     }
 
     pub fn reserve(&self) -> Option<SlotLease<'_, 'a>> {
-        for (index, slot) in core::iter::once(&self.first)
-            .chain(&self.second)
-            .enumerate()
-        {
+        for slot in core::iter::once(&self.first).chain(&self.second) {
             if slot.held.get() {
                 continue;
             }
             slot.held.set(true);
-            return Some(SlotLease { slot, index });
+            return Some(SlotLease { slot });
         }
         None
     }
@@ -84,16 +82,18 @@ impl<'a> BindingSlots<'a> {
 #[must_use]
 pub struct SlotLease<'s, 'a> {
     pub(super) slot: &'s SlotCell<'a>,
-    index: usize,
 }
 
-impl<'a> SlotLease<'_, 'a> {
-    pub fn index(&self) -> usize {
-        self.index
+impl<'s, 'a> SlotLease<'s, 'a> {
+    pub fn storage(&self) -> SlotStorage<'a> {
+        unsafe { (*self.slot.preparation.get()).storage }
     }
 
-    pub fn storage(&self) -> SlotStorage<'a> {
-        self.slot.storage
+    /// # Safety
+    /// The idle owner excludes every old Program and CPU reader, and keeps
+    /// these exclusive CPU aliases inside this lease's lifetime.
+    pub unsafe fn aliases(&self) -> &'s mut PreparationSlot<'a> {
+        &mut *self.slot.preparation.get()
     }
 
     /// Whether this slot already names a retained CPU command source.
@@ -104,7 +104,7 @@ impl<'a> SlotLease<'_, 'a> {
     /// Discard CPU relocation before the recorder overwrites this slot.
     /// Separate device storage retains its fenced immutable bytes.
     pub fn begin_recording(&self) {
-        let keep = if self.slot.storage.descriptor_source.is_some() { 2 } else { 0 };
+        let keep = if self.storage().descriptor_source.is_some() { 2 } else { 0 };
         self.slot.image.set(self.slot.image.get() & keep);
     }
 }
@@ -151,7 +151,7 @@ pub fn install<'a>(
 /// Worker flags are supplied in the recorder's declared order; their actual
 /// producers, consumers and Mapping owners stay live through Step drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
-    record: &'s InstalledProgram<'a>,
+    record: &'s InstalledProgram<'_>,
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
     patches: (&[CopyOperands], &impl Fn(usize) -> u64),
