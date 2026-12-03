@@ -499,7 +499,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some);
         join.pcie = filler.pcie_share(alone, prompt || captured);
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
-        if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
         Ok(())
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {

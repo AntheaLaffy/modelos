@@ -11,38 +11,10 @@ pub fn publish(table: &mut Join, resident: &[u8; JOIN_BITS], at_hand: &[u8; JOIN
                 0
             } else {
                 misses += 1;
-                2
+                if Join::fact(at_hand, layer, key as u32) { 1 } else { 2 }
             };
         }
         table.strategy[layer as usize] = u32::from(misses != 0);
-        let share = misses * table.pcie as usize >> 8;
-        let mut chosen = 0;
-        for entry in &table.priority[..table.priority_len as usize] {
-            if chosen == table.room as usize {
-                break;
-            }
-            let key = entry.incoming as usize;
-            if entry.layer == layer && out[key] == 2 && Join::fact(at_hand, layer, key as u32)
-            {
-                out[key] = 1;
-                chosen += 1;
-            }
-        }
-        let mut at = 0;
-        for (key, target) in out.iter_mut().enumerate() {
-            if *target == 0 {
-                continue;
-            }
-            if at >= misses - share
-                && chosen < table.room as usize
-                && *target != 1
-                && Join::fact(at_hand, layer, key as u32)
-            {
-                *target = 1;
-                chosen += 1;
-            }
-            at += 1;
-        }
     }
     table.publish = 1;
 }
@@ -51,7 +23,6 @@ pub fn publish(table: &mut Join, resident: &[u8; JOIN_BITS], at_hand: &[u8; JOIN
 mod tests {
     extern crate std;
     use super::*;
-    use modelos_policy_abi::Swap;
     use std::boxed::Box;
 
     fn table(layers: u32, entries: u32, pcie: u32, room: u32) -> (Box<Join>, [u8; JOIN_BITS], [u8; JOIN_BITS]) {
@@ -90,51 +61,16 @@ mod tests {
         assert_eq!(t.targets[..4], [0, 2, 0, 0]);
     }
     #[test]
-    fn the_lantern_share_takes_the_last_misses_and_only_a_warm_one() {
-        let (mut t, mut resident, mut at_hand) = table(1, 4, 256, 1);
-        for key in [2, 3] {
-            Join::set_fact(&mut at_hand, 0, key, true);
-        }
-        publish(&mut t, &resident, &at_hand);
-        assert_eq!(t.targets[..4], [2, 2, 1, 2]);
-        t.pcie = 64;
-        t.room = 4;
-        publish(&mut t, &resident, &at_hand);
-        assert_eq!(t.targets[..4], [2, 2, 2, 1]);
-        t.pcie = 0;
-        Join::set_fact(&mut resident, 0, 0, true);
-        publish(&mut t, &resident, &at_hand);
-        assert_eq!(t.targets[..4], [0, 2, 2, 2]);
-    }
-    #[test]
-    fn repeated_adaptive_keys_count_once_before_the_dictionary_suffix() {
-        let (mut t, resident, mut at_hand) = table(2, 4, 64, 2);
+    fn source_availability_does_not_select_a_dictionary_suffix() {
+        let (mut t, mut resident, mut at_hand) = table(1, 8, 128, 2);
         at_hand.fill(255);
-        t.priority[..3].copy_from_slice(&[
-            Swap {
-                layer: 1,
-                incoming: 2,
-                ..Swap::default()
-            },
-            Swap {
-                layer: 0,
-                incoming: 1,
-                ..Swap::default()
-            },
-            Swap {
-                layer: 0,
-                incoming: 1,
-                ..Swap::default()
-            },
-        ]);
-        t.priority_len = 3;
-        publish(&mut t, &resident, &at_hand);
-        assert_eq!(t.targets[..4], [2, 1, 2, 1]);
-        assert_eq!(t.targets[JOIN_ENTRIES..JOIN_ENTRIES + 4], [2, 2, 1, 1]);
-        t.pcie = 0;
-        t.room = 1;
-        publish(&mut t, &resident, &at_hand);
-        assert_eq!(t.targets[..4], [2, 1, 2, 2]);
-        assert_eq!(t.targets[JOIN_ENTRIES..JOIN_ENTRIES + 4], [2, 2, 1, 2]);
+        Join::set_fact(&mut resident, 0, 0, true);
+        Join::set_fact(&mut at_hand, 0, 7, false);
+        for pcie in [0, 64, 128, 256] {
+            t.pcie = pcie;
+            publish(&mut t, &resident, &at_hand);
+            assert_eq!(t.targets[..8], [0, 1, 1, 1, 1, 1, 1, 2]);
+            assert_eq!((t.pcie, t.room), (pcie, 2));
+        }
     }
 }

@@ -308,7 +308,7 @@ pub(crate) fn binding(
         Join {
             layers,
             entries,
-            strategy: (0..layers).map(|_| UnsafeCell::new(0)).collect(),
+            strategy: (0..layers + 2).map(|_| UnsafeCell::new(0)).collect(),
             targets: (0..cells).map(|_| UnsafeCell::new(0)).collect(),
             resident: facts,
         }

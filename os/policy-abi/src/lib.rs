@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -290,14 +290,11 @@ pub struct Join {
     pub entries: u32,
     /// Per layer: the strategy its dispatch follows (a `Strategy` value).
     pub strategy: [u32; JOIN_LAYERS],
-    /// Layer-major destinations, one `Target` value per (layer, key).
+    /// Layer-major available sources, one `Target` value per (layer, key).
     pub targets: [u32; JOIN_LAYERS * JOIN_ENTRIES],
-    /// The next Program's PCIe share and available source staging entries.
+    /// PCIe fraction (out of 256) of routed misses and staging quota.
     pub pcie: u32,
     pub room: u32,
-    /// Pending adaptive destinations, in the owner's retained priority order.
-    pub priority: [Swap; SWAPS],
-    pub priority_len: u32,
     /// The policy sets this to 1 to publish its tables; 0 keeps the last table.
     pub publish: u32,
 }

@@ -89,7 +89,7 @@ mod tests {
         let mut output = [1.; 16];
         let (groups, entries, missed) = unsafe {
             resident_rows(
-                Table::from_policy(Strategy::Resident, &split),
+                Table::from_policy(Strategy::Resident, &split, 0, 0),
                 ResidentRows {
                     ids: &ids,
                     width: 2,
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn captured_groups_consume_targets_and_keep_original_pair_order() {
         let keys = [2, 0, 2, 1, 0, 3];
-        let mut strategy = [Strategy::Probe as u32; 2];
+        let mut strategy = [Strategy::Probe as u32; 4];
         let mut split = [Target::Cpu as u32; 8];
         let mut pointers = [0; 6];
         let mut starts = [0; 7];
@@ -129,11 +129,11 @@ mod tests {
         // Expert1 has a probe destination; only2 is a resident GPU group.
         let bank = unsafe { Bank::from_coherent(
             2, 4,
-            core::slice::from_raw_parts(strategy.as_ptr().cast(), 2),
+            core::slice::from_raw_parts(strategy.as_ptr().cast(), 4),
             core::slice::from_raw_parts(split.as_ptr().cast(), 8),
         ) };
         unsafe {
-            bank.publish(&[Strategy::Probe as u32; 2], &[2,1,0,2, 2,1,0,2], 4).unwrap();
+            bank.publish(&[Strategy::Probe as u32; 2], &[2,1,0,2, 2,1,0,2], 4, 256, 4).unwrap();
         };
         let result = unsafe {
             resident_rows(
@@ -167,12 +167,12 @@ mod tests {
             [0., 0., 17., 17., 0., 0., 17., 17., 17., 17., 17., 17.]
         );
         unsafe {
-            bank.publish(&[Strategy::Probe as u32; 2], &[0,2,0,2, 0,2,0,2], 4).unwrap();
+            bank.publish(&[Strategy::Probe as u32; 2], &[0,2,0,2, 0,2,0,2], 4, 256, 4).unwrap();
         };
         assert_eq!(unsafe { bank.layer(1).target(0) }, Target::Resident);
         assert_eq!(unsafe { bank.layer(1).target(1) }, Target::Cpu);
         unsafe {
-            bank.publish(&[Strategy::Probe as u32; 2], &[0,1,0,2, 0,1,0,2], 4).unwrap();
+            bank.publish(&[Strategy::Probe as u32; 2], &[0,1,0,2, 0,1,0,2], 4, 256, 4).unwrap();
         };
         assert_eq!(unsafe { bank.layer(1).target(1) }, Target::Probe);
     }

@@ -319,7 +319,6 @@ impl Policy {
         let join = &mut *self.join;
         join.layers = layers as u32;
         join.entries = entries as u32;
-        join.priority_len = 0;
         join.pcie = 0;
         join.room = 0;
         join.publish = 0;
@@ -339,7 +338,7 @@ impl Policy {
                 return Err(crate::Error::Invalid);
             }
             // External policy output is checked once at publication.
-            unsafe { bank.publish(&self.join.strategy[..layers], &self.join.targets, abi::JOIN_ENTRIES) }?;
+            unsafe { bank.publish(&self.join.strategy[..layers], &self.join.targets, abi::JOIN_ENTRIES, self.join.pcie, self.join.room) }?;
         }
         Ok(())
     }

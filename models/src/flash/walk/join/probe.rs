@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Captured Probe's original adaptive emission and first-occurrence claims.
-//! The route publisher has already selected every destination.
+//! The policy publishes available sources; selection uses this window's misses.
 use crate::flash::walk::{Pending, MAX_MISSES, PENDING_LANDED};
 use core::sync::atomic::{AtomicU64, Ordering};
 use modelos_core::{model::join::{Table, Target}, Error, Result};
@@ -24,16 +24,18 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
     mut emit: impl FnMut(usize, u32, u64, u64) -> Result<()>,
 ) -> Result<(usize, usize)> {
     let missed = p.misses.len();
+    let share = missed * join.pcie as usize >> 8;
+    let room = p.room.min(join.room as usize);
     let (mut cpu, mut fetches) = (missed, 0);
     if missed != 0 {
         let mut picked = [false; MAX_MISSES];
-        // Adaptive fetches retain their original priority and VRAM destination.
+        // Retained policy swaps carry adaptive priority and VRAM destination.
         for entry in p.pending {
             let word = entry.load(Ordering::Acquire);
             let Some(swap) = Pending::unpack(word) else {
                 continue;
             };
-            if swap.layer != p.layer || swap.landed || fetches == p.room {
+            if swap.layer != p.layer || swap.landed || fetches == room {
                 continue;
             }
             // Strata fetches only into the slot of "the next least-routed
@@ -54,6 +56,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             let Some(k) = p.misses.iter().position(|&e| e == swap.incoming) else {
                 continue;
             };
+            if picked[k] { continue; }
             let Some(blob) = source(swap.incoming) else {
                 continue;
             };
@@ -63,11 +66,11 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             picked[k] = true;
             fetches += 1;
         }
-        for k in 0..missed {
+        for k in missed - share..missed {
             if join.target(p.misses[k]) != Target::Probe {
                 continue;
             }
-            if fetches == p.room {
+            if fetches == room {
                 break;
             }
             if picked[k] {
@@ -109,17 +112,17 @@ mod tests {
     fn probe_tables_preserve_adaptive_emit_order_and_first_occurrence_claims() {
         for loaded in [false, true] {
             let keys = [5, 2, 7, 1];
-            let mut strategy = Strategy::Probe as u32;
+            let mut strategy = [Strategy::Probe as u32; 3];
             let mut targets = [Target::Cpu as u32; 8];
             let bank = unsafe { Bank::from_coherent(
                 1, 8,
-                core::slice::from_raw_parts((&strategy as *const u32).cast(), 1),
+                core::slice::from_raw_parts(strategy.as_ptr().cast(), 3),
                 core::slice::from_raw_parts(targets.as_ptr().cast(), 8),
             ) };
             targets[if loaded { 2 } else { 1 }] = Target::Probe as u32;
             targets[7] = Target::Probe as u32;
             let selected = targets;
-            unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 8) }.unwrap();
+            unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 8, 256, 4) }.unwrap();
             let join = unsafe { bank.layer(0) };
             let pending = [AtomicU64::new(
                 Pending {
@@ -260,4 +263,31 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn the_share_and_room_apply_to_routed_misses_instead_of_dictionary_keys() {
+        let targets = [Target::Probe; 8];
+        for (keys, pcie, room, expected) in [
+            ([0, 1, 2, 3], 128, 4, [2, 3].as_slice()),
+            ([7, 4, 6, 5], 128, 4, [6, 5].as_slice()),
+            ([3, 2, 1, 0], 256, 1, [3].as_slice()),
+            ([0, 1, 2, 3], 0, 4, [].as_slice()),
+        ] {
+            let mut misses = keys;
+            let mut fetched = std::vec::Vec::new();
+            let (cpu, gpu) = unsafe { probe_rows(
+                Table::from_policy(Strategy::Probe, &targets, pcie, room),
+                ProbeRows {
+                    layer: 0, misses: &mut misses, room: 4, pending: &[], counts: &[0; 8],
+                    resident: modelos_core::model::experts::resident::ResidentSources::after_activation(
+                        0x100000, 0, &[], &[0], 1),
+                },
+                |e| Some(u64::from(e) + 1),
+                |_, e, _, _| { fetched.push(e); Ok(()) },
+            ) }.unwrap();
+            assert_eq!(&fetched, expected);
+            assert_eq!((cpu, gpu), (4 - expected.len(), expected.len()));
+            assert_eq!(&misses[..gpu], expected);
+        }
+    }
+
 }

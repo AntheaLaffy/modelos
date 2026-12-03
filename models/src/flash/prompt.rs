@@ -315,13 +315,13 @@ mod capacity_tests {
                     }
                     let strategies = vec![Strategy::Probe as u32; layout.layers as usize];
                     let targets = vec![2u32; layout.layers as usize * layout.experts as usize];
-                    unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize) }.unwrap();
+                    unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize, 256, 32) }.unwrap();
                     assert_eq!(unsafe { c.join_bank().layer(0) }.strategy, Strategy::Probe);
                     for loaded in [false, true] {
                         if loaded {
                             let strategies = vec![Strategy::Resident as u32; layout.layers as usize];
                             let targets = vec![2u32; layout.layers as usize * layout.experts as usize];
-                            unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize) }.unwrap();
+                            unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize, 256, 32) }.unwrap();
                         }
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(-1); }
                         assert!(matches!(

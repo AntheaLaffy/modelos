@@ -1122,19 +1122,6 @@ impl Walk<'_> {
 }
 
 impl Filler {
-    /// Pending adaptive destinations in retained policy order, before a Step.
-    pub(crate) fn join_priority(&self, out: &mut [modelos_core::engine::policy::abi::Swap]) -> usize {
-        let mut count = 0;
-        for entry in &self.fills.pending {
-            if let Some(p) = Pending::unpack(entry.load(Ordering::Acquire)).filter(|p| !p.landed) {
-                out[count] = modelos_core::engine::policy::abi::Swap {
-                    layer: p.layer, incoming: p.incoming, outgoing: p.outgoing, gain: 0.0,
-                };
-                count += 1;
-            }
-        }
-        count
-    }
     pub(super) fn sources(&self) -> (&[u8; modelos_core::engine::policy::abi::JOIN_BITS], &[u8; modelos_core::engine::policy::abi::JOIN_BITS]) {
         (unsafe { &*self.resident_sources.get() }, self.fills.source.tier.sources())
     }

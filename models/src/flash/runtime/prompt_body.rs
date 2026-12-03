@@ -103,7 +103,7 @@ impl<'a> PromptBody<'a> {
         }
         let mut count = gpu;
         for expert in 0..experts {
-            if policy.target(expert as u32) == Target::Cpu && tables.counts[expert] != 0 {
+            if tables.offsets[expert] >= summary.gpu_rows && tables.counts[expert] != 0 {
                 sources[count] = expert as u32;
                 count += 1;
             }
@@ -245,7 +245,8 @@ impl<'a> FlashSlot<'a> {
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
         let pcie = (0..layers as u32).any(|layer| unsafe {
             let table = c.join_bank().layer(layer);
-            (0..table.entries() as u32).any(|key| table.target(key) == Target::Probe)
+            table.pcie != 0 && table.room != 0
+                && (0..table.entries() as u32).any(|key| table.target(key) == Target::Probe)
         });
         // Every reader of the preceding Step drained; fixed COPY descriptors stay bound.
         let body: &'a PromptBody<'a> = unsafe { &*pointer };

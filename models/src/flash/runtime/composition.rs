@@ -182,7 +182,7 @@ impl CompositionLayout {
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,
                 core::mem::size_of::<&Mapping>() as u64,
             ]),
-            u64::from(g.layers) * 4,
+            (u64::from(g.layers) + 2) * 4,
             bytes(&[u64::from(g.layers), u64::from(g.experts), 4]),
             bytes(&[
                 state_rows,
@@ -323,7 +323,7 @@ impl<'a> Composition<'a> {
                 core::slice::from_raw_parts(
                     self.host_pointer(HostBuffer::JoinStrategy)
                         .cast::<UnsafeCell<u32>>(),
-                    layout.layers as usize,
+                    layout.layers as usize + 2,
                 ),
                 core::slice::from_raw_parts(
                     self.host_pointer(HostBuffer::JoinTable)

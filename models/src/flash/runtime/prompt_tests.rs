@@ -252,7 +252,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
         let bank = composition.join_bank();
         unsafe { bank.publish(&std::vec![1; bank.layers() as usize],
-            &std::vec![1; (bank.layers() * bank.entries()) as usize], bank.entries() as usize) }.unwrap();
+            &std::vec![1; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
         let mut step = Step::open(99, &prefill);
         let bound = slot.prepare_round(&mut step, intent,
             native.preparation().slots().reserve().unwrap(), &mut || unsafe { pool.take(false) }).unwrap();

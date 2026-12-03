@@ -81,7 +81,7 @@ mod tests {
             };
             let table = modelos_core::model::join::Table::from_policy(
                 modelos_core::model::join::Strategy::Probe,
-                &[modelos_core::model::join::Target::Resident, modelos_core::model::join::Target::Probe, modelos_core::model::join::Target::Cpu]);
+                &[modelos_core::model::join::Target::Resident, modelos_core::model::join::Target::Probe, modelos_core::model::join::Target::Cpu], 256, 4);
             for captured in [false, true] {
                 let summary = tables.build(&ids, 2, table, captured).unwrap();
                 assert_eq!(

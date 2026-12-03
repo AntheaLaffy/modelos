@@ -48,7 +48,7 @@ producer lineage. A layout still grants no transfer fence or publication.
 SGLang acceptance entry. Counts exclude the mandatory input; Commit keeps
 count + 1. Model arithmetic and scheduling stay in their existing owners.
 
-Join tables hold owner-published destinations for each Expert dictionary.
+Join tables hold owner-published available sources for each Expert dictionary.
 Prompt grouping admits GPU keys once while building the retained source,
 offset and count rows; CPU consumers reuse those intervals.
 
@@ -56,8 +56,11 @@ offset and count rows; CPU consumers reuse those intervals.
 `Runtime::policy_sources` borrows the owner's current source bitmaps through the
 policy Context; tier and Join hooks read those same facts without copying them.
 After batch planning and before Step preparation, the loaded policy publishes
-one dictionary split using that Program's PCIe and staging limits. Each Step's
-workers borrow the validated Target cells directly; there is no compiled fallback publisher.
+available sources, the PCIe fraction and staging quota. The coherent strategy
+storage holds one cell per layer followed by the shared fraction and quota.
+Workers apply them to their current grouped misses; retained policy swaps keep
+adaptive priority. The policy ABI is version 12. Workers borrow the validated
+Target cells directly; there is no compiled fallback publisher.
 
 The owner reserves the charged successor slot while the preceding Step runs
 and gives that lease to seal after Commit. Candidate identities and capacities
