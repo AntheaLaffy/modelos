@@ -159,10 +159,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let mut round = PromptRound {
                 captured: None,
                 groups: core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
-                    work: Work { position, count: rows, ..work }, index: 0, bank: 0,
+                    work: Work { position, count: rows, ..work }, bank: 0,
                     first: 0, rows, known: generated == 0, answer: None, reset: false,
                 })),
-                answers: [0; MAX_REQUESTS], device_plan: false,
+                device_plan: false,
                 operands: &maps, bank: 0, rows, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
@@ -201,10 +201,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let mut round = PromptRound {
                 captured: None,
                 groups: core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
-                    work, index: 0, bank: 0, first: 0, rows,
+                    work, bank: 0, first: 0, rows,
                     known: true, answer: None, reset: false,
                 })),
-                answers: [0; MAX_REQUESTS], device_plan: false,
+                device_plan: false,
                 operands: &maps, bank: 0, rows, inputs, window: None,
                 native_tail: None,
                 sequence: 0,
@@ -525,7 +525,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
             let mut round = PromptRound {
                 captured: None,
-                groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
+                groups: [None; MAX_REQUESTS], device_plan: false, operands: &[],
                 bank: 0, rows: 1, inputs: composition.inputs, window: None,
                 native_tail: None,
                 sequence: 0, draft: None,

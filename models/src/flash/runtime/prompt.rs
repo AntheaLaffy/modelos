@@ -20,7 +20,6 @@ use modelos_core::{
 pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
     groups: [Option<native_batch::Group>; MAX_REQUESTS],
-    answers: [u32; MAX_REQUESTS],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
@@ -239,13 +238,12 @@ impl<'a> FlashSlot<'a> {
         let mut groups = plan.as_ref().map_or([None; MAX_REQUESTS], |plan| plan.groups);
         if prompt {
             groups[0] = Some(native_batch::Group {
-                work, index: 0, bank, first: 0, rows, known: true, reset,
+                work, bank, first: 0, rows, known: true, reset,
                 answer: Some(retained.prompt[(work.position + rows) as usize]),
             });
         }
         let mut r = PromptRound {
             groups,
-            answers: plan.as_ref().map_or([0; MAX_REQUESTS], |plan| plan.answers),
             captured,
             device_plan: captured.is_none() && !prompt
                 && filler.resident.get() == self.model.experts().layers() * self.model.experts().experts()

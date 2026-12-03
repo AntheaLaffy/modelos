@@ -332,20 +332,6 @@ impl<'a> FlashSlot<'a> {
     fn single_request(&self, batch: &[Work]) -> bool {
         batch.len() == 1 && self.requests.iter().flatten().count() == 1
     }
-    /// A token published into this Request by a successfully drained window.
-    fn answer(&self, work: Work) -> Result<Option<u32>> {
-        let request = self.request(work)?;
-        let rows = if (work.position as usize) < request.count {
-            work.count
-        } else {
-            1
-        };
-        let at = work.position + rows;
-        if self.request_version(request).position < u64::from(at) {
-            return Ok(None);
-        }
-        Ok(Some(request.prompt[at as usize]))
-    }
     fn request_version(&self, request: &Request<'_>) -> Version {
         request.bank
             .and_then(|bank| self.native_execution.version(bank as u32))
@@ -442,8 +428,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let request = self.request(work)?;
         Ok(&request.prompt[..request.count])
     }
+    /// A token published into this Request by a successfully drained window.
     fn committed_output(&self, work: Work) -> Result<Option<u32>> {
-        self.answer(work)
+        let request = self.request(work)?;
+        let rows = if (work.position as usize) < request.count {
+            work.count
+        } else {
+            1
+        };
+        let at = work.position + rows;
+        if self.request_version(request).position < u64::from(at) {
+            return Ok(None);
+        }
+        Ok(Some(request.prompt[at as usize]))
     }
     fn consumed(&self, work: Work) -> Result<&[u32]> {
         let request = self.request(work)?;

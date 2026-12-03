@@ -5,7 +5,6 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct Group {
     pub work: Work,
-    pub index: usize,
     pub bank: usize,
     pub first: u32,
     pub rows: u32,
@@ -21,7 +20,6 @@ pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) tokens: [u32; MAX_WINDOW],
     pub(super) positions: [u32; MAX_WINDOW],
     pub(super) previous: [[i32; 2]; MAX_WINDOW],
-    pub(super) answers: [u32; MAX_REQUESTS],
     pub(super) drafts: u32,
     pub(super) lookup: Option<usize>,
 }
@@ -48,7 +46,6 @@ impl<'a> FlashSlot<'a> {
             tokens: [0; MAX_WINDOW],
             positions: [0; MAX_WINDOW],
             previous: [[-1; 2]; MAX_WINDOW],
-            answers: [0; MAX_REQUESTS],
             drafts,
             lookup: None,
         };
@@ -58,15 +55,10 @@ impl<'a> FlashSlot<'a> {
                 used[bank] = true;
             }
         }
-        for (index, &work) in batch.iter().enumerate() {
+        for &work in batch {
             let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
-            let needed = work.position + if known { work.count } else { 1 };
-            if self.request_version(r).position >= u64::from(needed) {
-                plan.answers[index] = *r.prompt.get(needed as usize).ok_or(Error::State)?;
-                continue;
-            }
             let rows = if known { work.count } else if solo { target_rows } else { 1 };
             let bank = r.select_bank(frame.layout().banks as usize, |bank| used[bank])
                 .ok_or(Error::Capacity)?;
@@ -104,7 +96,6 @@ impl<'a> FlashSlot<'a> {
             }
             plan.groups[plan.count] = Some(Group {
                 work,
-                index,
                 bank,
                 first,
                 rows,
@@ -118,7 +109,7 @@ impl<'a> FlashSlot<'a> {
             });
             plan.count += 1;
         }
-        Ok((plan.count != 0).then_some(plan))
+        Ok(Some(plan))
     }
 }
 

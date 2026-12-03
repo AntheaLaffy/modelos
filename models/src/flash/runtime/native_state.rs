@@ -40,7 +40,6 @@ impl FlashSlot<'_> {
             .unwrap_or(&[]);
         let tokens = r.inputs.tokens();
         let mut groups = r.groups;
-        let mut answers = r.answers;
         let mut drafts = [0; MAX_WINDOW];
         if let Some(tail) = r.native_tail.as_ref() {
             let group = groups[0].as_mut().unwrap();
@@ -108,7 +107,7 @@ impl FlashSlot<'_> {
         // Validate every device output before any Commit.
         // Released Requests still consume their inputs in the same batch.
         for group in groups.iter().flatten() {
-            answers[group.index] = group.answer.unwrap_or_else(|| {
+            out[count] = group.answer.unwrap_or_else(|| {
                 targets[(group.first + if group.known { group.rows - 1 } else { 0 }) as usize]
             });
             commits[count] = Commit {
@@ -120,7 +119,7 @@ impl FlashSlot<'_> {
             count += 1;
         }
         unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
-        for group in groups.iter().flatten() {
+        for (index, group) in groups.iter().flatten().enumerate() {
             let end = (group.work.position + group.rows) as usize;
             if let Some(request) = self.requests[group.work.handle.slot as usize].as_mut()
                 .filter(|request| request.work.request == group.work.request) {
@@ -129,7 +128,7 @@ impl FlashSlot<'_> {
                         &targets[group.first as usize..(group.first + group.rows) as usize],
                     );
                 } else if group.answer.is_none() {
-                    request.prompt[end] = answers[group.index];
+                    request.prompt[end] = out[index];
                 }
                 request.bank = Some(group.bank);
                 request.drafts = drafts;
@@ -153,7 +152,6 @@ impl FlashSlot<'_> {
                 }
             }
         }
-        out.copy_from_slice(&answers[..out.len()]);
         Ok(())
     }
 }

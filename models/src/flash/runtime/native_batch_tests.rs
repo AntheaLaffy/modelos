@@ -13,7 +13,6 @@ fn round<'a>(
     PromptRound {
         captured: None,
         groups: plan.groups,
-        answers: plan.answers,
         device_plan: false,
         operands,
         bank: g.bank,
@@ -292,12 +291,12 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     (request.count, request.prompt[2]) = (count, token);
     slot.lookup = None;
 
-    // A held sibling needs no physical row. Release/reuse after planning may
-    // drop its answer, while the old bank must still publish consumed inputs.
-    let plan = slot.native_row_plan(&mixed, false, 1, 0).unwrap().unwrap();
+    // The owner answers the committed sibling before planning the remaining
+    // row. Release/reuse still leaves its producing bank's Commit intact.
+    assert_eq!(slot.committed_output(Work { count: 1, ..mixed[0] }), Ok(Some(12)));
+    let plan = slot.native_row_plan(&mixed[1..], false, 1, 0).unwrap().unwrap();
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
-    assert_eq!(plan.groups[0].unwrap().index, 1);
     let frame = slot.native_execution;
     let unchanged = frame.version(0).unwrap();
     let window =
@@ -318,8 +317,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         count: 1,
     };
     slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
-    slot.publish_native_batch(&mut output).unwrap();
-    assert_eq!(output, [13, 777]);
+    slot.publish_native_batch(&mut output[..1]).unwrap();
+    assert_eq!(output[0], 777);
     let frame = slot.native_execution;
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
