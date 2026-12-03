@@ -126,6 +126,11 @@ fn every_lifecycle_route_names_its_verb_and_its_instance() {
 fn policy_class_and_control_routes_parse_their_operands() {
     use crate::engine::{policy::schedule::Class, Policy};
     use http::Route;
+    for (method, route) in [("POST", Route::Train(7)), ("GET", Route::Training(7)),
+        ("DELETE", Route::CancelTraining(7))] {
+        assert_eq!(http::route(std::format!("{method} /modelos/control/training/7 HTTP/1.1").as_bytes()), route);
+        assert_eq!(http::route(std::format!("{method} /modelos/control/training/0 HTTP/1.1").as_bytes()), Route::Unknown);
+    }
     assert_eq!(
         http::route(b"POST /modelos/control/policy/3/deadline HTTP/1.1"),
         Route::Policy { instance: 3, policy: Policy::Deadline }

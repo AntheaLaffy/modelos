@@ -67,6 +67,10 @@ pub enum Route {
     Ack,
     /// `POST /modelos/control/policy/<instance>/<name>`: select the policy this Instance runs,
     /// answering the name and the placement table it now holds.
+    /// Original Image Programs for one forward/backward/optimizer update.
+    Train(u64),
+    Training(u64),
+    CancelTraining(u64),
     PolicyObject {
         instance: u64,
     },
@@ -217,6 +221,12 @@ fn route_of(method: &str, path: &str) -> Route {
         },
         ("POST", "copies", true) if operand.starts_with("post/") => {
             copy_route(&operand[5..]).unwrap_or(Route::Unknown)
+        }
+        ("POST" | "GET" | "DELETE", "training", true) => {
+            instance_id(operand).map_or(Route::Unknown, |id| match method {
+                "POST" => Route::Train(id), "GET" => Route::Training(id),
+                _ => Route::CancelTraining(id),
+            })
         }
         ("POST", "policy-object", true) => {
             instance_id(operand).map_or(Route::Unknown, |instance| Route::PolicyObject { instance })

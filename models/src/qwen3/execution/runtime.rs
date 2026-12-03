@@ -34,6 +34,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         self.device.as_mut().unwrap()
     }
+    fn training_mappings(&self) -> &'a [&'a modelos_core::gpu::page_tables::Mapping] {
+        self.compiler.mappings
+    }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
         self.compiler.inputs.reserve(w, p, b)
     }

@@ -62,13 +62,21 @@ pub fn pass<'a>(
         let Some(instance) = instances[index].as_deref_mut() else {
             continue;
         };
+        if instance.engine.training_active() {
+            match instance.engine.poll_training() {
+                Ok(Some(crate::step::Status::Complete)) => pass.polled += 1,
+                Ok(Some(_)) => { instance.reset(b"ROLE_TRAINING_RESET image=", crate::Error::Engine); },
+                Ok(None) => {},
+                Err(error) => { instance.reset(b"ROLE_TRAINING_RESET image=", error); },
+            }
+        }
         if instance.needs_poll() {
             let emitted = poll(instance, &mut events[pass.events..], now)?;
             pass.polled += emitted;
             pass.events += emitted;
         }
-        candidate.in_flight = u32::from(instance.step_in_flight());
-        if candidate.in_flight != 0 {
+        candidate.in_flight = u32::from(instance.step_in_flight() && !instance.engine.training_queued());
+        if candidate.in_flight != 0 && !instance.engine.training_active() {
             instance.prepare_step()?;
         }
         candidate.waiting_deadline = instance.waiting_deadline();
@@ -99,7 +107,7 @@ pub fn pass<'a>(
                 let posted = post(instance, now)?;
                 // A synchronous submit may already have retired its Step; a
                 // post counter is not authoritative channel ownership.
-                candidate.in_flight = u32::from(instance.step_in_flight());
+                candidate.in_flight = u32::from(instance.step_in_flight() && !instance.engine.training_queued());
                 Ok(posted as u64)
             },
         )?;
@@ -152,6 +160,10 @@ impl Pass {
 /// Seal and post after the predecessor's fence. The pass prepares successors
 /// while Steps run; an in-flight Step returns 0 without preparing again.
 pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
+    if instance.engine.training_queued() {
+        return instance.engine.post_training().map_err(|error|
+            instance.reset(b"ROLE_TRAINING_RESET image=", error));
+    }
     if instance.step_in_flight() {
         return Ok(0);
     }
@@ -471,7 +483,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             class,
             state: info.state as u8,
             channel: crate::step::Gpu::channel(&instance.engine),
-            in_flight: u32::from(instance.step_in_flight()),
+            in_flight: u32::from(instance.step_in_flight() && !instance.engine.training_queued()),
             ..Candidate::default()
         };
         found[count] = Some(instance);

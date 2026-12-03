@@ -774,6 +774,35 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
         Route::FlushCache => {
             write_management(json, 0, 0, 0, unsafe { engine::flush_all_prefixes() }.err())
         }
+        Route::Train(id) | Route::Training(id) | Route::CancelTraining(id) => {
+            let outcome: Result<_> = (|| unsafe {
+                if matches!(route, Route::Train(_)) {
+                    let body = connection.input.get(connection.length..connection.length + connection.body)
+                        .ok_or(Error::Invalid)?;
+                    engine::training::submit(id, body)?;
+                }
+                let instance = engine::owner::registry::get(id)?;
+                let (active, status, updates) = if let Some(job) = instance.engine.training.as_mut() {
+                    if matches!(route, Route::CancelTraining(_)) { job.cancel(); }
+                    (true, job.status(), job.fenced_updates())
+                } else {
+                    let (status, updates) = instance.engine.training_result.ok_or(Error::State)?;
+                    (false, status, updates)
+                };
+                let failed = !active && status != engine::Status::Complete;
+                let status = match status {
+                    engine::Status::Ready => "ready", engine::Status::Running => "running",
+                    engine::Status::Draining => "draining", engine::Status::Complete => "complete",
+                    engine::Status::Cancelled => "cancelled", engine::Status::Failed(_) => "failed",
+                };
+                Ok((active, updates, failed, status))
+            })();
+            match outcome {
+                Ok((active, updates, failed, status)) => write!(json,
+                    "{{\"accepted\":true,\"active\":{active},\"fenced_updates\":{updates},\"failed\":{failed},\"status\":\"{status}\"}}"),
+                Err(error) => write!(json, "{{\"accepted\":false,\"error\":{}}}", error as u32),
+            }
+        }
         Route::PolicyObject { instance } => {
             let body = connection
                 .input
@@ -863,7 +892,7 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
         let control = c.phase == Phase::Body
             && c.route.control_plane()
             && (c.body == 0
-                || matches!(c.route, http::Route::PolicyObject { .. })
+                || matches!(c.route, http::Route::PolicyObject { .. } | http::Route::Train(_))
                     && c.have >= c.length.saturating_add(c.body));
         let refusal = (c.phase == Phase::Adopt).then_some(c.refusal).flatten();
         if !c.used || (!control && refusal.is_none()) {

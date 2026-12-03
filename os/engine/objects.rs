@@ -901,7 +901,7 @@ impl<'a> Instance<'a> {
     /// Set the policy a control request names. Legal between Steps only: the
     /// ordering it changes is read as each Step selects its batch.
     pub fn set_policy(&mut self, policy: Policy) -> Result<()> {
-        if self.flight.is_some() {
+        if self.step_in_flight() {
             return Err(Error::State);
         }
         self.engine.planned_slot = None;
@@ -921,7 +921,7 @@ impl<'a> Instance<'a> {
         &mut self,
         object: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     ) -> Result<()> {
-        if self.flight.is_some() {
+        if self.step_in_flight() {
             return Err(Error::State);
         }
         self.engine.planned_slot = None;
@@ -977,7 +977,7 @@ impl<'a> Instance<'a> {
     /// with it: the Request runs to its terminal event, then the Instance
     /// parks idle.
     pub fn holds_requests(&self) -> bool {
-        self.accounting.live != 0 || self.flight.is_some()
+        self.accounting.live != 0 || self.step_in_flight()
     }
     /// Park only after Request/output work has drained. The engine's actual
     /// empty-batch Step owns placement; metadata alone cannot complete it.
@@ -1220,7 +1220,7 @@ impl<'a> Instance<'a> {
     /// fails the Instance.
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
         self.refresh_prefix_charge()?;
-        if self.state != InstanceState::Ready {
+        if self.state != InstanceState::Ready || self.engine.training_active() {
             return Err(Error::State);
         }
         let b = self.image.bounds;
@@ -1442,7 +1442,7 @@ impl<'a> Instance<'a> {
     }
     /// Whether a submitted Step is still outstanding.
     pub fn step_in_flight(&self) -> bool {
-        self.flight.is_some()
+        self.flight.is_some() || self.engine.training_active()
     }
     fn request_ready(&self, request: &Request) -> bool {
         request.ready() && self.engine.native.as_ref().map_or(Ok(None), |native|
@@ -1484,7 +1484,7 @@ impl<'a> Instance<'a> {
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self, now: u64) -> Result<bool> {
-        if self.flight.is_some() {
+        if self.step_in_flight() {
             return Err(Error::State);
         }
         self.prepare_step()?;
@@ -1871,6 +1871,7 @@ impl<'a> Instance<'a> {
     /// `Quiescing` until the last `acknowledge`. Must precede `retire`, `retain` and
     /// `park`; a registered but never activated Instance drains here.
     pub fn quiesce(&mut self) -> Result<()> {
+        if self.engine.training_active() { return Err(Error::State); }
         // An Instance that never activated holds no Request: admission is
         // closed until the fence, so it drains at once rather than leaking.
         if self.state == InstanceState::Activating && self.accounting.live == 0 {

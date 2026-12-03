@@ -140,5 +140,33 @@ HOOK_PLAN entry as attached policies. The owner supplies queue, request and
 work budget; it reads the published Plan without calculating a second plan.
 An absent or refused plan leaves admission at the request's output budget.
 
-Training callers build, post and drain `Round::step` directly. `Job::begin`
-pins parameters and gradients; `Round::finish` unpins them and frees gradients.
+Training uses `POST /modelos/control/training/<instance>` on a Ready Instance
+holding no Request or Step. It admits one Job over one packed parameter group
+and three already linked GPU Programs: forward, backward and optimizer. The
+normal owner scheduler posts its first Op on the original channel; StepTicket
+polling advances the dependent Ops only at the actual predecessor fence.
+COPY dependencies remain inside those original Programs. No CPU rendezvous or
+owner-generated command is supported between the three phases in this scope.
+
+The binary body is exactly sixteen little-endian u64 words. Words 0..4 are
+whole mapped Object VAs for the weight, first moment, second moment and private
+gradient scratch, all equally sized and distinct. Each of the next three
+four-word records is `(push VA, word count, coherent release VA, release value)`.
+These are initialized Image data and registered production kernels; the HTTP
+request selects retained mappings and never uploads commands or kernel math.
+The Image must include the prelinked training Programs and their initialized
+operands; backward initializes each update's gradients before optimizer reads. Ordinary serving Images do not acquire backward/optimizer kernels
+merely by exposing this control entry.
+
+`Job::begin` now leases that Image-owned mapped scratch with the weights and
+moments, rather than allocating an unmapped gradient. `finish` releases the
+leases after the whole update drains; Image keeps the scratch backing available
+for the next update and retires it through its original MMU/Mapping owner.
+`Round` and its separate lifecycle representation are removed. Cancellation
+keeps accepted work pinned and posts no successor phase. A cancelled or failed
+update resets the Instance through its existing recovery path because weights
+may have changed. Serving admission, park, unload and policy replacement cannot
+borrow an active Job's state. Prefix lookup is flushed before a weight update.
+One terminal status/count record survives detach until the next admitted Job.
+`GET` on the same path reports status and fenced updates; `DELETE` cancels the
+Job. A POST creates a new Job and reports acceptance, not optimizer completion.

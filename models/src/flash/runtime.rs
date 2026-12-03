@@ -373,6 +373,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")
     }
+    fn training_mappings(&self) -> &'a [&'a Mapping] { self.mappings }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let index = work.handle.slot as usize;
         let copy = self.sequences[index].take().ok_or(Error::State)?;

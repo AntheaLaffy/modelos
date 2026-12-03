@@ -361,6 +361,8 @@ pub struct Gpu<'a> {
     /// What the model's disk fills had counted when the Step posted.
     fill_base: (u64, u64),
     task: Option<ProgramStep<'a>>,
+    pub(crate) training: Option<super::training::Job<'a, 1>>,
+    pub(crate) training_result: Option<(Status, u64)>,
     spare: Storage<'a>,
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
@@ -387,6 +389,8 @@ impl<'a> Gpu<'a> {
             wait_since: 0,
             fill_base: (0, 0),
             task: None,
+            training: None,
+            training_result: None,
             spare: Storage { nodes: Vec::new(), states: Vec::new() },
             program_demands: Vec::new(),
             program_limits: Vec::new(),
@@ -430,7 +434,7 @@ impl<'a> Gpu<'a> {
         live: &'static [&'static crate::gpu::page_tables::Mapping],
         retired: bool,
     ) -> Result<bool> {
-        if self.task.is_some() {
+        if self.task.is_some() || self.training_active() {
             return Ok(false);
         }
         self.prefix.poll(
@@ -580,6 +584,7 @@ impl<'a> Gpu<'a> {
         Ok(())
     }
     fn detach_model(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
+        if self.training_active() { return Err(Error::State); }
         let mut native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {

@@ -1,210 +1,137 @@
-use modelos_core::engine::{Completion, Device, Node, Op, Posted, Status, Ticket};
-use modelos_core::memory::{Error as MemoryError, Kind, ObjectMemory, Range, Tier};
-use modelos_core::training::{Error, Job, Parameter};
+use modelos_core::{
+    engine::Status,
+    gpu::{channel::{Aliases, Channel, Engine, Pending, Table}, execution::{GpuDevice, Submission}},
+    memory::{Error as MemoryError, MemoryRegion, ObjectMemory, Tier},
+    training::{Job, Parameter},
+    Error,
+};
+use std::cell::UnsafeCell;
+#[allow(dead_code)]
+#[path = "../support/gpu_program.rs"]
+mod support;
 
-fn fixture() -> (ObjectMemory<16, 16>, [Parameter; 1]) {
-    let mut memory = ObjectMemory::new(91);
-    memory
-        .add_range(
-            Tier::Ram,
-            Range {
-                address: 0x1000,
-                bytes: 0x10000,
-            },
-        )
-        .unwrap();
-    let mut allocate = || memory.allocate(Kind::Tensor, Tier::Ram, 1024, 64).unwrap();
-    let parameter = Parameter {
-        weight: allocate(),
-        first_moment: allocate(),
-        second_moment: allocate(),
-    };
-    (memory, [parameter])
+struct RegistersData {
+    fifo: [u64; 4], userd: [u32; 36], doorbell: [u32; 37], pending: [Pending; 3],
 }
-struct Queue(Vec<Ticket>);
-impl Device for Queue {
-    fn post(
-        &mut self,
-        ticket: Ticket,
-        _: &Op<'_>,
-        batch: &[modelos_core::Work],
-    ) -> modelos_core::Result<Posted> {
-        assert!(batch.is_empty());
-        self.0.push(ticket);
-        Ok(Posted::Accepted)
+struct Registers(UnsafeCell<RegistersData>);
+impl Registers {
+    fn new() -> Self {
+        Self(UnsafeCell::new(RegistersData { fifo: [0; 4], userd: [0; 36],
+            doorbell: [0; 37], pending: [Pending::FREE; 3] }))
     }
-    fn poll(&mut self) -> modelos_core::Result<Option<Completion>> {
-        Ok(None)
+    fn entry(&self, index: usize) -> u64 {
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!((*self.0.get()).fifo).cast::<u64>().add(index)) }
     }
-}
-fn gpu() -> Node<'static> {
-    Node {
-        device: 0,
-        op: Op::Gpu,
-        after: 0,
+    unsafe fn channel(&self) -> Channel<'_> {
+        let r = &mut *self.0.get();
+        Channel::inherit_engine(Aliases {
+            fifo: r.fifo.as_mut_ptr(), entries: 4,
+            userd: r.userd.as_mut_ptr(), userd_bytes: 144,
+            doorbell: r.doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 7,
+        }, Table::from_raw_parts(r.pending.as_mut_ptr(), 3), Engine::Compute).unwrap()
     }
 }
 
 #[test]
-fn gradient_lives_until_forward_backward_optimizer_fences() {
-    let (mut memory, parameters) = fixture();
-    let persistent = memory.stats(Tier::Ram).allocated_bytes;
+fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last_fence() {
+    let mut owner = support::Owner::new();
+    let maps = core::array::from_fn::<_, 5, _>(|i| owner.map_in(Tier::Ram, 0x10000 + i as u64 * 4096, 4096));
+    let mappings = maps.each_ref();
+    let parameters = [Parameter { weight: maps[0].object(), first_moment: maps[1].object(),
+        second_moment: maps[2].object(), gradient: maps[3].object() }];
+    let signal = UnsafeCell::new(9u32);
+    let registers = Registers::new();
+    let mut device = GpuDevice::new(unsafe { registers.channel() });
     let mut job = Job::bind(parameters);
-    let mut round = job
-        .begin::<16, 16>(&mut memory, 10, Tier::Ram, 64)
-        .unwrap();
-    let gradient = round.gradient(0).unwrap();
-    assert_eq!(memory.get(gradient).unwrap().kind, Kind::Gradient);
-    round.step.append(gpu()).unwrap();
-    round.step.append(gpu()).unwrap();
-    round.step.append(gpu()).unwrap();
-    round.step.seal();
-    let mut queue = Queue(Vec::new());
-    assert_eq!(round.step.post_ready(&mut [&mut queue]).unwrap(), 3);
-    queue.0.reverse();
-    for operation in 0..3 {
-        assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
-        assert_eq!(memory.free(parameters[0].weight), Err(MemoryError::Busy));
-        assert_eq!(
-            round.finish(&mut memory),
-            Err(Error::Memory(MemoryError::Busy))
-        );
-        let ticket = queue.0.pop().unwrap();
-        assert_eq!(ticket.op, operation);
-        round.step
-            .complete(
-                0,
-                Completion {
-                    busy_ns: 0,
-                    ticket,
-                    result: Ok(()),
-                },
-            )
-            .unwrap();
+    let programs = || core::array::from_fn(|i| unsafe { Submission::new(true,
+        MemoryRegion::mapped(&maps[4], i as u64 * 16, 16), &signal, 9, &mappings) });
+    job.begin(&mut owner.memory, 10, programs()).unwrap();
+    for phase in 0..3 {
+        assert!(!unsafe { job.poll(&mut device) }.unwrap());
+        assert_eq!(unsafe { *signal.get() }, !9, "the original Channel resets a reused release");
+        assert_eq!(device.in_flight(), 1);
+        assert_eq!(registers.entry(phase), (0x14000 + phase as u64 * 16) | (4 << 42) | (1 << 41));
+        assert!(device.prepared().unwrap().requires_compute());
+        assert_eq!(job.fenced_updates(), 0);
+        assert_eq!(job.finish(&mut owner.memory), Err(Error::State));
+        assert_eq!(owner.memory.free(parameters[0].gradient), Err(MemoryError::Busy));
+        // Hardware seam: only the emulated final release completes this phase.
+        unsafe { core::ptr::write_volatile(signal.get(), 9); }
+        assert_eq!(unsafe { job.poll(&mut device) }.unwrap(), phase == 2);
+        assert_eq!(device.in_flight(), 0);
+        assert!(device.prepared().is_none());
+        assert_eq!(job.status() == Status::Complete, phase == 2);
     }
-    assert_eq!(round.finish(&mut memory).unwrap(), Status::Complete);
-    assert_eq!(job.fenced_updates(), 1);
-    assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
-    assert_eq!(memory.stats(Tier::Ram).allocated_bytes, persistent);
-    assert!(job
-        .begin::<16, 16>(&mut memory, 10, Tier::Ram, 64)
-        .is_err());
-}
-#[test]
-fn cancellation_drains_before_the_gradient_is_reclaimed() {
-    let (mut memory, parameters) = fixture();
-    let mut job = Job::bind(parameters);
-    let mut round = job
-        .begin::<16, 16>(&mut memory, 12, Tier::Ram, 64)
-        .unwrap();
-    let gradient = round.gradient(0).unwrap();
-    round.step.append(gpu()).unwrap();
-    round.step.seal();
-    let mut queue = Queue(Vec::new());
-    round.step.post_ready(&mut [&mut queue]).unwrap();
-    round.step.cancel();
-    assert_eq!(
-        round.finish(&mut memory),
-        Err(Error::Memory(MemoryError::Busy))
-    );
-    round.step
-        .complete(
-            0,
-            Completion {
-                busy_ns: 0,
-                ticket: queue.0[0],
-                result: Err(modelos_core::Error::Engine),
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        round.finish(&mut memory).unwrap(),
-        Status::Failed(modelos_core::Error::Engine)
-    );
-    assert!(job.failed());
-    assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
-    assert!(job
-        .begin::<16, 16>(&mut memory, 13, Tier::Ram, 64)
-        .is_err());
-}
-
-#[test]
-fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
-    let (mut memory, parameters) = fixture();
-    let mut job = Job::bind(parameters);
-    let before = memory.stats(Tier::Ram).allocated_bytes;
-    assert!(job
-        .begin::<16, 16>(&mut memory, 20, Tier::Vram, 64)
-        .is_err());
-    assert_eq!(memory.stats(Tier::Ram).allocated_bytes, before);
-    let mut round = job
-        .begin::<16, 16>(&mut memory, 20, Tier::Ram, 64)
-        .unwrap();
-    let gradient = round.gradient(0).unwrap();
-    round.step.seal();
     let mut foreign = ObjectMemory::<16, 16>::new(92);
-    assert_eq!(
-        round.finish(&mut foreign),
-        Err(Error::Memory(MemoryError::Missing))
-    );
-    assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
-    round.finish(&mut memory).unwrap();
-    memory.free(parameters[0].weight).unwrap();
-}
-
-/// A device that accepts a post and hands back its completion on the next poll.
-struct Latch(Vec<Ticket>, Option<Ticket>);
-impl Device for Latch {
-    fn post(
-        &mut self,
-        ticket: Ticket,
-        _: &Op<'_>,
-        batch: &[modelos_core::Work],
-    ) -> modelos_core::Result<Posted> {
-        assert!(batch.is_empty());
-        self.0.push(ticket);
-        // Accepted, and fenced as soon as the owner next polled this device.
-        self.1 = Some(ticket);
-        Ok(Posted::Accepted)
-    }
-    fn poll(&mut self) -> modelos_core::Result<Option<Completion>> {
-        Ok(self.1.take().map(|ticket| Completion {
-            busy_ns: 7,
-            ticket,
-            result: Ok(()),
-        }))
-    }
+    assert_eq!(job.finish(&mut foreign), Err(Error::Invalid));
+    assert_eq!(job.finish(&mut owner.memory).unwrap(), Status::Complete);
+    assert_eq!(job.fenced_updates(), 1);
+    assert!(!job.active());
+    assert_eq!(job.begin(&mut owner.memory, 10, programs()), Err(Error::State));
+    job.begin(&mut owner.memory, 11, programs()).unwrap();
+    job.cancel();
+    assert!(unsafe { job.poll(&mut device) }.unwrap());
+    assert_eq!(job.finish(&mut owner.memory).unwrap(), Status::Cancelled);
+    assert!(job.failed());
+    assert_eq!(job.begin(&mut owner.memory, 12, programs()), Err(Error::State));
+    // Mapped Image scratch survives the Step and retires with its real Mapping.
+    drop(job);
+    for mapping in maps { owner.retire(mapping); }
 }
 
 #[test]
-fn a_job_round_posts_and_drains_through_the_step_interface() {
-    let (mut memory, parameters) = fixture();
-    let mut job = Job::bind(parameters);
-    let mut device = Latch(Vec::new(), None);
-    let mut round = job
-        .begin::<16, 16>(&mut memory, 40, Tier::Ram, 64)
-        .unwrap();
-    let gradient = round.gradient(0).unwrap();
-    round.step.append(gpu()).unwrap();
-    round.step.seal();
-    assert!(device.poll().unwrap().is_none());
-    assert_eq!(round.step.post_ready(&mut [&mut device]).unwrap(), 1);
-    assert_eq!(round.step.status(), Status::Running);
-    assert!(!round.step.is_drained());
-    assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
-    round.step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    assert_eq!(round.step.post_ready(&mut [&mut device]).unwrap(), 0);
-    assert!(round.step.is_drained(), "the completion drained the Step");
-    assert_eq!(device.0.len(), 1, "the Op was posted once");
-    assert!(device.poll().unwrap().is_none());
-    assert_eq!(round.finish(&mut memory).unwrap(), Status::Complete);
-    assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
-    assert_eq!(job.fenced_updates(), 1);
-    let gradient_was_freed = memory.stats(Tier::Ram).allocated_bytes;
-    assert_eq!(
-        gradient_was_freed,
-        3 * 1024,
-        "only the parameter objects remain"
-    );
+fn cancellation_drains_the_accepted_program_without_posting_backward_or_optimizer() {
+    let mut owner = support::Owner::new();
+    let maps = core::array::from_fn::<_, 5, _>(|i| owner.map_in(Tier::Ram, 0x10000 + i as u64 * 4096, 4096));
+    let mappings = maps.each_ref();
+    let p = Parameter { weight: maps[0].object(), first_moment: maps[1].object(),
+        second_moment: maps[2].object(), gradient: maps[3].object() };
+    let signal = UnsafeCell::new(0u32);
+    let registers = Registers::new();
+    let mut device = GpuDevice::new(unsafe { registers.channel() });
+    let mut job = Job::bind([p]);
+    job.begin(&mut owner.memory, 40, core::array::from_fn(|_| unsafe { Submission::new(true,
+        MemoryRegion::mapped(&maps[4], 0, 16), &signal, 7, &mappings) })).unwrap();
+    assert!(!unsafe { job.poll(&mut device) }.unwrap());
+    job.cancel();
+    assert!(!unsafe { job.poll(&mut device) }.unwrap());
+    assert_eq!(job.finish(&mut owner.memory), Err(Error::State));
+    unsafe { core::ptr::write_volatile(signal.get(), 7); }
+    assert!(unsafe { job.poll(&mut device) }.unwrap());
+    assert_eq!(job.finish(&mut owner.memory).unwrap(), Status::Cancelled);
+    assert_eq!(job.fenced_updates(), 0);
+    assert!(job.failed());
+    assert_eq!(device.in_flight(), 0);
+    assert!(device.prepared().is_none());
+    assert_eq!(job.status(), Status::Cancelled);
+    assert_eq!(registers.entry(1), 0, "cancellation never posts backward");
+    drop(job);
+    for mapping in maps { owner.retire(mapping); }
+}
+
+#[test]
+fn failed_admission_releases_only_the_new_attempts_pins() {
+    let mut owner = support::Owner::new();
+    let maps = core::array::from_fn::<_, 4, _>(|i| owner.map_in(Tier::Ram, 0x10000 + i as u64 * 4096, 4096));
+    let foreign = support::Owner::new();
+    let missing = foreign.memory.get(maps[3].object()).err();
+    assert_eq!(missing, Some(MemoryError::Missing));
+    let p = Parameter { weight: maps[0].object(), first_moment: maps[1].object(),
+        second_moment: maps[2].object(), gradient: maps[3].object() };
+    let invalid = Parameter { gradient: missing_gradient(&mut owner), ..p };
+    let mut job = Job::bind([invalid]);
+    let signal = UnsafeCell::new(0u32);
+    let mappings = maps.each_ref();
+    let programs = core::array::from_fn(|_| unsafe { Submission::new(true,
+        MemoryRegion::mapped(&maps[0], 0, 16), &signal, 1, &mappings) });
+    assert_eq!(job.begin(&mut owner.memory, 50, programs), Err(Error::Invalid));
     assert!(!job.active());
+    assert_eq!(job.finish(&mut owner.memory), Err(Error::State));
+    drop(job);
+    for mapping in maps { owner.retire(mapping); }
+}
+fn missing_gradient(owner: &mut support::Owner) -> modelos_core::memory::ObjectId {
+    let id = owner.memory.allocate(modelos_core::memory::Kind::Gradient, Tier::Ram, 1024, 64).unwrap();
+    owner.memory.free(id).unwrap();
+    id
 }

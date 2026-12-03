@@ -102,3 +102,9 @@ Serving-table growth reserves the text component's decoder credits together
 with connection/input/event storage and the existing network stack. This keeps
 encoded waiters visible to the Image owner's KV-demand accounting beyond the
 boot floor, without tokenizing again or allocating a second request table.
+
+Training control uses `POST`, `GET` and `DELETE` on
+`/modelos/control/training/<instance>`. Admission waits for the complete binary
+body, then delegates to the original engine owner; replying never drives a GPU.
+The retained Program and operand ABI, exclusive Instance lifetime and training
+scope are documented in [the engine interface](../engine/README.md).

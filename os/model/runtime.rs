@@ -70,6 +70,8 @@ pub trait Runtime<'a> {
     fn queue_id(&self) -> u32;
     /// The same original device used for all submission and completion.
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a>;
+    /// Original Image mappings available to an exclusive training update.
+    fn training_mappings(&self) -> &'a [&'a crate::gpu::page_tables::Mapping] { &[] }
     /// The round's devices: the GPU one and, for a model whose rounds carry
     /// CPU Ops (Flash's per-layer walks), the CPU device over the worker
     /// rings it was given at activation, and the COPY device that runs the

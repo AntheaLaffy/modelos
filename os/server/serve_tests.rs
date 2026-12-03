@@ -1044,3 +1044,21 @@ fn control_commands_for_an_instance_nobody_holds_are_refused_in_their_own_shape(
         "{body}"
     );
 }
+
+#[test]
+fn training_control_waits_for_its_complete_body_before_admission() {
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
+    let mut connections = [Connection::EMPTY];
+    connections[0].used = true;
+    // A short body is refused at the external decoder, before registry lookup.
+    p.send(client, b"POST /modelos/control/training/7 HTTP/1.1\r\nContent-Length: 2\r\n\r\nA");
+    assert_eq!(read(&mut connections, 1), Ok(1));
+    let mut out = [0; 512];
+    assert_eq!(reply(&mut connections, &mut out), Ok(0));
+    assert!(!connections[0].served);
+    p.send(client, b"B");
+    read(&mut connections, 2).unwrap();
+    assert_eq!(reply(&mut connections, &mut out), Ok(1));
+    assert!(p.received(client).ends_with(b"{\"accepted\":false,\"error\":0}"));
+}
