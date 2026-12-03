@@ -72,9 +72,7 @@ impl<'a> PromptBody<'a> {
         let experts = g.experts as usize;
         let policy = c.join_policy(layer);
         let (ids, mut tables) = c.routing(self.rows);
-        let mut on_cpu = [false; MAX_MISSES];
-        policy.table.cpu_mask(&mut on_cpu[..experts])?;
-        let summary = tables.build(ids, g.top_k, &on_cpu[..experts])?;
+        let summary = tables.build(ids, g.top_k, policy.table, false)?;
         // The PCIe share in group order, then the CPU share.
         let mut sources = [0u32; MAX_MISSES];
         let mut gpu = 0;
@@ -86,7 +84,7 @@ impl<'a> PromptBody<'a> {
         }
         let mut count = gpu;
         for expert in 0..experts {
-            if on_cpu[expert] && tables.counts[expert] != 0 {
+            if policy.table.target(expert as u32) == Target::Cpu && tables.counts[expert] != 0 {
                 sources[count] = expert as u32;
                 count += 1;
             }
@@ -127,11 +125,10 @@ impl<'a> PromptBody<'a> {
         self.write_groups(layer, &summary, &tables, policy)?;
         walk.prompt_groups_ready(layer);
         let share = Share {
-            ids: c.host_pointer(HostBuffer::RouteIds).cast(),
-            grouped: Some((tables.source.as_ptr(), tables.offsets.as_ptr(), tables.counts.as_ptr())),
+            source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
+            counts: tables.counts.as_ptr(), destinations: tables.identity.as_ptr(),
             x: c.host_pointer(HostBuffer::Input).cast(),
             ymiss: c.host_pointer(HostBuffer::Routed).cast(),
-            pairs: ids.len(),
         };
         for k in gpu..first {
             walk.prompt_compute(layer, k, share)?;

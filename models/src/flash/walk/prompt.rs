@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! Strata's single-GPU prompt routing tables (prefill.cpp's host grouping).
-//! Placement has already chosen the CPU Experts. This only materializes
-//! their rows and the GPU groups, preserving Expert-id and routed-pair order.
-use modelos_core::{Error, Result};
+//! Shared prompt and captured-window route grouping in charged scratch.
+//! Placement has already chosen each destination. Prompt groups keep ascending
+//! Expert IDs; captured groups keep first occurrence and original pair order.
+use modelos_core::{model::join::{Table, Target}, Error, Result};
 
 pub const GROUP: usize = 16;
 /// Owner-provided scratch, either coherent RAM or temporary recording data.
@@ -13,6 +13,7 @@ pub struct Tables<'a> {
     pub order: &'a mut [u32],
     pub slots: &'a mut [i32],
     pub source: &'a mut [i32],
+    /// Output positions: identity for prompt, original pairs for captured.
     pub identity: &'a mut [i32],
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,41 +23,44 @@ pub struct Summary {
     pub cpu_rows: u32,
 }
 impl Tables<'_> {
-    /// `on_cpu` is the placement decision, not a share selected here. The
-    /// CPU's rows form the final block; GPU Experts keep ascending ids, and
-    /// each Expert's rows keep the original token/top-k traversal order.
-    pub fn build(&mut self, ids: &[i32], top_k: u32, on_cpu: &[bool]) -> Result<Summary> {
-        let experts = on_cpu.len();
+    /// Prompt GPU groups use ascending IDs before the CPU tail. Captured
+    /// groups use first occurrence order; both keep each Expert's pair order.
+    pub fn build(&mut self, ids: &[i32], top_k: u32, table: Table<'_>, captured: bool) -> Result<Summary> {
+        let experts = table.entries();
         self.counts[..experts].fill(0);
+        let mut count = 0;
         for &e in ids {
-            let count = usize::try_from(e)
-                .ok()
-                .filter(|&e| e < experts)
-                .map(|e| &mut self.counts[e])
-                .ok_or(Error::Invalid)?;
-            *count += 1;
+            let e = usize::try_from(e).ok().filter(|&e| e < experts).ok_or(Error::Invalid)?;
+            if captured && self.counts[e] == 0 {
+                self.order[count] = e as u32;
+                count += 1;
+            }
+            self.counts[e] += 1;
         }
         let mut row = 0;
-        let mut count = 0;
-        // GPU block, then CPU block, exactly as prefill.cpp's m.off.
-        for cpu in [false, true] {
-            for (e, &selected) in on_cpu.iter().enumerate() {
-                if selected != cpu {
-                    continue;
-                }
-                self.offsets[e] = row;
-                row += self.counts[e];
-                if !cpu && self.counts[e] != 0 {
-                    self.order[count] = e as u32;
-                    count += 1;
+        if captured {
+            for &e in &self.order[..count] {
+                self.offsets[e as usize] = row;
+                row += self.counts[e as usize];
+            }
+        } else {
+            count = 0;
+            // GPU block, then CPU block, exactly as prefill.cpp's m.off.
+            for cpu in [false, true] {
+                for e in 0..experts {
+                    if (table.target(e as u32) == Target::Cpu) != cpu { continue; }
+                    self.offsets[e] = row;
+                    row += self.counts[e];
+                    if !cpu && self.counts[e] != 0 {
+                        self.order[count] = e as u32;
+                        count += 1;
+                    }
                 }
             }
         }
         self.offsets[experts] = row;
-        let gpu_rows = self.order[..count]
-            .iter()
-            .map(|&e| self.counts[e as usize])
-            .sum();
+        let gpu_rows = (0..experts).filter(|&e| table.target(e as u32) != Target::Cpu)
+            .map(|e| self.counts[e]).sum();
         // Reuse counts as fill cursors within each Expert. They end with
         // the same counts, without a second retained cursor allocation.
         self.counts[..experts].fill(0);
@@ -66,7 +70,7 @@ impl Tables<'_> {
             self.counts[e] += 1;
             self.slots[pair] = at as i32;
             self.source[at] = (pair / top_k as usize) as i32;
-            self.identity[pair] = pair as i32;
+            self.identity[if captured { at } else { pair }] = pair as i32;
         }
         Ok(Summary {
             experts: count,
@@ -96,7 +100,7 @@ mod tests {
             identity: &mut identity,
         };
         let ids = [3, 1, 0, 3, 1, 2, 3, 0];
-        let s = t.build(&ids, 2, &[false, true, false, false]).unwrap();
+        let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Probe, &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident]), false).unwrap();
         assert_eq!(
             s,
             Summary {
@@ -112,7 +116,7 @@ mod tests {
         assert_eq!(t.source, &[1, 3, 2, 0, 1, 3, 0, 2]);
         assert_eq!(t.identity, &[0, 1, 2, 3, 4, 5, 6, 7]);
         // Rebuild the same storage for no GPU groups; no previous rows leak.
-        let s = t.build(&ids, 2, &[true; 4]).unwrap();
+        let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Scan, &[Target::Cpu; 4]), false).unwrap();
         assert_eq!(
             s,
             Summary {
@@ -135,7 +139,7 @@ mod tests {
             source: &mut source,
             identity: &mut identity,
         };
-        assert!(t.build(&[-1, 1], 2, &[false; 18]).is_err());
-        assert!(t.build(&[18, 1], 2, &[false; 18]).is_err());
+        assert!(t.build(&[-1, 1], 2, Table::from_policy(modelos_core::model::join::Strategy::Resident, &[Target::Resident; 18]), false).is_err());
+        assert!(t.build(&[18, 1], 2, Table::from_policy(modelos_core::model::join::Strategy::Resident, &[Target::Resident; 18]), false).is_err());
     }
 }

@@ -5,7 +5,6 @@ use modelos_core::{model::join::{Table, Target}, Error, Result};
 /// Original captured group ports, borrowed through the Walk's route fence.
 pub(super) struct ResidentRows<'a> {
     pub ids: &'a [i32],
-    pub top_k: u32,
     pub width: usize,
     pub residency: &'a [i32],
     pub offsets: &'a [u64],
@@ -18,19 +17,19 @@ pub(super) struct ResidentRows<'a> {
 }
 /// Materialize the original groups by reading published destinations. The
 /// current cache assignment remains the source proof; a target alone is not.
-/// The caller has validated device IDs and fenced the readback through this use.
+/// The readback is fenced; grouping admits device IDs at this entry.
 pub(super) unsafe fn resident_rows(
     join: Table<'_>,
     p: ResidentRows<'_>,
+    tables: &mut super::prompt::Tables<'_>,
+    top_k: u32,
     misses: &mut [u32],
 ) -> Result<(usize, usize, usize)> {
     let (mut groups, mut entries, mut missed) = (0, 0, 0);
-    for (first, &expert) in p.ids.iter().enumerate() {
-        if p.ids[..first].contains(&expert) {
-            continue;
-        }
-        if join.target(expert as u32) != Target::Resident {
-            *misses.get_mut(missed).ok_or(Error::Capacity)? = expert as u32;
+    let summary = tables.build(p.ids, top_k, join, true)?;
+    for &expert in &tables.order[..summary.experts] {
+        if join.target(expert) != Target::Resident {
+            *misses.get_mut(missed).ok_or(Error::Capacity)? = expert;
             missed += 1;
             continue;
         }
@@ -41,13 +40,13 @@ pub(super) unsafe fn resident_rows(
             .ok_or(Error::State)?;
         p.pointers[groups] = p.cache_base + offset;
         p.starts[groups] = entries as i32;
-        for i in first..p.ids.len() {
-            if p.ids[i] == expert {
-                p.destinations[entries] = i as i32;
-                p.tokens[entries] = (i / p.top_k as usize) as i32;
-                p.missing_output[i * p.width..(i + 1) * p.width].fill(0.0);
-                entries += 1;
-            }
+        let e = expert as usize;
+        for at in tables.offsets[e]..tables.offsets[e] + tables.counts[e] {
+            let i = tables.identity[at as usize] as usize;
+            p.destinations[entries] = i as i32;
+            p.tokens[entries] = tables.source[at as usize];
+            p.missing_output[i * p.width..(i + 1) * p.width].fill(0.0);
+            entries += 1;
         }
         groups += 1;
     }
@@ -99,7 +98,6 @@ mod tests {
                 Table::from_policy(Strategy::Resident, &split),
                 ResidentRows {
                     ids: &ids,
-                    top_k: 4,
                     width: 2,
                     residency: &res,
                     offsets: &offsets,
@@ -110,6 +108,10 @@ mod tests {
                     tokens: &mut tokens,
                     missing_output: &mut output,
                 },
+                &mut super::super::prompt::Tables {
+                    counts: &mut [0; 16], offsets: &mut [0; 17], order: &mut [0; 16],
+                    slots: &mut [0; 8], source: &mut [0; 8], identity: &mut [0; 8],
+                }, 4,
                 &mut [0; 8],
             )
         }
@@ -145,7 +147,6 @@ mod tests {
                 bank.layer(1),
                 ResidentRows {
                     ids: &keys,
-                    top_k: 2,
                     width: 2,
                     residency: &[1, -1, 0, -1],
                     offsets: &[128, 4096],
@@ -156,6 +157,10 @@ mod tests {
                     tokens: &mut tokens,
                     missing_output: &mut output,
                 },
+                &mut super::super::prompt::Tables {
+                    counts: &mut [0; 4], offsets: &mut [0; 5], order: &mut [0; 4],
+                    slots: &mut [0; 6], source: &mut [0; 6], identity: &mut [0; 6],
+                }, 2,
                 &mut misses,
             )
         }

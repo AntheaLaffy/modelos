@@ -64,14 +64,6 @@ impl<'a> Table<'a> {
     pub fn entries(&self) -> usize {
         self.split.len()
     }
-    /// Read each published destination once into the row planner's mask.
-    pub fn cpu_mask(&self, out: &mut [bool]) -> Result<()> {
-        if out.len() < self.split.len() { return Err(Error::Capacity); }
-        for (selected, &target) in out.iter_mut().zip(self.split) {
-            *selected = target == Target::Cpu;
-        }
-        Ok(())
-    }
 }
 
 /// All Image-declared layer dictionaries, in the Instance's charged coherent
@@ -182,14 +174,11 @@ mod tests {
             Target::Probe,
             Target::Cpu,
         ];
-        let mut mask = [false; 3];
         for strategy in [Strategy::Resident, Strategy::Probe, Strategy::Scan] {
             let table = Table::from_policy(strategy, &entries);
-            table.cpu_mask(&mut mask).unwrap();
             assert_eq!(table.strategy, strategy);
-            assert_eq!(mask, [false, false, true]);
             assert_eq!(table.target(1), Target::Probe);
-            assert_eq!(table.cpu_mask(&mut mask[..2]), Err(Error::Capacity));
+            assert_eq!(table.target(2), Target::Cpu);
         }
     }
 }

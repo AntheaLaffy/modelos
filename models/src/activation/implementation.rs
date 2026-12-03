@@ -139,7 +139,7 @@ impl<'a> FlashContext<'a> {
     unsafe fn start_walks(
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
-        join: modelos_core::model::join::Bank<'a>,
+        composition: &'a flash::runtime::Composition<'a>,
     ) -> Result<flash::runtime::CpuRings<'a>> {
         let core = modelos_core::engine::cpu::dispatch::online_workers() as u32;
         if core == 0 {
@@ -152,7 +152,7 @@ impl<'a> FlashContext<'a> {
             &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
-            join,
+            composition,
         )?);
         // The walk runs on AP 1, the first core after the owner (a P-core in
         // both guest profiles of docs/osdi/plan.md), and every other AP takes
@@ -657,14 +657,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
-        let join = composition.join_bank();
         let device = modelos_core::gpu::execution::GpuDevice::new(channel);
         let execution: &'a mut Option<(
             flash::runtime::Composition<'a>,
             flash::runtime::NativeExecutionFrame<'a>,
         )> = &mut *self.execution.get();
         let (composition, native) = &*execution.insert((composition, native));
-        let (cpu, refused) = match self.start_walks(mappings, join) {
+        let (cpu, refused) = match self.start_walks(mappings, composition) {
             Ok(cpu) => (Some(cpu), None),
             Err(error) => (None, Some(error)),
         };

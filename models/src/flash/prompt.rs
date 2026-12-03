@@ -333,7 +333,7 @@ mod capacity_tests {
                         assert!(matches!(
                             {
                                 let (ids, mut tables) = unsafe { c.routing(capacity) };
-                                tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])
+                                tables.build(ids, layout.top_k, unsafe { c.join_policy(0) }.table, loaded)
                             },
                             Err(Error::Invalid)
                         ));
@@ -341,7 +341,7 @@ mod capacity_tests {
                         assert!(matches!(
                             {
                                 let (ids, mut tables) = unsafe { c.routing(capacity) };
-                                tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])
+                                tables.build(ids, layout.top_k, unsafe { c.join_policy(0) }.table, loaded)
                             },
                             Err(Error::Invalid)
                         ));

@@ -28,14 +28,14 @@ pub(crate) unsafe fn gathered(
     format: modelos_core::engine::cpu::Format,
     layout: modelos_core::engine::cpu::Layout,
     blob: &[u8],
-    mut rows: impl Iterator<Item = (usize, usize)> + Clone,
+    mut rows: impl ExactSizeIterator<Item = (usize, usize)>,
     x: *const f32,
     ymiss: *mut f32,
     scratch: &mut super::walk::Scratch,
 ) -> Result<()> {
     use super::walk::MAX_ROWS;
     use modelos_core::engine::{cpu::Expert, CpuKernels};
-    let singleton = rows.clone().nth(1).is_none();
+    let singleton = rows.len() == 1;
     let mut outputs = [0usize; MAX_ROWS];
     loop {
         let mut k = 0;
@@ -103,20 +103,24 @@ mod tests {
                 source: &mut source,
                 identity: &mut identity,
             };
-            let summary = tables.build(&ids, 2, &[false, false, true]).unwrap();
-            assert_eq!(
-                (summary.gpu_rows, summary.cpu_rows),
-                (tokens as u32, tokens as u32)
-            );
-            for grouped in [false, true] {
+            let table = modelos_core::model::join::Table::from_policy(
+                modelos_core::model::join::Strategy::Probe,
+                &[modelos_core::model::join::Target::Resident, modelos_core::model::join::Target::Probe, modelos_core::model::join::Target::Cpu]);
+            for captured in [false, true] {
+                let summary = tables.build(&ids, 2, table, captured).unwrap();
+                assert_eq!(
+                    (summary.gpu_rows, summary.cpu_rows),
+                    (tokens as u32, tokens as u32)
+                );
                 let share = Share {
-                    ids: ids.as_ptr(),
-                    grouped: grouped.then_some((tables.source.as_ptr(), tables.offsets.as_ptr(), tables.counts.as_ptr())),
-                    x: core::ptr::null(), ymiss: core::ptr::null_mut(), pairs: ids.len(),
+                    source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
+                    counts: tables.counts.as_ptr(), destinations: tables.identity.as_ptr(),
+                    x: core::ptr::null(), ymiss: core::ptr::null_mut(),
                 };
-                let mut r = unsafe { share.rows(2, 2) };
-                let singleton = r.clone().nth(1).is_none();
-                assert_eq!(r.clone().count(), tokens);
+                let mut r = unsafe { share.rows(2) };
+                let singleton = r.len() == 1;
+                assert_eq!(r.len(), tokens);
+                assert_eq!(unsafe { share.rows(1) }.len(), 0);
                 assert_eq!(singleton, tokens == 1);
                 let mut input = [usize::MAX; MAX_ROWS];
                 let mut output = [usize::MAX; MAX_ROWS];
@@ -135,11 +139,7 @@ mod tests {
                         assert_eq!(input[i], seen + i);
                         assert_eq!(
                             output[i],
-                            if grouped {
-                                tokens + seen + i
-                            } else {
-                                (seen + i) * 2
-                            }
+                            if captured { (seen + i) * 2 } else { tokens + seen + i }
                         );
                     }
                     // In particular the one-row tail after 8/16/64/128
@@ -151,12 +151,6 @@ mod tests {
                 assert_eq!(seen, tokens);
                 assert_eq!(batches, tokens.div_ceil(MAX_ROWS));
             }
-            let share = Share {
-                ids: ids.as_ptr(),
-                grouped: Some((tables.source.as_ptr(), tables.offsets.as_ptr(), tables.counts.as_ptr())),
-                x: core::ptr::null(), ymiss: core::ptr::null_mut(), pairs: ids.len(),
-            };
-            assert_eq!(unsafe { share.rows(1, 2) }.count(), 0);
         }
     }
 }

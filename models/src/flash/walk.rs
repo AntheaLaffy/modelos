@@ -32,7 +32,7 @@
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
 mod join;
-use modelos_core::model::join::Bank;
+use super::runtime::{Composition, HostBuffer};
 pub mod prompt;
 
 use core::{
@@ -131,12 +131,11 @@ struct Fills {
     slots: [AtomicU32; MAX_MISSES],
     /// The CPU share's board: the fence (bits 32 up), its entry count
     /// (bits 16 to 31) and the next entry to take (bits 0 to 15), the step,
-    /// tokens, pairs and entries of that fence, how many are computed,
+    /// entries of that fence, how many are computed,
     /// and whether one failed. The walk sets it per step; it and its helpers
     /// take entries from it.
     board: AtomicU64,
     board_step: AtomicU32,
-    board_pairs: AtomicU32,
     board_done: AtomicU32,
     board_error: AtomicU32,
     /// The last step the walk ran, as `(round << 16) | (step + 1)`, and
@@ -329,7 +328,6 @@ impl Filler {
                 slots: [const { AtomicU32::new(0) }; MAX_MISSES],
                 board: AtomicU64::new(0),
                 board_step: AtomicU32::new(0),
-                board_pairs: AtomicU32::new(0),
                 board_done: AtomicU32::new(0),
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
@@ -1140,7 +1138,7 @@ pub(crate) struct Scratch {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Walk<'a> {
-    join: Bank<'a>,
+    composition: &'a Composition<'a>,
     ids: *const i32,
     residency: *const i32,
     counts: *mut i32,
@@ -1210,30 +1208,26 @@ pub(crate) fn mark_misses(
     Ok(())
 }
 
-/// One CPU Expert's rows: the prompt's grouped source/offset/count tables,
-/// or a window's token/rank routing, plus retained input and output ports.
+/// One CPU Expert's grouped input tokens and original output positions,
+/// retained through the worker's completion fence.
 #[derive(Clone, Copy)]
 pub(crate) struct Share {
-    pub(crate) ids: *const i32,
-    pub(crate) grouped: Option<(*const i32, *const u32, *const u32)>,
+    pub(crate) source: *const i32,
+    pub(crate) offsets: *const u32,
+    pub(crate) counts: *const u32,
+    pub(crate) destinations: *const i32,
     pub(crate) x: *const f32,
     pub(crate) ymiss: *mut f32,
-    pub(crate) pairs: usize,
 }
 
 impl Share {
     /// # Safety
-    /// Routing was admitted at its GPU entry. Grouped tables are the current
-    /// layer's initialized source/offset/count tables, retained through compute.
-    pub(crate) unsafe fn rows(&self, expert: usize, top_k: usize) -> impl Iterator<Item = (usize, usize)> + Clone + '_ {
-        let (first, end) = self.grouped.map_or((0, self.pairs), |(_, offsets, counts)| {
-            let first = offsets.add(expert).read() as usize;
-            (first, first + counts.add(expert).read() as usize)
-        });
-        (first..end).filter_map(move |at| match self.grouped {
-            Some((source, _, _)) => Some((source.add(at).read() as usize, at)),
-            None => (self.ids.add(at).read() == expert as i32).then_some((at / top_k, at)),
-        })
+    /// The current layer's grouped tables and ports remain initialized and
+    /// retained through compute, with exclusive output rows and scratch.
+    pub(crate) unsafe fn rows(&self, expert: usize) -> impl ExactSizeIterator<Item = (usize, usize)> + Clone + '_ {
+        let first = self.offsets.add(expert).read() as usize;
+        let end = first + self.counts.add(expert).read() as usize;
+        (first..end).map(move |at| (self.source.add(at).read() as usize, self.destinations.add(at).read() as usize))
     }
 }
 
@@ -1250,7 +1244,7 @@ impl<'a> Walk<'a> {
         cache_offsets: &[u64],
         filler: &Filler,
         scratch: *mut Scratch,
-        join: Bank<'a>,
+        composition: &'a Composition<'a>,
     ) -> Result<Self> {
         let live = model.live();
         let roles = &live.roles;
@@ -1294,7 +1288,7 @@ impl<'a> Walk<'a> {
         let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
         let mut walk = Self {
-            join,
+            composition,
             ids: view(roles.ids.va, u64::from(cap) * 4)?.cast(),
             residency: view(residency.va, residency.bytes)?.cast(),
             counts: array(0)?.cast(),
@@ -1385,7 +1379,6 @@ impl<'a> Walk<'a> {
         &self,
         q: usize,
         entries: &mut usize,
-        n: usize,
         expert: u32,
         blob: u64,
         into: u64,
@@ -1394,15 +1387,11 @@ impl<'a> Walk<'a> {
             self.ptr2.add(q).write_volatile(blob);
             self.dst2.add(q).write_volatile(into);
             self.start2.add(q).write_volatile(*entries as i32);
-            for i in 0..n {
-                if self.ids.add(i).read_volatile() == expert as i32 {
-                    self.dst.add(*entries).write_volatile(i as i32);
-                    self.tok
-                        .add(*entries)
-                        .write_volatile((i / self.top_k as usize) as i32);
-                    core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
-                    *entries += 1;
-                }
+            for (token, i) in self.window().rows(expert as usize) {
+                self.dst.add(*entries).write_volatile(i as i32);
+                self.tok.add(*entries).write_volatile(token as i32);
+                core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
+                *entries += 1;
             }
         }
     }
@@ -1416,10 +1405,9 @@ impl<'a> Walk<'a> {
     }
     /// Put a step's missed Experts on the board, take entries with the
     /// helpers until none are left, and wait until every one is computed.
-    fn share(&self, step: u32, pairs: usize, count: usize) -> Result<()> {
+    fn share(&self, step: u32, count: usize) -> Result<()> {
         let fills = unsafe { &*self.fills };
         fills.board_step.store(step, Ordering::Relaxed);
-        fills.board_pairs.store(pairs as u32, Ordering::Relaxed);
         fills.board_done.store(0, Ordering::Relaxed);
         fills.board_error.store(0, Ordering::Relaxed);
         // The count is in the board word with the fence, so an entry is
@@ -1455,7 +1443,6 @@ impl<'a> Walk<'a> {
                 return;
             }
             let step = fills.board_step.load(Ordering::Relaxed);
-            let pairs = fills.board_pairs.load(Ordering::Relaxed) as usize;
             let count = (cursor >> 16) as u32 & 0xffff;
             let entry = cursor as u32 & 0xffff;
             if entry >= count || entry as usize >= MAX_MISSES {
@@ -1471,7 +1458,7 @@ impl<'a> Walk<'a> {
             let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
             let slot = fills.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
-            if self.compute(step, slot, expert, self.window(pairs)).is_err() {
+            if self.compute(step, slot, expert, self.window()).is_err() {
                 fills.board_error.store(1, Ordering::Release);
             }
             fills.board_done.fetch_add(1, Ordering::AcqRel);
@@ -1499,7 +1486,7 @@ impl<'a> Walk<'a> {
             core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
         unsafe { super::cpu_layer::gathered(
-            format, layout, blob, rows.rows(expert as usize, self.top_k as usize),
+            format, layout, blob, rows.rows(expert as usize),
             rows.x, rows.ymiss, &mut *self.scratch,
         ) }
     }
@@ -1508,9 +1495,14 @@ impl<'a> Walk<'a> {
     fn compute(&self, _step: u32, _slot: usize, _expert: i32, _rows: Share) -> Result<()> {
         Err(Error::Engine)
     }
-    /// A window's rows: the Live `ids`, `x` and `ymiss` ports.
-    fn window(&self, pairs: usize) -> Share {
-        Share { ids: self.ids, grouped: None, x: self.x, ymiss: self.ymiss, pairs }
+    /// The window and helpers borrow the same charged grouping tables.
+    fn window(&self) -> Share {
+        let pointer = |id| unsafe { self.composition.host_pointer(id) };
+        Share {
+            source: pointer(HostBuffer::Source).cast(), offsets: pointer(HostBuffer::Offsets).cast(),
+            counts: pointer(HostBuffer::Counts).cast(), destinations: pointer(HostBuffer::Identity).cast(),
+            x: self.x, ymiss: self.ymiss,
+        }
     }
 }
 
@@ -1667,30 +1659,14 @@ impl Walk<'_> {
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let fills = unsafe { &*self.fills };
         let tail = fills.round_tail.load(Ordering::Relaxed) as usize;
-        for i in 0..n {
-            let expert = id(i);
-            if expert < 0 || expert as u32 >= self.experts { return Err(Error::Invalid); }
-        }
-        // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
-        // every routed (token, Expert) of a decode round adds one.
-        if fills.round_decode.load(Ordering::Relaxed) != 0 {
-            if let Some(usage) = unsafe { (*self.tier).usage() } {
-                let row = step as usize * self.experts as usize;
-                for i in 0..n {
-                    if let Some(count) = usage.get_mut(row + id(i) as usize) {
-                        *count += 1.0;
-                    }
-                }
-            }
-        }
-        let policy = unsafe { self.join.layer(step) };
+        let policy = unsafe { self.composition.join_bank().layer(step) };
+        let (_, mut tables) = unsafe { self.composition.routing(rows.count) };
         let mut misses = [0u32; MAX_MISSES];
         let (groups, mut entries, mut missed) = unsafe {
             join::resident_rows(
                 policy,
                 join::ResidentRows {
                     ids: core::slice::from_raw_parts(self.ids, n),
-                    top_k: self.top_k,
                     width: self.width,
                     residency: core::slice::from_raw_parts(
                         self.residency.add(step as usize * self.experts as usize),
@@ -1707,9 +1683,23 @@ impl Walk<'_> {
                     tokens: core::slice::from_raw_parts_mut(self.tok, self.cap as usize),
                     missing_output: core::slice::from_raw_parts_mut(self.ymiss, n * self.width),
                 },
+                &mut tables, self.top_k,
                 &mut misses,
             )
         }?;
+        drop(tables);
+        // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
+        // every routed (token, Expert) of a decode round adds one.
+        if fills.round_decode.load(Ordering::Relaxed) != 0 {
+            if let Some(usage) = unsafe { (*self.tier).usage() } {
+                let row = step as usize * self.experts as usize;
+                for i in 0..n {
+                    if let Some(count) = usage.get_mut(row + id(i) as usize) {
+                        *count += 1.0;
+                    }
+                }
+            }
+        }
         // The route tail skip (Strata's `expert_pool_dispatch_multi`,
         // `STRATA_ROUTE_TAIL_SKIP`): a missed Expert that every row of a
         // one-Request decode window routes at rank `tail` or lower is
@@ -1769,7 +1759,7 @@ impl Walk<'_> {
                 },
                 |expert| self.pool_gpu(step, expert),
                 |q, expert, blob, into| {
-                    self.pcie_group(q, &mut entries, n, expert, blob, into);
+                    self.pcie_group(q, &mut entries, expert, blob, into);
                     Ok(())
                 },
             )
@@ -1804,12 +1794,12 @@ impl Walk<'_> {
         if cpu != 0 {
             let filled = super::runtime::now_ns();
             if self.helpers > 0 && cpu > 1 {
-                self.share(step, n, cpu)?;
+                self.share(step, cpu)?;
             } else {
                 for (k, &expert) in misses[..cpu].iter().enumerate() {
                     self.mark(step, 4, k);
                     let slot = fills.slots[k].load(Ordering::Acquire) as usize;
-                    self.compute(step, slot, expert as i32, self.window(n))?;
+                    self.compute(step, slot, expert as i32, self.window())?;
                 }
             }
             let spent = super::runtime::now_ns().saturating_sub(filled);
