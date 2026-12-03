@@ -6,16 +6,6 @@ extern crate std;
 use super::*;
 use crate::memory::{tier::Store, ObjectId};
 
-fn identity() -> Identity {
-    Identity {
-        weights: [1; 32],
-        code: [2; 32],
-        layout: 9,
-        platform: 1,
-        adapter: 3,
-    }
-}
-
 /// An Instance of `bounds` whose Store holds `store` and has the RAM its
 /// frames charge.
 fn cached(bounds: Envelope, store: Store) -> TestInstance {
@@ -36,9 +26,7 @@ fn publishing() -> TestInstance {
                 slot: 1,
             },
             9,
-            identity(),
-        )
-        .unwrap();
+        );
     let c = cached(envelope(2), store);
     c.knobs.plain.set(true);
     c.knobs.consumed.set(3);
@@ -122,9 +110,7 @@ fn dynamic_shared_prompts_expose_current_state_before_the_last_input() {
                 slot: 1,
             },
             9,
-            identity(),
-        )
-        .unwrap();
+        );
     let mut c = cached(bounds, store);
     c.budget.prefill_tokens = 128;
     let mut a = admission(1, 1);

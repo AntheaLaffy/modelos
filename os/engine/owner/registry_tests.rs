@@ -72,14 +72,7 @@ fn provision() {
     }
 }
 fn image() -> Image {
-    use crate::{Envelope, Identity};
-    let id = Identity {
-        weights: [1; 32],
-        code: [2; 32],
-        layout: 1,
-        platform: 1,
-        adapter: 0,
-    };
+    use crate::Envelope;
     let b = Envelope {
         host: 2590,
         device: 2590,
@@ -94,14 +87,12 @@ fn image() -> Image {
         max_batch: 257,
         prefill_quantum: 16,
     };
-    let mut image = Image::candidate(id, b);
-    image
+    Image::candidate(1, b)
 }
 
 unsafe fn registered() -> u64 {
     let image = image();
-    prepare(1, Policy::Deadline, false, move |engine| {
-        engine.load(&image)?;
+    prepare(1, Policy::Deadline, false, move |_| {
         Ok((1, image))
     }).unwrap()
 }
@@ -356,8 +347,7 @@ fn workspace_charge_survives_a_refused_free() {
         assert_eq!((*p).workspace_bytes, 0);
         // Actual prepare/destroy: a live Instance's Entry is released whole.
         let img = self::image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
+        let id = prepare(1, Policy::Deadline, false, move |_| {
             Ok((1, img))
         })
         .unwrap();
@@ -375,10 +365,10 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let identity = img.identity();
+        let key = img.key();
         let img = img.named(b"typed-image").unwrap();
         assert!(img.publishes_prefix());
-        let id = prepare(0, Policy::Deadline, false, |_engine| Ok((identity.layout, img)))
+        let id = prepare(0, Policy::Deadline, false, |_engine| Ok((key, img)))
             .expect("a typed Instance must be creatable");
         let instance = get(id).expect("it is ready, not quarantined");
         let entry = find(id).unwrap();
@@ -687,11 +677,11 @@ fn management_reports_the_current_state_and_refuses_what_the_state_does_not_allo
 
 #[test]
 fn published_sources_are_kept_in_order_and_the_table_stops_at_its_capacity() {
-    use super::super::{publish_source, sources, SOURCE_ROWS};
+    use super::super::{publish_source, sources, Source, SOURCE_ROWS};
     unsafe {
         assert!(sources().is_empty());
         for slot in 0..SOURCE_ROWS as u64 + 2 {
-            publish_source(slot + 1, slot, 100 * slot);
+            publish_source(Source { slot: slot + 1, device: slot, bytes: 100 * slot });
         }
         let rows = sources();
         assert_eq!(rows.len(), SOURCE_ROWS);

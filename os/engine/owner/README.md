@@ -2,7 +2,11 @@
 
 The `Engine` implementation a registered Instance drives: one serialized port
 per Instance over the runtime registry, with no second owner loop.
-Image bounds stay on the Instance; Gpu keeps only the layout key used by prefixes.
+Image bounds and the catalogue key stay on the Instance. Prefix binding uses
+that key and the original Instance Object; Gpu keeps no identity copy. The
+Image handoff invalidates prefixes when installing a fresh Image; waking the
+same retained Image preserves them. Catalogue publication and control clients
+share the same Source record without unpacking its fields.
 
 ## What it is
 

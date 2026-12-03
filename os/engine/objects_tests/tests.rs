@@ -51,8 +51,7 @@ fn load_instance(
     unsafe {
         let workspace =
             InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8)?;
-        let mut engine = crate::engine::Gpu::new();
-        engine.load(&image)?;
+        let engine = crate::engine::Gpu::new();
         let loaded = Box::new(crate::engine::policy::loaded::Policy::new(
             crate::engine::policy::loaded::DEFAULT,
         )?);
@@ -111,13 +110,7 @@ fn envelope(batch: usize) -> Envelope {
 }
 fn image(bounds: Envelope) -> Image {
     Image::candidate(
-        Identity {
-            weights: [1; 32],
-            code: [2; 32],
-            layout: 1,
-            platform: 120,
-            adapter: 0,
-        },
+        1,
         bounds,
     )
 }

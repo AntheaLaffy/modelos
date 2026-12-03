@@ -91,9 +91,8 @@ fn drive_observe<'a>(
     let signal = signal[0];
     let tokens = tokens[0];
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
-    let key = image.identity();
+    let key = image.key();
     let mut gpu = Gpu::new();
-    Gpu::load(&mut gpu, &image).unwrap();
     assert!(!gpu.is_native());
     gpu.bind_model(binding, &image).ok().unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
@@ -319,7 +318,7 @@ fn drive_observe<'a>(
                 }
             }
         }
-        println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key.layout,round.work.len());
+        println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key,round.work.len());
     }
     for w in round.work {
         gpu.release(*w).unwrap();
@@ -347,14 +346,13 @@ fn drive_instance<'a>(
         Admission, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy,
         StepBudget,
     };
-    let identity = image.identity();
+    let key = image.key();
     let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
     let mut backing = vec![0u64; layout.bytes.div_ceil(8)];
     let workspace =
         unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
             .unwrap();
     let mut gpu = Gpu::new();
-    gpu.load(&image).unwrap();
     let loaded = Box::new(
         modelos_core::engine::policy::loaded::Policy::new(
             modelos_core::engine::policy::loaded::DEFAULT,
@@ -604,7 +602,7 @@ fn drive_instance<'a>(
     }
     println!(
         "actual Instance lifecycle: Image-key{} batch{} quantum{}; CPU-emulated device",
-        identity.layout,
+        key,
         round.work.len(),
         quantum
     );
@@ -958,7 +956,6 @@ pub fn drive_prefill_replays<'a>(
     let tokens = tokens[0];
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
     let mut gpu = Gpu::new();
-    Gpu::load(&mut gpu, &image).unwrap();
     gpu.bind_model(binding, &image).ok().unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
     unsafe { Gpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };

@@ -1617,14 +1617,7 @@ mod cold_tests {
     /// table holds for it: its charged Image frame and a fenced channel.
     unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Resident {
         use crate::engine::owner::registry;
-        let id = registry::prepare(source, crate::Policy::Deadline, false, |engine| {
-            let identity = crate::Identity {
-                weights: [1; 32],
-                code: [2; 32],
-                layout: source,
-                platform: 1,
-                adapter: 0,
-            };
+        let id = registry::prepare(source, crate::Policy::Deadline, false, |_| {
             let bounds = crate::Envelope {
                 host: 2590,
                 device: 2590,
@@ -1639,8 +1632,7 @@ mod cold_tests {
                 max_batch: 4,
                 prefill_quantum: 16,
             };
-            let image = Image::candidate(identity, bounds);
-            engine.load(&image)?;
+            let image = Image::candidate(source, bounds);
             Ok((source, image))
         })
         .unwrap();

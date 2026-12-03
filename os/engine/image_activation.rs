@@ -167,7 +167,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
 pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
     let mut changed = false;
     if let Some(source) = images.source_publication() {
-        super::owner::publish_source(source.slot, source.device, source.bytes);
+        super::owner::publish_source(source);
         changed = true;
     }
     if let Some(registration) = images.registration() {
@@ -210,6 +210,11 @@ pub(crate) fn bind_to(
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
     let acceptance = prepared.acceptance;
+    // A fresh Image replaces the owner's previous prefix state here. Waking
+    // the same retained Image preserves its saved prefixes.
+    if prepared.reactivation.is_none() {
+        instance.engine.prefix.invalidate()?;
+    }
     let binding = acceptance.take_binding()?;
     let result = match prepared.reactivation {
         Some(_) => instance.bind_model_reactivation(binding, prepared.step),
@@ -232,9 +237,6 @@ unsafe fn bind(
     // Publish prefixes at the real binding handoff, before first admission.
     // A model without a state codec declines every save and restore.
     let owner = super::owner::registry::object(id)?;
-    instance.engine.prefix.enable(
-        owner,
-        instance.engine.image_key,
-        instance.image().identity(),
-    )
+    instance.engine.prefix.enable(owner, instance.image().key());
+    Ok(())
 }

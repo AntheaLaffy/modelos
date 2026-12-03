@@ -450,13 +450,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
     }));
     // The Engine retains the same Binding after loading its runtime.
     let image = crate::Image::candidate(
-        crate::Identity {
-            weights: [1; 32],
-            code: [2; 32],
-            layout: 1,
-            platform: 120,
-            adapter: 0,
-        },
+        1,
         crate::Envelope {
             host: 60,
             device: 60,

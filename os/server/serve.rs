@@ -252,7 +252,7 @@ pub fn admit_body(
                 if crate::server::text_binding::available() == 0 {
                     return Err(Error::Capacity);
                 }
-                let binding = instance.image().identity().layout as usize;
+                let binding = instance.image().key() as usize;
                 let id = crate::server::text_binding::open(slice, words, binding)?;
                 let bytes = 16 + words[2] as usize;
                 return Ok((bytes / 4, id));
@@ -294,7 +294,7 @@ pub fn admit_body(
                             (b" now_ns=", now),
                             (b" received_ns=", received_ns),
                             (b" admitted_ns=", crate::platform::envelope::now_ns()),
-                            (b" image_layout=", instance.image().identity().layout),
+                            (b" image_layout=", instance.image().key()),
                         ],
                     );
                     admitted += 1;

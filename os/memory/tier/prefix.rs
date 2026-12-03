@@ -25,7 +25,7 @@ use crate::{
     platform::objects,
     resources::{Completion, Device, Op, SlotBatch, Status, Ticket},
     step::{Node, Step},
-    Error, Identity, Result, Work,
+    Error, Result, Work,
 };
 use alloc::{boxed::Box, vec::Vec};
 use core::{cell::UnsafeCell, mem::size_of, ptr, slice};
@@ -279,7 +279,6 @@ impl Pending {
 pub(crate) struct Store {
     owner: ObjectId,
     image: u64,
-    identity: Option<Identity>,
     capacity: [u64; TIERS],
     /// What its Instance's RAM share leaves this Store (`share`).
     share: u64,
@@ -301,7 +300,6 @@ impl Store {
                 slot: 0,
             },
             image: 0,
-            identity: None,
             capacity: [0; TIERS],
             share: u64::MAX,
             scopes: Vec::new(),
@@ -323,30 +321,18 @@ impl Store {
     }
     /// Whether Image installed this logical Instance owner.
     pub fn enabled(&self) -> bool {
-        self.identity.is_some()
+        self.image != 0
     }
     /// No accepted prefix transfer, disk move or reader handoff owns this
     /// Instance. Pressure must not detach its model while these still drain.
     pub(crate) fn is_idle(&self) -> bool {
         self.pending.is_none() && !self.disk_busy()
     }
-    /// Bind the logical owner. A model change hides its previous prefixes now.
-    pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
-        if let Some(current) = self.identity {
-            if self.owner != owner {
-                return Err(Error::State);
-            }
-            if self.image != image || current != identity {
-                if !self.is_idle() {
-                    return Err(Error::State);
-                }
-                self.invalidate()?;
-            }
-        }
+    /// Bind the logical owner and its Image key after the owner installs it.
+    /// The owner invalidates saved prefixes before replacing its Image.
+    pub fn enable(&mut self, owner: ObjectId, image: u64) {
         self.owner = owner;
         self.image = image;
-        self.identity = Some(identity);
-        Ok(())
     }
     /// The RAM its Instance's RAM share leaves this Store, written each
     /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
@@ -739,7 +725,7 @@ impl Store {
         if retired {
             self.scopes.clear();
             self.frames.clear();
-            self.identity = None;
+            self.image = 0;
         }
         Ok(disk.progress)
     }
@@ -1063,14 +1049,7 @@ mod tests {
                         slot: instance as u32,
                     },
                     9,
-                    Identity {
-                        weights: [1; 32],
-                        code: [2; 32],
-                        layout: 9,
-                        platform: 1,
-                        adapter: 3,
-                    },
-                )?;
+                );
             }
             if self.capacity[Tier::Ram as usize] == 0 {
                 self.set_capacity(Tier::Ram, u64::MAX);
@@ -1248,19 +1227,7 @@ mod tests {
                 .allocate(MemoryKind::Program, Tier::Ram, 4096, 4096)
                 .unwrap();
             let mut store = Store::new();
-            store
-                .enable(
-                    owner,
-                    9,
-                    Identity {
-                        weights: [1; 32],
-                        code: [2; 32],
-                        layout: 9,
-                        platform: 1,
-                        adapter: 3,
-                    },
-                )
-                .unwrap();
+            store.enable(owner, 9);
             store.set_capacity(Tier::Ram, 1 << 20);
             let slot = add_saved(&mut store, memory, &[9, 10]);
             let f = &mut store.frames[slot];
@@ -1448,13 +1415,12 @@ mod tests {
                 gpu.prefix.is_idle(),
                 "only the drained original lookup may yield to pressure"
             );
-            let identity = gpu.prefix.identity.unwrap();
-            let replacement = Identity { adapter: identity.adapter + 1, ..identity };
             let scope = gpu.prefix.frames[slot].scope;
-            gpu.prefix.enable(gpu.prefix.owner, gpu.prefix.image, replacement).unwrap();
+            gpu.prefix.invalidate().unwrap();
+            gpu.prefix.enable(gpu.prefix.owner, 10);
             assert!((*entry).cache.is_null());
             assert_eq!(gpu.prefix.scope(7).unwrap(), scope);
-            gpu.prefix.enable(gpu.prefix.owner, gpu.prefix.image, identity).unwrap();
+            gpu.prefix.enable(gpu.prefix.owner, 9);
             assert_eq!(
                 gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Miss)
@@ -1465,30 +1431,22 @@ mod tests {
         }
     }
     #[test]
-    fn enable_binds_one_owner_and_a_model_change_hides_saved_prefixes() {
+    fn owner_binds_the_store_and_invalidates_saved_prefixes_before_a_model_change() {
         unsafe {
-            let identity = |layout| Identity {
-                weights: [1; 32],
-                code: [2; 32],
-                layout,
-                platform: 1,
-                adapter: 3,
-            };
             let owner = ObjectId { namespace: 0, slot: 5 };
             let mut s = Store::new();
             assert!(!s.enabled() && s.is_idle());
             assert_eq!(s.shed(0), Ok(0), "a disabled Store has nothing to give");
-            s.enable(owner, 9, identity(9)).unwrap();
+            s.enable(owner, 9);
             assert!(s.enabled());
-            // The same binding again is accepted; another owner is refused.
-            s.enable(owner, 9, identity(9)).unwrap();
-            let other = ObjectId { namespace: 0, slot: 6 };
-            assert_eq!(s.enable(other, 9, identity(9)), Err(Error::State));
+            assert_eq!(s.owner, owner);
+            assert_eq!(s.image, 9);
             // A new model on the same owner hides its previous prefixes now.
             let (mut s, mut m, slot) = saved();
             let entry = s.frames[slot].entry();
             let owner = s.owner;
-            s.enable(owner, 9, identity(10)).unwrap();
+            s.invalidate().unwrap();
+            s.enable(owner, 10);
             assert!(!s.frames[slot].valid);
             assert!((*entry).cache.is_null());
             assert_eq!(

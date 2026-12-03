@@ -4,11 +4,6 @@ use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu;
 impl Gpu<'_> {
-
-    pub fn load(&mut self, image: &Image) -> Result<()> {
-        self.image_key = image.identity().layout;
-        Ok(())
-    }
     pub fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         self.native
             .as_mut()
@@ -133,9 +128,7 @@ impl Gpu<'_> {
 
     pub fn unload(&mut self) -> Result<()> {
         self.prefix.invalidate()?;
-        self.release_model()?;
-        self.image_key = 0;
-        Ok(())
+        self.release_model()
     }
 }
 pub(crate) mod loading;
@@ -172,13 +165,8 @@ pub unsafe fn create_from_image(
     copy: bool,
 ) -> Result<u64> {
     let image = Image::declared(envelope, weights, publishes_prefix)?.named(name)?;
-    let identity = image.identity();
-    let prepare = move |engine: &mut Gpu<'static>| {
-        // The typed engine holds the Image it was loaded from, and no context.
-        engine.load(&image)?;
-        Ok((identity.layout, image))
-    };
-    registry::prepare(identity.layout, policy, copy, prepare)
+    let key = image.key();
+    registry::prepare(key, policy, copy, |_| Ok((key, image)))
 }
 
 
@@ -211,21 +199,11 @@ pub unsafe fn flush_all_prefixes() -> Result<()> {
     Ok(())
 }
 
-/// One catalogue source as the control plane reports it: the token a copy
-/// request names (`slot + 1`), the device carrying the Image, and the bytes
-/// the Image declares. The boot publishes these as it enumerates, so the
-/// serving pass answers `GET /modelos/control/native-images` without holding
-/// the catalogue, which lives behind the boot's own system pointer.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct SourceRow {
-    pub slot: u64,
-    pub device: u64,
-    pub bytes: u64,
-}
+/// Catalogue source geometry published for control clients.
+pub use crate::image::activation::registration::Source;
 
 pub const SOURCE_ROWS: usize = 8;
-static mut SOURCES: [SourceRow; SOURCE_ROWS] = [SourceRow {
+static mut SOURCES: [Source; SOURCE_ROWS] = [Source {
     slot: 0,
     device: 0,
     bytes: 0,
@@ -233,22 +211,18 @@ static mut SOURCES: [SourceRow; SOURCE_ROWS] = [SourceRow {
 static mut SOURCE_COUNT: usize = 0;
 
 /// Record one enumerated source. Called once per Image, in catalogue order.
-pub unsafe fn publish_source(slot: u64, device: u64, bytes: u64) {
+pub unsafe fn publish_source(source: Source) {
     let at = SOURCE_COUNT;
     if at >= SOURCE_ROWS {
         return;
     }
-    SOURCES[at] = SourceRow {
-        slot,
-        device,
-        bytes,
-    };
+    SOURCES[at] = source;
     SOURCE_COUNT = at + 1;
 }
 
 /// The sources enumerated so far, in catalogue order.
-pub fn sources() -> &'static [SourceRow] {
-    unsafe { core::slice::from_raw_parts((&raw const SOURCES).cast::<SourceRow>(), SOURCE_COUNT) }
+pub fn sources() -> &'static [Source] {
+    unsafe { core::slice::from_raw_parts((&raw const SOURCES).cast::<Source>(), SOURCE_COUNT) }
 }
 
 /// Existing Instance lifecycle commands, serialized by the serving owner.

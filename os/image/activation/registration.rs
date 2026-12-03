@@ -18,7 +18,9 @@ pub(crate) struct Registration {
 }
 
 /// Original catalogue source geometry; Engine publishes it for control clients.
-pub(crate) struct Source {
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Source {
     pub slot: u64,
     pub device: u64,
     pub bytes: u64,

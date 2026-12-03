@@ -223,9 +223,7 @@ mod tests {
                 .allocate(ObjectKind::Program, Tier::Ram, 4096, 4096)
                 .unwrap();
             let mut other = Store::new();
-            other
-                .enable(other_owner, 9, store.identity.unwrap())
-                .unwrap();
+            other.enable(other_owner, 9);
             let flush = Rc::new(Cell::new(false));
             let polls = Rc::new(Cell::new(0));
             let mut medium = Medium::admit(

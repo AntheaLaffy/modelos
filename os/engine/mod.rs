@@ -33,7 +33,7 @@ pub use owner::Gpu;
 /// own code, and a caller outside the engine names these, not their paths.
 pub use owner::{
     attach_policy, first_instance, flush_all_prefixes, instance_name, manage, sources, stop_for,
-    Management, SourceRow, SOURCE_ROWS,
+    Management, Source, SOURCE_ROWS,
 };
 pub use owner_loop::{admit, pass_once, Live, EVENTS};
 

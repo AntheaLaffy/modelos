@@ -266,7 +266,7 @@ mod image_stage {
             assert_eq!(&name[..5], b"model");
             assert_eq!(source.reads, vec![(0, 4096), (16384, 8192)]);
             let instance = crate::engine::owner::registry::get(id).expect("it is registered");
-            assert_eq!(instance.image().identity().layout, 77);
+            assert_eq!(instance.image().key(), 77);
             instance.quiesce().unwrap();
             instance.retire().unwrap();
             crate::engine::owner::registry::tests::destroy(id).unwrap();
@@ -287,7 +287,7 @@ mod image_stage {
             // the channel.
             let instance = crate::engine::owner::registry::get(id).expect("it is registered");
             assert_eq!(&name[..5], b"model");
-            assert_eq!(instance.image().identity().layout, 77);
+            assert_eq!(instance.image().key(), 77);
             assert_eq!(instance.image().bounds().max_batch, 2);
             assert_eq!(instance.policy(), crate::Policy::Deadline);
             assert_eq!(

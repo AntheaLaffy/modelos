@@ -125,17 +125,6 @@ impl Policy {
         }
     }
 }
-/// What an Image claims to be: two 32-byte digests plus the catalogue,
-/// platform and adapter words. `Image::validate` accepts only an exact match,
-/// and `layout` is the catalogue key a loaded Image is keyed by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Identity {
-    pub weights: [u8; 32],
-    pub code: [u8; 32],
-    pub layout: u64,
-    pub platform: u64,
-    pub adapter: u64,
-}
 /// One Request's reservation, as the C engine rounded it: a u32 prompt token
 /// and a u32 KV-cell index per sequence token, to the actual RAM page.
 pub const REQUEST_BYTES: u64 = 4096;
@@ -202,35 +191,32 @@ impl Envelope {
 fn rotation(start: usize, slots: usize) -> impl Iterator<Item = usize> {
     (0..slots).map(move |offset| (start + offset) % slots)
 }
-/// One model Image: what it claims to be, the envelope it may use, its
+/// One model Image: its catalogue key, the envelope it may use, its
 /// representation and its directory name. One loaded Instance owns it.
 pub struct Image {
-    identity: Identity,
+    key: u64,
     bounds: Envelope,
     /// Whether this Image publishes a KV prefix. A native Image keeps its
     /// state in KV pages and does; a graph Image keeps a running bank per slot
     /// and restores none (the model's own `restore`), so it serializes no Step
-    /// for one. Fixed when the Image is named, like the rest of its identity.
+    /// for one. Fixed when the Image is named, like its catalogue key.
     publishes_prefix: bool,
     /// The model's own name, at most 255 bytes, as the Image directory
     /// spells it. A typed Instance is named from here, not from a context.
     name: [u8; 256],
 }
 impl Image {
-    /// An Image with the given identity and envelope.
-    pub fn candidate(identity: Identity, bounds: Envelope) -> Self {
+    /// An Image with the given catalogue key and envelope.
+    pub fn candidate(key: u64, bounds: Envelope) -> Self {
         Self {
-            identity,
+            key,
             bounds,
             publishes_prefix: true,
             name: [0; 256],
         }
     }
-    /// An Image whose envelope and identity come from its own header, never
-    /// from a live context. `weights` is what the model's weights occupy in
-    /// each tier. Native and graph Images name themselves the same way, so
-    /// they differ only in `publishes_prefix` and never satisfy each other's
-    /// expected identity.
+    /// An Image whose envelope and key come from its own header.
+    /// `weights` is what the model's weights occupy in each tier.
     pub fn declared(
         envelope: &crate::image::Envelope,
         weights: u64,
@@ -254,46 +240,13 @@ impl Image {
         {
             return Err(Error::Invalid);
         }
-        let mut layout = [0u8; 32];
-        for (i, word) in [
-            envelope.key,
-            envelope.bytes,
-            u64::from(envelope.layers),
-            u64::from(envelope.vocab),
-        ]
-        .iter()
-        .enumerate()
-        {
-            layout[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
-        }
-        let mut code = [0u8; 32];
-        for (i, word) in [
-            u64::from(envelope.family),
-            u64::from(envelope.programs),
-            u64::from(envelope.sequence),
-            u64::from(envelope.rows),
-        ]
-        .iter()
-        .enumerate()
-        {
-            code[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
-        }
-        let mut image = Self::candidate(
-            Identity {
-                weights: layout,
-                code,
-                layout: envelope.key,
-                platform: 120,
-                adapter: 3,
-            },
-            bounds,
-        );
+        let mut image = Self::candidate(envelope.key, bounds);
         image.publishes_prefix = publishes_prefix;
         Ok(image)
     }
-    /// The identity the Image was built with; `validate` compares callers to it.
-    pub fn identity(&self) -> Identity {
-        self.identity
+    /// The catalogue key naming this Image.
+    pub fn key(&self) -> u64 {
+        self.key
     }
     /// The envelope admission is checked against; it stays readable after
     /// retirement.
@@ -626,7 +579,7 @@ impl<'a> Instance<'a> {
         crate::log::note(
             label,
             &[
-                (b"", self.image.identity().layout),
+                (b"", self.image.key()),
                 (b" state=", self.state as u64),
                 (b" live=", self.accounting.live),
                 (b" ticket=", self.placement_request().map_or(0, |p| p.ticket)),
@@ -1140,16 +1093,12 @@ impl<'a> Instance<'a> {
         // the C's unload/load pair, where `load` re-posted the Image from
         // disk to the same service.
         if self.state == InstanceState::Retired {
-            if self.engine.load(&self.image).is_err() {
-                return Err(Error::Engine);
-            }
             self.accounting.host = self.image.bounds.weights_host;
             self.accounting.device = self.image.bounds.weights_device;
             self.state = InstanceState::Activating;
         }
-        // The engine refill above is not a claim the Instance is Ready: the C's
-        // `load` re-posted the Image and waited for the placement. The
-        // resident placement below rebuilds the body, resources and
+        // Restoring the Image's accounting does not make the Instance Ready.
+        // The resident placement below rebuilds the body, resources and
         // acceptance over the same retained owner and fences the activation,
         // so the state it starts from is `Activating`.
         if !matches!(

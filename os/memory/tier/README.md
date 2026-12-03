@@ -28,6 +28,10 @@ and CopyPlan operands posted through Move/Mover on the original model channel. O
 a radix entry or a private consumed Version. Cached frames survive park;
 old compiler Mapping references are removed before rebinding.
 
+The Store binds the original Instance Object and Image key. The Image owner
+invalidates saved prefixes before installing a fresh Image; the Store does
+not rebuild or compare a separate model identity.
+
 Cancellation drains accepted work; invalidation hides a key while old readers
 keep their lease. Budget is charged before another Request is admitted.
 Unposted allocation refusal skips caching; uncertain accepted ownership stays
