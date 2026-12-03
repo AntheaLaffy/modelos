@@ -33,11 +33,6 @@ impl<'a> FlashSlot<'a> {
         target_rows: u32,
         drafts: u32,
     ) -> Result<Option<NativeBatch>> {
-        if batch.is_empty()
-            || batch.len() > MAX_REQUESTS
-        {
-            return Ok(None);
-        }
         let frame = self.native_execution;
         let mut plan = NativeBatch {
             groups: [None; MAX_REQUESTS],

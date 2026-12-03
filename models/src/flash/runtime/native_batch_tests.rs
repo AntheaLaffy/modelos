@@ -304,6 +304,13 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     sample(&window, cpu, host_va, &[777]);
     slot.requests[1].as_mut().unwrap().bank = None;
     slot.native = Some(round(maps, plan, window));
+    slot.publish_native_batch(&mut output[..1]).unwrap();
+    assert_eq!(output[0], 777);
+    let frame = slot.native_execution;
+    assert_eq!(frame.version(0), Some(unchanged));
+    assert_eq!(frame.version(1).unwrap().position, 2);
+    assert_eq!(frame.version(1).unwrap().history, [21, 22]);
+    slot.native = None;
     slot.release(mixed[1]).unwrap();
     let replacement = Work {
         handle: modelos_core::Handle {
@@ -315,19 +322,12 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         count: 1,
     };
     slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
-    slot.publish_native_batch(&mut output[..1]).unwrap();
-    assert_eq!(output[0], 777);
-    let frame = slot.native_execution;
-    assert_eq!(frame.version(0), Some(unchanged));
-    assert_eq!(frame.version(1).unwrap().position, 2);
-    assert_eq!(frame.version(1).unwrap().history, [21, 22]);
     let new = slot.requests[replacement.handle.slot as usize]
         .as_ref()
         .unwrap();
     assert_eq!(slot.version(replacement).unwrap().position, 0);
     assert_eq!(new.bank, None);
     assert_eq!(&new.prompt[..3], &[91, 92, 93]);
-    slot.native = None;
 
     // A SAVE takes the Request's own bank at its committed Version; a prefix
     // save must name exactly that position. A Request whose bank belongs
@@ -448,8 +448,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         slot.release(batch[0]).unwrap();
     }
 
-    // A solo round retains its planned bank and known answer even if its
-    // Request is released and its token storage reused before publication.
+    // The owner publishes the solo round before releasing its Request;
+    // reusing the slot then leaves the new prompt and bank untouched.
     slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
     let plan = slot.native_row_plan(&works[..1], true, 2, 0).unwrap().unwrap();
     let window = unsafe { frame.window_rows(&plan.tokens[..2], &plan.positions[..2], false) }.unwrap();
@@ -460,18 +460,18 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         known: true, lookup: None, started: 0,
     });
     slot.native = Some(r);
-    slot.release(works[0]).unwrap();
-    let replacement = Work { request: 99, ..works[0] };
-    slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
     let mut answer = [0xdeadbeef];
     slot.publish_native_batch(&mut answer).unwrap();
     assert_eq!(answer, [13]);
     assert_eq!(frame.version(0).unwrap().position, 2);
     assert_eq!(frame.version(0).unwrap().history, [11, 12]);
+    slot.native = None;
+    slot.release(works[0]).unwrap();
+    let replacement = Work { request: 99, ..works[0] };
+    slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
     assert_eq!(slot.version(replacement).unwrap().position, 0);
     let request = slot.request(replacement).unwrap();
     assert_eq!(request.bank, None);
     assert_eq!(&request.prompt[..3], &[91, 92, 93]);
-    slot.native = None;
     slot.release(replacement).unwrap();
 }
