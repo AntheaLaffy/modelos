@@ -8,7 +8,6 @@ use crate::{
     disk::BlockQueue,
     gpu::{
         self,
-        bootstrap::PendingStorage,
         channel::{Channel, Engine, Pending},
     },
     platform::objects,
@@ -105,8 +104,7 @@ impl<'a> Channels<'a> {
             let backing: &'a MemoryRegion<CoherentRam> =
                 (&*ptr::addr_of!((*record).backing)).as_ref().unwrap();
             let lease = backing.lease().map_err(|_| gpu::Error::Invalid)?;
-            let pending =
-                PendingStorage::after_mapping(lease, core::slice::from_raw_parts_mut(cpu, entries));
+            let pending = (lease, core::slice::from_raw_parts_mut(cpu, entries));
             let doorbell = restore.claim.unwrap().doorbell(context.doorbell())?;
             let mut channel = context
                 .inherit(restore.initialized.ram(), doorbell, pending)

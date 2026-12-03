@@ -69,7 +69,7 @@ pub unsafe fn observe<const O: usize, const R: usize>(
     binding: &crate::gpu::fault::Binding,
     granule: u64,
 ) -> Result<Option<Usage>> {
-    let Some(observation) = crate::gpu::access::attribute(event, binding, granule, &[mapping])?
+    let Some(mapping) = crate::gpu::access::attribute(event, binding, granule, &[mapping])?
     else {
         return Ok(None);
     };
@@ -80,8 +80,8 @@ pub unsafe fn observe<const O: usize, const R: usize>(
     let at = memory.index(object.id)?;
     let counts = &mut memory.entries[at].counts;
     counts.notifications = counts.notifications.saturating_add(1);
-    counts.accesses = counts.accesses.saturating_add(observation.count() as u64);
-    counts.subregions |= observation.subregions();
+    counts.accesses = counts.accesses.saturating_add(u64::from(event.count));
+    counts.subregions |= event.subregions;
     memory.entries[at].heat.observe(u64::from(event.count), crate::platform::envelope::now_ns());
     Ok(Some(Usage {
         object: object.id,

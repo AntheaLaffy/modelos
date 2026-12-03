@@ -4,7 +4,7 @@
 use modelos_core::{
     engine::{Device, Node, Op, Posted, Status, Step, Ticket},
     gpu::{
-        bootstrap::execution::{Access, Executor, Hardware, Program, Space},
+        bootstrap::execution::{Executor, Hardware, Program, Space},
         gsp::{Frame, Received},
         Error, Result,
     },
@@ -570,17 +570,13 @@ fn canonical_named_program_publishes_hardware_facts_without_executing_a_device()
     assert_eq!(word(&bytes, 0), 33);
     let program = Program::parse(&bytes).unwrap();
     let facts = program.hardware().unwrap();
-    let mut pci = 0;
-    program
-        .visit_accesses(|access| {
-            if let Access::Pci { bdf, .. } = access {
-                assert_eq!(bdf, facts.bdf() as u64);
-                pci += 1;
-            }
-            Ok(())
-        })
-        .unwrap();
-    assert!(pci > 0);
+    let windows = modelos_core::gpu::bootstrap::hardware::windows(&program, [
+        Some(Range { address: facts.bar0(), bytes: 32 << 20 }),
+        Some(Range { address: facts.bar2(), bytes: 32 << 20 }),
+        None, None, None, None,
+    ]).unwrap();
+    assert_eq!(windows[0].unwrap().address, facts.bar0());
+    assert!(windows[1].is_some());
     assert!(!program.contexts().is_empty());
-    println!("canonical named metadata ONLY: bytes={} identity={:#x} bdf={:#x} bar0={:#x} named_bar2={:#x} declared_vram={} contexts={} pci={} scratch={:?}",bytes.len(),facts.identity(),facts.bdf(),facts.bar0(),facts.bar2(),facts.vram_bytes(),program.contexts().len(),pci,program.scratch());
+    println!("canonical named metadata ONLY: bytes={} identity={:#x} bdf={:#x} bar0={:#x} named_bar2={:#x} declared_vram={} contexts={} scratch={:?}",bytes.len(),facts.identity(),facts.bdf(),facts.bar0(),facts.bar2(),facts.vram_bytes(),program.contexts().len(),program.scratch());
 }

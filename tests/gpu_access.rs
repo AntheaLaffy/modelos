@@ -117,7 +117,6 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .unwrap()
             .unwrap();
         assert_eq!(hit.object(), second);
-        assert_eq!(hit.mapping().object(), second);
         let published = modelos_core::memory::access::observe(
             &mut memory,
             &second_map,

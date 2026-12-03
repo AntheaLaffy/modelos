@@ -7,7 +7,7 @@ use crate::{
     gpu::{
         bootstrap::{
             execution::Program,
-            hardware::{Facts, Plan},
+            hardware::{self, Facts},
             ports::{Bar, Pci},
         },
         Error, Result,
@@ -115,9 +115,9 @@ impl Claim {
             // The high half of a 64-bit BAR is never probed as a second BAR.
             i += if wide { 2 } else { 1 };
         }
-        let plan = Plan::for_program(program, self.resources).map_err(|e| (e, None))?;
-        for i in 0..6 {
-            if let Some(r) = plan.window(i) {
+        let windows = hardware::windows(program, self.resources).map_err(|e| (e, None))?;
+        for (i, window) in windows.into_iter().enumerate() {
+            if let Some(r) = window {
                 let cache = if i == 1 { Cache::WriteCombining } else { Cache::Uncached };
                 let mapping = mmio::map_resource(r.address, r.bytes, cache)
                     .map_err(|e| (Error::Busy, Some(e)))?;
@@ -165,27 +165,13 @@ impl Claim {
     /// mapping. No guessed direct-map pointer or independent BAR mapping.
     /// # Safety
     /// Actual bootstrap fenced, and the one channel owner serializes posts.
-    pub(super) unsafe fn doorbell(
-        &self,
-        wanted: Range,
-    ) -> Result<crate::gpu::bootstrap::Doorbell<'_>> {
-        for mapping in self.mappings.iter().flatten() {
-            let actual = mapping.physical();
-            if mapping.cache() == Cache::Uncached
-                && wanted.address >= actual.address
-                && wanted
-                    .address
-                    .checked_add(wanted.bytes)
-                    .is_some_and(|end| end <= actual.address + actual.bytes)
+    pub(super) unsafe fn doorbell(&self, wanted: Range) -> Result<Bar<'_>> {
+        for (index, mapping) in self.mappings.iter().enumerate() {
+            if mapping.as_ref().is_some_and(|mapping|
+                mapping.cache() == Cache::Uncached
+                    && mapping.physical().contains(wanted.address, wanted.bytes))
             {
-                let cpu = mapping
-                    .pointer()
-                    .add((wanted.address - actual.address) as usize)
-                    .cast::<UnsafeCell<u32>>();
-                return crate::gpu::bootstrap::Doorbell::after_cells(
-                    wanted.address,
-                    core::slice::from_raw_parts(cpu, (wanted.bytes / 4) as usize),
-                );
+                return self.bar(index);
             }
         }
         Err(Error::Missing)

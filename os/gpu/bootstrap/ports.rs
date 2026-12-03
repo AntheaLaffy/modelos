@@ -22,8 +22,8 @@ use core::{
 /// The original actual PCI BAR resource and its retained uncached CPU alias.
 /// It does not assert GPU bootstrap completion or grant peer/P2P access.
 pub struct Bar<'a> {
-    physical: Range,
-    cpu: &'a [UnsafeCell<u8>],
+    pub(super) physical: Range,
+    pub(super) cpu: &'a [UnsafeCell<u8>],
 }
 impl<'a> Bar<'a> {
     /// # Safety

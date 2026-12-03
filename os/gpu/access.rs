@@ -5,7 +5,7 @@
 //! no support flag, register offset or threshold is inferred from a GPU name.
 use super::{fault::Binding, notification::DmaRing, page_tables::Mapping};
 use crate::platform::mmio::Registers;
-use crate::resources::{Error, ObjectId, Result};
+use crate::resources::{Error, Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
     pub address: u64,
@@ -220,28 +220,6 @@ impl<'a> Buffer<'a> {
         }
     }
 }
-/// A complete sampled granule attributed to one retained Mapping. Memory or
-/// Engine decides whether its Object is KV and records placement-version data.
-/// The device mechanism never imports residency policy or mutates a usage row.
-pub struct Observation<'a> {
-    mapping: &'a Mapping,
-    count: u16,
-    subregions: u32,
-}
-impl<'a> Observation<'a> {
-    pub fn object(&self) -> ObjectId {
-        self.mapping.object()
-    }
-    pub fn mapping(&self) -> &'a Mapping {
-        self.mapping
-    }
-    pub fn count(&self) -> u16 {
-        self.count
-    }
-    pub fn subregions(&self) -> u32 {
-        self.subregions
-    }
-}
 /// The VA granule `[start, end)` a sample names, when it is a virtual
 /// notification of this binding's instance; None for any other sample.
 pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Option<(u64, u64)> {
@@ -264,7 +242,7 @@ pub unsafe fn attribute<'a>(
     binding: &Binding,
     granule: u64,
     mappings: &[&'a Mapping],
-) -> Result<Option<Observation<'a>>> {
+) -> Result<Option<&'a Mapping>> {
     let Some((start, end)) = sampled(event, binding, granule) else {
         return Ok(None);
     };
@@ -278,11 +256,7 @@ pub unsafe fn attribute<'a>(
             selected = Some(*map);
         }
     }
-    Ok(selected.map(|mapping| Observation {
-        mapping,
-        count: event.count,
-        subregions: event.subregions,
-    }))
+    Ok(selected)
 }
 #[cfg(test)]
 mod tests {

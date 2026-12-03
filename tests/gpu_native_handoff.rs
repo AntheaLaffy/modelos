@@ -3,7 +3,7 @@
 //! CPU aliases/MMU/bootstrap/device DMA/release are explicitly simulated.
 use modelos_core::{
     gpu::{
-        bootstrap::{Context, Doorbell, PendingStorage, Ram},
+        bootstrap::{ports::Bar, Context, Ram},
         channel::{Aliases, Channel, Engine, Pending},
         execution::{GpuDevice, Submission},
     },
@@ -127,8 +127,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     pending[0].ticket = Ticket { step: 55, op: 0 };
     let mut bell = vec![0u32; 16384];
     let doorbell =
-        unsafe { Doorbell::after_mapping(context.doorbell().address, &mut bell) }.unwrap();
-    let table = unsafe { PendingStorage::after_mapping(&pending_lease, &mut pending) };
+        unsafe { Bar::after_mapping(context.doorbell().address, std::slice::from_raw_parts(bell.as_mut_ptr().cast::<UnsafeCell<u8>>(), bell.len() * 4)) };
+    let table = (&pending_lease, pending.as_mut_slice());
     let ram = [
         arena_ram,
         error_ram,
@@ -146,7 +146,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .err()
         .unwrap();
     assert_eq!(error_code, modelos_core::gpu::Error::Busy);
-    assert_eq!(table.entries()[0].ticket, Ticket { step: 55, op: 0 });
+    assert_eq!(table.1[0].ticket, Ticket { step: 55, op: 0 });
     unsafe { std::ptr::write_volatile(userd.add(35), 0) };
     let channel = unsafe { context.inherit(&ram, doorbell, table) }
         .ok()

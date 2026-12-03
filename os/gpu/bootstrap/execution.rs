@@ -21,22 +21,6 @@ pub enum Space {
     PhysicalBarOrRam,
     Bar,
 }
-/// Metadata-only range admission. This may not issue device writes or consume
-/// read-once ports. Every range must refer to its same retained actual owner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Access {
-    Memory {
-        space: Space,
-        address: u64,
-        bytes: u64,
-    },
-    Register(u64),
-    Pci {
-        bdf: u64,
-        offset: u64,
-        width: u64,
-    },
-}
 /// Actual bootstrap ports. No default/no-op implementation is supplied.
 /// # Safety
 /// Implementations retain the SAME charged RAM Objects/pins, actual PCI/BAR
@@ -91,11 +75,11 @@ impl Owner {
 }
 /// Fully checked immutable tape; owns no hardware readiness or physical memory.
 pub struct Program<'a> {
-    tape: &'a [u8],
+    pub(super) tape: &'a [u8],
     contexts: alloc::vec::Vec<Context>,
     tx: usize,
     rx: usize,
-    owner: Owner,
+    pub(super) owner: Owner,
     domain: Domain,
     hardware: Option<super::hardware::Facts>,
 }
@@ -141,82 +125,6 @@ impl<'a> Program<'a> {
     /// A real resource factory must refuse absence; it cannot guess a GPU.
     pub fn hardware(&self) -> Option<super::hardware::Facts> {
         self.hardware
-    }
-    /// Visit the SAME exact address requirements used by execution admission.
-    /// Resource discovery can size its mappings without a fake Hardware port.
-    pub fn visit_accesses(&self, mut visit: impl FnMut(Access) -> Result<()>) -> Result<()> {
-        let mut at = 0;
-        while at < self.tape.len() {
-            let (k, a, v, p, next) = record(self.tape, at)?;
-            let mut mem = |s, address, bytes| {
-                visit(Access::Memory {
-                    space: s,
-                    address,
-                    bytes,
-                })
-            };
-            match k {
-                1 | 2 | 7 | 17 => visit(Access::Register(a))?,
-                3 => mem(Space::Ram, a, p.len() as u64)?,
-                13 => mem(Space::PhysicalBarOrRam, a, p.len() as u64)?,
-                23 => mem(Space::Vram, a, p.len() as u64)?,
-                6 => {
-                    for a in [0x118f58, 0x118f54, 0x118df8, 0x118df4] {
-                        visit(Access::Register(a))?;
-                    }
-                }
-                11 => visit(Access::Pci {
-                    bdf: wide(p, 0),
-                    offset: a,
-                    width: v,
-                })?,
-                14 => {
-                    mem(Space::PhysicalBarOrRam, a, 4)?;
-                    for a in [0xbb0084, 0xbb0080] {
-                        visit(Access::Register(a))?;
-                    }
-                }
-                16 => {
-                    mem(Space::Ram, a, v)?;
-                    visit(Access::Register(0))?;
-                }
-                18 => mem(Space::Bar, a, p.len() as u64)?,
-                19 => mem(Space::Bar, a, v)?,
-                20 => visit(Access::Register(0xb8300c))?,
-                24 => {
-                    mem(
-                        if wide(p, 16) == 1 {
-                            Space::Vram
-                        } else {
-                            Space::Ram
-                        },
-                        wide(p, 0),
-                        wide(p, 8),
-                    )?;
-                    mem(
-                        if wide(p, 24) == 1 {
-                            Space::Vram
-                        } else {
-                            Space::Ram
-                        },
-                        a,
-                        wide(p, 8),
-                    )?;
-                }
-                27 => mem(if v == 1 { Space::Vram } else { Space::Ram }, a, 16)?,
-                29 => mem(
-                    Space::Vram,
-                    self.owner.vram().address,
-                    self.owner.vram().bytes,
-                )?,
-                _ => {}
-            }
-            at = next;
-        }
-        for a in [0x110c00, 0x110c04, 0x110c80, 0x110c84, 0xb830b0] {
-            visit(Access::Register(a))?;
-        }
-        Ok(())
     }
 }
 /// Existing Step adapter. It owns the real hardware ports and charged scratch;

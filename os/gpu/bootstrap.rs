@@ -13,7 +13,8 @@ use crate::{
 };
 use super::channel::Engine;
 use alloc::vec::Vec;
-use core::{cell::UnsafeCell, mem::size_of, ptr};
+use core::{cell::UnsafeCell, ptr};
+use self::ports::Bar;
 const PAGE: u64 = 4096;
 /// Checked immutable producer metadata. Copying it retains no RAM/BAR owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,14 +105,15 @@ impl Context {
     /// context, with real CPU coherence/MMU visibility; no other submitter or
     /// resource writer exists until final Channel/Device drainage or reset.
     /// A zero USERD cursor or parsed record cannot prove this precondition.
+    /// The pending slice is the exact alias of its accompanying retained pin.
     /// FIFO's first two pages have one real contiguous CPU alias, not merely
     /// adjacent integers. None of the returned lifetime's resources may move.
     pub unsafe fn inherit<'a>(
         &self,
         ram: &[Ram<'a>],
-        doorbell: Doorbell<'a>,
-        pending: PendingStorage<'a>,
-    ) -> core::result::Result<Channel<'a>, (Error, Doorbell<'a>, PendingStorage<'a>)> {
+        doorbell: Bar<'a>,
+        pending: (&'a Lease, &'a mut [Pending]),
+    ) -> core::result::Result<Channel<'a>, (Error, Bar<'a>, (&'a Lease, &'a mut [Pending]))> {
         let valid = (|| {
             let cpu = |pa: u64, n: u64| -> Result<*mut u8> {
                 let r = ram
@@ -129,9 +131,10 @@ impl Context {
             let bell = doorbell
                 .cpu
                 .as_ptr()
-                .cast::<u32>()
+                .cast::<u8>()
                 .cast_mut()
-                .add(((self.words[32] - doorbell.physical.address) / 4) as usize);
+                .add((self.words[32] - doorbell.physical.address) as usize)
+                .cast::<u32>();
             if ptr::read_volatile(userd.add(0x8c / 4)) != 0 {
                 return Err(Error::Busy);
             }
@@ -152,8 +155,8 @@ impl Context {
         match Channel::inherit_engine(
             aliases,
             core::slice::from_raw_parts_mut(
-                pending.cpu.as_mut_ptr(),
-                pending.cpu.len(),
+                pending.1.as_mut_ptr(),
+                pending.1.len(),
             ),
             self.role(),
         ) {
@@ -168,7 +171,6 @@ pub struct Ram<'a> {
     _lease: &'a Lease,
     physical: Range,
     cpu: &'a [UnsafeCell<u8>],
-    object: ObjectId,
 }
 impl<'a> Ram<'a> {
     /// # Safety
@@ -188,7 +190,6 @@ impl<'a> Ram<'a> {
                 bytes: object.bytes,
             },
             cpu,
-            object: object.id,
         })
     }
     pub(crate) fn physical(&self) -> Range {
@@ -238,60 +239,7 @@ impl<'a> Ram<'a> {
     }
     /// The same parent Object, not an address-derived ID.
     pub fn object(&self) -> ObjectId {
-        self.object
-    }
-}
-/// Exact caller-charged pending table and its original Memory pin. This is
-/// CPU-only queue metadata, not a second allocator or transport.
-pub struct PendingStorage<'a> {
-    _lease: &'a Lease,
-    cpu: &'a mut [Pending],
-}
-impl<'a> PendingStorage<'a> {
-    /// Caller-owned CPU bookkeeping before admission or after a refusal. The
-    /// Channel owns the exclusive slice once handoff succeeds.
-    pub fn entries(&self) -> &[Pending] {
-        self.cpu
-    }
-
-    /// # Safety
-    /// Same table and exact exclusive CPU alias/visibility/retention contract
-    /// as Ram::after_mapping, with no previous live Pending records or users.
-    pub unsafe fn after_mapping(lease: &'a Lease, cpu: &'a mut [Pending]) -> Self {
-        Self { _lease: lease, cpu }
-    }
-}
-/// Actual PCI doorbell resource and retained strong-uncached CPU mapping.
-/// It is neither an allocator nor a declaration that bootstrap completed.
-pub struct Doorbell<'a> {
-    physical: Range,
-    cpu: &'a [UnsafeCell<u32>],
-}
-impl<'a> Doorbell<'a> {
-    /// # Safety
-    /// This is the actual retained device BAR mapping and resource PA, with
-    /// correct MMIO attributes and exclusive ownership through drain/reset.
-    pub unsafe fn after_mapping(physical: u64, cpu: &'a mut [u32]) -> Result<Self> {
-        let cells = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u32>>(), cpu.len());
-        Self::after_cells(physical, cells)
-    }
-    /// Same retained strongly-uncached MMIO cells. The single device owner
-    /// serializes all tokenized channel posts; overlapping BAR references are
-    /// shared UnsafeCell views, never overlapping mutable Rust slices.
-    /// # Safety
-    /// Same actual mapping/retention and serialized-writer contract as above.
-    pub(crate) unsafe fn after_cells(physical: u64, cpu: &'a [UnsafeCell<u32>]) -> Result<Self> {
-        let bytes = cpu
-            .len()
-            .checked_mul(size_of::<u32>())
-            .ok_or(Error::Bounds)?;
-        Ok(Self {
-            physical: Range {
-                address: physical,
-                bytes: bytes as u64,
-            },
-            cpu,
-        })
+        self._lease.object()
     }
 }
 fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> {

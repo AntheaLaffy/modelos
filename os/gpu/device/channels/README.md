@@ -6,8 +6,9 @@ ID and its exact compute/copy Channel once; `take_compute_for` checks the actual
 runlist. Every pending table is sized from that FIFO's capacity and pinned in the
 same canonical ObjectMemory. Failed construction retains all partial owners.
 
-Depends on original Context::inherit, completed Restore, original RAM pins and
-strongly-uncached PCI doorbell mappings. Shared tokenized doorbells use interior
+Context::inherit takes the original pending pin and initialized slice directly,
+and reuses ports::Bar for the strongly-uncached PCI doorbell mapping. Both stay
+borrowed through the Channel lifetime alongside the original RAM pins and Restore. Shared tokenized doorbells use interior
 mutable MMIO cells under the one serialized device owner, with no overlapping
 exclusive BAR slices or second transport. No Drop frees or resets resources.
 

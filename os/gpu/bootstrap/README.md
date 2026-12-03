@@ -39,9 +39,9 @@ BAR/DMA/clock/firmware. Real boot still needs platform resource import,
 clock/PCI providers and entry construction; code/weight/KV activation follows.
 
 Named op33 carries the original device identity/BDF/BAR bases/capacity.
-`hardware::Plan` checks it against actual PCI resources and sizes only used
-UC windows. Its address visitor is the same admission used by Executor; it
-does not emulate hardware writes or create a second opcode classifier. Legacy
+`hardware::windows` checks the original tape against actual PCI resources and
+returns only its required page-rounded windows, including channel doorbells.
+It admits ranges before mapping and does not emulate hardware writes. Legacy
 tapes remain readable, but cannot be claimed by a physical resource factory
 without those facts. NativeContext v2 stays exactly 288 bytes.
 
