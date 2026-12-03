@@ -137,8 +137,10 @@ def plan(history):
         for mechanism, states in (("chat", ("on", "no-priority", "no-preemption")),
                                   ("copy", ("off", "on")), ("pages", ("off", "on"))):
             for state in states:
-                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 56, window=5)
-    add("RQ3", "rq3-xsched-chat-agent", 56, window=5, vendor=True)
+                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 44, window=5)
+    for state in ("off", "on"):
+        add("RQ3", f"rq3-faults-27b-{state}-sample20", 84, window=None)
+    add("RQ3", "rq3-xsched-chat-agent", 44, window=5, vendor=True)
     for name in ("rq5-27b-vllm-sample20", "rq5-flash-strata-sample20",
                  "m1-27b-vllm-stages-sample20", "m1-27b-sglang-stages-sample20",
                  "m1-flash-strata-stages-sample20"):
@@ -529,7 +531,7 @@ def main():
                            if os.environ.get('GITHUB_RUN_ID') else None), receipt=str(args.out),
                   unavailable=["RQ1 Aegaeon: no bench scene", "RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
-                               "RQ3 access-counter placement, replayable faults: no engaged off/on scenes; 2MiB pages: TLB-miss collection missing"])
+                               "RQ3 access-counter block placement, Flash replayable faults and TLB miss collection: runtime backends incomplete"])
     for part, baseline, filename, key, kind in (
         ('RQ3', 'LithOS', 'libsmctrl-function-r2.json', 'native_function_pass', 'recorded_native_function_failure'),
         ('RQ4', 'KTransformers', 'ktransformers-v0.7.2-architecture.json', 'supported', 'recorded_source_support_limitation')):
