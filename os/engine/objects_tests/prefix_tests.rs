@@ -149,7 +149,7 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     let mut c = restoring();
     let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
     assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Restoring));
-    assert_eq!(c.request_counts(), (0, 1));
+    assert_eq!(c.request_counts(), (0, 1, 2));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     assert!(!c.request_ready(c.requests[h.slot as usize].as_ref().unwrap()));
     // The restore writes the model's state: no Step posts beside it.
@@ -163,7 +163,7 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     // The two saved tokens are the Request's now; it computes the last input.
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 2);
     assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
-    assert_eq!(c.request_counts(), (1, 0));
+    assert_eq!(c.request_counts(), (1, 0, 4));
     assert!(c.engine.prefix.is_idle());
     assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(c.knobs.steps.borrow()[0].1, self::std::vec![(1, 2)]);
@@ -237,7 +237,7 @@ fn ready_activity_is_recorded_while_a_restore_prevents_posting() {
     let mut c = restoring();
     c.admit(shared(1), &[9, 10, 11]).unwrap();
     c.admit(Admission { sharing_scope: 8, ..shared(2) }, &[1]).unwrap();
-    assert_eq!(c.request_counts(), (1, 1));
+    assert_eq!(c.request_counts(), (1, 1, 4));
     c.knobs.committed_reads.set(0);
     assert_eq!(crate::engine::owner_loop::post(&mut c, 100), Ok(0));
     assert_eq!(c.last_active_ns(), 100);

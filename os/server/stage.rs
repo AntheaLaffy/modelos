@@ -139,14 +139,9 @@ impl Connection {
     pub fn restart(&mut self) {
         let end = self.length + if self.wire != 0 { self.wire } else { self.body };
         let have = self.have.saturating_sub(end);
-        let input = if have == 0 {
-            Vec::new()
-        } else {
-            let mut input = core::mem::take(&mut self.input);
-            input.copy_within(end..self.have, 0);
-            input.truncate(have);
-            input
-        };
+        let mut input = core::mem::take(&mut self.input);
+        input.copy_within(end..self.have, 0);
+        input.truncate(have);
         *self = Self {
             session: self.session,
             read_eof: self.read_eof,

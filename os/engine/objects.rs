@@ -1157,14 +1157,7 @@ impl<'a> Instance<'a> {
     /// its prompt plus its output, so the figure is a bound rather than a
     /// measurement - the policy only needs it to decide how many to take.
     pub fn queue(&self) -> crate::engine::policy::Queue {
-        let (waiting, _) = self.request_counts();
-        let rows: u64 = self
-            .requests
-            .iter()
-            .flatten()
-            .filter(|r| r.state != RequestState::Cancelled)
-            .map(|r| u64::from(r.admission.output).saturating_add(u64::from(r.position)))
-            .sum();
+        let (waiting, _, rows) = self.request_counts();
         // The capacity is the Image's batch bound; the `batch` policy
         // turns it into the Step's rows.
         let capacity = self.image.bounds.max_batch as u64;
@@ -1174,10 +1167,14 @@ impl<'a> Instance<'a> {
             capacity,
         }
     }
-    /// Owner snapshot: queued versus device/output work, without clocks.
-    pub fn request_counts(&self) -> (u64, u64) {
+    /// Owner snapshot: queued work, device/output work and rows, without clocks.
+    pub fn request_counts(&self) -> (u64, u64, u64) {
         let mut running = 0;
+        let mut rows = 0;
         for r in self.requests.iter().flatten() {
+            if r.state != RequestState::Cancelled {
+                rows += u64::from(r.admission.output).saturating_add(u64::from(r.position));
+            }
             let posted = self
                 .flight
                 .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == r.handle));
@@ -1195,7 +1192,7 @@ impl<'a> Instance<'a> {
                 running += 1;
             }
         }
-        (self.accounting.live - running, running)
+        (self.accounting.live - running, running, rows)
     }
     /// Update weight charges only after the Image's placement has completed.
     pub(crate) fn placement_weights(&mut self, host: u64, device: u64) -> Result<()> {

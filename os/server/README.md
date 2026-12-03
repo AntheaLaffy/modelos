@@ -77,7 +77,8 @@ before committing new logical sizes, retaining sessions, partial bodies and
 terminal releases. Accepted socket indices select the same input and response.
 CPU transport tests cover fragmented unequal bodies, accept order and growth.
 An accepted socket keeps its input buffer across polls with no incoming bytes.
-Request restart or connection retirement releases it when no pipelined bytes remain.
+Request restart retains its capacity, including when no pipelined bytes remain;
+connection retirement releases it.
 
 A full Instance or private KV pool leaves a complete POST in `Adopt`. The
 already charged per-socket input span retains its encoded wire and original

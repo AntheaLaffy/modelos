@@ -453,22 +453,19 @@ fn send_owed(t: &mut Net, index: usize, connection: &mut Connection) -> usize {
         return 0;
     }
     let mut taken = 0;
-    while !owed.is_empty() {
-        match t.write(index as u32, owed.as_slice()) {
+    while taken < owed.len() {
+        match t.write(index as u32, &owed[taken..]) {
             Ok(0) => break,
-            Ok(n) => {
-                let n = n.min(owed.len());
-                owed.copy_within(n.., 0);
-                owed.truncate(owed.len() - n);
-                taken += n;
-            }
+            Ok(n) => taken += n.min(owed.len() - taken),
             Err(_) => {
                 connection.gone = true;
                 owed.clear();
-                break;
+                return taken;
             }
         }
     }
+    owed.copy_within(taken.., 0);
+    owed.truncate(owed.len() - taken);
     taken
 }
 

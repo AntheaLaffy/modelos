@@ -43,7 +43,7 @@ fn waiting_for_output_does_not_poll_tcp_again_after_serving() {
 }
 
 #[test]
-fn idle_reads_keep_the_connection_buffer_until_the_request_retires() {
+fn idle_reads_keep_the_connection_buffer_until_the_connection_retires() {
     let mut p = Peer::new(4);
     let (client, _) = p.connect();
     let mut connections = [Connection::EMPTY];
@@ -72,7 +72,7 @@ fn idle_reads_keep_the_connection_buffer_until_the_request_retires() {
     assert_eq!(reply(&mut p.net(), &mut connections, &mut out), Ok(1));
     assert!(p.received(client).ends_with(b"\r\n\r\n{\"internal_states\":[]}"));
     assert_eq!(connections[0].phase, Phase::Head);
-    assert_eq!(connections[0].input.capacity(), 0);
+    assert_eq!((connections[0].input.as_ptr(), connections[0].input.capacity()), (buffer, 1024));
     p.abort(client);
     assert_eq!(read(&mut p.net(), &mut connections, 13), Err(Error::Engine));
     assert_eq!(retire_connections(
