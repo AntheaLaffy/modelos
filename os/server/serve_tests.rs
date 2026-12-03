@@ -603,7 +603,7 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     assert_eq!(crate::server::stage::state_demand(core::slice::from_ref(&c), 19).0, 5);
     instance.cancel(1, occupied[0]).unwrap();
     let mut events = [None; 16];
-    instance.poll_step(&mut events).unwrap();
+    instance.poll_step(&mut events, 0).unwrap();
     instance.acknowledge(1, occupied[0], 0).unwrap();
     words.fill(0xdeadbeef);
     assert_eq!(

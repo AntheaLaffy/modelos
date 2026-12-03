@@ -76,7 +76,7 @@ pub(super) fn drive_step(
         return Err(Error::Capacity);
     }
     if !instance.step_in_flight() {
-        if let Some(emitted) = instance.poll_step(events)? {
+        if let Some(emitted) = instance.poll_step(events, 0)? {
             if emitted != 0 {
                 return Ok(emitted);
             }
@@ -86,7 +86,7 @@ pub(super) fn drive_step(
         }
     }
     loop {
-        if let Some(emitted) = instance.poll_step(events)? {
+        if let Some(emitted) = instance.poll_step(events, 0)? {
             return Ok(emitted);
         }
         core::hint::spin_loop();
@@ -210,7 +210,7 @@ fn committed_answers_keep_acknowledgement_without_opening_another_step() {
     assert_eq!(c.knobs.committed_reads.get(), 1);
     assert_eq!(c.last_active_ns(), last_active);
     assert!(c.needs_poll());
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     let answer = events[0].unwrap();
     assert_eq!(
         (answer.handle, answer.token, answer.sequence),
@@ -239,7 +239,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         assert!(c.needs_poll());
         let mut events = [None; TEST_ROWS];
         if resumed == 0 {
-            assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+            assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
             assert!(events.iter().all(Option::is_none));
             assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
             assert_eq!(c.requests[h.slot as usize].unwrap().sequence, 0);
@@ -247,7 +247,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
             let request = c.requests[h.slot as usize].unwrap();
             c.knobs.committed.set(Some((Work {count:1, ..request.work()}, 17)));
         }
-        assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+        assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
         let answer = events[0].unwrap();
         assert_eq!((answer.handle, answer.token, answer.sequence), (h, 17, 1));
         assert!(!answer.terminal);
@@ -342,7 +342,7 @@ fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole()
     }
     c.cancel(11, handles[1]).unwrap();
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     c.acknowledge(11, handles[1], 0).unwrap();
     c.cursor = 4;
     assert_eq!(c.submit_step(0), Ok(true));
@@ -355,7 +355,7 @@ fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole()
         assert_eq!(entry.useful_tokens, i as u32 + 2);
     }
     assert_eq!(intent.entries.len(), expected.len());
-    assert_eq!(c.poll_step(&mut events), Ok(Some(4)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(4)));
     for (event, &i) in events.iter().flatten().zip(&expected) {
         assert_eq!(event.handle, handles[i]);
         assert_eq!(event.session, 10 + i as u64);
@@ -382,19 +382,19 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
         decode_batch: 2,
     });
     for _ in 0..2 {
-        assert_eq!(c.poll_step(&mut events), Ok(None));
+        assert_eq!(c.poll_step(&mut events, 0), Ok(None));
     }
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.requests[first.slot as usize].unwrap().position, 3);
     assert_eq!(c.requests[second.slot as usize].unwrap().position, 0);
     c.knobs.cap.set(6);
     c.submit_step(0).unwrap();
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.requests[first.slot as usize].unwrap().position, 9);
     assert_eq!(c.requests[second.slot as usize].unwrap().position, 6);
     for h in [first, second] {
         c.cancel(1, h).unwrap();
-        assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+        assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
         assert!(events[0].unwrap().cancelled);
         c.acknowledge(1, h, 1).unwrap();
     }
@@ -407,11 +407,11 @@ fn a_device_failure_resets_the_instance_and_drains_its_requests() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step(0).unwrap();
     c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events), Err(Error::Engine));
+    assert_eq!(c.poll_step(&mut events, 0), Err(Error::Engine));
     assert_eq!(c.state(), InstanceState::Quiescing);
     assert!(!c.step_in_flight());
     assert!(c.admit(admission(2, 10), &[3, 4]).is_err());
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 1).unwrap();
     assert_eq!(c.state(), InstanceState::Drained);
@@ -424,7 +424,7 @@ fn a_failed_post_resets_the_instance_and_it_serves_again() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.knobs.fail_post.set(true);
     assert_eq!(c.submit_step(0), Err(Error::Engine));
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 1).unwrap();
     assert_eq!(c.state(), InstanceState::Drained);
@@ -450,11 +450,11 @@ fn async_cancel_waits_for_the_entire_step_fence() {
     let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
     assert_ne!(h.slot, next.slot);
     for _ in 0..2 {
-        assert_eq!(c.poll_step(&mut events), Ok(None));
+        assert_eq!(c.poll_step(&mut events, 0), Ok(None));
         assert!(events.iter().all(Option::is_none));
         assert_eq!(c.accounting().released, 0);
     }
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     assert!(!c.step_in_flight());
     c.acknowledge(1, h, 1).unwrap();
@@ -576,8 +576,8 @@ fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step(0).unwrap();
     c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events), Err(Error::Engine));
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Err(Error::Engine));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 1).unwrap();
     assert_eq!(c.state(), InstanceState::Drained);
@@ -686,10 +686,10 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
     assert_eq!(c.admit(admission(999, 1), &[1]), Err(Error::Capacity));
     assert!(c.submit_step(0).unwrap());
     let mut short = self::std::vec![None;rows-1];
-    assert_eq!(c.poll_step(&mut short), Err(Error::Capacity));
+    assert_eq!(c.poll_step(&mut short, 0), Err(Error::Capacity));
     assert_eq!(c.accounting().steps, 0);
     let mut events = self::std::vec![None;rows];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(rows)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(rows)));
     for (i, h) in handles.iter().enumerate() {
         let event = events[i].unwrap();
         assert_eq!(event.handle, *h);
@@ -720,7 +720,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     joined.attach_policy(object).unwrap();
     joined.admit(admission(1, 1), &[1]).unwrap();
     assert!(joined.submit_step(0).unwrap());
-    assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
+    assert_eq!(joined.poll_step(&mut [None; 4], 0), Ok(Some(1)));
     // Safety: the Step drained; preparation consumed the loaded policy's table.
     unsafe {
         let bank = joined.engine.model().unwrap().join_policy().unwrap();
@@ -779,12 +779,12 @@ fn the_default_loaded_join_publishes_once_before_step_preparation() {
         }
     }
     assert_eq!(knobs.join_reads.get(), 1, "layer reads never rebuild the dictionary");
-    assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
+    assert_eq!(joined.poll_step(&mut [None; 4], 0), Ok(Some(1)));
     assert_eq!(knobs.join_reads.get(), 1, "completion does not republish a second split");
     joined.acknowledge(1, handle, 1).unwrap();
     assert!(joined.submit_step(0).unwrap());
     assert_eq!(knobs.join_reads.get(), 2, "one publication for the next Step");
-    assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
+    assert_eq!(joined.poll_step(&mut [None; 4], 0), Ok(Some(1)));
 }
 
 /// The Step baseline: the first Step sets it, a shorter Step takes it at

@@ -408,8 +408,7 @@ impl<'a> Gpu<'a> {
     }
     /// Hold the original model runtime with fresh binding observations.
     pub fn bind_model(&mut self, native: impl Into<Binding<'a>>) {
-        let mut native = native.into();
-        native.seen = Default::default();
+        let native = native.into();
         self.mixed = native.mixed();
         self.native = Some(native);
     }

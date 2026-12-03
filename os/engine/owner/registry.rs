@@ -216,10 +216,6 @@ pub unsafe fn prepare(
         // of a context.
         let publishes_prefix = image.publishes_prefix();
         let name = image.name();
-        // One Step carries ready prompts and ready decode rows together on a
-        // native device; the C answered exactly "not Graph and a GPU exists".
-        // Without a device there is no joint Step to carry them.
-        engine.mixed = engine.native.as_ref().is_some_and(|native| native.mixed());
         let storage = workspace(p, &image)?;
         // The policy every Instance starts with (`os/policy-default`).
         let loaded = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(

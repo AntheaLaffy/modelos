@@ -350,6 +350,7 @@ pub struct Accounting {
 }
 #[derive(Clone, Copy)]
 struct Flight {
+    posted_at: u64,
     phase: Phase,
     first: usize,
     count: usize,
@@ -1508,7 +1509,10 @@ impl<'a> Instance<'a> {
             if r.phase() == Phase::Prefill {
                 let remaining = r.prompt - r.position;
                 if self.engine.prefix.enabled() && r.cacheable && remaining > 1 {
-                    if let Some(tokens) = self.engine.preferred_prefix_tokens(r.position, remaining - 1)? {
+                    if let Some(tokens) = match self.engine.native.as_ref() {
+                        Some(native) => native.preferred_prefix_tokens(r.position, remaining - 1),
+                        None => Ok(Some(remaining - 1)),
+                    }? {
                         ready.ready_tokens = ready.ready_tokens.min(tokens);
                     }
                 }
@@ -1543,7 +1547,7 @@ impl<'a> Instance<'a> {
         }
         self.output[..count].fill(u32::MAX);
         self.flight = Some(Flight {
-            phase, first, count,
+            phase, first, count, posted_at: now,
             complete: false, publish_cursor: 0, publish_ticket: None, answered: false,
         });
         self.prepare_step()?;
@@ -1621,7 +1625,7 @@ impl<'a> Instance<'a> {
     }
     /// Poll once, returning None while compute or snapshot copies own this Step.
     /// Only the returned event prefix is written; the remaining slots are untouched.
-    pub fn poll_step(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
+    pub fn poll_step(&mut self, events: &mut [Option<Event>], now: u64) -> Result<Option<usize>> {
         if events.len()
             < self
                 .flight
@@ -1690,7 +1694,9 @@ impl<'a> Instance<'a> {
         };
         let n = flight.count;
         if !flight.complete {
-            match self.engine.poll_batch(&mut self.output[..n]) {
+            let completed = self.engine.poll_batch(&mut self.output[..n]);
+            self.engine.note_wait(now);
+            match completed {
                 Ok(false) => {
                     return Ok(None);
                 }
@@ -1712,7 +1718,7 @@ impl<'a> Instance<'a> {
         let answered_now = !flight.answered && self.answers_before_publishing(&flight);
         let mut emitted = 0;
         if answered_now {
-            emitted = self.answer(&flight, events, false);
+            emitted = self.answer(&flight, events, false, now);
             flight.answered = true;
             self.flight = Some(flight);
             if events[..emitted]
@@ -1741,7 +1747,7 @@ impl<'a> Instance<'a> {
         // All request buffers remain owned until compute AND snapshot fences.
         self.flight = None;
         // A Step that answered early still owes its rows cancelled since.
-        emitted += self.answer(&flight, &mut events[emitted..], flight.answered);
+        emitted += self.answer(&flight, &mut events[emitted..], flight.answered, now);
         // Both source/copy fences drained. A transport already acknowledged
         // its terminal output owes no further callback to release this state.
         for row in 0..n {
@@ -1777,6 +1783,7 @@ impl<'a> Instance<'a> {
         flight: &Flight,
         events: &mut [Option<Event>],
         cancelled_only: bool,
+        now: u64,
     ) -> usize {
         let (n, phase) = (flight.count, flight.phase);
         let mut emitted = 0;
@@ -1825,6 +1832,35 @@ impl<'a> Instance<'a> {
                 cancelled: false,
             });
             emitted += 1;
+        }
+        if !cancelled_only {
+            let elapsed_ns = now.saturating_sub(flight.posted_at);
+            let busy = self.engine.busy;
+            if crate::log::trace::ON {
+                let (read_ns, filled_ns) = self.engine.fill_since_post();
+                crate::log::trace::positions(
+                    b"ROLE_ROUND_PROFILE instance=",
+                    &[
+                        (b"", self.instance),
+                        (b" tokens=", emitted as u64),
+                        (b" wall_ns=", elapsed_ns),
+                        (b" pass_ns=", now),
+                        (b" fill_ns=", read_ns),
+                        (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
+                        (b" kernel_ns=", busy.kernel_ns),
+                        (b" cpu_ns=", busy.cpu_ns),
+                        (b" wait_ns=", self.engine.wait_ns),
+                    ],
+                );
+            }
+            if emitted != 0 {
+                // Device busy time 0 means unknown; elapsed time is the owner's post-to-answer clock.
+                self.observe(&crate::engine::policy::Observation {
+                    tokens: emitted as u32,
+                    elapsed_ns,
+                    busy_ns: busy.total(),
+                });
+            }
         }
         emitted
     }

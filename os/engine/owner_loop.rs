@@ -13,7 +13,6 @@
 /// The event a pass publishes; public because the serving stage frames it.
 pub use crate::engine::objects::Event;
 use crate::engine::objects::{Admission, Handle, Instance};
-use crate::engine::policy::Observation;
 use crate::gpu::runlist::Priority;
 use crate::Result;
 use alloc::{vec, vec::Vec};
@@ -47,7 +46,6 @@ pub fn pass<'a>(
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     schedule: &crate::engine::policy::schedule::Table,
-    posted_at: &mut [u64; MAX_INSTANCES],
     cursor: &mut u64,
     now: u64,
 ) -> Result<Pass> {
@@ -64,54 +62,10 @@ pub fn pass<'a>(
         let Some(instance) = instances[index].as_deref_mut() else {
             continue;
         };
-        let was_in_flight = instance.step_in_flight();
         if instance.needs_poll() {
             let emitted = poll(instance, &mut events[pass.events..], now)?;
             pass.polled += emitted;
             pass.events += emitted;
-            instance.engine.note_wait(now);
-            // A Step is observed on the poll that answers it, which is its
-            // compute fence: one that answers before its prompt checkpoints
-            // land keeps its flight for them, and its later poll answers
-            // nothing (`Instance::poll_step`).
-            if was_in_flight && (emitted != 0 || !instance.step_in_flight()) {
-                let since = posted_at[index];
-                if since != 0 {
-                    let busy = instance.engine.busy;
-                    // The existing trace carries the same overlapping device intervals.
-                    if crate::log::trace::ON {
-                        let (read_ns, filled_ns) = instance.engine.fill_since_post();
-                        crate::log::trace::positions(
-                            b"ROLE_ROUND_PROFILE instance=",
-                            &[
-                                (b"", candidate.id),
-                                (b" tokens=", emitted as u64),
-                                (b" wall_ns=", now.saturating_sub(since)),
-                                (b" pass_ns=", now),
-                                (b" fill_ns=", read_ns),
-                                (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
-                                (b" kernel_ns=", busy.kernel_ns),
-                                (b" cpu_ns=", busy.cpu_ns),
-                                (b" wait_ns=", instance.engine.wait_ns),
-                            ],
-                        );
-                    }
-                    if emitted != 0 {
-                        // `elapsed_ns` is post-to-fence, which the owner
-                        // times. `busy_ns` is what the devices themselves
-                        // reported: a GPU publishes it in a timestamp
-                        // release, and a device with no clock reports 0.
-                        // Zero says "unknown", not "idle" - a policy must
-                        // not read it as an idle device and route away on it.
-                        instance.observe(&Observation {
-                            tokens: emitted as u32,
-                            elapsed_ns: now.saturating_sub(since),
-                            busy_ns: busy.total(),
-                        });
-                    }
-                }
-                posted_at[index] = 0;
-            }
         }
         candidate.in_flight = u32::from(instance.step_in_flight());
         if candidate.in_flight != 0 {
@@ -146,9 +100,6 @@ pub fn pass<'a>(
                 // A synchronous submit may already have retired its Step; a
                 // post counter is not authoritative channel ownership.
                 candidate.in_flight = u32::from(instance.step_in_flight());
-                if posted != 0 {
-                    posted_at[index] = now;
-                }
                 Ok(posted as u64)
             },
         )?;
@@ -223,7 +174,7 @@ pub fn poll(
     events: &mut [Option<Event>],
     now: u64,
 ) -> Result<usize> {
-    let Some(count) = instance.poll_step(events)? else {
+    let Some(count) = instance.poll_step(events, now)? else {
         return Ok(0);
     };
     for event in events[..count].iter().flatten() {
@@ -443,7 +394,6 @@ pub type ActivationTurn = alloc::boxed::Box<
 /// Step an old slot.
 pub struct Live {
     pub events: Vec<Option<Event>>,
-    pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
     /// RQ3's independent-copy switch and the preceding pass's availability
     /// hint. Queue ownership remains in the boot owner's retained copy pool.
@@ -460,7 +410,6 @@ impl Live {
     pub fn new() -> Self {
         Self {
             events: vec![None; EVENTS],
-            posted_at: [0; MAX_INSTANCES],
             runlists: crate::gpu::runlist::Runlists::empty(),
             copy_table: crate::gpu::copy::Table::configured(),
             schedule_table: crate::engine::policy::schedule::Table::configured(),
@@ -513,13 +462,10 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     let mut candidates = [Candidate::default(); MAX_INSTANCES];
     let mut count = 0;
     let mut found: [Option<&mut Instance<'static>>; MAX_INSTANCES] = [const { None }; MAX_INSTANCES];
-    for (info, class, instance) in crate::engine::owner::registry::entries() {
-        if count == MAX_INSTANCES {
-            break;
-        }
-        let Some(instance) = instance else {
-            break;
-        };
+    for (info, class, instance) in crate::engine::owner::registry::entries()
+        .filter_map(|(info, class, instance)| Some((info, class, instance?)))
+        .take(MAX_INSTANCES)
+    {
         candidates[count] = Candidate {
             id: info.id,
             class,
@@ -545,7 +491,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.events,
         &live.runlists,
         &live.schedule_table,
-        &mut live.posted_at,
         &mut live.post_cursor,
         now,
     );

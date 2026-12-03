@@ -277,7 +277,7 @@ fn drive_observe<'a>(
                     // A shorter reusable KV prefix is projected afterwards,
                     // without a second inference round or an earlier Commit.
                     let cut = (committed.position - 1) as u32;
-                    assert_eq!(gpu.preferred_prefix_tokens(w.position, cut), Ok(None));
+                    assert_eq!(gpu.model().unwrap().preferred_prefix_tokens(w.position, cut), Ok(None));
                     let prefix = gpu
                         .model().unwrap().checkpoint_layout(*w, StateCopy::SavePrefix(cut))
                         .unwrap()
@@ -467,7 +467,6 @@ fn drive_instance<'a>(
         ..Candidate::default()
     }];
     let mut owner_events = [None; owner_loop::EVENTS];
-    let mut posted = [0; owner_loop::MAX_INSTANCES];
     let mut cursor = 0;
     let mut tick = |held: &mut Instance<'a>, now| {
         let pass = owner_loop::pass(
@@ -476,7 +475,6 @@ fn drive_instance<'a>(
             &mut owner_events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &modelos_core::engine::policy::schedule::Table::DEFAULT,
-            &mut posted,
             &mut cursor,
             now,
         )
@@ -504,7 +502,7 @@ fn drive_instance<'a>(
         assert_eq!((p.polled, p.posted), (0, 0));
         events.copy_from_slice(&e[..round.work.len()]);
     } else {
-        assert_eq!(instance.poll_step(&mut events), Ok(None));
+        assert_eq!(instance.poll_step(&mut events, 0), Ok(None));
     }
     assert!(events.iter().all(Option::is_none));
     if let (Some(commands), Some(before)) = (round.commands, prepared_commands) {
@@ -527,7 +525,7 @@ fn drive_instance<'a>(
         );
         events.copy_from_slice(&e[..round.work.len()]);
     } else {
-        assert_eq!(instance.poll_step(&mut events), Ok(Some(round.work.len())));
+        assert_eq!(instance.poll_step(&mut events, 0), Ok(Some(round.work.len())));
     }
     for (i, event) in events.iter().enumerate() {
         let event = event.unwrap();
@@ -675,7 +673,6 @@ fn drive_late_cohort<'a>(
         ..Candidate::default()
     }];
     let mut events = vec![None; work.len()];
-    let mut posted = [0; owner_loop::MAX_INSTANCES];
     let mut cursor = 0;
     let mut tick = |instance: &mut modelos_core::Instance<'a>, now, state| {
         candidates[0].state = state;
@@ -685,7 +682,6 @@ fn drive_late_cohort<'a>(
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &modelos_core::engine::policy::schedule::Table::DEFAULT,
-            &mut posted,
             &mut cursor,
             now,
         )
@@ -844,7 +840,6 @@ fn drive_waiting_cohort<'a>(
         ..Candidate::default()
     }];
     let mut events = vec![None; work.len()];
-    let mut posted = [0; owner_loop::MAX_INSTANCES];
     let mut cursor = 0;
     let mut sequences = vec![0u32; work.len()];
     let mut admitted = 0;
@@ -889,7 +884,6 @@ fn drive_waiting_cohort<'a>(
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &modelos_core::engine::policy::schedule::Table::DEFAULT,
-            &mut posted,
             &mut cursor,
             now,
         )

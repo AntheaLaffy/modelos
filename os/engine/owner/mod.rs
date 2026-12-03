@@ -79,12 +79,6 @@ impl Gpu<'_> {
             .as_ref()
             .map_or(-1, |native| native.queue_id() as i32)
     }
-    pub fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
-        match self.native.as_ref() {
-            Some(native) => native.preferred_prefix_tokens(position, maximum),
-            None => Ok(Some(maximum)),
-        }
-    }
     pub fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
         let ticket = self.serial + 1;
         let native = self.native.as_ref().ok_or(Error::State)?;

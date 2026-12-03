@@ -762,11 +762,18 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
             first_deadline: 10, token_interval: 5,
         }, &[3, 4]).unwrap();
         let mut live = crate::engine::Live::new();
+        let failed = registered();
+        let p = find(failed).unwrap();
+        core::ptr::drop_in_place((*p).instance.as_mut_ptr());
+        (*p).ready = false;
+        (*p).failed = MaybeUninit::new(Gpu::new());
         assert!(matches!(crate::engine::pass_once(&mut live, 100), Err(Error::Engine)));
         let previous = crate::platform::objects::act_for(0);
         // Clean up the same Instance before checking the observed attribution.
         knobs.fail_prepare.set(None);
         crate::engine::pass_once(&mut live, 101).unwrap();
+        assert_eq!(info(p).state, 4);
+        destroy(failed).unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();
         assert_eq!(previous, 0, "the next system allocation must not belong to the failed Instance");

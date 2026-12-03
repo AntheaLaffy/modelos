@@ -4,6 +4,7 @@
 extern crate std;
 
 use super::*;
+use crate::engine::policy::Observation;
 use crate::engine::objects::tests::{finish_park, instance, served, wake, TestInstance};
 use crate::engine::objects::{Admission, InstanceState};
 use crate::gpu::runlist::{Priority, Runlists};
@@ -49,14 +50,12 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let mut held = BTreeMap::from([(7, serving(2))]);
     let mut candidates = [candidate(7, 0, 0)];
     let mut events = [None; EVENTS];
-    let mut posted = [0; MAX_INSTANCES];
     let first = pass(
         &mut candidates,
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut posted,
         &mut 0,
         100,
     )
@@ -64,39 +63,39 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     assert_eq!((first.posted, first.polled, first.events), (1, 0, 0));
     assert!(held[&7].step_in_flight());
     assert_eq!(candidates[0].in_flight, 1);
-    assert_eq!(posted[0], 100);
+    held.insert(9, serving(1));
+    let mut candidates = [candidate(9, 1, 0), candidates[0]];
     let second = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        &mut refs(&mut held).into_iter().rev().collect::<std::vec::Vec<_>>(),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut posted,
         &mut 0,
         130,
     )
     .unwrap();
     assert_eq!((second.polled, second.events), (1, 1));
     assert!(events[0].is_some());
+    assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 0));
     let third = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        &mut refs(&mut held).into_iter().rev().collect::<std::vec::Vec<_>>(),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut posted,
         &mut 0,
         160,
     ).unwrap();
-    assert_eq!(third.events, 1);
-    assert!(events[0].unwrap().terminal);
+    assert_eq!(third.events, 2);
+    assert!(events[..2].iter().flatten().all(|event| event.terminal));
+    assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 30));
     let fourth = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        &mut refs(&mut held).into_iter().rev().collect::<std::vec::Vec<_>>(),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut posted,
         &mut 0,
         190,
     ).unwrap();
@@ -114,7 +113,7 @@ fn a_pass_consumes_pacing_and_publishes_the_hardware_schedule() {
     let mut candidates = [candidate(1, 0, 0), candidate(2, 1, 0)];
     let runlists = Runlists::of([Engine::Compute; 2].into_iter());
     let pass = pass(&mut candidates, &mut refs(&mut held), &mut [None; EVENTS],
-        &runlists, &Table::DEFAULT, &mut [0; MAX_INSTANCES], &mut 0, 5).unwrap();
+        &runlists, &Table::DEFAULT, &mut 0, 5).unwrap();
     assert_eq!(pass.posted, 1);
     assert!(held[&1].step_in_flight() && !held[&2].step_in_flight());
     let planned = pass.schedule.unwrap();
@@ -132,7 +131,6 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     let mut candidates = [candidate(1, 0, 0), candidate(2, 1, 0)];
     candidates[0].state = InstanceState::Retained as u8;
     let mut events = [None; EVENTS];
-    let mut posted = [0; MAX_INSTANCES];
     let mut cursor = 0;
     let first = pass(
         &mut candidates,
@@ -140,7 +138,6 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut posted,
         &mut cursor,
         100,
     )
@@ -174,7 +171,6 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut posted,
         &mut cursor,
         130,
     )
@@ -198,7 +194,6 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut [0; MAX_INSTANCES],
         &mut 0,
         1,
     );
@@ -214,7 +209,6 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
-        &mut [0; MAX_INSTANCES],
         &mut 0,
         2,
     )

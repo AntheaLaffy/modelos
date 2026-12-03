@@ -20,7 +20,9 @@ for a synchronous batch. That is why no model request reaches a worker core
 yet; the boot advertises it (root `README.md`) and nothing hides it.
 
 `registry.rs` is the Instance table: `Info` (id, Image, state, live) and the
-state codes `admit` and the boot report.
+state codes `admit` and the boot report. Owner passes filter entries without
+an Instance before applying their visit limit; failed entries retain their
+resource owner and remain visible to management.
 
 `loading::QUEUE` holds the activation operations. Image outcome handling calls
 its original methods directly; all access stays on the serialized owner core.

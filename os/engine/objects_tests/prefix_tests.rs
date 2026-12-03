@@ -44,7 +44,7 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
     assert!(c.submit_step(0).unwrap());
     let mut events = [None; TEST_ROWS];
     // The answer goes out at the compute fence; the save is still copying.
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 30), Ok(Some(1)));
     assert_eq!(events[0].unwrap().handle, h);
     assert!(!events[0].unwrap().terminal);
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 4);
@@ -52,22 +52,22 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
     let steps = c.knobs.steps.borrow().len();
     let previous = events[0].unwrap();
     for _ in 0..3 {
-        assert_eq!(c.poll_step(&mut events), Ok(None));
+        assert_eq!(c.poll_step(&mut events, 90), Ok(None));
         assert_eq!(events[0].unwrap().handle, previous.handle);
         assert_eq!(events[0].unwrap().sequence, previous.sequence);
         // The next Step waits for the copy, which reads this Step's state.
         assert!(c.step_in_flight());
         assert_eq!(c.submit_step(0), Err(Error::State));
-        assert_eq!(c.knobs.steps.borrow().len(), steps);
+        assert_eq!((c.knobs.steps.borrow().len(), c.step_ns()), (steps, 30));
         // The frame the save reserved is charged to the Instance meanwhile.
         assert!(c.engine.prefix.bytes() > 0);
         assert!(!c.engine.prefix.is_idle());
     }
     settle(&mut c, true);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 300), Ok(Some(0)));
     assert!(!c.step_in_flight());
     assert!(c.engine.prefix.is_idle());
-    assert_eq!(c.knobs.steps.borrow().len(), steps);
+    assert_eq!((c.knobs.steps.borrow().len(), c.step_ns()), (steps, 30));
 }
 
 #[test]
@@ -76,17 +76,17 @@ fn cancellation_drains_the_save_before_the_terminal_event_and_the_release() {
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
     c.submit_step(0).unwrap();
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(!events[0].unwrap().cancelled);
     c.cancel(1, h).unwrap();
     c.quiesce().unwrap();
     assert_eq!(c.park(), Err(Error::State));
     assert_eq!(c.retire(), Err(Error::State));
-    assert_eq!(c.poll_step(&mut events), Ok(None));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(None));
     assert_eq!(c.accounting().live, 1);
     // The copy fences skipped: only now does the cancellation answer.
     settle(&mut c, false);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     assert_eq!(c.accounting().live, 1);
     c.acknowledge(1, h, 0).unwrap();
@@ -120,12 +120,12 @@ fn dynamic_shared_prompts_expose_current_state_before_the_last_input() {
     // The first Step stops one input short, so a later hit can run it.
     assert_eq!(c.engine.posted_rows()[0].count, 127);
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert!(events.iter().all(Option::is_none));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 127);
     c.submit_step(0).unwrap();
     assert_eq!(c.engine.posted_rows()[0].count, 1);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert_eq!(events[0].unwrap().handle, h);
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 128);
 }
@@ -156,10 +156,10 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     assert!(!c.submit_step(0).unwrap());
     assert!(!c.engine.prefix.is_idle());
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     settle(&mut c, false);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     // The two saved tokens are the Request's now; it computes the last input.
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 2);
     assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
@@ -195,13 +195,13 @@ fn cancellation_retains_the_restore_until_its_terminal_poll_and_then_the_ack() {
     assert_eq!(c.park(), Err(Error::State));
     assert_eq!(c.retire(), Err(Error::State));
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     assert_eq!(c.accounting().live, 1);
     assert!(!c.engine.prefix.is_idle());
     // The copy fences; the hit is never served to a cancelled Request.
     settle(&mut c, false);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     assert_eq!(c.accounting().live, 1);
     c.acknowledge(1, h, 0).unwrap();
@@ -222,10 +222,10 @@ fn session_cancellation_keeps_the_existing_restore_ticket_until_its_fence() {
     assert_eq!(c.cancel_session(1), Ok(0));
     assert_eq!(c.requests[h.slot as usize].unwrap().restoring, ticket);
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     settle(&mut c, false);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 0).unwrap();
     assert_eq!(c.accounting().live, 0);
@@ -245,9 +245,9 @@ fn ready_activity_is_recorded_while_a_restore_prevents_posting() {
     assert!(c.knobs.steps.borrow().is_empty());
     assert!(!c.step_in_flight());
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     settle(&mut c, true);
-    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(crate::engine::owner_loop::post(&mut c, 130), Ok(1));
     assert_eq!(crate::engine::owner_loop::poll(&mut c, &mut events, 140), Ok(2));
 }
