@@ -1031,10 +1031,11 @@ impl Walk<'_> {
         if tail != 0 && self.tail_eligible && missed != 0 {
             let top_k = self.top_k as usize;
             let mut kept = 0usize;
+            let share = self.window();
             for k in 0..missed {
-                let expert = misses[k] as i32;
-                if routes_only_at_tail(id, n, top_k, expert, tail) {
-                    for i in (0..n).filter(|&i| id(i) == expert) {
+                let rows = unsafe { share.rows(misses[k] as usize) };
+                if rows.clone().all(|(_, i)| i % top_k >= tail) {
+                    for (_, i) in rows {
                         unsafe {
                             core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width)
                         };
@@ -1118,21 +1119,6 @@ impl Walk<'_> {
         fence(Ordering::SeqCst);
         Ok(())
     }
-}
-
-/// Whether every row routes `expert` at rank `tail` or lower: a rank is the
-/// position in a row's `top_k` IDs, in the router's order (largest weight
-/// first), as Strata ranks them (`i % k`).
-fn routes_only_at_tail(
-    ids: impl Fn(usize) -> i32,
-    n: usize,
-    top_k: usize,
-    expert: i32,
-    tail: usize,
-) -> bool {
-    (0..n)
-        .filter(|&i| ids(i) == expert)
-        .all(|i| i % top_k >= tail)
 }
 
 impl Filler {
