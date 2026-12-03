@@ -62,13 +62,13 @@ impl FlashSlot<'_> {
                     b"TRACE_WINDOW position=",
                     &[
                         (b"", u64::from(position)),
-                        (b" rows=", u64::from(r.rows)),
+                        (b" rows=", u64::from(r.inputs.rows())),
                         (b" keep=", u64::from(tail.keep)),
                         (b" known=", u64::from(tail.known)),
                         (b" generated=", u64::from(tail.generated)),
                         (b" lookup=", u64::from(tail.lookup.is_some())),
                         (b" matched=", tail.lookup.unwrap_or(0) as u64),
-                        (b" bank=", r.bank as u64),
+                        (b" bank=", group.bank as u64),
                     ],
                 );
                 if !tail.known {

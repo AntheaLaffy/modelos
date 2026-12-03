@@ -9,18 +9,14 @@ fn round<'a>(
     plan: NativeBatch,
     window: NativeWindowFrame<'a>,
 ) -> PromptRound<'a> {
-    let g = plan.groups[0].unwrap();
     PromptRound {
         captured: None,
         groups: plan.groups,
         device_plan: false, class: crate::flash::arch::SLOTS_CLASS,
         operands,
-        bank: g.bank,
-        rows: plan.rows,
         inputs: *window.inputs(),
         window: Some(window),
         native_tail: None,
-        sequence: 0,
         draft: None,
         fronts: [const { None }; MAX_WINDOW],
     }

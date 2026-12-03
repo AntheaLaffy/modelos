@@ -330,16 +330,11 @@ impl<'a> NativeWindowFrame<'a> {
     /// # Safety
     /// Same drained-producer, exclusive records and retained-bank contract as
     /// this frame. Versions publish only after the actual Commit fence.
-    pub unsafe fn prepare_banked_commit<'p, 'plan>(
-        &'p self,
-        groups: crate::flash::vocabulary::BankGroups<'plan, 'a>,
+    pub unsafe fn prepare_banked_commit(
+        &self,
+        groups: crate::flash::vocabulary::BankGroups<'_, 'a>,
         keeps: &[u32],
-        base: &'p dyn Places,
-    ) -> Result<(
-        crate::flash::vocabulary::PlanPlaces<'p, 'p, 'p>,
-        crate::flash::vocabulary::BankGroups<'plan, 'a>,
-    )> {
-        let groups = groups.for_commit(self.layout.capacity);
+    ) -> Result<()> {
         let positions = self.inputs.positions()?;
         let stride = self.layout.capacity as usize + 2;
         for (index, (group, &keep)) in groups.groups().iter().zip(keeps).enumerate() {
@@ -355,7 +350,7 @@ impl<'a> NativeWindowFrame<'a> {
             }
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok((self.places(base, Stage::Commit { banked: true }), groups))
+        Ok(())
     }
     pub fn layout(&self) -> &'a NativeWindowLayout<'a> {
         self.layout

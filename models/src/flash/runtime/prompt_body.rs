@@ -250,7 +250,7 @@ impl<'a> FlashSlot<'a> {
         });
         // Every reader of the preceding Step drained; fixed COPY descriptors stay bound.
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        body.rows.set(r.rows);
+        body.rows.set(r.inputs.rows());
         body.pcie.set(pcie);
         self.walk_round = self.walk_round.wrapping_add(1);
         let args = u64::from(self.walk_round) << 16 | layers as u64;
@@ -267,7 +267,7 @@ impl<'a> FlashSlot<'a> {
             op: Op::Cpu {
                 kernel: PROMPT,
                 args: pointer as u64,
-                rows: Rows { first: 0, count: r.rows },
+                rows: Rows { first: 0, count: r.inputs.rows() },
                 producer,
                 release,
             },

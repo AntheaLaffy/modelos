@@ -161,21 +161,19 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     first: 0, rows, known: generated == 0, answer: None, reset: false,
                 })),
                 device_plan: false, class: crate::flash::arch::EXECUTION_CLASS,
-                operands: &maps, bank: 0, rows, inputs: *window.inputs(), window: Some(window),
+                operands: &maps, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
-                sequence: 0, draft: None, fronts,
+                draft: None, fronts,
             };
             let lease = native.preparation().slots().reserve().unwrap();
             assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             assert!(native.preparation().slots().reserve().is_some());
             let key = round.template_key(native.preparation().image);
-            round.bank = 1;
             round.groups[0].as_mut().unwrap().bank = 1;
             assert_eq!(round.template_key(native.preparation().image), key,
                 "bank selection is binding data, not command geometry");
-            round.bank = 0;
             round.groups[0].as_mut().unwrap().bank = 0;
             let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
@@ -203,9 +201,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     known: true, answer: None, reset: false,
                 })),
                 device_plan: false, class: crate::flash::arch::EXECUTION_CLASS,
-                operands: &maps, bank: 0, rows, inputs, window: None,
+                operands: &maps, inputs, window: None,
                 native_tail: None,
-                sequence: 0,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let lease = native.preparation().slots().reserve().unwrap();
@@ -213,11 +210,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = round.template_key(native.preparation().image);
-            round.bank = 1;
             round.groups[0].as_mut().unwrap().bank = 1;
             assert_eq!(round.template_key(native.preparation().image), key,
                 "bank selection is binding data, not command geometry");
-            round.bank = 0;
             round.groups[0].as_mut().unwrap().bank = 0;
             let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
@@ -287,7 +282,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(100, &prefill);
-        let (layers, seq, flag) = slot.prompt_program(&mut round, &mut step, &mut || unsafe { pool.take(false) }).unwrap();
+        let (layers, seq, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
         slot.prompt_body(&mut round, &mut step, layers, seq, flag, &mut || unsafe { pool.take(false) }).unwrap();
         assert_eq!((body.progress(), body.asked.load(core::sync::atomic::Ordering::Acquire), plan.list().1), ((0, layers as u32), 0, 1));
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
@@ -318,7 +313,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.window.is_some() && round.rows == rows && !round.groups[0].unwrap().reset);
+            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
             assert_eq!(round.inputs.tokens(), round.window.unwrap().inputs().tokens());
@@ -511,17 +506,9 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &|port| [][port]), workers) }.unwrap();
             let mut flags = core::array::from_fn::<_, 4, _>(|_| core::sync::atomic::AtomicU32::new(1));
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
-            let mut round = PromptRound {
-                captured: None,
-                groups: [None; MAX_REQUESTS], device_plan: false, class: crate::flash::arch::EXECUTION_CLASS, operands: &[],
-                bank: 0, rows: 1, inputs: composition.inputs, window: None,
-                native_tail: None,
-                sequence: 0, draft: None,
-                fronts: [const { None }; MAX_WINDOW],
-            };
             let mut step = Step::open(94, &[]);
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            slot.prompt_program(&mut round, &mut step, &mut || unsafe { pool.take(false) }).unwrap();
+            slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 2);
             assert!(matches!(nodes[0].op, Op::Gpu));
@@ -529,12 +516,10 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             slot.release_copy().unwrap();
             composition.prelude_copies(|_| Ok(0)).unwrap();
             let mut step = Step::open(95, &[]);
-            slot.prompt_program(&mut round, &mut step, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
+            slot.prompt_program(&mut step, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 1);
             assert!(matches!(nodes[0].op, Op::Gpu));
-            slot.native = Some(round);
-            slot.native = None;
             drop(bound);
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");
             for count in [0, 1, MAX_COPIES, 0, 1] {

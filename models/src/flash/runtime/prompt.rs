@@ -24,12 +24,9 @@ pub(super) struct PromptRound<'a> {
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
-    bank: usize,
-    rows: u32,
     inputs: NativeInputFrame<'a>,
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
-    sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
     fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<u32>)>; MAX_WINDOW],
@@ -43,7 +40,7 @@ impl PromptRound<'_> {
             image, shape: self.class,
             mask: u32::MAX, dimensions: [0; 20],
         };
-        key.dimensions[..4].copy_from_slice(&[u64::from(self.rows),
+        key.dimensions[..4].copy_from_slice(&[u64::from(self.inputs.rows()),
             u64::from(draft.0) | (u64::from(draft.1) << 32),
             self.captured.map_or(0, |entry| u64::from(entry.0) + 1),
             u64::from(self.window.is_some_and(|w| w.self_commits())) | (mode << 1)
@@ -255,12 +252,9 @@ impl<'a> FlashSlot<'a> {
                     c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
                 }),
             operands,
-            bank,
-            rows,
             inputs,
             window,
             native_tail,
-            sequence: 0,
             draft,
             fronts,
         };
@@ -274,7 +268,7 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&mut r, slot)
             .and_then(|bound| {
-                let appended = self.prompt_program(&mut r, step, checkout).and_then(|(layers, seq, flag)| {
+                let appended = self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() { self.native_body(&mut r, step, layers, seq, flag) }
                     else { self.prompt_body(&mut r, step, layers, seq, flag, checkout) }
                 });
@@ -316,15 +310,15 @@ impl<'a> FlashSlot<'a> {
             }
             Ok(count)
         })?;
-        let bank = self.state_bank(round.bank).ok_or(Error::State)?;
-        let mut group_table = [BankGroup { bank, first: 0, rows: round.rows }; MAX_REQUESTS];
+        let bank = self.state_bank(round.groups[0].unwrap().bank).ok_or(Error::State)?;
+        let mut group_table = [BankGroup { bank, first: 0, rows: round.inputs.rows() }; MAX_REQUESTS];
         let count = round.groups.iter().flatten().count();
         for (slot, group) in group_table.iter_mut().zip(round.groups.iter().flatten()) {
             *slot = BankGroup {
                 bank: self.state_bank(group.bank).unwrap(), first: group.first, rows: group.rows,
             };
         }
-        let banks = BankGroups::new(&group_table[..count], round.rows);
+        let banks = BankGroups::new(&group_table[..count], round.inputs.rows());
         let schema = self.model.slot_schema(0);
         let arguments = |port: usize| {
             let ranges = schema.ranges() as usize;
@@ -343,7 +337,7 @@ impl<'a> FlashSlot<'a> {
         // same Program's Commit suffix.
         if let Some(window) = round.window.filter(|_| round.native_tail.is_none()) {
             let keeps = round.groups.map(|group| group.map_or(0, |g| g.rows));
-            unsafe { window.prepare_banked_commit(banks, &keeps[..count], self.composition) }?;
+            unsafe { window.prepare_banked_commit(banks, &keeps[..count]) }?;
         }
         let frame = self.native_execution;
         let preparation = frame.preparation();
@@ -401,7 +395,7 @@ impl<'a> FlashSlot<'a> {
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
             for l in 0..layers {
                 declared[l].write(
-                    unsafe { DeclaredGroups::new(model, l as u32, round.rows, tables.unwrap()) }
+                    unsafe { DeclaredGroups::new(model, l as u32, round.inputs.rows(), tables.unwrap()) }
                         .map_err(|_| Error::Invalid)?,
                 );
             }
@@ -413,9 +407,9 @@ impl<'a> FlashSlot<'a> {
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
             let mixed = if round.window.is_none() && layers != 0 {
                 let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
-                c.graph.layout(round.rows, &mut offsets)?;
+                c.graph.layout(round.inputs.rows(), &mut offsets)?;
                 let buffer = crate::flash::arch::buffer::EXPERT_Q81;
-                Some(c.arena.sub(offsets[buffer as usize], c.graph.buffer_bytes(buffer, round.rows)?))
+                Some(c.arena.sub(offsets[buffer as usize], c.graph.buffer_bytes(buffer, round.inputs.rows())?))
             } else { None };
             for (l, groups) in declared.iter().enumerate() {
                 // The groups write the routed rows into the walk's `ymiss`,
@@ -477,7 +471,7 @@ impl<'a> FlashSlot<'a> {
                     use modelos_core::model::graph::Fragment;
                     let mut selected_banks = banks;
                     let (graph, arena, rows, mut places) = match name {
-                        "prompt" if index == 0 => (Some(c.graph), c.arena.address(), round.rows, PlanPlaces::new(c)),
+                        "prompt" if index == 0 => (Some(c.graph), c.arena.address(), round.inputs.rows(), PlanPlaces::new(c)),
                         "draft_setup" | "draft" => {
                             let Some(batch) = batches.get(if name == "draft_setup" { 0 } else { index })
                                 .filter(|_| name != "draft_setup" || index == 0) else { return Ok(None) };
@@ -514,7 +508,7 @@ impl<'a> FlashSlot<'a> {
                                 "commit" => return Ok(None),
                                 _ => return Err(modelos_core::gpu::Error::Unsupported),
                             };
-                            (graph, arena, round.rows, window.places(c, stage))
+                            (graph, arena, round.inputs.rows(), window.places(c, stage))
                         }
                     };
                     places.plans = plans;
@@ -544,7 +538,6 @@ impl<'a> FlashSlot<'a> {
                 b"ROLE_GRAPH_COMPOSED prepare_error serial=",
                 &[
                     (b"", self.serial),
-                    (b" sequence=", u64::from(round.sequence)),
                     (b" code=", error as u64),
                 ],
             );
@@ -554,7 +547,6 @@ impl<'a> FlashSlot<'a> {
     }
     fn prompt_program(
         &mut self,
-        round: &mut PromptRound<'a>,
         step: &mut Step<'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
@@ -565,7 +557,6 @@ impl<'a> FlashSlot<'a> {
         for word in [seq, flag, flag_a, flag_b] {
             word.store(0, core::sync::atomic::Ordering::Release);
         }
-        round.sequence += 1;
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         step.append(Node {
             device: 0,
@@ -604,7 +595,7 @@ impl<'a> FlashSlot<'a> {
             if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
                 self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
                     flags: u32::from(tail.lookup.is_some()),
-                    rows: r.rows,
+                    rows: r.inputs.rows(),
                     accepted: tail.keep - 1,
                     matched: tail.lookup.unwrap_or(0) as u32,
                     ms: now_ns().saturating_sub(tail.started) as f64 / 1e6,

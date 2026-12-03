@@ -87,7 +87,8 @@ pub(super) fn exercise(
         .to_vec()
     };
     {
-        let (places, _) = unsafe { window.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
+        unsafe { window.prepare_banked_commit(groups, &[1, 1]) }.unwrap();
+        let places = window.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
         let before = read(&places);
         assert_eq!(&before[..3], &[1, 0, 30]);
         assert!(before[3..stride].iter().all(|&n| n == -1));
@@ -95,8 +96,9 @@ pub(super) fn exercise(
         assert!(before[stride + 3..].iter().all(|&n| n == -1));
         assert_eq!(read(&places), before);
     }
-    let (commit_places, commit_groups) =
-        unsafe { window.prepare_banked_commit(groups, &[2, 1], &Base) }.unwrap();
+    unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
+    let commit_places = window.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
+    let commit_groups = groups.for_commit(window.layout().capacity);
     let records = read(&commit_places);
     assert_eq!(&records[..4], &[2, 1, 30, 31]);
     assert!(records[4..stride].iter().all(|&n| n == -1));
@@ -558,7 +560,8 @@ pub(super) fn exercise(
                 let installed = unsafe { preparation.retain_and_install(&program, &[], key) }.unwrap();
                 let mut spare = Some(commands);
                 let next = unsafe { native.window_rows(&[29, 31, 37], &[50, 51, 11], false) }.unwrap();
-                let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
+                unsafe { next.prepare_banked_commit(groups, &[1, 1]) }.unwrap();
+                let places = next.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
                 let records = read(&places);
                 assert_eq!(&records[..3], &[1, 0, 50]);
                 assert_eq!(&records[stride..stride + 3], &[1, 0, 11]);
@@ -591,7 +594,9 @@ pub(super) fn exercise(
                     v::BankGroup { bank: &banks[1], first: 2, rows: 1 },
                 ];
                 let swapped = v::BankGroups::new(&swapped, 3);
-                let (places, swapped) = unsafe { next.prepare_banked_commit(swapped, &[2, 1], &Base) }.unwrap();
+                unsafe { next.prepare_banked_commit(swapped, &[2, 1]) }.unwrap();
+                let places = next.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
+                let swapped = swapped.for_commit(next.layout().capacity);
                 let installed = unsafe { preparation.cached(&key) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
                 slot.begin_recording();
@@ -627,7 +632,9 @@ pub(super) fn exercise(
                 ];
                 let short_groups = v::BankGroups::new(&short_groups, 2);
                 let next = unsafe { native.window_rows(&[29, 31], &[50, 11], false) }.unwrap();
-                let (places, short_groups) = unsafe { next.prepare_banked_commit(short_groups, &[1, 1], &Base) }.unwrap();
+                unsafe { next.prepare_banked_commit(short_groups, &[1, 1]) }.unwrap();
+                let places = next.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
+                let short_groups = short_groups.for_commit(next.layout().capacity);
                 let slot = preparation.slots().reserve().unwrap();
                 slot.begin_recording();
                 let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };

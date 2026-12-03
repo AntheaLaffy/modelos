@@ -31,7 +31,7 @@ impl<'a> FlashSlot<'a> {
         };
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
-        let rows = Rows { first: 0, count: r.rows };
+        let rows = Rows { first: 0, count: r.inputs.rows() };
         let producer = if r.device_plan { Producer::NONE } else {
             unsafe { Producer::after_prepare(seq, 1) }
         };
