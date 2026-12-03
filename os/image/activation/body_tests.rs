@@ -252,9 +252,10 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
             },
         )
         .unwrap();
-    let requests = super::graph_ram_requests([0, 0x149c00000, 0].into_iter(), MetadataLayout::new(1083, 0).unwrap().layout).unwrap();
+    let arenas = [Arena { bytes: 0x149c00000, ..Arena::default() }];
+    let requests = || super::graph_ram_requests(&arenas, &[0], MetadataLayout::new(1083, 0).unwrap().layout);
     assert_eq!(
-        requests.iter().map(|(bytes, _)| *bytes).sum::<u64>(),
+        requests().map(|(bytes, _)| bytes).sum::<u64>(),
         0x149c00000 + MetadataLayout::new(1083, 0).unwrap().layout.size() as u64
     );
     assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE);
@@ -275,9 +276,8 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
         super::graph_cache_layout(&mut resident, chunk)
             .expect("a RAM retry keeps the original admitted cache layout");
         assert_eq!(resident.wanted_chunks(), 50);
-        let order = super::graph_arena_order(&requests).unwrap();
         assert!(memory
-            .needs_room_for_asks(Tier::Ram, order.into_iter().map(|i| Ok(requests[i].into())))
+            .needs_room_for_asks(Tier::Ram, requests().map(|ask| Ok(ask.into())))
             .unwrap());
         assert_eq!(
             memory.stats(Tier::Ram),
@@ -291,13 +291,11 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     // Reclaim the original neighbour: coalescing creates the arena's extent.
     memory.free(barrier).unwrap();
     super::graph_cache_layout(&mut resident, chunk).unwrap();
-    let order = super::graph_arena_order(&requests).unwrap();
     assert!(!memory
-        .needs_room_for_asks(Tier::Ram, order.iter().map(|&i| Ok(requests[i].into())))
+        .needs_room_for_asks(Tier::Ram, requests().map(|ask| Ok(ask.into())))
         .unwrap());
     let mut targets = alloc::vec::Vec::new();
-    for i in order {
-        let (bytes, alignment) = requests[i];
+    for (bytes, alignment) in requests() {
         if bytes != 0 {
             targets.push(
                 memory
@@ -591,7 +589,7 @@ mod metadata_admission_tests {
             assert_eq!(body.instance, 2);
             assert!(body.waiting_ram.is_some());
             assert!(!body.reserve_ram().unwrap());
-            let asks = body.staging_room_asks().unwrap();
+            let asks: alloc::vec::Vec<_> = body.staging_room_asks().unwrap().collect();
             assert_eq!(
                 asks.len(),
                 body.count + 1,

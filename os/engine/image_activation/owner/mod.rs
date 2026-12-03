@@ -897,7 +897,7 @@ impl Owner {
                         Ok(false) => {
                             wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                                 Stage::Body, 0,
-                                body.staging_room_asks().map(|asks| asks.into_iter()), body.instance);
+                                body.staging_room_asks(), body.instance);
                             return;
                         }
                         Err(error) => {

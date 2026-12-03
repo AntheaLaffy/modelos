@@ -235,15 +235,10 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     #[cfg(all(feature = "kernel", not(test)))]
     {
         let deferred = crate::net::take_deferred_syns();
-        let (mut requests, mut events, mut after) = (0usize, 0usize, 0u64);
-        while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
-            after = info.id;
-            if let Ok(instance) = crate::engine::owner::registry::get(info.id) {
-                requests += instance.image().bounds().max_batch;
-                events += instance.event_capacity();
-            }
-        }
-        let _ = live.grow([(requests, events)], deferred, crate::server::text_binding::reserve, |slots| crate::net::grow(slots));
+        let images = crate::engine::owner::registry::entries()
+            .filter_map(|(_, _, instance)| instance)
+            .map(|instance| (instance.image().bounds().max_batch, instance.event_capacity()));
+        let _ = live.grow(images, deferred, crate::server::text_binding::reserve, |slots| crate::net::grow(slots));
     }
     #[cfg(all(feature = "kernel", not(test)))]
     let served = serve(live, now);

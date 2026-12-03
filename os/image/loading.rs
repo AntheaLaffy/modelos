@@ -9,7 +9,7 @@ use super::{Error as ImageError, Result as ImageResult};
 use crate::gpu::page_tables::Mapping;
 
 /// Split admitted opaque weights by the hardware leaf span; parsed parts stay whole.
-pub fn staging_ranges(kind: NativePart, mut whole: FileRange) -> impl Iterator<Item = FileRange> {
+pub fn staging_ranges(kind: NativePart, mut whole: FileRange) -> impl Iterator<Item = FileRange> + Clone {
     let chunk = if kind == NativePart::Weights {
         crate::gpu::page_tables::BACKING_SPAN
     } else {

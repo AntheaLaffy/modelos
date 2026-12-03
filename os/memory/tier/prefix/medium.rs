@@ -17,7 +17,8 @@ pub(crate) struct Medium<Q> {
     namespace: Range,
     io: Pin<Box<Migration<Q>>>,
     active: Option<(ObjectId, u64)>,
-    instance: u64,
+    /// Last bound Store, the original transport's round-robin cursor.
+    pub(crate) instance: u64,
 }
 impl<Q: BlockQueue> Medium<Q> {
     /// Validate transport geometry before adding its exclusive namespace to
@@ -47,34 +48,6 @@ impl<Q: BlockQueue> Medium<Q> {
         self.namespace.bytes
     }
 
-    /// Rotate from the Store that actually last owned THIS medium. Engine
-    /// supplies traversal/waiting facts; Memory keeps the one handoff cursor
-    /// already carried by its transport, with no registry or second scheduler.
-    /// Registry links define traversal order; IDs only identify entries. A new
-    /// registration may prepend a larger ID while the previous Store keeps a disk
-    /// Snapshot. Include that cursor last after wrapping, regardless of its value.
-    pub(crate) fn next_store(
-        &self,
-        mut next: impl FnMut(u64) -> Option<u64>,
-        mut waiting: impl FnMut(u64) -> bool,
-    ) -> Option<u64> {
-        for wrap in [false, true] {
-            if wrap && self.instance == 0 {
-                break;
-            }
-            let mut after = if wrap { 0 } else { self.instance };
-            while let Some(id) = next(after) {
-                after = id;
-                if waiting(id) {
-                    return Some(id);
-                }
-                if wrap && id == self.instance {
-                    break;
-                }
-            }
-        }
-        None
-    }
     fn available(&self) -> Result<()> {
         if self.active.is_some() {
             Err(Error::State)

@@ -6,6 +6,8 @@ prefix Store, its frame/MMU transfer bookkeeping, Medium and Migration are
 implemented here; `engine::prefix` is only a port to this Store. The boot lends
 the one Medium from Memory directly, on its original owner pass. No Engine
 placement implementation or second tier remains alongside this module.
+Graph placement checks free bytes and reserve, then simulates the aligned
+group followed by every remaining ask in the original first-fit ledger.
 
 Expert pool adoption and growth consume C7's exact chunk and table grants.
 RamTier retains their original pins and slot metadata; missing grants allocate
@@ -64,7 +66,9 @@ Its physical constructor opens an explicitly selected writable virtio cache
 through the same canonical ObjectMemory. Boot probes the separately appended writable/FLUSH-capable volume after all
 catalogued model/source disks. Each enabled Store sees the admitted disk budget;
 boot lends the single queue round-robin to Stores with selected spill, pressure
-or disk readback work. An idle queue can return to boot while its Store retains
+or disk readback work. Candidate selection walks the registry once, starting
+after the medium's last bound Store and including that Store last on wrap.
+An idle queue can return to boot while its Store retains
 disk Snapshots; canonical ObjectMemory owns their distinct physical extents.
 The original prefix service tick drains migration before touching any RAM alias
 or restoring a model. A pressure-selected unmap excludes new Store readers

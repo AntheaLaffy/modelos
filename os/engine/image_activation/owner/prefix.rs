@@ -114,22 +114,22 @@ impl Owner {
         // Round-robin only among Stores asking for this medium. A Store can
         // retain disk Snapshots while another uses the same admitted namespace;
         // the canonical ObjectMemory still owns every distinct disk extent.
-        let selected = medium.next_store(
-            |after| {
-                crate::engine::owner::registry::next(after)
-                    .ok()
-                    .flatten()
-                    .map(|info| info.id)
-            },
-            |id| {
-                crate::engine::owner::registry::get(id)
-                    .is_ok_and(|instance| instance.engine.prefix.needs_cache())
-            },
-        );
-        if let Some(id) = selected {
-            let Ok(instance) = crate::engine::owner::registry::get(id) else {
-                return;
-            };
+        // Save the first waiter before the cursor for wraparound; the cursor
+        // itself comes last, regardless of numeric ID or prepended entries.
+        let mut first = None;
+        let mut after = medium.instance == 0;
+        let mut selected = None;
+        for (info, _, instance) in crate::engine::owner::registry::entries() {
+            if let Some(instance) = instance.filter(|instance| instance.engine.prefix.needs_cache()) {
+                if after {
+                    selected = Some((info.id, instance));
+                    break;
+                }
+                if first.is_none() { first = Some((info.id, instance)); }
+            }
+            after |= info.id == medium.instance;
+        }
+        if let Some((id, instance)) = selected.or(first) {
             let Some(medium) = self.prefix_medium.take() else {
                 return;
             };

@@ -21,6 +21,9 @@ Instance Binding remain separate activation fences.
 
 Graph preparation walks the Image load iterator in order for arena sizing and
 read descriptors; selecting the next load never replays earlier spans.
+Body retains the largest-first arena allocation order across RAM retries.
+Room queries and reservation traverse that same order with metadata last;
+queries project asks directly without temporary request or sorting tables.
 Preparation charges the descriptor frame once, then prepares at most one
 payload backing per owner pass. One next backing can be staged while the
 current disk Step is in flight. Loaded immutable objects stay in the same

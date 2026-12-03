@@ -80,7 +80,8 @@ The original ObjectMemory-backed role allocator owns the HTTP input and
 connection tables. Each socket owns its input and pending output buffers, including any next
 request that arrived before the current one retired. Registered
 Image batch and publication widths size the tables, including a waiting cohort
-and the control port. Growth reserves all tables and grows the same NIC stack
+and the control port. Each capacity query walks the registry once, using each
+ready Instance directly. Growth reserves all tables and grows the same NIC stack
 before committing new logical sizes, retaining sessions, partial bodies and
 terminal releases. Accepted socket indices select the same input and response.
 CPU transport tests cover fragmented unequal bodies, accept order and growth.

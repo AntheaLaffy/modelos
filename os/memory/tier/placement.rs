@@ -44,11 +44,7 @@ fn fits<const O: usize, const R: usize>(
 ) -> bool {
     use crate::memory::Tier;
     let free = memory.stats(Tier::Vram).free_bytes;
-    let largest = memory
-        .largest_free_aligned(Tier::Vram, 2 << 20)
-        .unwrap_or(0);
-    largest >= bytes
-        && free >= bytes.saturating_add(reserve)
+    free >= bytes.saturating_add(reserve)
         && memory.needs_room_for_asks(
             Tier::Vram,
             core::iter::once(Ok(Ask::from((bytes, 2 << 20))))
