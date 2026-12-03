@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Owner-serialized VRAM objects and Blackwell VER3 page-table updates.
-//! The allocator is core::memory, not an independent GPU heap. Hardware tables
-//! are driver-private Program objects retained until device reset. No faults,
-//! processes, Linux allocator or RM entry is used here.
+//! Memory owns the backing; hardware table pages are retained until reset.
+//! Ordinary mappings and first-touch replay use the same walker.
 
 use crate::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range, Tier};
 pub mod bar;
@@ -12,18 +11,9 @@ pub mod mmu;
 const PAGE: u64 = 4096;
 const LARGE: u64 = 2 << 20;
 const LEAF_ENTRIES: usize = PAGE as usize / core::mem::size_of::<u64>();
-#[repr(C)]
-pub struct BackingGeometry {
-    pub granule: u64,
-    pub span: u64,
-}
-/// One large-page leaf table, independent of model or available free memory.
-pub const fn backing_geometry() -> BackingGeometry {
-    BackingGeometry {
-        granule: LARGE,
-        span: LARGE * (LEAF_ENTRIES / leaf_stride(LARGE)) as u64,
-    }
-}
+/// Physical alignment and loading span stay identical for either leaf size.
+pub const BACKING_ALIGNMENT: u64 = LARGE;
+pub const BACKING_SPAN: u64 = LARGE * (LEAF_ENTRIES / leaf_stride(LARGE)) as u64;
 
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
@@ -147,6 +137,8 @@ pub struct PageTables<const TABLES: usize> {
     managed: Range,
     table_tier: Tier,
     tables: [Option<Lease>; TABLES],
+    table_page: u64,
+    table_left: u64,
 }
 impl<const TABLES: usize> PageTables<TABLES> {
     pub fn root(&self) -> Location {
@@ -164,6 +156,8 @@ impl<const TABLES: usize> PageTables<TABLES> {
             managed,
             table_tier,
             tables: [const { None }; TABLES],
+            table_page: 0,
+            table_left: 0,
         }
     }
     /// Visit directory intervals already owned by the inherited Image.
@@ -239,15 +233,20 @@ impl<const TABLES: usize> PageTables<TABLES> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
     ) -> Result<Location, Error> {
-        let slot = self
-            .tables
-            .iter()
-            .position(Option::is_none)
-            .ok_or(Error::Capacity)?;
-        let id = memory.allocate(Kind::Program, self.table_tier, PAGE, PAGE)?;
-        // Retain this allocation even if a subsequent MMIO operation fails.
-        self.tables[slot] = Some(memory.pin(id)?);
-        let location = memory.get(id)?.location;
+        if self.table_left == 0 {
+            let slot = self.tables.iter().position(Option::is_none).ok_or(Error::Capacity)?;
+            // Small leaves need one table per 2 MiB. Charge pages in one slab,
+            // rather than consuming one Object record for every table page.
+            let bytes = if cfg!(feature = "no-large-pages")
+                && memory.largest_free_aligned(self.table_tier, PAGE)? >= LARGE { LARGE } else { PAGE };
+            let id = memory.allocate(Kind::Program, self.table_tier, bytes, PAGE)?;
+            self.tables[slot] = Some(memory.pin(id)?);
+            self.table_page = memory.get(id)?.location.address;
+            self.table_left = bytes;
+        }
+        let location = at(self.table_tier, self.table_page);
+        self.table_page += PAGE;
+        self.table_left -= PAGE;
         hw.zero_table(location)?;
         hw.flush()?;
         Ok(location)
@@ -331,18 +330,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         Ok(Some(at(table.tier, table.address + ((va >> 12) & 511) * 8)))
     }
-    /// Allocate a model object using the authoritative core memory table.
-    /// Sizes are object sizes; a GPU mapping additionally requires aligned
-    /// backing. Non-aligned objects can remain unmapped until packed by core.
-    pub fn allocate<const O: usize, const R: usize>(
-        &self,
-        memory: &mut ObjectMemory<O, R>,
-        kind: Kind,
-        bytes: u64,
-        alignment: u64,
-    ) -> Result<ObjectId, Error> {
-        memory.allocate(kind, Tier::Vram, bytes, alignment)
-    }
     /// First retained small-page directory in the proposed large-leaf body.
     /// Read-only topology; an empty small directory remains owned and cannot
     /// be replaced by a large PTE. Other failures retain their original error.
@@ -411,10 +398,10 @@ impl<const TABLES: usize> PageTables<TABLES> {
         };
         let mut granule = PAGE;
         let body = bytes & !(LARGE - 1);
-        if body != 0 && (va | location.address) & (LARGE - 1) == 0 {
-            if self.large_slot_conflict(memory, hw, va, body)?.is_none() {
-                granule = LARGE;
-            }
+        if !cfg!(feature = "no-large-pages") && body != 0 && (va | location.address) & (LARGE - 1) == 0
+            && self.large_slot_conflict(memory, hw, va, body)?.is_none()
+        {
+            granule = LARGE;
         }
         let lease = memory.pin(id)?;
         let result = self.map_backing(memory, hw, location, bytes, va, granule);
@@ -453,14 +440,28 @@ impl<const TABLES: usize> PageTables<TABLES> {
         va: u64,
         granule: u64,
     ) -> Result<Option<H::Fence>, Error> {
-        // Zero new directories, but do not link them until all allocations fit.
-        // The same walker reads staged parent links; hardware has one write path.
+        // Prepare empty directories before writing valid leaves. Small-page
+        // batches keep fixed staging and retain any published table storage.
         let before = core::array::from_fn::<_, TABLES, _>(|i| self.tables[i].is_some());
+        let cursor = (self.table_page, self.table_left);
         let mut links = [None; TABLES];
+        let mut linked = false;
+        let publish = |hw: &mut H, links: &mut [Option<(Location, u64)>]| -> Result<(), Error> {
+            for (at, value) in links.iter_mut().filter_map(Option::take) {
+                hw.write(at, value)?;
+            }
+            hw.flush()
+        };
         let prepare = (|| {
             for (start, length, leaf) in runs(bytes, granule) {
                 let mut off = start;
                 while off < start + length {
+                    // Empty directories may be published before any valid leaf.
+                    // No heap growth is allowed inside the Memory borrow.
+                    if cfg!(feature = "no-large-pages") && links.get(TABLES.saturating_sub(5)).is_some_and(Option::is_some) {
+                        linked = true;
+                        publish(hw, &mut links)?;
+                    }
                     self.slot(memory, hw, va + off, Some(&mut links), leaf)?;
                     off += leaf_count(va + off, start + length - off, leaf) as u64 * leaf;
                 }
@@ -468,7 +469,8 @@ impl<const TABLES: usize> PageTables<TABLES> {
             Ok(())
         })();
         if let Err(error) = prepare {
-            if matches!(error, Error::Capacity | Error::NoSpace) {
+            if !linked && matches!(error, Error::Capacity | Error::NoSpace) {
+                (self.table_page, self.table_left) = cursor;
                 for i in (0..TABLES).rev() {
                     if !before[i] {
                         if let Some(lease) = self.tables[i].take() {
@@ -481,10 +483,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             }
             return Err(error);
         }
-        for (at, value) in links.into_iter().flatten() {
-            hw.write(at, value)?;
-        }
-        hw.flush()?;
+        publish(hw, &mut links)?;
         let result = (|| {
             let mut entries = [0; 512];
             for (start, length, leaf) in runs(bytes, granule) {
@@ -721,9 +720,7 @@ mod tests {
         let leaf = (directory & 0x000f_ffff_ffff_f000) + ((va >> 12) & 511) * 8;
         *hw.words.get(&(Tier::Vram as u32, leaf)).unwrap_or(&0)
     }
-    // An Image-sized object is not a multiple of 2 MiB. Its aligned body still
-    // takes 2 MiB leaves and only the tail takes 4 KiB leaves, so table use
-    // does not grow with the object.
+    // Both page sizes cover the same Image-sized body and unaligned tail.
     #[test]
     fn unaligned_tail_keeps_large_leaves_for_the_body() {
         let mut m = ObjectMemory::<32, 64>::new(93);
@@ -754,8 +751,9 @@ mod tests {
         let mut hw = Device::new();
         hw.ready = true;
         let q = unsafe { Quiescent::after_work_fence() };
-        let bytes = (6 << 20) + 3 * PAGE;
-        let id = pt.allocate(&mut m, Kind::Program, bytes, LARGE).unwrap();
+        let body = if cfg!(feature = "no-large-pages") { 40 << 20 } else { 6 << 20 };
+        let bytes = body + 3 * PAGE;
+        let id = m.allocate(Kind::Program, Tier::Vram, bytes, LARGE).unwrap();
         let original = m.get(id).unwrap().location.address;
         let mapping = pt
             .map(&mut m, &mut hw, id, va, &q)
@@ -764,16 +762,16 @@ mod tests {
             .finish(&mut pt, &mut hw)
             .ok()
             .unwrap();
-        assert_eq!(mapping.granule, LARGE);
+        let page = if cfg!(feature = "no-large-pages") { PAGE } else { LARGE };
+        assert_eq!(mapping.granule, page);
         assert!(pt.tables.iter().flatten().count() <= 6);
-        for offset in (0..6u64 << 20).step_by(2 << 20) {
-            assert_eq!(
-                large_word(&hw, 0x80000, va + offset),
-                ((original + offset) | 1, 0)
-            );
+        for offset in (0..body).step_by(page as usize) {
+            let word = if page == PAGE { small_word(&hw, 0x80000, va + offset) }
+                else { large_word(&hw, 0x80000, va + offset).0 };
+            assert_eq!(word, (original + offset) | 1);
         }
         for page in 0..3 {
-            let offset = (6 << 20) + page * PAGE;
+            let offset = body + page * PAGE;
             assert_eq!(
                 small_word(&hw, 0x80000, va + offset),
                 (original + offset) | 1
@@ -786,14 +784,14 @@ mod tests {
             .ok()
             .unwrap()
             .release(&mut m);
-        assert_eq!(large_word(&hw, 0x80000, va), (0, 0));
-        assert_eq!(small_word(&hw, 0x80000, va + (6 << 20)), 0);
+        assert_eq!(if page == PAGE { small_word(&hw, 0x80000, va) } else { large_word(&hw, 0x80000, va).0 }, 0);
+        assert_eq!(small_word(&hw, 0x80000, va + body), 0);
         m.free(id).unwrap();
     }
     #[test]
     fn map_unmap_waits_for_device_fence_and_reuses_object_range() {
         let (mut m, mut pt, mut hw, q) = setup();
-        let id = pt.allocate(&mut m, Kind::KvBlock, 8192, PAGE).unwrap();
+        let id = m.allocate(Kind::KvBlock, Tier::Vram, 8192, PAGE).unwrap();
         let old = m.get(id).unwrap().location;
         let pending = pt.map(&mut m, &mut hw, id, 0x4000000, &q).ok().unwrap();
         assert_eq!(m.free(id), Err(Error::Busy));
@@ -814,7 +812,7 @@ mod tests {
         pending.finish(&mut pt, &mut hw).ok().unwrap()
             .release(&mut m);
         m.free(id).unwrap();
-        let next = pt.allocate(&mut m, Kind::Expert, 8192, PAGE).unwrap();
+        let next = m.allocate(Kind::Expert, Tier::Vram, 8192, PAGE).unwrap();
         assert_eq!(m.get(next).unwrap().location, old);
         assert_eq!(next, id, "a freed slot is reused by the next object");
         // Driver-private page tables remain pinned, never free for a tensor.

@@ -15,5 +15,15 @@ Use the `gpu_mmu`, `gpu_bar` and `gpu_demand` Cargo test targets, plus
 `cargo test --lib gpu::page_tables`, in `os/Cargo.toml` with the canonical
 Cargo target directory. Actual
 hardware qualification is recorded separately with its guest receipt.
+`--disable-large-pages` builds `no-large-pages`: managed model mappings use
+4 KiB leaves, including first-touch mappings. Physical backing alignment and
+transfer spans stay unchanged. Small-page table pages share 2 MiB slab Objects
+when space permits; each page is zeroed before publication. Fixed staging
+publishes empty directories in batches before writing any leaf, without heap
+allocation inside Memory. A capacity refusal before the first directory batch
+returns unpublished slabs and restores the cursor; published directories and
+their slabs stay pinned for the domain lifetime. Firmware/bootstrap mappings
+are inherited unchanged.
+
 Mapping tests exercise retained backing through `ObjectMemory::free` and pool
 retirement, including release and remapping after the MMU fence.

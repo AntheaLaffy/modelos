@@ -147,7 +147,7 @@ impl Body {
     /// backing it is read into and that backing's alignment.
     fn staging(source: FileRange) -> (usize, u64, u64, u64) {
         let crate::disk::weights::Plan { leading, transfer, .. } = crate::disk::weights::Plan::of(source);
-        let alignment = crate::gpu::page_tables::backing_geometry().granule;
+        let alignment = crate::gpu::page_tables::BACKING_ALIGNMENT;
         let backing = (transfer + alignment - 1) & !(alignment - 1);
         (leading, transfer, backing, alignment)
     }

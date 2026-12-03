@@ -44,7 +44,7 @@ impl StagingRanges {
             return Err(Error::Invalid);
         }
         let chunk = if kind == NativePart::Weights {
-            crate::gpu::page_tables::backing_geometry().span
+            crate::gpu::page_tables::BACKING_SPAN
         } else {
             whole.bytes
         };
@@ -245,7 +245,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                     (b.first..b.first + b.count).flat_map(move |index| {
                         let span = tensors.initialization(index);
                         let chunk = if b.keep_staging == 0 {
-                            crate::gpu::page_tables::backing_geometry().span
+                            crate::gpu::page_tables::BACKING_SPAN
                         } else { u64::MAX };
                         let count = span.as_ref().map_or(1, |s| s.bytes.div_ceil(chunk));
                         (0..count).map(move |piece| {
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn staging_keeps_parsed_parts_whole_and_splits_weights_by_leaf_span() {
-        let span = crate::gpu::page_tables::backing_geometry().span;
+        let span = crate::gpu::page_tables::BACKING_SPAN;
         let whole = range(4096, span * 2 + 100);
         let rotary = StagingRanges::new(NativePart::Rotary, whole).unwrap();
         assert_eq!(rotary.len().unwrap(), 1);
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn a_piece_is_placed_by_its_offset_inside_the_whole() {
-        let span = crate::gpu::page_tables::backing_geometry().span;
+        let span = crate::gpu::page_tables::BACKING_SPAN;
         let whole = range(1000, span * 2 + 300);
         let pieces = StagingRanges::new(NativePart::Weights, whole).unwrap();
         for index in 0..pieces.len().unwrap() {
@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn streaming_splits_io_without_splitting_a_banks_logical_extent() {
-        let chunk = crate::gpu::page_tables::backing_geometry().span;
+        let chunk = crate::gpu::page_tables::BACKING_SPAN;
         let bytes = chunk * 2 + 91;
         let segment = BootSegment { kind: 0, device: 17, physical: 0,
             bytes: bytes + 4096, sector: 7, crc: 0, source_device: 0 };

@@ -77,7 +77,7 @@ impl<const T: usize> PageTables<T> {
         let object = ready.object;
         let mut granule = PAGE;
         let body = object.bytes & !(LARGE - 1);
-        if body != 0 && (va | object.location.address) & (LARGE - 1) == 0 {
+        if !cfg!(feature = "no-large-pages") && body != 0 && (va | object.location.address) & (LARGE - 1) == 0 {
             match self.large_slot_conflict(memory, hw, va, body) {
                 Ok(None) => granule = LARGE,
                 Ok(Some(_)) => {}

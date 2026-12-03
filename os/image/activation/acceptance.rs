@@ -48,7 +48,7 @@ fn pages(bytes: usize) -> Result<usize> {
 // large leaves for the argument frame's full granules and small leaves for
 // its tail. The command and template spans live in this same frame.
 fn metadata_alignment(bytes: usize) -> usize {
-    let granule = crate::gpu::page_tables::backing_geometry().granule as usize;
+    let granule = crate::gpu::page_tables::BACKING_ALIGNMENT as usize;
     if bytes >= granule {
         granule
     } else {

@@ -120,7 +120,7 @@ class BuildReuseReview(unittest.TestCase):
         cases = [([], []),
             (["--disable-copy-engines"], ["no-copy-engines"]),
             (["--disable-runlist-priority"], ["no-runlist-priority"]),
-            (["--disable-compute-preemption"], ["no-compute-preemption"]),
+            (["--disable-compute-preemption"], ["no-compute-preemption"]), (["--disable-large-pages"], ["no-large-pages"]),
             (["--disable-copy-engines", "--disable-runlist-priority", "--disable-compute-preemption"],
              ["no-copy-engines", "no-runlist-priority", "no-compute-preemption"])]
         class NeedsBuild(Exception): pass
@@ -158,8 +158,8 @@ class BuildReuseReview(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); inputs=root/'inputs.json'; inputs.write_text('{}')
-            flags=['--disable-copy-engines','--disable-runlist-priority','--disable-compute-preemption']
-            features=['no-copy-engines','no-runlist-priority','no-compute-preemption']
+            flags=['--disable-large-pages','--disable-copy-engines','--disable-runlist-priority','--disable-compute-preemption']
+            features=['no-large-pages','no-copy-engines','no-runlist-priority','no-compute-preemption']
             stdout=io.StringIO()
             with patch.object(sys,'argv',['tools/build.py','--out',str(root),'--inputs',str(inputs),'--dry-run',*flags]), \
                 patch.object(build,'paths',dict(build.paths,build=root)), \

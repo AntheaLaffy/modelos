@@ -15,14 +15,10 @@ LIMITS = ('Every run is capped by the coordinator at 1200 s including boot and t
           'per-request/readiness limits are not an end-to-end watchdog. Incomplete or refused '
           'requests stay in the receipt. Five conditional AgentX requests are independent, '
           'not full sessions or an estimate of the complete output distribution. '
-          'No access-counter policy or 2 MiB page toggle exists, so neither has an off/on bar. '
+          'Access-counter block placement has no off/on scene yet; page-size pairs use rq3-pages-*. '
           'The 27B fixed GDN prefix prevents a KvTail; Flash also uses a fixed bank layout '
           '(kv_stride=1, default state_layout_for_tokens), so no meaningful demand-faults pair '
           'exists for either current Image. See README.md for source evidence.')
-
-
-def read(path):
-    return json.loads(path.read_text())
 
 
 def rows(name):
@@ -57,8 +53,8 @@ def main():
     SCENES.mkdir(parents=True, exist_ok=True)
     scenes = {}
     for model in ('27b', 'flash'):
-        base = read(BENCH/'experiments/single-model-floor'/
-                    ('agentx-'+model+'-modelos-sample20.json'))
+        base = json.loads((BENCH/'experiments/single-model-floor'/
+                    ('agentx-'+model+'-modelos-sample20.json')).read_text())
         base['build_options'] = []
         base['request_timeout_ms'] = 160000
         base['boundary'] += (' RQ3 copy-engine ablation uses the same five prompts and outputs '
@@ -140,7 +136,7 @@ def main():
             d = copy.deepcopy(scene);d['build_options'] = options
             scenes['rq3-chat-'+agent+'-'+variant+'-sample20'] = d
 
-    base = read(BENCH/'experiments/rq1/rq1-large-count-2-modelos-sample20.json')
+    base = json.loads((BENCH/'experiments/rq1/rq1-large-count-2-modelos-sample20.json').read_text())
     base['build_options'] = []
     base['boundary'] += (' RQ3 budget ablation: exactly the existing count-2 five-request corpus, '
         'inputs, clients, SLOs and timeouts on both sides. Off adds only the existing fixed operator '

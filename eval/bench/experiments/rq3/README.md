@@ -6,8 +6,11 @@ and must enforce the operator's 1200-second end-to-end bound, including boot.
 The shared runner's previously reviewed timeout loop is not itself proof of that
 bound. Keep timeout and refusal receipts; preparation does not establish completion.
 
-`eval/traces/rq3_sample20.py` writes these scenes and two immutable mixed corpora.
-Old corpora and scenes are unchanged. Each pair differs only in `build_options`
+`eval/traces/rq3_sample20.py` writes the copy, scheduling and budget scenes and
+two immutable mixed corpora. Page scenes are direct copies of the committed
+single-model floor scenes with only the builder option and boundary description
+added.
+Existing traffic, limits and corpora are unchanged. Each pair differs only in `build_options`
 or `scene.vram_shares`. A shared default serves the priority and preemption bars.
 The existing official builder switches are printed by dry-run, and actual
 `cargo_features` live in the runtime build receipt. Default scenes select an empty
@@ -52,14 +55,67 @@ may fail; retain that observation and do not count an infeasible control as a wi
 Faults are currently **not ablatable** on these Images. The27B's fixed recurrent
 GDN prefix breaks whole K/V-plane geometry, so `KvTail::from_layouts` in
 `os/gpu/page_tables/demand.rs` returnsNone and the KV stays backed whole
-(`os/image/activation/resources.rs::KvLayout::within`). Flash's graph and native
+(`os/memory/state/layout.rs::KvLayout::within`). Flash's graph and native
 bank layouts both set `kv_stride:1` (`models/src/activation.rs`, Flash state_layout),
 and it does not override the default `state_layout_for_tokens` in
 `os/model/activation.rs`: the query returns the same layout orCapacity. There is
 no growing plane stride/tail for `KvTail` to declare. No dummy faults pair is
 listed, and no builder/runtime feature plumbing is added for a non-engaged path.
-Access-counter-driven placement and2MiB pages likewise have no independent
-off/on switch yet; neither can honestly supply an ablation bar.
+Access-counter-driven block placement still has no off/on scene.
+
+The `rq3-pages-{27b,flash}-{off,on}-sample20` pairs use the original single-model
+floor scenes unchanged except for `build_options`. `--disable-large-pages` selects
+4 KiB leaves in both ordinary and first-touch managed mappings; the default uses
+aligned 2 MiB bodies with 4 KiB tails. Small-page table pages share charged slabs
+so model-sized mappings fit the existing Object record budget. Allocation
+alignment, transfer chunks, physical data and inherited firmware/bootstrap PTEs
+are unchanged. Each arm builds through the same builder and its feature-aware
+reuse receipt. Compare original per-request time/token and completion records;
+inspect actual serving-weight PTEs before reporting page engagement. The current
+client has no hardware TLB-miss observer, so that metric remains absent.
+The four committed page scenes are the runner inputs; no additional generator
+or configuration layer is needed.
 
 Dry-run and focused adapter checks are setup evidence only. Frozen experiment
 claims, paper prose, model/device code and coordinator runner remain untouched.
+
+The remaining four pairs need state ownership work before a scene can engage them:
+
+- **Counter-driven KV blocks, both models.** `os/memory/access.rs::Usage`
+  aggregates a whole Object. `StateCounter` aggregates each declared view's
+  intersection with an Object; it has no per-counter-granule placement row.
+  `os/engine/image_activation/lifecycle.rs::request_room` reads `Heat` only to
+  reorder whole idle Instances. `Resources::park_state` in
+  `os/image/activation/resources/owner/retained.rs` saves the whole state after
+  detach, then unmaps it. It does not move selected blocks while retaining the
+  Instance. The missing action is a charged block placement/heat table consumed
+  between Steps, with the original COPY completion and MMU remap at the same VA.
+  `os/memory/state/kv.rs::Pins::take` currently pins every pool extent for each
+  Request; a block move must preserve those Requests and their Commit state
+  while ending their physical mapping borrows. `ObjectMemory::begin_move`
+  currently requires no pins. An off switch on `coldest_first` would measure
+  whole-Instance parking rather than the frozen block-placement experiment.
+- **27B first touch.** `models/src/qwen3_5/state.rs::Layout::for_tokens`
+  places fixed convolution/recurrent/history/hidden state before attention and
+  MTP K/V planes, with final page padding. `StateLayout` in
+  `os/model/activation.rs` carries total bytes and one stride, without that
+  fixed prefix or explicit plane count. `KvTail::from_layouts` requires whole
+  uniform planes at offset zero, so `KvLayout::within` keeps this backing whole.
+  The missing geometry must keep the fixed state backed and initialized, and
+  retain the Image envelope's plane strides for sparse K/V heads/tails through
+  binding, snapshot, park and wake. The existing `Declared`/`Tail`, fault-ring
+  routing and replay owner remain the mechanism to use.
+- **Flash first touch.** `models/src/activation/implementation.rs::state_layout`
+  exposes the composed allocation with `kv_stride: 1` and the model uses the
+  default `state_layout_for_tokens`. Its actual
+  `models/src/flash/state/allocation.rs::StateLayout` has repeated fixed banks,
+  each containing GDN, PLE, main Q8/scales/pooling state and optional draft state.
+  `StateFrame::reset` also writes every byte of a selected bank before use.
+  A demand-range declaration alone would therefore touch the full bank at reset.
+  The missing geometry is the original kernel's sparse state regions within
+  those fixed banks, together with initialization of fixed/used state rather
+  than the whole bank. Original Q8/scales/page tables, recurrent initialization,
+  draft state and reset/Commit/snapshot behavior must follow that same view.
+
+These four pairs have no new scene here. The four page scenes are ready for
+coordinator execution; hardware TLB misses still require the device observer.

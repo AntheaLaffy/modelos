@@ -268,7 +268,7 @@ mod tests {
         );
         let mut device = Device::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
-        let id = tables.allocate(&mut memory, kind, 4 * PAGE, PAGE).unwrap();
+        let id = memory.allocate(kind, Tier::Vram, 4 * PAGE, PAGE).unwrap();
         let mapping = tables
             .map(&mut memory, &mut device, id, VA, &quiet)
             .ok()
