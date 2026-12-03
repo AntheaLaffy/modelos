@@ -43,6 +43,19 @@ are split into 20 and 25 minutes; RQ4 has 25 minutes, the other parts 15 each.
 Each CI job stops at 30 minutes including setup. The frozen full-suite invocation
 and `docs/osdi/experiments.md` remain unchanged.
 
+RQ1-small runs its thirteen points and fixed-share twins as 26 windows in one
+guest, with an eight-second arrival prefix before batch scaling and one repeat.
+Rate points scale that duration by 0.5/rate, retaining the original arrivals:
+low-rate windows include every intended model without multiplying the request
+count at high rates. The resulting prefixes are 7.6 seconds for count/SLO
+points and 30.4/15.2/3.8/1.9/0.95 seconds for the five rate points.
+This shares the build, startup and cache state; each window applies its own
+Instance bindings and quotas. Original request lengths, response limits, model
+counts, rates and SLOs stay with the point. Raw observations retain failures in
+the offered denominator. Capacity is the largest count with every intended
+model represented and at least 90% per-model attainment in a complete window;
+missing models or interrupted windows supply no capacity observation.
+
 `rq1-count-2-aegaeon` runs "Aegaeon's policy, reimplemented" on the existing
 vLLM 0.30/kvcached stack, with serial logical prefill/decode phases on one GPU.
 The original count-2 requests, model IDs and SLO are shared with ModelOS. Before

@@ -234,8 +234,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             let slot = self.tables.iter().position(Option::is_none).ok_or(Error::Capacity)?;
             // Small leaves need one table per 2 MiB. Charge pages in one slab,
             // rather than consuming one Object record for every table page.
-            let bytes = if cfg!(feature = "no-large-pages")
-                && memory.largest_free_aligned(self.table_tier, PAGE)? >= LARGE { LARGE } else { PAGE };
+            let bytes = if memory.largest_free_aligned(self.table_tier, PAGE)? >= LARGE { LARGE } else { PAGE };
             let id = memory.allocate(Kind::Program, self.table_tier, bytes, PAGE)?;
             self.tables[slot] = Some(memory.pin(id)?);
             self.table_page = memory.get(id)?.location.address;
@@ -802,7 +801,7 @@ mod tests {
             .unwrap();
         let page = if cfg!(feature = "no-large-pages") { PAGE } else { LARGE };
         assert_eq!(mapping.granule, page);
-        assert!(pt.tables.iter().flatten().count() <= 6);
+        assert_eq!(pt.tables.iter().flatten().count(), 1);
         for offset in (0..body).step_by(page as usize) {
             let word = if page == PAGE { small_word(&hw, 0x80000, va + offset) }
                 else { large_word(&hw, 0x80000, va + offset).0 };

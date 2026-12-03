@@ -114,8 +114,6 @@ def plan(history):
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
     add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)]
         + [f"rq3-budget-large-{state}-sample20" for state in ("off", "on")], 660, window=None)
-    for item in jobs['RQ1']:
-        item['independent_boot_timings'] = {name: timing([name], history) for name in item['names']}
     for vendor in ("kvcached", "sleep1", "sleep2", "sllm-native", "mps", "resident-timeslice"):
         add("RQ1", f"rq1-count-2-{vendor}", 90, vendor=True)
     add("RQ1", "rq1-count-2-aegaeon", 300, vendor=True)
@@ -181,7 +179,9 @@ def prepare(item, out, real_traffic=False):
         source = Path(absolute(point["corpus"]))
         rows = [json.loads(line) for line in source.read_text().split('\n') if line.strip()]
         if item["window_s"] is not None:
-            rows = [r for r in rows if r.get("arrival_ns", 0) < item["window_s"]*1e9]
+            duration = item["window_s"] / (2 * float(name.split('-')[2].replace('_', '.'))
+                if real_traffic and name.startswith('rq1-rate-') else 1)
+            rows = [r for r in rows if r.get("arrival_ns", 0) < duration*1e9]
         target = out / (name+".jsonl")
         target.write_text("".join(json.dumps(r)+"\n" for r in rows))
         cfg.setdefault("artifacts", []).append(dict(path=str(target), immutable=True))
@@ -608,7 +608,9 @@ def main():
         part, seconds = BATCHES[args.part]
         items = jobs[part]
         if part == 'RQ1':
-            items = items[:2] if args.part == 'RQ1-small' else items[2:]
+            items = [dict(items[0], names=[name for j in items[:2] for name in j['names']],
+                          limit_s=sum(j['limit_s'] for j in items[:2]), window_s=8)] \
+                if args.part == 'RQ1-small' else items[2:]
         scale = min(1, (seconds-60)/sum(j['limit_s'] for j in items)) if items else 1
         for item in items:
             item['limit_s'] = int(item['limit_s']*scale)
@@ -724,9 +726,7 @@ def main():
             save(args.out/"suite.json", report)
         result["sum_job_caps_s"] = sum(j["limit_s"] for j in jobs[part])
         result["hard_bound_s"] = seconds
-        result['unverified_timing'] = [[name] for j in jobs[part] for name, timing_row in
-            j.get('independent_boot_timings', {j['names'][0]: j['timing']}).items()
-            if timing_row['setup_s'] is None]
+        result['unverified_timing'] = [j['names'] for j in jobs[part] if j['timing']['setup_s'] is None]
         result['setup_exceeds_cap'] = [j for j in jobs[part]
             if j['timing']['setup_s'] is not None and j['timing']['setup_s'] >= j['limit_s']-10]
     report["total_hard_bound_s"] = sum(selected.values())+report['margin_s']

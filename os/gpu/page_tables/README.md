@@ -17,8 +17,8 @@ Cargo target directory. Actual
 hardware qualification is recorded separately with its guest receipt.
 `--disable-large-pages` builds `no-large-pages`: managed model mappings use
 4 KiB leaves, including first-touch mappings. Physical backing alignment and
-transfer spans stay unchanged. Small-page table pages share 2 MiB slab Objects
-when space permits; each page is zeroed before publication. Fixed staging
+transfer spans stay unchanged. Both modes share 2 MiB slab Objects for page-table
+pages when space permits; each page is zeroed before publication. Fixed staging
 publishes empty directories in batches before writing any leaf, without heap
 allocation inside Memory. A capacity refusal before the first directory batch
 returns unpublished slabs and restores the cursor; published directories and
