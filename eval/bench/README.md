@@ -92,3 +92,20 @@ and drains disconnected requests before the next N. Every original turn remains
 in the job denominator. Partial windows remain incomplete and fail the original
 full-output checks; their first-response observations and session misses survive
 instead of preventing later N windows from running.
+
+RQ5 source controls retain their capability-only configuration: suite repeat and
+window fields belong to serving replays. This keeps Linux/CUDA Image inference
+independent of a ModelOS runtime build. Reusing the four existing baseline
+receipts leaves 840 seconds of the existing 900-second batch for the Linux
+control, including its library preparation and teardown. Baseline reuse reads summaries from both
+runners, retaining the original runner, commit, censoring and missing outputs;
+native comparison sources still come from the current runner. A missing observer
+on lab does not trigger another run of an M1 baseline already attempted on g485.
+
+The three `m1-*-stages-sample20.json` files in `evidence/` reference the original
+11:00 g485 run and its raw logs. They retain the completed weight-loading log
+measurements; the 180-second cap interrupted startup before any request. Missing
+driver, staging, graph and first-token measurements stay missing. These partial
+observations do not complete M1 or turn its original receipt into a passing run.
+M2/M3 use the retained CPU trace-analysis receipts in `evidence/`, with their
+original commit and paths, so lab does not need another copy of the input traces.

@@ -51,6 +51,8 @@ def receipts(prior=()):
                     for name in job['points']:
                         found.setdefault(canonical(name), []).append(dict(id=Path(job['job']).name,
                             raw_data=job.get('raw_data'), commit=report.get('commit'),
+                            runner=report.get('runner'), run_url=report.get('run_url'),
+                            censored=job.get('censored'), missing_outputs=job.get('missing_outputs'),
                             values={'pass': job.get('exitcode') == 0}))
     return found
 
@@ -99,7 +101,8 @@ def plan(history):
         if vendor and history.get(canonical(names[0])):
             r = history[canonical(names[0])][-1]
             reused.append(dict(part=part, scene=names[0], receipt=r["id"],
-                               raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass")))
+                               raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
+                               **{k: r[k] for k in ('runner', 'run_url', 'censored', 'missing_outputs') if k in r}))
             return
         jobs[part].append(dict(names=names, limit_s=seconds, window_s=window,
                                timing=timing(names, history)))
@@ -151,6 +154,7 @@ def plan(history):
                  "m1-27b-vllm-stages-sample20", "m1-27b-sglang-stages-sample20",
                  "m1-flash-strata-stages-sample20"):
         add("RQ5-M1", name, 180, window=None, vendor=not name.endswith("linux-image-sample20"))
+    jobs['RQ5-M1'][0]['limit_s'] += max(0, PARTS['RQ5-M1']-60-sum(j['limit_s'] for j in jobs['RQ5-M1']))
     return jobs, reused
 
 
@@ -158,6 +162,8 @@ def prepare(item, out, real_traffic=False):
     """Only parameter changes to existing scenes and original request prefixes."""
     names = item["names"]
     cfg = scene(names[0])
+    if 'source_control' in cfg:
+        return cfg
     cfg.update(closed_repeats=1, open_repeats=1)
     if cfg.get("cold_start"):
         cfg["cold_start"]["samples"] = 1
@@ -453,7 +459,7 @@ def figure_inputs(report):
         rq5['native_counters'].append(dict(source=str(path), counters=counters))
         inputs = Path(source)/'inputs.json'
         if inputs.is_file():
-            native_images.extend(dict(source=str(inputs), **disk) for disk in
+            native_images.extend(dict(disk, input_receipt=str(inputs)) for disk in
                                  (json.loads(inputs.read_text()).get('build') or {}).get('model_disks', []))
         if (counters.get('engine') or {}).get('reused_input_bytes') is None:
             report['missing_outputs'].append(f'{path}: RQ4 prefix reuse')
@@ -571,9 +577,9 @@ def main():
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
-    prior = [json.loads(p.read_text()) for p in sorted((ROOT/'results/bench').glob('*.json'))
-             if args.part and p.name.endswith('-'+os.environ.get('RUNNER_NAME', 'local')+'.json')]
-    jobs, reused = plan(receipts(prior))
+    history = [json.loads(p.read_text()) for p in sorted((ROOT/'results/bench').glob('*.json'))]
+    prior = [r for r in history if args.part and r.get('runner') == os.environ.get('RUNNER_NAME', 'local')]
+    jobs, reused = plan(receipts(history))
     selected = dict(PARTS)
     if args.part:
         part, seconds = BATCHES[args.part]
@@ -617,7 +623,11 @@ def main():
             continue
         command = [sys.executable, str(ROOT/'eval'/script), *extra,
                    '--out', str(args.out/script.removesuffix('.py'))]
-        if args.dry_run:
+        existing = ROOT/'eval/bench/evidence'/(script.removesuffix('.py').replace('_', '-')+'.json')
+        if existing.is_file():
+            report['cpu'].append(dict(receipt=str(existing.relative_to(ROOT)),
+                                     observation=json.loads(existing.read_text())))
+        elif args.dry_run:
             report['cpu'].append(dict(command=command, status='CPU only; run before first GPU boot'))
         else:
             with (args.out/(script+'.log')).open('w') as log:
@@ -699,7 +709,11 @@ def main():
             if j['points'] in (['activation-modelos-27b'], ['activation-modelos-flash']))
     for reused in report['reused']:
         if 'scene' in reused:
-            reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])
+            evidence = ROOT/'eval/bench/evidence'/(reused['scene']+'.json')
+            if evidence.is_file():
+                reused['observation'] = json.loads(evidence.read_text())
+            if reused.get('missing_outputs') is None:
+                reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])
             report['missing_outputs'].extend(f"{reused['scene']}: {m}" for m in reused['missing_outputs'])
     if args.dry_run:
         report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')

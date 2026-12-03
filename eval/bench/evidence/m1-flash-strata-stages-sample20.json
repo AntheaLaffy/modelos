@@ -1,0 +1,21 @@
+{
+  "scene": "m1-flash-strata-stages-sample20",
+  "job": "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531",
+  "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+  "runner": "modelos-g485",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+  "elapsed_s": 173.842,
+  "limit_s": 180,
+  "pass_": false,
+  "censored": true,
+  "raw_data": [
+    "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/done.json",
+    "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/perf-done.json",
+    "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/lifecycle/model-0/server.log",
+    "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/lifecycle/model-0"
+  ],
+  "observations": {
+    "weight_load_components_s": []
+  },
+  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured."
+}

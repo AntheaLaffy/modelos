@@ -1,0 +1,76 @@
+{
+ "sessions": 393,
+ "requests": 68266,
+ "gap_s": {
+  "main": {
+   "p50": 2.397000000000844,
+   "p90": 107.00599999999986,
+   "p99": 3055.018,
+   "max": 491921.512,
+   "n": 28053
+  },
+  "sub": {
+   "p50": 0.0,
+   "p90": 2.867999999999938,
+   "p99": 32.669999999998254,
+   "max": 258490.59100000001,
+   "n": 39822
+  },
+  "over_1s": 0.53451197053407,
+  "over_10s": 0.10186372007366483,
+  "over_60s": 0.05411418047882136
+ },
+ "prompt_tokens": {
+  "p50": 88768,
+  "p90": 204288,
+  "p99": 249088,
+  "max": 255808,
+  "n": 68266,
+  "at_least_32k": 0.8549204582075997,
+  "at_least_128k": 0.32034980810359476
+ },
+ "session_peak_tokens": {
+  "p50": 222062,
+  "p90": 255469,
+  "p99": 255924,
+  "max": 255999,
+  "n": 393
+ },
+ "kv_27b": {
+  "bytes_per_token": 34784,
+  "fixed_bytes": 7929148704,
+  "instance_state_at_full_context_bytes": 17047565600,
+  "room_bytes": 3802308514,
+  "room_tokens": 109311,
+  "full_context_bytes": 9118416896,
+  "session_peak_bytes": {
+   "p50": 7724204608,
+   "p90": 8886233696,
+   "p99": 8902060416,
+   "max": 8904669216,
+   "n": 393
+  },
+  "sessions_over_room": 0.8651399491094147
+ },
+ "kv_residency": {
+  "idle_fraction": 0.9535610921599211,
+  "idle_fraction_gaps_capped_600s": 0.6647041893566649,
+  "idle_fraction_gaps_capped_60s": 0.3956711286132052,
+  "idle_gb_s": 58265172.87094693,
+  "busy_gb_s": 2837543.4101566565,
+  "boundary": "KV held from one request to the next of the same session; idle = through the recorded gap, busy = during the request's api_time"
+ },
+ "source": {
+  "traces": "/workspaces/modelos/assets/agentx/traces.jsonl",
+  "method": "eval/m3_agentx_state.py"
+ },
+ "recording": {
+  "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+  "runner": "modelos-g485",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+  "raw_data": [
+   "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m3_agentx_state/m3-agentx-state.json"
+  ],
+  "boundary": "Existing CPU-only trace analysis from the original suite run; all numbers retained without recomputation"
+ }
+}

@@ -1,0 +1,222 @@
+{
+ "models": 32,
+ "invocations": 1331,
+ "idle_minutes_fraction": {
+  "min": 0.9236111111111112,
+  "mean": 0.9743055555555555,
+  "max": 0.9993055555555556
+ },
+ "idle_time_fraction": {
+  "min": 0.913856120023374,
+  "mean": 0.9908001721590509,
+  "max": 0.999996675937794
+ },
+ "fixed_share_vram_time_idle": 0.9908001721590509,
+ "per_model": [
+  {
+   "model": "1573b95c039e51cc",
+   "invocations": 121,
+   "idle_minutes_fraction": 0.9236111111111112,
+   "idle_time_fraction": 0.913856120023374
+  },
+  {
+   "model": "1573b95c039e51cc",
+   "invocations": 27,
+   "idle_minutes_fraction": 0.98125,
+   "idle_time_fraction": 0.988432488425926
+  },
+  {
+   "model": "1573b95c039e51cc",
+   "invocations": 124,
+   "idle_minutes_fraction": 0.925,
+   "idle_time_fraction": 0.9287435185185188
+  },
+  {
+   "model": "1573b95c039e51cc",
+   "invocations": 122,
+   "idle_minutes_fraction": 0.925,
+   "idle_time_fraction": 0.9232048726851851
+  },
+  {
+   "model": "1573b95c039e51cc",
+   "invocations": 3,
+   "idle_minutes_fraction": 0.9979166666666667,
+   "idle_time_fraction": 0.9990761226851852
+  },
+  {
+   "model": "1661c8faccd5c7ce",
+   "invocations": 21,
+   "idle_minutes_fraction": 0.9861111111111112,
+   "idle_time_fraction": 0.9999351273148146
+  },
+  {
+   "model": "18ed3ca44bd1f7d4",
+   "invocations": 29,
+   "idle_minutes_fraction": 0.9798611111111111,
+   "idle_time_fraction": 0.9998913310185183
+  },
+  {
+   "model": "18ed3ca44bd1f7d4",
+   "invocations": 27,
+   "idle_minutes_fraction": 0.98125,
+   "idle_time_fraction": 0.9999771643518519
+  },
+  {
+   "model": "1de6db5cc9a0296e",
+   "invocations": 84,
+   "idle_minutes_fraction": 0.9416666666666667,
+   "idle_time_fraction": 0.9913843055555565
+  },
+  {
+   "model": "1de6db5cc9a0296e",
+   "invocations": 84,
+   "idle_minutes_fraction": 0.9416666666666667,
+   "idle_time_fraction": 0.9927739814814813
+  },
+  {
+   "model": "1de6db5cc9a0296e",
+   "invocations": 84,
+   "idle_minutes_fraction": 0.9416666666666667,
+   "idle_time_fraction": 0.9919767592592601
+  },
+  {
+   "model": "1de6db5cc9a0296e",
+   "invocations": 84,
+   "idle_minutes_fraction": 0.9416666666666667,
+   "idle_time_fraction": 0.9919883217592597
+  },
+  {
+   "model": "1de6db5cc9a0296e",
+   "invocations": 84,
+   "idle_minutes_fraction": 0.9416666666666667,
+   "idle_time_fraction": 0.9921661342592589
+  },
+  {
+   "model": "341a2b2b3affc84b",
+   "invocations": 76,
+   "idle_minutes_fraction": 0.96875,
+   "idle_time_fraction": 0.9996745601851854
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 7,
+   "idle_minutes_fraction": 0.9993055555555556,
+   "idle_time_fraction": 0.9999915162037037
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 13,
+   "idle_minutes_fraction": 0.9993055555555556,
+   "idle_time_fraction": 0.9999964100004789
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 9,
+   "idle_minutes_fraction": 0.9993055555555556,
+   "idle_time_fraction": 0.9999963194444447
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 2,
+   "idle_minutes_fraction": 0.9993055555555556,
+   "idle_time_fraction": 0.9999903240740742
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 4,
+   "idle_minutes_fraction": 0.9986111111111111,
+   "idle_time_fraction": 0.9999950810185185
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 6,
+   "idle_minutes_fraction": 0.9986111111111111,
+   "idle_time_fraction": 0.9999876851851852
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 13,
+   "idle_minutes_fraction": 0.9993055555555556,
+   "idle_time_fraction": 0.999996675937794
+  },
+  {
+   "model": "3efeb602c2eb29e2",
+   "invocations": 7,
+   "idle_minutes_fraction": 0.9993055555555556,
+   "idle_time_fraction": 0.9999952662037036
+  },
+  {
+   "model": "41b8611922a7e03f",
+   "invocations": 3,
+   "idle_minutes_fraction": 0.9986111111111111,
+   "idle_time_fraction": 0.9997543402777778
+  },
+  {
+   "model": "4b22cc3e1988174e",
+   "invocations": 58,
+   "idle_minutes_fraction": 0.9645833333333333,
+   "idle_time_fraction": 0.999280289351852
+  },
+  {
+   "model": "5a214e8e45500489",
+   "invocations": 5,
+   "idle_minutes_fraction": 0.9965277777777778,
+   "idle_time_fraction": 0.9993281828703704
+  },
+  {
+   "model": "6e42a4e8ea1df408",
+   "invocations": 85,
+   "idle_minutes_fraction": 0.9430555555555555,
+   "idle_time_fraction": 0.999598518518519
+  },
+  {
+   "model": "6e42a4e8ea1df408",
+   "invocations": 4,
+   "idle_minutes_fraction": 0.9986111111111111,
+   "idle_time_fraction": 0.9999842129629629
+  },
+  {
+   "model": "70b9cea7ca266637",
+   "invocations": 6,
+   "idle_minutes_fraction": 0.9958333333333333,
+   "idle_time_fraction": 0.9987854861111111
+  },
+  {
+   "model": "734272c01926d196",
+   "invocations": 55,
+   "idle_minutes_fraction": 0.9680555555555556,
+   "idle_time_fraction": 0.9967630045168706
+  },
+  {
+   "model": "734272c01926d196",
+   "invocations": 24,
+   "idle_minutes_fraction": 0.9833333333333333,
+   "idle_time_fraction": 0.999870648148148
+  },
+  {
+   "model": "734272c01926d196",
+   "invocations": 48,
+   "idle_minutes_fraction": 0.9666666666666667,
+   "idle_time_fraction": 0.9997563773148148
+  },
+  {
+   "model": "7958f89676bf3653",
+   "invocations": 12,
+   "idle_minutes_fraction": 0.9923611111111111,
+   "idle_time_fraction": 0.9994543634259259
+  }
+ ],
+ "source": {
+  "trace": "/workspaces/datasets/traces/functions2021-pool32.csv",
+  "method": "eval/m2_model_idle.py"
+ },
+ "recording": {
+  "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+  "runner": "modelos-g485",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+  "raw_data": [
+   "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m2_model_idle/m2-model-idle.json"
+  ],
+  "boundary": "Existing CPU-only trace analysis from the original suite run; all numbers retained without recomputation"
+ }
+}
