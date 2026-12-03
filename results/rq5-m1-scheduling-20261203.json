@@ -1,0 +1,126 @@
+{
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47157255796",
+  "source_commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+  "source_report": "results/bench/20261203T170010Z-76c026e3c-modelos-g485.json",
+  "job": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+  "exitcode": 1,
+  "elapsed_s": 804.241,
+  "censored": false,
+  "findings": [
+    {
+      "source": "eval/bench/suite.py at the measured commit",
+      "cause": "The pending-stage branch assigned pending[:1] to the whole RQ5-M1 job list, removing both Linux Image controls.",
+      "effect": "Only m1-27b-vllm-stages-sample20 was scheduled."
+    },
+    {
+      "source": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/lifecycle/model-0/server.log",
+      "cause": "vLLM rejected max_model_len=262144: required KV cache 9.13 GiB; available 3.08 GiB; estimated maximum model length 75200.",
+      "effect": "Engine exited before readiness and before original HTTP requests; first_token_s remains null. Frozen settings retained."
+    },
+    {
+      "source": "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493/done.json",
+      "cause": "The earlier 11:00 Linux control stopped while preparing: runtime-build.json did not report a completed build.",
+      "effect": "No Linux inference measurements were produced by that attempt. Current job.needs_modelos already excludes source_control-only jobs from requiring this build."
+    }
+  ],
+  "measured_stages": {
+    "driver_init_s": 0.356144841,
+    "weight_load_components_s": [
+      {
+        "seconds": 38.48,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/lifecycle/model-0/server.log",
+          "line": 54
+        }
+      },
+      {
+        "seconds": 1.71,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/lifecycle/model-0/server.log",
+          "line": 65
+        }
+      }
+    ],
+    "pinned_staging_s": 0.055615427,
+    "graph_capture_s": 2.765115206,
+    "first_token_s": null,
+    "graph_count": 335,
+    "graph_memory_bytes": 180355072,
+    "model_loading_s": 58.191605
+  },
+  "stage_boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null.",
+  "scheduling": {
+    "batch_budget_s": 900,
+    "job_budget_s": 840,
+    "next_points": [
+      "rq5-27b-linux-image-sample20",
+      "rq5-flash-linux-image-sample20"
+    ],
+    "next_caps_s": [
+      420,
+      420
+    ],
+    "deferred": [
+      {
+        "points": [
+          "m1-27b-sglang-stages-sample20"
+        ],
+        "stage_fields": [
+          "driver_init_s",
+          "pinned_staging_s",
+          "graph_capture_s",
+          "graph_count",
+          "graph_memory_bytes"
+        ]
+      },
+      {
+        "points": [
+          "m1-flash-strata-stages-sample20"
+        ],
+        "stage_fields": [
+          "driver_init_s",
+          "graph_capture_s",
+          "graph_count",
+          "graph_memory_bytes"
+        ]
+      }
+    ],
+    "policy": "Alternate the Image pair with one unattempted M1 startup in later regular RQ5-M1 batches. Keep full startup allowance, reuse every measured stage receipt and do not automatically repeat a stages_attempted job. No additional device dispatch."
+  },
+  "remaining": [
+    {
+      "scene": "m1-27b-vllm-stages-sample20",
+      "fields": [
+        "first_token_s"
+      ],
+      "reason": "Frozen vLLM engine initialization failed with the recorded KV requirement; no automatic retry."
+    },
+    {
+      "scenes": [
+        "agentx-27b-modelos-sample20",
+        "agentx-flash-modelos-sample20"
+      ],
+      "fields": [
+        "cpu_cycles",
+        "threads",
+        "interrupts"
+      ],
+      "reason": "Latest RQ4 jobs were censored and their perf-done.json receipts contain no serving measurements. RQ5 continues to report these missing fields; no substitute numbers."
+    },
+    {
+      "scenes": [
+        "rq5-27b-linux-image-sample20",
+        "rq5-flash-linux-image-sample20"
+      ],
+      "fields": [
+        "tpot_ns",
+        "cpu_cycles",
+        "threads",
+        "interrupts"
+      ],
+      "reason": "Next regular device batch must supply these new Linux observations; host dry-run produces no measurements."
+    }
+  ],
+  "raw_evidence_retained": "/workspaces/.agent-state/coordinator/analysis/t-1912-rq5m1-g485/run-47157255796",
+  "validation": "Both next scenes resolved in the host dry-run without GPU startup. Five synthetic scheduling transitions preserve 840 seconds of job caps inside each unchanged 900-second batch. Four os/models host compile variants and the x86_64-unknown-none release role built successfully."
+}

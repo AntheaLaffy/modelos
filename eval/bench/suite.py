@@ -100,8 +100,9 @@ def plan(history):
         if isinstance(names, str):
             names = [names]
         if vendor and history.get(names[0].removesuffix("-window300")):
-            r = history[names[0].removesuffix("-window300")][-1]
-            reused.append(dict(part=part, scene=names[0], receipt=r["id"],
+            rows = history[names[0].removesuffix("-window300")]
+            for r in rows if names[0] in M1_SCENES else rows[-1:]:
+                reused.append(dict(part=part, scene=names[0], receipt=r["id"],
                                raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
                                **{k: r[k] for k in ('runner', 'run_url', 'censored', 'missing_outputs', 'stages', 'stage_fields', 'stages_attempted') if k in r}))
             return
@@ -154,8 +155,12 @@ def plan(history):
         receipt=failure['job'], raw_data=[str(evidence.relative_to(ROOT)), failure['job']],
         kind="recorded_native_function_failure", performance_measurement=False,
         pass_=False, boundary=failure['scope']))
-    for name in ("rq5-27b-linux-image-sample20", "rq5-flash-linux-image-sample20", *M1_SCENES):
-        add("RQ5-M1", name, 180, window=None, vendor=not name.endswith("linux-image-sample20"))
+    linux = ("rq5-27b-linux-image-sample20", "rq5-flash-linux-image-sample20")
+    for name in linux:
+        add("RQ5-M1", name, (PARTS['RQ5-M1']-60)//2, window=None)
+    for name in M1_SCENES:
+        add("RQ5-M1", name, 180, window=None, vendor=True)
+    jobs['RQ5-M1'] = jobs['RQ5-M1'][:len(linux)]
     pending = []
     for name in M1_SCENES:
         rows = history.get(name, [])
@@ -168,12 +173,18 @@ def plan(history):
         if missing and not any(r.get('stages_attempted') for r in rows):
             pending.append(dict(names=[name], limit_s=PARTS['RQ5-M1']-60, window_s=None,
                                 timing=timing([name], history), stage_fields=missing))
-    if pending:
-        # One startup gets the unchanged batch budget, rather than repeating
-        # the 180-second outer cap that interrupted all three original jobs.
+    def latest(names, stages=False):
+        return max((int(r['id'].rsplit('-', 1)[-1]) for name in names for r in history.get(name, [])
+                    if r['id'].rsplit('-', 1)[-1].isdigit() and (not stages or r.get('stages_attempted'))), default=0)
+
+    # Keep both Image controls together. Alternate them with one unmeasured
+    # startup, which needs the full unchanged 840-second job allowance.
+    # In particular, an M1 failure must not replace the next Image pair.
+    if pending and all(history.get(name) for name in linux) and latest(linux) > latest(M1_SCENES, stages=True):
         jobs['RQ5-M1'] = pending[:1]
-    else:
-        jobs['RQ5-M1'][0]['limit_s'] += max(0, PARTS['RQ5-M1']-60-sum(j['limit_s'] for j in jobs['RQ5-M1']))
+    jobs['RQ5-M1'][0]['deferred_jobs'] = [j for j in
+        ([dict(names=[name], limit_s=(PARTS['RQ5-M1']-60)//2, window_s=None) for name in linux] + pending)
+        if j['names'] not in [scheduled['names'] for scheduled in jobs['RQ5-M1']]]
     return jobs, reused
 
 
@@ -957,7 +968,8 @@ def main():
     start = time.monotonic()
     for part, seconds in selected.items():
         deadline = started+seconds if args.part else min(start+6900, time.monotonic()+seconds)
-        result = dict(budget_s=seconds, jobs=[], planned_jobs=jobs[part])
+        result = dict(budget_s=seconds, jobs=[], planned_jobs=jobs[part],
+                      deferred_jobs=jobs[part][0].get('deferred_jobs', []) if jobs[part] else [])
         report["parts"][part] = result
         for n, item in enumerate(jobs[part]):
             try:
