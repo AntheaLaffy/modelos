@@ -41,8 +41,7 @@ fn no_mtp_declaration(g: WeightGeometry, cache_blob: u64) -> std::vec::Vec<u8> {
 }
 
 /// The Flash activation context over `input` with its graphs taken away,
-/// so its activation hooks take the native state path; `graphs` holds the
-/// one ProgramContext `original` captured.
+/// so activation binds fresh state; `graphs` retains its ProgramContext.
 fn native_context<'a>(
     input: &'a [u8],
     original: &Model<'_>,
@@ -75,6 +74,8 @@ fn native_context<'a>(
     }
     let graphs: &'a [u8] = graphs;
     context.model.image.graphs = Graphs::parse(graphs, 0).unwrap();
+    context.model.state = None;
+    context.model.initialization.clear();
     context
 }
 
@@ -355,12 +356,11 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
                 }
                 // Exercise the actual activation metadata hook at the Image's
-                // declared context. Its old captured state has no Mapping here.
                 if context == 8192 {
                     let mut graphs = std::vec::Vec::new();
                     let mut context = native_context(&input, &original, &mut graphs);
                     if !draft {
-                        (context.model.live, context.model.bank) = crate::flash::Live::parse(&declaration).unwrap();
+                        context.model.live = crate::flash::Live::parse(&declaration).unwrap().0;
                         context.model.slot_data = &declaration;
                     }
                     assert_eq!(context.model.composed_draft_declared().unwrap(), draft);

@@ -26,8 +26,6 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
         let live = u32::from_le_bytes(data[origin+100..origin+104].try_into().unwrap()) as usize;
         let tail = data[origin+live..origin+graphs].to_vec();
         let graphs = graphs.next_multiple_of(8);
-        // Regenerate only the new declaration from the retained capture recipe;
-        // archived QMDs, controls and raw receipts remain untouched.
         let declarations = std::process::Command::new("python3")
             .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
             .arg("-c").arg(r#"
@@ -87,15 +85,18 @@ with tempfile.TemporaryDirectory() as d:
         let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let mut arguments = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-        unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
+        unsafe { arguments.bind_mapping(&model, full(&host)) }.unwrap();
         let (composition, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
-        // Repeated reset plans read pristine Image declarations even after
-        // running state changes; no first-round table backup is involved.
-        let mut resets = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; 8192];
-        let count = frame.reset_copies(&model, 0, &mut resets).unwrap();
-        let mut repeated = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; count];
-        assert_eq!(frame.reset_copies(&model, 0, &mut repeated).unwrap(), count);
-        assert_eq!(&resets[..count], &repeated);
+        let resets: Vec<_> = model.state_frame().unwrap().reset(0).collect::<Result<_>>().unwrap();
+        assert_eq!(resets.len(), model.initialization.len());
+        for (copy, raw) in resets.iter().zip(&model.initialization) {
+            assert_eq!((copy.destination, u64::from(copy.bytes)), (raw.offset, raw.bytes));
+            let bytes = unsafe { core::slice::from_raw_parts(cpu.add((copy.source - host.virtual_address()) as usize), copy.bytes as usize) };
+            match raw.source {
+                modelos_core::image::Initialization::Payload(at) => assert_eq!(bytes, model.image().data(at, raw.bytes).unwrap()),
+                _ => assert!(bytes.iter().all(|&byte| byte == 0)),
+            }
+        }
         let mut aliases = Vec::new();
         for tensors in [&model.image().tensors, model.image().controls()] {
             for i in 0..tensors.maps() {

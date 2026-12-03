@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Flash architecture metadata. Device modules are opaque original bytes.
+extern crate alloc;
 use modelos_core::{Error, Result};
 mod prompt;
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
@@ -63,22 +64,24 @@ mod slots;
 pub use experts_catalogue::{Experts, Format, Initial};
 
 /// Checked immutable architecture input, retained through Instance retirement.
-/// Constructing it acquires no resources and publishes no initialized state.
+/// Loading retains declarations; activation publishes initialized state.
 pub struct Model<'a> {
     image: modelos_core::image::Directory<'a>,
     prompt: Prompt<'a>,
     live: Live,
-    bank: modelos_core::memory::Bank<'a>,
     experts: Experts<'a>,
     slot_data: &'a [u8],
-    state: Option<state::Shape<'a>>,
+    pub(crate) state: Option<alloc::boxed::Box<state::allocation::StateFrame<'a>>>,
+    initialization: alloc::vec::Vec<modelos_core::image::InitSpan>,
+    access_count: usize,
+    reset_count: usize,
     sources: modelos_core::image::Sources<'a>,
     // Parse results borrowed from the immutable E-9 Image declarations.
     draft_graphs: [Result<modelos_core::model::graph::Graph<'a>>; 4],
     native_mtp_graph: Result<modelos_core::model::graph::Graph<'a>>,
-    // The record itself is in the activation's charged metadata Object.
-    // Erasing its pointer keeps the immutable Image borrow covariant; the
-    // unsafe activation bind/retire contract retains the actual record.
+    // Image declarations and the charged activation record share StateFrame.
+    // The erased pointer keeps the immutable Image borrow covariant; activation
+    // retains its mapped record until every reader drains.
     native_state: core::cell::Cell<*const ()>,
     // The effective ports record lives in the activation's argument Object.
     native_live: core::cell::Cell<*const Live>,
@@ -177,6 +180,9 @@ impl<'a> Model<'a> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
         let (live, bank) = Live::parse(slot_data)?;
+        if live.slots.count == 0 || live.slots.count as usize > runtime::MAX_REQUESTS {
+            return Err(Error::Capacity);
+        }
         let experts = Experts::parse(
             image
                 .part(Part::Experts)
@@ -198,20 +204,76 @@ impl<'a> Model<'a> {
         let native_mtp_graph = image.architecture(13 + 2 * prompt.weights().geometry()?.layers)
             .map_err(|_| Error::Invalid).and_then(modelos_core::model::graph::Graph::parse);
         let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
-        Ok(Self {
+        let state = if image.graphs.count() == 0 { None } else { Some(state.ok_or(Error::Invalid)?) };
+        let state = state.map(|shape| alloc::boxed::Box::new(state::allocation::StateFrame {
+            shape, bank, banks: live.slots.count, resets: &[], record: core::ptr::null(), rotary: None,
+        }));
+        let mut model = Self {
             state,
+            initialization: alloc::vec::Vec::new(),
+            access_count: 0,
+            reset_count: 0,
             draft_graphs,
             native_mtp_graph,
             sources,
             image,
             prompt,
             live,
-            bank,
             experts,
             slot_data,
             native_state: core::cell::Cell::new(core::ptr::null()),
             native_live: core::cell::Cell::new(core::ptr::null()),
-        })
+        };
+        if let Some(state) = model.state.as_ref() {
+            model.native_state.set(core::ptr::from_ref(&**state).cast());
+            model.access_count = state.shape().access_region_count()?;
+            use modelos_core::image::{InitSpan, Initialization};
+            use state::allocation::ZERO_BYTES;
+            let mut copies = alloc::vec::Vec::new();
+            for slot in 0..state.banks {
+                let bank = state.bank.select(slot);
+                let mut emit = |canonical: u64, selected: u64, bytes: u64| -> Result<()> {
+                    for at in (0..bytes).step_by(ZERO_BYTES) {
+                        copies.push(InitSpan { source: Initialization::Zero, offset: selected + at,
+                            bytes: (bytes - at).min(ZERO_BYTES as u64) });
+                    }
+                    let tensors = &model.image().tensors;
+                    for b in 0..tensors.banks() {
+                        let bank = tensors.bank(b)?;
+                        let base = tensors.alias(bank.alias)?.va;
+                        for s in bank.first..bank.first + bank.count {
+                            let span = tensors.initialization(s)?;
+                            let Initialization::Payload(source) = span.source else { continue };
+                            let lo = canonical.max(base + span.offset);
+                            let hi = (canonical + bytes).min(base + span.offset + span.bytes);
+                            if lo < hi {
+                                let source = source + lo - base - span.offset;
+                                model.image().data(source, hi - lo)?;
+                                u32::try_from(hi - lo).map_err(|_| Error::Capacity)?;
+                                copies.push(InitSpan { source: Initialization::Payload(source),
+                                    offset: selected + lo - canonical, bytes: hi - lo });
+                            }
+                        }
+                    }
+                    Ok(())
+                };
+                if bank.ranges() == 0 {
+                    state.shape().visit_access_regions(|_, r| emit(r.address, r.address, r.bytes))?;
+                } else {
+                    for index in 0..bank.ranges() {
+                        let (canonical, selected, bytes) = bank.range(index);
+                        emit(canonical, selected, bytes)?;
+                    }
+                }
+            }
+            model.initialization = copies;
+            model.reset_count = model.initialization.len() / live.slots.count as usize;
+        } else {
+            let layout = state::allocation::StateLayout::for_model(&model)?;
+            model.access_count = layout.access_count()?;
+            model.reset_count = layout.reset_count();
+        }
+        Ok(model)
     }
     /// The Image header this model's own bytes and Live port declare.
     ///
@@ -329,17 +391,14 @@ impl<'a> Model<'a> {
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
     pub fn slot_schema(&self, slot: u32) -> modelos_core::memory::Bank<'_> {
-        self.native_state().map_or(self.bank, |state| state.bank).select(slot)
+        self.state_frame().expect("state declarations or activation binding").bank.select(slot)
     }
-    /// Effective state is owned by this activation, or the retained Image.
+    /// Parsed declarations and activation bindings share one state view.
     pub(crate) fn state(&self) -> Result<&state::Shape<'a>> {
-        self.state_opt().ok_or(Error::Invalid)
+        Ok(self.state_frame()?.shape())
     }
-    pub(crate) fn state_opt(&self) -> Option<&state::Shape<'a>> {
-        if let Some(state) = self.native_state() {
-            return Some(state.shape());
-        }
-        self.state.as_ref()
+    pub(crate) fn state_frame(&self) -> Result<&state::allocation::StateFrame<'a>> {
+        self.native_state().ok_or(Error::Invalid)
     }
     pub(crate) fn native_state(&self) -> Option<&state::allocation::StateFrame<'a>> {
         unsafe {
@@ -349,58 +408,18 @@ impl<'a> Model<'a> {
                 .as_ref()
         }
     }
-    pub(crate) fn state_access_count(&self) -> Result<usize> {
-        if self.image.graphs.count() == 0 {
-            return state::allocation::StateLayout::for_model(self)?.access_count();
-        }
-        self.state()?.access_region_count()
-    }
     /// # Safety
     /// Exclusive activation before any state/Program reader. Retain all of
     /// frame's original Objects through retirement; binding grants no Version.
     pub unsafe fn bind_native_state(&self, frame: state::allocation::StateFrame<'a>) {
-        self.native_state.set(frame.record());
+        self.native_state.set(frame.record);
     }
     /// # Safety
     /// Every old reader, including cancelled Steps and state transfers, drained.
     pub unsafe fn release_native_state(&self) {
         self.native_state.set(core::ptr::null());
     }
-    /// Architecture facts before state binding need no nominal addresses.
-    pub(crate) fn index_shape(&self, layer: u32) -> Result<(u32, u32, u32)> {
-        if self.image.graphs.count() == 0 {
-            let g = self.prompt.weights().geometry()?;
-            let block = u32::try_from(self.live().shape[6]).map_err(|_| Error::Capacity)?;
-            let rows = u32::try_from(self.image.description().context / u64::from(block))
-                .map_err(|_| Error::Capacity)?
-                .checked_add(2)
-                .ok_or(Error::Capacity)?;
-            Ok((block, g.idx_dim, rows))
-        } else {
-            Ok(self.state()?.index_shape(layer))
-        }
-    }
-    /// State extents of a selected slot. A solo Image has identity addresses
-    /// and takes its extents from the same state declarations as access views.
-    pub(crate) fn visit_state_ranges(
-        &self,
-        slot: u32,
-        mut each: impl FnMut(u64, u64, u64) -> Result<()>,
-    ) -> Result<()> {
-        let schema = self.slot_schema(slot);
-        if schema.ranges() != 0 {
-            for index in 0..schema.ranges() {
-                let (canonical, selected, bytes) = schema.range(index);
-                each(canonical, selected, bytes)?;
-            }
-        } else {
-            let raw = self.state()?;
-            raw.visit_access_regions(|_, region| {
-                each(region.address, region.address, region.bytes)
-            })?;
-        }
-        Ok(())
-    }
+
 }
 
 pub mod program;

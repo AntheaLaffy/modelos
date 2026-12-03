@@ -37,7 +37,6 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<Option<NativeBatch>> {
         if batch.is_empty()
             || batch.len() > MAX_REQUESTS
-            || !solo && self.model.native_state().is_none()
         {
             return Ok(None);
         }

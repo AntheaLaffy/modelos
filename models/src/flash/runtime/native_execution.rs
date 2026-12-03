@@ -4,9 +4,8 @@
 use super::{
     composition::Span,
     native_frame::{append, array},
-    reset::{reset_spans, ZERO_BYTES},
     NativeInputFrame, Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
-    NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
+    NativeWindowFrame, NativeWindowLayout, MAX_WINDOW,
 };
 use crate::{activation::preparation::{retention_error, Preparation}, flash::Model};
 use core::{
@@ -15,7 +14,7 @@ use core::{
 };
 use modelos_core::{
     gpu,
-    image::BankBinding,
+    image::{BankBinding, Initialization},
     memory::{
         state::transfer::MappedRange,
         Region, Version,
@@ -43,6 +42,8 @@ pub struct NativeExecutionLayout<'a> {
     ports_host: Span,
     sequences: Span,
     pub(super) reset: Span,
+    reset_descriptors: Span,
+    state_record: Span,
 }
 impl<'a> NativeExecutionLayout<'a> {
     pub(crate) fn preparation_layout(
@@ -78,9 +79,6 @@ impl<'a> NativeExecutionLayout<'a> {
             None
         };
         let banks = model.live().slots.count;
-        if banks == 0 || banks as usize > MAX_REQUESTS {
-            return Err(Error::Capacity);
-        }
         let mut frame = composition.frame.align_to(4096).map_err(|_| Error::Capacity)?;
         let mut workspace = Layout::from_size_align(
             usize::try_from(composition.arena_bytes).map_err(|_| Error::Capacity)?,
@@ -102,7 +100,7 @@ impl<'a> NativeExecutionLayout<'a> {
         let workers = [append(&mut frame, array::<gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?,
             append(&mut frame, array::<&gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?];
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
-        let ports = if model.image().graphs.count() == 0 {
+        let ports = if model.state.is_none() {
             let live = model.live();
             Some(crate::flash::live::WindowPortsLayout::new(
                 model.prompt().weights().geometry()?,
@@ -116,22 +114,18 @@ impl<'a> NativeExecutionLayout<'a> {
         let ports_host = if let Some(ports) = ports {
             append(&mut frame, ports.storage)?
         } else {
-            Span::default()
+            append(&mut frame, Layout::new::<crate::flash::Live>())?
         };
         let sequence_capacity = context;
         let sequences = append(
             &mut frame,
             array::<u32>(u64::from(sequence_capacity) * u64::from(banks))?,
         )?;
-        let mut reset_bytes = 0;
-        if model.image().graphs.count() != 0 {
-            reset_bytes = ZERO_BYTES;
-            reset_spans(model, 0, |_, _, data| {
-                reset_bytes += data.map_or(0, |data| data.len() as u64);
-                Ok(())
-            })?;
-        }
+        let reset_bytes = model.initialization.iter().filter(|c| matches!(c.source, Initialization::Payload(_)))
+            .map(|c| c.bytes).sum::<u64>() + if model.state.is_some() { 2 << 20 } else { 0 };
         let reset = append(&mut frame, array::<u8>(reset_bytes)?)?;
+        let reset_descriptors = append(&mut frame, array::<gpu::program::CopyOperands>(model.initialization.len() as u64)?)?;
+        let state_record = append(&mut frame, array::<crate::flash::state::allocation::StateFrame<'a>>(u64::from(model.state.is_some()))?)?;
         Ok(Self {
             composition,
             window,
@@ -150,6 +144,8 @@ impl<'a> NativeExecutionLayout<'a> {
             ports_host,
             sequences,
             reset,
+            reset_descriptors,
+            state_record,
         })
     }
 }
@@ -190,17 +186,16 @@ impl<'a> NativeExecutionArguments<'a> {
         model: &Model<'_>,
         cpu: &'a mut [u8],
     ) -> Result<Self> {
+        let mut at = layout.reset.offset as usize;
         if layout.reset.bytes != 0 {
-            let reset = &mut cpu[layout.reset.offset as usize..][..layout.reset.bytes as usize];
-            reset[..ZERO_BYTES as usize].fill(0);
-            let mut at = ZERO_BYTES as usize;
-            reset_spans(model, 0, |_, _, data| {
-                if let Some(data) = data {
-                    reset[at..at + data.len()].copy_from_slice(data);
-                    at += data.len();
-                }
-                Ok(())
-            })?;
+            cpu[at..at + (2 << 20)].fill(0);
+            at += 2 << 20;
+        }
+        for copy in &model.initialization {
+            let Initialization::Payload(source) = copy.source else { continue };
+            let data = model.image().data(source, copy.bytes)?;
+            cpu[at..at + data.len()].copy_from_slice(data);
+            at += data.len();
         }
         layout.window.initialize(
             &mut cpu[layout.window_host.offset as usize..][..layout.window_host.bytes as usize],
@@ -240,8 +235,28 @@ impl<'a> NativeExecutionArguments<'a> {
     }
     /// Bind the actual argument Mapping after its MMU fence; not a state fence.
     /// # Safety
-    /// The retained Mapping aliases exactly the original charged CPU allocation.
-    pub unsafe fn bind_mapping(&mut self, host: MappedRange<'a>) -> Result<()> {
+    /// Exclusive activation before state readers. The Mapping aliases this
+    /// charged CPU allocation; retain its state record
+    /// until Model releases it after every reader drains.
+    pub unsafe fn bind_mapping(&mut self, model: &Model<'a>, host: MappedRange<'a>) -> Result<()> {
+        if let Some(state) = model.state.as_ref() {
+            let mut state = **state;
+            let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
+            let at = |span: Span| cpu.add((span.offset - self.layout.window_host.offset) as usize);
+            let copies = at(self.layout.reset_descriptors).cast::<gpu::program::CopyOperands>();
+            let mut source = host.address() + self.layout.reset.offset + (2 << 20);
+            for (index, copy) in model.initialization.iter().enumerate() {
+                copies.add(index).write(gpu::program::CopyOperands {
+                    source: if copy.source == Initialization::Zero { host.address() + self.layout.reset.offset } else { source },
+                    destination: copy.offset, bytes: copy.bytes as u32,
+                });
+                if copy.source != Initialization::Zero { source += copy.bytes; }
+            }
+            state.resets = core::slice::from_raw_parts(copies, model.initialization.len());
+            state.record = at(self.layout.state_record).cast();
+            state.record.cast_mut().cast::<crate::flash::state::allocation::StateFrame<'a>>().write(state);
+            model.bind_native_state(state);
+        }
         self.host = Some(host);
         Ok(())
     }
@@ -342,7 +357,7 @@ impl<'a> NativeExecutionFrame<'a> {
         filled: u32,
         entries: &[u32],
     ) -> Result<()> {
-        if let Some(layout) = self.layout.ports {
+        let live = if let Some(layout) = self.layout.ports {
             let ports = layout.initialize_with(
                 self.cpu(self.layout.ports_host),
                 self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes),
@@ -368,8 +383,13 @@ impl<'a> NativeExecutionFrame<'a> {
                 original.plan.pcie_mode,
                 original.plan.pcie_num,
             )?;
-            model.bind_native_live(ports.bind_live(original, plan));
-        }
+            ports.bind_live(original, plan)
+        } else {
+            let record = self.cpu(self.layout.ports_host).as_mut_ptr().cast::<crate::flash::Live>();
+            record.write(*model.live());
+            &*record
+        };
+        model.bind_native_live(live);
         let roles = model.live().roles;
         let mut flags = [core::ptr::null_mut(); 4];
         for (flag, role) in flags.iter_mut().zip([roles.seq, roles.flag, roles.flag_a, roles.flag_b]) {

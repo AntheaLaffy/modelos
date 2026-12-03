@@ -6,7 +6,7 @@ use crate::flash::{Model, WeightGeometry};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{memory::state::transfer::MappedRange, Error, Result};
 
-const ZERO_BYTES: usize = 2 << 20;
+pub(crate) const ZERO_BYTES: usize = 2 << 20;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Span {
     pub(crate) at: usize,
@@ -99,6 +99,7 @@ pub struct StateLayout {
     tables: Span,
     zero: Span,
     record: Span,
+    resets: Span,
     rotary: Span,
     rotary_config: Option<crate::flash::weights::Rotary>,
     qsa_at: usize,
@@ -230,6 +231,9 @@ impl StateLayout {
             aligned(product(&[table_stride as u64, u64::from(banks)])?, 4096)?,
         )?;
         let zero = append(&mut metadata, aligned(ZERO_BYTES as u64, 4096)?)?;
+        let resets = append(&mut metadata, array::<CopyOperands>(
+            (bank_bytes.div_ceil(ZERO_BYTES) + 2) as u64 * u64::from(banks),
+        )?)?;
         let metadata = metadata.pad_to_align();
         if schema.bytes > u32::MAX as usize {
             return Err(Error::Capacity);
@@ -261,6 +265,7 @@ impl StateLayout {
             tables,
             zero,
             record,
+            resets,
             rotary: Span::default(),
             rotary_config: None,
             qsa_at,
@@ -377,8 +382,34 @@ impl StateLayout {
                     .write(base + u64::from(bank) * stride as u64);
             }
         }
+        let resets = p.add(self.resets.at).cast::<CopyOperands>();
+        for bank in 0..self.banks {
+            let n = self.bank_bytes.div_ceil(ZERO_BYTES);
+            for index in 0..self.reset_count() {
+                let copy = if index < n {
+                    let at = index * ZERO_BYTES;
+                    CopyOperands {
+                        source: source.address() + self.zero.at as u64,
+                        destination: kv.address() + (bank as usize * self.bank_bytes + at) as u64,
+                        bytes: (self.bank_bytes - at).min(ZERO_BYTES) as u32,
+                    }
+                } else if index == n {
+                    CopyOperands {
+                        source: source.address() + (self.schema.at + self.maps_at) as u64,
+                        destination: destination.address() + (self.tables.at + bank as usize * self.table_stride) as u64,
+                        bytes: u32::try_from(self.map_bytes).map_err(|_| Error::Capacity)?,
+                    }
+                } else {
+                    CopyOperands {
+                        source: source.address() + self.rotary.at as u64,
+                        destination: destination.address() + self.rotary.at as u64,
+                        bytes: u32::try_from(self.rotary.bytes).map_err(|_| Error::Capacity)?,
+                    }
+                };
+                resets.add(bank as usize * self.reset_count() + index).write(copy);
+            }
+        }
         let frame = StateFrame {
-            layout: self,
             shape: Shape {
                 gdn: kv.address() + self.gdn.at as u64,
                 gdn_layer_bytes: self.gdn_layer_bytes,
@@ -398,10 +429,14 @@ impl StateLayout {
                 ),
                 raw: core::slice::from_raw_parts(schema, self.schema.bytes),
             },
-            source,
-            cpu,
-            destination,
-            kv,
+            record: p.add(self.record.at).cast(),
+            rotary: self.rotary_config.map(|mut config| {
+                config.cos = destination.address() + self.rotary.at as u64;
+                config.sin = config.cos + (self.rotary.bytes / 2) as u64;
+                config
+            }),
+            resets: core::slice::from_raw_parts(p.add(self.resets.at).cast(), self.reset_count() * self.banks as usize),
+            banks: self.banks,
             bank: modelos_core::memory::Bank::new(
                 core::slice::from_raw_parts(rows.cast::<u8>(), self.rows.bytes), self.banks, 0,
             ).map_err(|_| Error::Invalid)?,
@@ -413,67 +448,24 @@ impl StateLayout {
 }
 #[derive(Clone, Copy)]
 pub struct StateFrame<'a> {
-    layout: StateLayout,
-    shape: Shape<'a>,
+    pub(crate) shape: Shape<'a>,
     pub(crate) bank: modelos_core::memory::Bank<'a>,
-    source: MappedRange<'a>,
-    cpu: &'a [UnsafeCell<u8>],
-    destination: MappedRange<'a>,
-    kv: MappedRange<'a>,
+    pub(crate) resets: &'a [CopyOperands],
+    pub(crate) banks: u32,
+    pub(crate) record: *const (),
+    pub(crate) rotary: Option<crate::flash::weights::Rotary>,
 }
 impl<'a> StateFrame<'a> {
-    pub(crate) fn record(&self) -> *const () {
-        unsafe {
-            self.cpu
-                .as_ptr()
-                .cast::<u8>()
-                .add(self.layout.record.at)
-                .cast()
-        }
-    }
-    pub fn rotary(&self) -> Option<crate::flash::weights::Rotary> {
-        self.layout.rotary_config.map(|mut config| {
-            config.cos = self.destination.address() + self.layout.rotary.at as u64;
-            config.sin = config.cos + (self.layout.rotary.bytes / 2) as u64;
-            config
-        })
-    }
-    pub fn layout(&self) -> StateLayout {
-        self.layout
-    }
-    pub fn shape(&self) -> &Shape<'a> {
-        &self.shape
-    }
-    /// Image initialization descriptors, fenced with compute by the same Step.
+    pub fn shape(&self) -> &Shape<'a> { &self.shape }
+    /// Both producers bind their complete reset descriptors before any Step.
     pub fn reset(&self, bank: u32) -> impl Iterator<Item = Result<CopyOperands>> + '_ {
-        let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
-        let total = self.layout.reset_count();
-        (0..total).map(move |index| Ok(if index < n {
-                let at = index * ZERO_BYTES;
-                CopyOperands {
-                    source: self.source.address() + self.layout.zero.at as u64,
-                    destination: self.kv.address() + (bank as usize * self.layout.bank_bytes + at) as u64,
-                    bytes: (self.layout.bank_bytes - at).min(ZERO_BYTES) as u32,
-                }
-            } else if index == n {
-                CopyOperands {
-                    source: self.source.address() + (self.layout.schema.at + self.layout.maps_at) as u64,
-                    destination: self.destination.address()
-                        + (self.layout.tables.at + bank as usize * self.layout.table_stride) as u64,
-                    bytes: u32::try_from(self.layout.map_bytes).map_err(|_| Error::Capacity)?,
-                }
-            } else {
-                CopyOperands {
-                    source: self.source.address() + self.layout.rotary.at as u64,
-                    destination: self.destination.address() + self.layout.rotary.at as u64,
-                    bytes: u32::try_from(self.layout.rotary.bytes).map_err(|_| Error::Capacity)?,
-                }
-            }))
+        let n = self.resets.len() / self.banks as usize;
+        self.resets[bank as usize * n..][..n].iter().copied().map(Ok)
     }
 }
 impl Model<'_> {
     pub(crate) fn rotary(&self) -> Result<crate::flash::weights::Rotary> {
-        if let Some(config) = self.native_state().and_then(|s| s.rotary()) {
+        if let Some(config) = self.native_state().and_then(|s| s.rotary) {
             return Ok(config);
         }
         if self.prompt().weights().rotary_table().is_some() {

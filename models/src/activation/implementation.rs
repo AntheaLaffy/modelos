@@ -316,7 +316,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn initial_content(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping]) -> Result<()> {
         // Fresh ports are charged with arguments, bound after these transfers.
         // Their table is built from the actual filled prefix at execution bind.
-        if self.model.image().graphs.count() == 0 {
+        if self.model.state.is_none() {
             return Ok(());
         }
         flash::walk::mark_misses(&self.model, mappings, self.cache_filled.get())
@@ -439,15 +439,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         Ok(count)
     }
-    /// Flash's session state is the Image's own slot banks (`slot_schema`):
-    /// the window reads and writes them at their captured VAs, and
-    /// `bind_execution` takes no state range. The OS's state pool therefore
-    /// only carries the Live port's token count, one byte a token (`KvPool`
-    /// needs at least that). It was the Image's `State` schema over those
-    /// tokens, 3.65 GiB of VRAM that nothing read, which left Flash's own
-    /// VRAM-tier banks no room beside 0.6B and 8B (`graph-native-route-r76`).
+    /// Captured state retains Image banks and needs only token bookkeeping in
+    /// KvPool. Composition charges its fresh KV and metadata Objects here.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
-        if self.model.image().graphs.count() == 0 {
+        if self.model.state.is_none() {
             let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
             return Ok(modelos_core::model::StateLayout {
                 kv_tokens: layout
@@ -546,7 +541,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         (*self.composition_frame.get())
             .as_mut()
             .ok_or(Error::State)?
-            .bind_mapping(range)
+            .bind_mapping(&self.model, range)
     }
     /// Detach has acknowledged every AP before its borrowed views are cleared.
     unsafe fn retire(&self) {

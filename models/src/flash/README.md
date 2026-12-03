@@ -54,13 +54,14 @@ workers, not router arithmetic, every-layer execution or full Flash serving.
 See `docs/reports/cpu-experts.md` for those exact boundaries.
 
 `state` retains Flash GDN, QSA and PLE geometry in `Shape`. Model loading
-parses Image record boundaries once; native `StateFrame` builds the same geometry
-from its `StateLayout`. Getters and checkpoint planning read these retained
+parses Image records into `StateFrame`; composition builds that same view from
+`StateLayout`. Activation binds both views and their reset COPY descriptors into
+charged storage. Getters and checkpoint planning read these retained
 records directly and emit Memory Regions plus opaque workspace sizes. Access
 counter slices use the charged row count and execution bank count as their stride.
 Composition finish borrows the host Mapping retained by activation; its
 initialization frame holds only the CPU bytes and layout.
-State geometry allocates nothing and supplies no Commit or copy fence.
+State descriptors supply no Commit or copy fence.
 Memory retains Versions, Objects and Step tickets;
 the GPU copy planner consumes the declared Regions. Run the `flash_program`
 and `flash_snapshot` model integration targets for the selected Image tests.
@@ -206,11 +207,12 @@ Captured Live records use v6 with a named drafter input (empty when absent)
 and an append list (empty without captured appends). Native declarations use v7;
 the captured v4/v5 alternatives are removed.
 
-Both producers enumerate every selected bank's Image initialization descriptors
-once into the charged prelude list. The original COPY device runs the complete
-list under one fence, and the same Step's compute waits for that release. COPY
+Both producers bind every bank's reset descriptors once into `StateFrame`.
+Each Step copies its selected banks' descriptors into the charged prelude list.
+The original COPY device runs the complete list under one fence, and the same Step's compute waits for that release. COPY
 command and operand capacity covers every bank's complete reset, including long
-contexts; no reset phase or owner continuation rebuilds descriptor batches. Captured table payloads come from the immutable Image into
+contexts; no reset phase or owner continuation interprets Image records.
+Captured table payloads come from the immutable Image into
 the charged argument frame before execution; no first-round table backup or
 CPU reset of running state remains.
 

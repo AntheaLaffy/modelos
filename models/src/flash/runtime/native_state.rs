@@ -19,7 +19,10 @@ impl FlashSlot<'_> {
                 unsafe { frame.version_record(group.bank as u32).write(Version {
                     history: [-1, -1], ..Version::default()
                 }) };
-                copied += frame.reset_copies(self.model, group.bank as u32, &mut copies[copied..])?;
+                for copy in self.model.state_frame()?.reset(group.bank as u32) {
+                    copies[copied] = copy?;
+                    copied += 1;
+                }
             }
         }
         Ok(copied)

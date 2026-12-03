@@ -87,7 +87,7 @@ with patch.object(flash_image,'directory',configured):
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
         let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let mut arguments=unsafe { NativeExecutionArguments::initialize(&layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
-        unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
+        unsafe { arguments.bind_mapping(&model, full(&host)) }.unwrap();
         let (composition,frame)=arguments.finish(graph,full(&device), &preparation).unwrap();
         let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
         let frame = unsafe { &*frame_owner };
@@ -138,8 +138,7 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.prompt(work(1)).unwrap()[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[16384],29);
         assert!(slot.reserve(work(3),&first,1).is_err());
-        // A state layout without the native one-row slot contract keeps its
-        // shared window budget; C4 divides physical rows among ready Requests.
+        // Both producers use the same one-row-per-bank slot contract.
         {
             use modelos_core::engine::policy::batch::*;
             let works = [work(1), work(2)];
@@ -155,8 +154,8 @@ with patch.object(flash_image,'directory',configured):
             let intent = planner.plan_next(&ReadySnapshot {
                 ready_requests: &ready, pass_demands: &demands[..count],
             }, budget).unwrap();
-            assert_eq!(intent.entries.iter().map(|entry| entry.useful_tokens).collect::<Vec<_>>(), [4, 4]);
-            for passes in intent.request_passes() { assert_eq!(passes[0].target_rows, 4); }
+            assert_eq!(intent.entries.iter().map(|entry| entry.useful_tokens).collect::<Vec<_>>(), [1, 1]);
+            for passes in intent.request_passes() { assert_eq!(passes[0].target_rows, 1); }
         }
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.

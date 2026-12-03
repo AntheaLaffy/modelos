@@ -146,17 +146,10 @@ impl CompositionLayout {
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = [Span::default(); 23];
         // Every selected bank's reset and the draft counter share one COPY fence.
-        let reset_copies = if model.image().graphs.count() == 0 {
-            super::super::state::allocation::StateLayout::for_model(model)?.reset_count()
-                * model.live().slots.count as usize
-        } else {
-            let mut count = 0;
-            super::reset::reset_spans(model, 0, |_, _, _| { count += 1; Ok(()) })?;
-            count * model.live().slots.count as usize
-        };
+        let reset_copies = model.reset_count * model.live().slots.count as usize;
         let copies = super::MAX_COPIES.max(reset_copies + 1);
         let copy_bytes = modelos_core::model::activation::PreparationLayout::worker_copy_bytes(copies)?;
-        let state_rows = model.state_access_count()? as u64;
+        let state_rows = model.access_count as u64;
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([

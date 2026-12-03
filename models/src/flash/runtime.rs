@@ -22,7 +22,6 @@ use modelos_core::{
     Error, Phase, Result, Work,
 };
 
-mod reset;
 mod composition;
 mod native_execution;
 mod native_frame;
@@ -481,9 +480,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         bytes: u64,
     ) -> Result<Option<modelos_core::memory::access::StateView<'_>>> {
         let model = self.model;
-        let Some(raw) = model.state_opt() else {
-            return Ok(None);
-        };
+        let raw = model.state()?;
         for (slot, bank) in self.state_banks.iter().enumerate() {
             let Some(bank) = bank else {
                 continue;
@@ -588,11 +585,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 capacity = self.composition.layout().rows;
             }
         }
-        let each = if round == StepRound::Slots && self.model.native_state().is_some() {
-            1
-        } else if round == StepRound::Slots {
-            (capacity / work.len() as u32).max(1)
-        } else { capacity };
+        let each = if round == StepRound::Slots { 1 } else { capacity };
         let mtp = self.native_execution.layout().mtp.is_some();
         let passes = 1 + usize::from(mtp);
         let context = self.model.image().description().context;

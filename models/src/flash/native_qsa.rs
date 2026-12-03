@@ -458,7 +458,7 @@ impl super::Model<'_> {
             .layer
             .checked_div(g.attention_interval)
             .ok_or(Error::Invalid)?;
-        let (block, width, pooled) = self.index_shape(ordinal).map_err(|_| Error::Invalid)?;
+        let (block, width, pooled) = self.state()?.index_shape(ordinal);
         let tail = u64::from(block.checked_sub(1).ok_or(Error::Bounds)?) * u64::from(width) * 4;
         for group in groups.groups() {
             let p = IndexInput {

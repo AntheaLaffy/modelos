@@ -246,7 +246,7 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
         )
     }
     .unwrap();
-    unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, host.bytes())) }.unwrap();
+    unsafe { arguments.bind_mapping(&model, MappedRange::new(&host, 0, host.bytes())) }.unwrap();
     let (composition, frame) = arguments
         .finish(graph, MappedRange::new(&device, 0, device.bytes()), &preparation)
         .unwrap();
