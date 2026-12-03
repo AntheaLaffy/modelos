@@ -104,6 +104,7 @@ placement and accounting refusal paths and returns the same Binding on failure.
 The same `Gpu` holds the policy's host placement table, read directly by
 Instance policy hooks and Join and published to the bound model between Steps.
 
+An empty ready set releases preparation without entering the native planner.
 The owner supplies the Image batch bound directly; selection packs only ready
 Requests within that bound, without a preliminary ready-count traversal. `owner_loop::pass` accepts
 caller-sized publication storage; event packing and ordering retain its full

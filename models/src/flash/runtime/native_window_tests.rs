@@ -196,7 +196,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let places = window.places(&Base, Stage::Head);
                         let source = places.live(1, V::PLE_INPUT).unwrap();
                         assert_eq!(
-                            ple_inputs.ple_output as usize,
+                            ple_inputs.ple_output.as_ptr() as usize,
                             cpu as usize + (source.0 - host.virtual_address()) as usize
                         );
                         assert!(matches!(

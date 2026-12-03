@@ -12,6 +12,7 @@ final Channel fence remain distinct results of the original Step.
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the
 prompt graph, including its window, prefill and slots shape declarations.
+Storage covers the logical prompt budget and declared native execution rows.
 Those records supply pass row limits, batch slots and command staging capacity;
 Code contributes the bound constant-bank stride. The Image's prompt/window recipes declare complete fragment order,
 layer ranges and segment masks: inputs, body layers, PLE, head, acceptance,
@@ -26,8 +27,8 @@ QSA shares one graph. The head includes its output copy. Activation retains
 borrowed Image graph views and the existing OS composer lowers them directly.
 Execution sizing retains the native layer layouts and parsed graph views;
 argument initialization and subsequent windows borrow that same layout.
-Matrix parameter encoding
-uses the supplied bound geometry and operand addresses in the original ABI.
+MMQ bounds the output storage required by its original ABI.
+PLE row preparation borrows the charged destination slice and rejects excess rows.
 Expert catalogue parsing bounds each Image record array. Source slicing uses
 the retained Format and source records directly, returning the shared CachePart
 for activation fills and RAM seeds.

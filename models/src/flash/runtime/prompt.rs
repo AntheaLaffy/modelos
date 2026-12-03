@@ -267,7 +267,8 @@ impl<'a> FlashSlot<'a> {
         filler.open_round(solo && !prompt, decode);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         let ple_output = if captured.is_some() {
-            self.native_execution.readbacks.get()[0].cast()
+            unsafe { core::slice::from_raw_parts_mut(self.native_execution.readbacks.get()[0].cast(),
+                self.model.live().roles.ple.bytes as usize / 4) }
         } else { ple.ple_output };
         unsafe { filler.start_prompt_inputs(ple.ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.

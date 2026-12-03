@@ -255,30 +255,6 @@ impl Filler {
             ple_raw: UnsafeCell::new(None),
         }
     }
-    /// Keep the selected metadata and destination pinned through the Step's
-    /// drainage, including failure and cancellation.
-    unsafe fn start_ple(&self, rows: *const u32, count: usize, out: *mut f32) -> Result<()> {
-        let count = u32::try_from(count).map_err(|_| Error::Capacity)?;
-        self.ple_selected.set(rows);
-        self.ple_out.set(out);
-        self.ple_cursor.set(0);
-        self.ple_next.set(0);
-        // No table: nothing to read, and the round is ready as staged.
-        self.ple_count
-            .set(if self.ple_base.get() == 0 { 0 } else { count });
-        let round = self
-            .fills
-            .ple_round
-            .load(Ordering::Relaxed)
-            .wrapping_add(1)
-            .max(1);
-        if self.ple_count.get() == 0 {
-            self.fills.ple_ready.store(round, Ordering::Release);
-            self.fills.ple_quiet.store(round, Ordering::Release);
-        }
-        self.fills.ple_round.store(round, Ordering::Release);
-        Ok(())
-    }
     /// # Safety
     /// Serialized owner, after workers and accepted disk writes drained.
     pub(crate) unsafe fn release_reader(&self) -> Result<Option<WeightReader>> {
@@ -303,16 +279,35 @@ impl Filler {
     /// prompt worker) waits for them at layer 0, before its release lets
     /// layer 1 read the `ple` port.
     /// # Safety
-    /// Exclusive owner after prior readers drain. `out` holds rows.len() *
-    /// HEAD_DIM floats. Keep rows and out pinned/exclusive until this same
-    /// Step drains, including cancel/error. Retain this Filler too.
+    /// Exclusive owner after prior readers drain. Keep rows and out pinned/exclusive
+    /// until this Step drains, including cancel/error. Retain this Filler too.
     pub unsafe fn start_prompt_inputs(
         &self,
         rows: &[u32],
-        out: *mut f32,
+        out: &mut [f32],
     ) -> Result<()> {
+        if rows.len() > out.len() / super::ple::HEAD_DIM { return Err(Error::Invalid); }
         self.fills.source.start()?;
-        self.start_ple(rows.as_ptr(), rows.len(), out)
+        let count = u32::try_from(rows.len()).map_err(|_| Error::Capacity)?;
+        self.ple_selected.set(rows.as_ptr());
+        self.ple_out.set(out.as_mut_ptr());
+        self.ple_cursor.set(0);
+        self.ple_next.set(0);
+        // No table: nothing to read, and the round is ready as staged.
+        self.ple_count
+            .set(if self.ple_base.get() == 0 { 0 } else { count });
+        let round = self
+            .fills
+            .ple_round
+            .load(Ordering::Relaxed)
+            .wrapping_add(1)
+            .max(1);
+        if self.ple_count.get() == 0 {
+            self.fills.ple_ready.store(round, Ordering::Release);
+            self.fills.ple_quiet.store(round, Ordering::Release);
+        }
+        self.fills.ple_round.store(round, Ordering::Release);
+        Ok(())
     }
     /// # Safety
     /// The Step drained. Rows whose reads are still in flight keep their

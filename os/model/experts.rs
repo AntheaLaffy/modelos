@@ -107,13 +107,13 @@ mod tests {
     #[test]
     fn the_pool_publishes_its_real_chunk_floor_tables_and_capacity() {
         let sizing = Sizing { blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 4, experts: 8, minimum_slots: 16 };
-        for (room, slots, chunks) in [(0, 16, 1), (600 * 4096, 600, 3)] {
+        for (room, slots, chunks) in [(0, 16, 1), (600 * (4096 + 4096), 600, 3)] {
             let pool = PoolGeometry::new(6, &sizing, room).unwrap();
             let req = pool.requirements();
             assert_eq!((req.slots, req.staging), (slots, 6));
             assert_eq!(req.backings.len(), chunks + 1);
             assert_eq!(req.backings[..chunks].iter().map(|b| b.bytes).sum::<u64>(),
-                u64::from(slots) * 4096);
+                u64::from(slots) * (4096 + 4096));
             assert!(req.backings[..chunks].iter().all(|b|
                 b.tier == Tier::Ram && b.alignment == 2 << 20 && b.object.is_none()));
             let tables = req.backings.last().unwrap();

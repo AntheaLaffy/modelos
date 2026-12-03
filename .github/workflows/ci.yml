@@ -8,29 +8,65 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: unit-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   unit:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The retained Images and original captures live on this host.
+    runs-on: [self-hosted, modelos-g485]
+    timeout-minutes: 30
     env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       CARGO_BUILD_JOBS: 4
+      RUST_TEST_THREADS: 4
+      WORKTREE: /workspaces/worktrees/ci-unit-${{ github.run_id }}-${{ github.run_attempt }}
+      UNIT_OUTPUT: /workspaces/modelos/evidence/ci-unit/${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Host-only dependencies
-        run: sudo apt-get update && sudo apt-get install -y g++ pkg-config libcurl4-openssl-dev libjson-c-dev
-      - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy --component rust-src
-      - name: Production CPU headers
+      - name: Prepare the unit checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo install -d -o "$USER" /workspaces/modelos/baselines/strata
-          curl --fail --location https://codeload.github.com/sergqwer/strata-nvfp4/tar.gz/586dc5e4611bee21b695098921807b71bb4785b3 | tar -xz --strip-components=1 -C /workspaces/modelos/baselines/strata
-      - run: ./modelos test unit --output "${{ runner.temp }}/unit"
+          set -eu
+          echo "/workspaces/.agent-state/coordinator/bin" >> "$GITHUB_PATH"
+          auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+          git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "$GITHUB_SHA"
+          git -C /workspaces/repository worktree add --detach "$WORKTREE" "$GITHUB_SHA"
+          git -C /workspaces/repository worktree lock "$WORKTREE"
+      - name: Refresh retained dense declarations
+        run: |
+          set -eu
+          mkdir -p "$UNIT_OUTPUT"
+          cd "$WORKTREE"
+          image=/local-nvme/assets/qwen3-0.6b-native-image-recipe-r3
+          for record in graph recipe; do
+            cargo run --release --manifest-path tools/arch/Cargo.toml -- "dense-$record" "$image/image.bin" "$UNIT_OUTPUT/dense-$record.bin"
+          done
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from tools.arch.publish import publish
+          from tools.paths import build_locks, paths
+          image = paths['local_nvme'] / 'assets/qwen3-0.6b-native-image-recipe-r3'
+          out = Path(os.environ['UNIT_OUTPUT'])
+          with build_locks(paths['build'], exclusive=True):
+              publish(image, image, {('modelos.arch' if name == 'graph' else 'modelos.recipe'): (out / f'dense-{name}.bin').read_bytes() for name in ('graph', 'recipe')})
+          PYTHON
+      - name: Run unit tests with retained inputs
+        run: |
+          set -euo pipefail
+          mkdir -p "$UNIT_OUTPUT"
+          cd "$WORKTREE"
+          ./modelos test unit --output "$UNIT_OUTPUT" 2>&1 | tee "$UNIT_OUTPUT/unit.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: unit-results
-          path: ${{ runner.temp }}/unit/unit.json
-  # CPU boot is a local post-push acceptance check until the same canonical image
-  # can be built from public/pinned inputs and the frozen affinity/KVM contract
-  # is supported. See docs/environment.md for exact capture/toolchain/runner
-  # blockers. No self-hosted runner is registered.
+          path: ${{ env.UNIT_OUTPUT }}
+      - name: Remove the unit checkout
+        if: always()
+        run: |
+          if [ -d "$WORKTREE" ]; then
+            git -C /workspaces/repository worktree unlock "$WORKTREE"
+            git -C /workspaces/repository worktree remove "$WORKTREE"
+          fi

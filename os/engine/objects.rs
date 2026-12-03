@@ -1513,8 +1513,8 @@ impl<'a> Instance<'a> {
             self.ready[n] = ready;
             n += 1;
         }
-        // A restore still owns the model state; preparation never posts beside it.
-        if restoring {
+        // A restore or an empty ready set cannot post a Step.
+        if restoring || n == 0 {
             self.engine.planned_slot = None;
             return Ok(false);
         }

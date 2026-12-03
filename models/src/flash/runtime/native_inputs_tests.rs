@@ -211,7 +211,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 prepared.ple_rows.len(),
                                 rows as usize * crate::flash::ple::HEADS
                             );
-                            assert_eq!(prepared.ple_output as *mut u8, unsafe {
+                            assert_eq!(prepared.ple_output.as_ptr() as *mut u8, unsafe {
                                 cpu.add(layout.ple.offset as usize)
                             });
                             assert_eq!(prepared.ple_rows.as_ptr(), unsafe {

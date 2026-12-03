@@ -116,7 +116,7 @@ impl NativeInputLayout {
 /// This metadata is no source completion or initialized embedding receipt.
 pub(crate) struct NativePleInputs<'a> {
     pub ple_rows: &'a [u32],
-    pub ple_output: *mut f32,
+    pub ple_output: &'a mut [f32],
 }
 #[derive(Clone, Copy)]
 pub(crate) struct NativeInputFrame<'a> {
@@ -317,10 +317,9 @@ impl<'a> NativeInputFrame<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         NativePleInputs {
             ple_rows: rows.as_flattened(),
-            ple_output: pointer
-                .add(self.layout.ple.offset as usize)
-                .cast_mut()
-                .cast(),
+            ple_output: core::slice::from_raw_parts_mut(
+                pointer.add(self.layout.ple.offset as usize).cast_mut().cast(),
+                self.layout.ple.bytes as usize / 4),
         }
     }
     /// The live range this frame holds for a role, or None for another frame's role.

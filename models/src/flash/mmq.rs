@@ -188,9 +188,9 @@ impl<'image> Model<'image> {
         let xq = buffers.quantized.head(q8_bytes(total, w_cols)?);
         let bounds = buffers.bounds.head((u64::from(experts) + 1) * 4);
         let ids = buffers.identity.head(u64::from(total) * 4);
-        let out = buffers
-            .output
-            .head(product(&[u64::from(total), u64::from(w_rows), 4])?);
+        let output_bytes = product(&[u64::from(total), u64::from(w_rows), 4])?;
+        if buffers.output.bytes() < output_bytes { return Err(gpu::Error::Bounds); }
+        let out = buffers.output.head(output_bytes);
         let fixup = if plan.fixup {
             Some(
                 buffers

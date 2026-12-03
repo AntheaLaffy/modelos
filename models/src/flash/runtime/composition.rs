@@ -202,7 +202,7 @@ impl CompositionLayout {
         let input_host = super::native_frame::append(&mut frame, inputs.host)?;
         let staging = graph.shape_classes().next().ok_or(Error::Invalid)?.staging_layout(bank);
         Ok(Self {
-            rows: graph.shape_class(arch::PREFILL_CLASS).ok_or(Error::Invalid)?.passes().next().unwrap().rows,
+            rows: model.prompt().chunk(),
             capacity: rows,
             layers: g.layers,
             experts: g.experts,

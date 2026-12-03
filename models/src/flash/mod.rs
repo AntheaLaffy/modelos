@@ -121,7 +121,11 @@ impl<'a> Model<'a> {
     /// Physical storage shared by the logical prompt chunk and the original
     /// native HC window ABI. This does not select a round or raise its budget.
     pub(crate) fn execution_rows(&self) -> u32 {
-        self.graph.shape_classes().map(|shape| shape.passes().next().unwrap().rows).max().unwrap_or(0)
+        self.graph.shape_classes()
+            .filter(|shape| shape.id != arch::PREFILL_CLASS)
+            .map(|shape| shape.passes().next().unwrap().rows)
+            .chain(core::iter::once(self.prompt.chunk()))
+            .max().unwrap_or(0)
     }
     /// Prompt kernel `index` as the OS binds it: its module's own ELF body
     /// inside this Image's bytes and its original symbol, or `None` for a

@@ -192,7 +192,7 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
         *filler.ple_raw.get() = Some(MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512).unwrap());
         while objects::with_memory(|m| m.allocate(modelos_core::memory::Kind::Program, modelos_core::memory::Tier::Ram, 1, 1)).is_ok() {}
         assert!(objects::free_bytes() > (PLE_LANES * PLE_STRIDE) as u64);
-        filler.start_ple(rows.as_ptr(), rows.len(), out.as_mut_ptr()).unwrap();
+        filler.start_prompt_inputs(&rows, &mut out).unwrap();
         assert_eq!(filler.fills.poll_ple(), core::task::Poll::Pending);
         assert!(filler.serve_ple(&mut reader).unwrap());
         assert!(out.iter().all(|&value| value == 99.));
