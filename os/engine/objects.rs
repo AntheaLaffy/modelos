@@ -700,7 +700,7 @@ impl<'a> Instance<'a> {
     }
     pub(crate) fn shed_prefix(&mut self, target: u64) -> Result<u64> {
         let result = self.engine.prefix.shed(target);
-        self.refresh_prefix_charge();
+        if result != Ok(0) { self.refresh_prefix_charge(); }
         result
     }
     /// Image lends its original Space after binding and through park.
