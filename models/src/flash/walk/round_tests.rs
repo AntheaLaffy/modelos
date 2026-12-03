@@ -27,12 +27,6 @@ fn opening_a_round_clears_the_abort_a_failed_walk_raised() {
 
 #[test]
 fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending() {
-    let edge = Pending { layer: 63, incoming: 0xabc, outgoing: 0x123, slot: 0xf_ffff, landed: false };
-    for landed in [false, true] {
-        let edge = Pending { landed, ..edge };
-        assert_eq!(Pending::unpack(edge.pack()), Some(edge));
-    }
-    assert_eq!(Pending::unpack(0), None);
     const EXPERTS: u32 = 4;
     let mut table = [-1i32; 8];
     table[1] = 5; // layer 0: Expert 1 is resident in VRAM slot 5.
@@ -40,17 +34,19 @@ fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending()
     filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, EXPERTS,
         core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 6], 6) }));
     filler.resident.set(1);
-    let swap = Pending { layer: 0, incoming: 2, outgoing: 1, slot: 5, landed: false };
-    let later = Pending { layer: 1, incoming: 3, outgoing: 0, slot: 6, landed: false };
-    filler.fills.pending[0].store(Pending { landed: true, ..swap }.pack(), Ordering::Release);
-    filler.fills.pending[1].store(later.pack(), Ordering::Release);
+    let swap = Swap { layer: 0, incoming: 2, outgoing: 1, slot: 5, round: 1, gain: 0.0 };
+    let later = Swap { layer: 1, incoming: 3, outgoing: 0, slot: 6, round: 1, gain: 0.0 };
+    filler.fills.pending[0].set(swap);
+    filler.fills.pending_state[0].store(2, Ordering::Release);
+    filler.fills.pending[1].set(later);
+    filler.fills.pending_state[1].store(1, Ordering::Release);
     assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 1)), Some(5));
     assert_eq!(filler.land_swaps(true), 1);
     assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 1)), None);
     assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, 2)), Some(5));
     assert_eq!(filler.resident.get(), 1);
-    assert_eq!(filler.fills.pending[0].load(Ordering::Relaxed), 0);
-    assert_eq!(Pending::unpack(filler.fills.pending[1].load(Ordering::Relaxed)), Some(later));
+    assert_eq!(filler.fills.pending[0].get().round, 0);
+    assert_eq!(filler.fills.pending[1].get(), later);
     assert_eq!(filler.fills.windows.load(Ordering::Relaxed), 1);
     // Nothing more has landed; a non-decode round does not count a window.
     assert_eq!(filler.land_swaps(false), 0);
@@ -84,18 +80,22 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
     assert_eq!((records.layers, records.experts), (1, 4));
     assert!(modelos_core::engine::policy::abi::Join::fact(filler.sources().0, 0, 1));
     assert!(!modelos_core::engine::policy::abi::Join::fact(filler.sources().0, 0, 2));
-    records.entries[0] = Swap { gain: 1.0, layer: 0, incoming: 2, outgoing: 1 };
-    records.rounds[0] = 7;
+    records.set(0, Swap { gain: 1.0, layer: 0, incoming: 2, outgoing: 1, round: 7, ..Default::default() });
     records.decay = 0.7;
     filler.write_swaps(&records);
     if let Some(usage) = filler.fills.source.tier.usage() { assert_eq!(usage, &[2.8; 4]); }
-    let pending = Pending::unpack(filler.fills.pending[0].load(Ordering::Acquire)).unwrap();
+    let pending = filler.fills.pending[0].get();
     assert_eq!((pending.layer, pending.incoming, pending.outgoing, pending.slot), (0, 2, 1, 5));
     assert!(filler.read_swaps(&mut records));
-    assert_eq!(records.rounds[0], 7);
-    records.rounds[0] = 0;
+    assert_eq!(unsafe { records.current(0) }.round, 7);
+    assert_eq!(records.changed, [0; 2]);
+    filler.fills.pending_state[0].store(2, Ordering::Release);
     filler.write_swaps(&records);
-    assert_eq!(filler.fills.pending[0].load(Ordering::Acquire), 0);
+    assert_eq!(filler.fills.pending_state[0].load(Ordering::Acquire), 2);
+    records.set(0, Swap::default());
+    records.changed[1] = 1 << 63; // An external output index beyond the table is ignored.
+    filler.write_swaps(&records);
+    assert_eq!(filler.fills.pending[0].get().round, 0);
 }
 
 #[test]
@@ -110,9 +110,10 @@ fn residency_coverage_follows_slot_replacements_without_scanning_the_dictionary(
     // replacement exercise both sides of coverage.
     for (outgoing, incoming, slot, expected) in [(1, 2, 1, 7), (2, 2, 1, 7),
         (3, 1, 3, 7), (3, 0, 0, 7)] {
-        filler.fills.pending[0].store(Pending {
-            layer: 0, incoming, outgoing, slot, landed: true,
-        }.pack(), Ordering::Release);
+        filler.fills.pending[0].set(Swap {
+            layer: 0, incoming, outgoing, slot, round: 1, gain: 0.0,
+        });
+        filler.fills.pending_state[0].store(2, Ordering::Release);
         assert_eq!(filler.land_swaps(false), 1);
         assert_eq!(filler.resident.get(), expected);
         assert_eq!(filler.resident.get(), table.iter().filter(|&&slot| slot >= 0).count() as u32);

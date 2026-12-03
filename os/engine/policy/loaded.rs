@@ -218,8 +218,8 @@ pub const DEFAULT: &[u8] = include_bytes!(concat!(
 
 /// One Instance's policy object and the adaptive tier's scratch table.
 ///
-/// `Swaps` borrows the mechanism's routing counts during the hook. Only its
-/// pending entries and output decay are published after a successful call.
+/// `Swaps` borrows the mechanism's counts and pending records during the hook.
+/// Only the hook's changed entries and decay publish after a successful call.
 pub struct Policy {
     object: Loaded,
     /// The object's bytes, to map it again when a new model binds.

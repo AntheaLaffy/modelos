@@ -76,6 +76,7 @@ pub fn choose(
                 layer,
                 incoming: ce,
                 outgoing: ve,
+                ..Default::default()
             };
             // Keep the best `cap` of all layers: a full list gives up its
             // weakest swap for a stronger one.
@@ -126,7 +127,7 @@ mod tests {
                 gain: 4.5,
                 layer: 0,
                 incoming: 2,
-                outgoing: 1
+                outgoing: 1, ..Default::default()
             }
         );
     }

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! Captured Probe's original adaptive emission and first-occurrence claims.
 //! The policy publishes available sources; selection uses this window's misses.
-use crate::flash::walk::{Pending, MAX_MISSES, PENDING_LANDED};
-use core::sync::atomic::{AtomicU64, Ordering};
+use crate::flash::walk::{Swap, MAX_MISSES};
+use core::cell::Cell;
+use core::sync::atomic::{AtomicU32, Ordering};
 use modelos_core::{model::join::{Table, Target}, Error, Result};
 pub(in crate::flash::walk) struct ProbeRows<'a> {
     pub layer: u32,
     pub misses: &'a mut [u32],
     pub room: usize,
-    pub pending: &'a [AtomicU64],
+    pub pending: &'a [Cell<Swap>],
+    pub pending_state: &'a [AtomicU32],
     pub resident: modelos_core::model::experts::resident::ResidentSources<'a>,
     /// This window's grouped row counts for the layer's Experts.
     pub counts: &'a [u32],
@@ -30,12 +32,10 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
     if missed != 0 {
         let mut picked = [false; MAX_MISSES];
         // Retained policy swaps carry adaptive priority and VRAM destination.
-        for entry in p.pending {
-            let word = entry.load(Ordering::Acquire);
-            let Some(swap) = Pending::unpack(word) else {
-                continue;
-            };
-            if swap.layer != p.layer || swap.landed || fetches == room {
+        for (entry, state) in p.pending.iter().zip(p.pending_state) {
+            if state.load(Ordering::Acquire) != 1 { continue; }
+            let swap = entry.get();
+            if swap.layer != p.layer || fetches == room {
                 continue;
             }
             // Strata fetches only into the slot of "the next least-routed
@@ -62,7 +62,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             };
             let into = p.resident.address(swap.slot);
             emit(fetches, swap.incoming, blob, into)?;
-            entry.store(word | PENDING_LANDED, Ordering::Release);
+            state.store(2, Ordering::Release);
             picked[k] = true;
             fetches += 1;
         }
@@ -124,15 +124,15 @@ mod tests {
             let selected = targets;
             unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 8, 256, 4) }.unwrap();
             let join = unsafe { bank.layer(0) };
-            let pending = [AtomicU64::new(
-                Pending {
+            let pending_state = [AtomicU32::new(1)];
+            let pending = [Cell::new(
+                Swap {
                     layer: 0,
                     incoming: 7,
                     outgoing: 0,
                     slot: 1,
-                    landed: false,
-                }
-                .pack(),
+                    round: 1, gain: 0.0,
+                },
             )];
             let mut misses = keys.map(|e| e as u32);
             let mut emitted = std::vec::Vec::new();
@@ -143,7 +143,7 @@ mod tests {
                         layer: 0,
                         misses: &mut misses,
                         room: 4,
-                        pending: &pending,
+                        pending: &pending, pending_state: &pending_state,
                         resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
                         counts: &[0; 8],
                     },
@@ -169,26 +169,12 @@ mod tests {
                 ]
             );
             assert_eq!(misses, if loaded { [2, 7, 5, 1] } else { [7, 1, 5, 2] });
-            assert!(
-                Pending::unpack(pending[0].load(Ordering::Acquire))
-                    .unwrap()
-                    .landed
-            );
+            assert_eq!(pending_state[0].load(Ordering::Acquire), 2);
             assert_eq!(unsafe { join.target(other) }, Target::Probe);
             // The same pending swap while the window routes its outgoing
             // Expert 0: no fetch into Expert 0's VRAM slot, the swap stays
             // pending, and Expert 7 is an ordinary share entry.
-            pending[0].store(
-                Pending {
-                    layer: 0,
-                    incoming: 7,
-                    outgoing: 0,
-                    slot: 1,
-                    landed: false,
-                }
-                .pack(),
-                Ordering::Release,
-            );
+            pending_state[0].store(1, Ordering::Release);
             let mut routed = keys.map(|e| e as u32);
             let mut held = std::vec::Vec::new();
             let summary = unsafe {
@@ -198,7 +184,7 @@ mod tests {
                         layer: 0,
                         misses: &mut routed,
                         room: 4,
-                        pending: &pending,
+                        pending: &pending, pending_state: &pending_state,
                         resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
                         counts: &[1, 0, 0, 0, 0, 0, 0, 0],
                     },
@@ -217,25 +203,11 @@ mod tests {
             assert_eq!(summary, (2, 2));
             assert!(held.iter().all(|&(_, _, _, into)| into == 0), "{held:?}");
             assert!(held.iter().any(|&(_, e, _, _)| e == 7), "{held:?}");
-            assert!(
-                !Pending::unpack(pending[0].load(Ordering::Acquire))
-                    .unwrap()
-                    .landed
-            );
+            assert_eq!(pending_state[0].load(Ordering::Acquire), 1);
             if loaded {
                 assert_eq!(targets[1], Target::Cpu as u32);
                 // A missing warm source emits nothing and leaves the swap pending.
-                pending[0].store(
-                    Pending {
-                        layer: 0,
-                        incoming: 7,
-                        outgoing: 0,
-                        slot: 1,
-                        landed: false,
-                    }
-                    .pack(),
-                    Ordering::Release,
-                );
+                pending_state[0].store(1, Ordering::Release);
                 let mut missing = keys.map(|e| e as u32);
                 assert_eq!(
                     unsafe {
@@ -245,7 +217,7 @@ mod tests {
                                 layer: 0,
                                 misses: &mut missing,
                                 room: 4,
-                                pending: &pending,
+                                pending: &pending, pending_state: &pending_state,
                                 resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
                                 counts: &[0; 8],
                             },
@@ -255,11 +227,7 @@ mod tests {
                     },
                     Ok((keys.len(), 0))
                 );
-                assert!(
-                    !Pending::unpack(pending[0].load(Ordering::Acquire))
-                        .unwrap()
-                        .landed
-                );
+                assert_eq!(pending_state[0].load(Ordering::Acquire), 1);
             }
         }
     }
@@ -277,7 +245,7 @@ mod tests {
             let (cpu, gpu) = unsafe { probe_rows(
                 Table::from_policy(Strategy::Probe, &targets, pcie, room),
                 ProbeRows {
-                    layer: 0, misses: &mut misses, room: 4, pending: &[], counts: &[0; 8],
+                    layer: 0, misses: &mut misses, room: 4, pending: &[], pending_state: &[], counts: &[0; 8],
                     resident: modelos_core::model::experts::resident::ResidentSources::after_activation(
                         0x100000, 0, &[], &[0], 1),
                 },

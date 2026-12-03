@@ -79,9 +79,10 @@ fn the_swap_and_draft_scratch_preserve_the_borrowed_inputs() {
     let mut policy = Policy::new(sample()).expect("a built object loads");
     // Ignoring a hook preserves its borrowed inputs and pending entries.
     let mut swaps = swaps();
-    let next = run_swaps(&mut policy, &mut swaps, Default::default(), 1024);
+    let mut pending = [abi::Swap::default(); abi::SWAPS];
+    let next = run_swaps(&mut policy, &mut swaps, &mut pending, Default::default(), 1024);
     assert_eq!(next, sample_table());
-    assert_eq!(swaps.entries.len(), abi::SWAPS);
+    assert_eq!(swaps.updates.len(), abi::SWAPS);
     assert_eq!(unsafe { *swaps.usage.add(1) }, 0.25, "the borrowed counts stay unchanged");
     let mut drafts = drafts();
     let before = drafts.outcome;
@@ -340,26 +341,27 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
 fn the_default_object_writes_its_swaps_every_four_decode_windows() {
     let mut policy = Policy::new(DEFAULT).expect("the default object loads");
     let mut swaps = swaps();
+    let mut pending = [abi::Swap::default(); abi::SWAPS];
     let usage = [3.0, 0.5, 5.0, 1.0];
     swaps.usage = usage.as_ptr();
     let mut seen = crate::engine::policy::Counters::default();
     for _ in 0..3 {
         seen.decode_windows += 1;
-        run_swaps(&mut policy, &mut swaps, seen, 0);
+        run_swaps(&mut policy, &mut swaps, &mut pending, seen, 0);
     }
-    assert_eq!(swaps.rounds[0], 0, "no round before the fourth window");
+    assert_eq!(unsafe { swaps.current(0) }.round, 0, "no round before the fourth window");
     seen.decode_windows += 1;
-    run_swaps(&mut policy, &mut swaps, seen, 0);
-    let swap = swaps.entries[0];
-    assert_eq!((swap.layer, swap.incoming, swap.outgoing, swaps.rounds[0]), (0, 2, 1, 1));
+    run_swaps(&mut policy, &mut swaps, &mut pending, seen, 0);
+    let swap = swaps.updates[0];
+    assert_eq!((swap.layer, swap.incoming, swap.outgoing, unsafe { swaps.current(0) }.round), (0, 2, 1, 1));
     assert_eq!((swaps.decay, unsafe { *swaps.usage.add(2) }), (0.7, 5.0));
     seen.decode_windows += 32;
-    run_swaps(&mut policy, &mut swaps, seen, 0);
-    assert_eq!(swaps.rounds[0], 0);
+    run_swaps(&mut policy, &mut swaps, &mut pending, seen, 0);
+    assert_eq!(unsafe { swaps.current(0) }.round, 0);
     policy.restart().unwrap();
     seen.decode_windows = 4;
-    run_swaps(&mut policy, &mut swaps, seen, 0);
-    assert_eq!(swaps.rounds[0], 1);
+    run_swaps(&mut policy, &mut swaps, &mut pending, seen, 0);
+    assert_eq!(unsafe { swaps.current(0) }.round, 1);
 }
 
 fn swaps() -> Box<abi::Swaps> {
@@ -371,8 +373,10 @@ fn swaps() -> Box<abi::Swaps> {
     swaps.usage_len = 4;
     swaps
 }
-fn run_swaps(policy: &mut Policy, swaps: &mut abi::Swaps, counters: crate::engine::policy::Counters, link: u64) -> abi::Placement {
+fn run_swaps(policy: &mut Policy, swaps: &mut abi::Swaps, pending: &mut [abi::Swap; abi::SWAPS], counters: crate::engine::policy::Counters, link: u64) -> abi::Placement {
     swaps.decay = 1.0;
+    swaps.pending = pending.as_ptr();
+    swaps.changed = [0; 2];
     let (mut resident, mut at_hand) = ([0; abi::JOIN_BITS], [0; abi::JOIN_BITS]);
     (resident[0], at_hand[0]) = (0b0011, 0b1111);
     let mut context = abi::Context {
@@ -385,6 +389,7 @@ fn run_swaps(policy: &mut Policy, swaps: &mut abi::Swaps, counters: crate::engin
         ..abi::Context::default()
     };
     assert_eq!((policy.object.entry)(&mut context), abi::OK);
+    for i in 0..abi::SWAPS { pending[i] = unsafe { swaps.current(i) }; }
     context.placement_out
 }
 fn drafts() -> abi::Drafts {

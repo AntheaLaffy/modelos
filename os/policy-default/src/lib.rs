@@ -251,13 +251,13 @@ fn adapt_round(t: &mut Swaps, round: u32, resident: &[u8; JOIN_BITS], at_hand: &
     let mut busy = [0u64; 64 * adapt::MAX_EXPERTS / 64];
     let mut free = 0usize;
     for i in 0..SWAPS {
-        if t.rounds[i] == 0 {
+        let swap = unsafe { t.current(i) };
+        if swap.round == 0 {
             free += 1;
-        } else if round.saturating_sub(t.rounds[i]) >= 8 {
-            t.rounds[i] = 0;
+        } else if round.saturating_sub(swap.round) >= 8 {
+            t.set(i, adapt::Swap::default());
             free += 1;
         } else {
-            let swap = t.entries[i];
             for e in [swap.incoming, swap.outgoing] {
                 let k = key(swap.layer, e);
                 busy[k / 64] |= 1 << (k % 64);
@@ -281,11 +281,10 @@ fn adapt_round(t: &mut Swaps, round: u32, resident: &[u8; JOIN_BITS], at_hand: &
     );
     let mut next = 0usize;
     for swap in &out[..chosen] {
-        while t.rounds[next] != 0 {
+        while unsafe { t.current(next) }.round != 0 {
             next += 1;
         }
-        t.entries[next] = *swap;
-        t.rounds[next] = round;
+        t.set(next, adapt::Swap { round, ..*swap });
     }
     t.decay *= adapt::DECAY;
 }
@@ -394,12 +393,13 @@ mod tests {
     #[test]
     fn the_adaptive_tier_swaps_every_fourth_decode_window_and_decays_its_counts() {
         let mut usage = [3.0, 0.5, 5.0, 1.0];
+        let mut pending = [adapt::Swap::default(); SWAPS];
         let mut swaps = Swaps {
             layers: 1,
             experts: 4,
             usage: usage.as_ptr(), usage_len: usage.len() as u32, decay: 1.0,
-            entries: [adapt::Swap::default(); SWAPS],
-            rounds: [0; SWAPS],
+            updates: [adapt::Swap::default(); SWAPS],
+            pending: pending.as_ptr(), changed: [0; 2],
         };
         let (mut resident, mut at_hand) = ([0; JOIN_BITS], [0; JOIN_BITS]);
         (resident[0], at_hand[0]) = (0b0011, 0b1100);
@@ -409,26 +409,28 @@ mod tests {
             ..Counters::default()
         };
         s.place(Placement::NONE, seen(3), 0, Some((&mut swaps, &resident, &at_hand)));
-        assert!(swaps.rounds.iter().all(|&r| r == 0), "three windows are not a round");
+        assert!(swaps.changed == [0; 2], "three windows are not a round");
         s.place(Placement::NONE, seen(4), 0, Some((&mut swaps, &resident, &at_hand)));
-        assert_eq!(swaps.rounds[0], 1);
+        assert_eq!(unsafe { swaps.current(0) }.round, 1);
         assert_eq!(
-            swaps.entries[0],
+            swaps.updates[0],
             adapt::Swap {
                 gain: 4.5,
                 layer: 0,
                 incoming: 2,
-                outgoing: 1
+                outgoing: 1, round: 1, ..Default::default()
             }
         );
         assert_eq!((swaps.decay, usage[2]), (0.7, 5.0), "only the owner decays the counts");
+        pending[0] = swaps.updates[0];
+        swaps.changed = [0; 2];
         // The pending swap holds its Experts: the next round writes nothing new.
         s.place(Placement::NONE, seen(8), 0, Some((&mut swaps, &resident, &at_hand)));
-        assert_eq!(swaps.rounds[1], 0);
+        assert_eq!(swaps.changed, [0; 2]);
         // A swap that waited eight rounds is dropped and its entry freed.
         usage.fill(0.0);
         adapt_round(&mut swaps, 9, &resident, &at_hand);
-        assert_eq!(swaps.rounds[0], 0);
+        assert_eq!(unsafe { swaps.current(0) }.round, 0);
     }
 
     fn drafts(history: &[u32], mtp: &[u32], outcome: DraftOutcome) -> Drafts {

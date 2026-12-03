@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -247,6 +247,9 @@ pub struct Swap {
     pub layer: u32,
     pub incoming: u32,
     pub outgoing: u32,
+    pub slot: u32,
+    /// Writing round; zero means free.
+    pub round: u32,
 }
 
 /// What one Request's preceding decode window did, as its draft policy reads it.
@@ -281,10 +284,25 @@ pub struct Swaps {
     pub usage_len: u32,
     /// Output multiplier applied to the original counts only after a successful hook; starts at 1.
     pub decay: f32,
-    /// Entry `i`: the swap it holds.
-    pub entries: [Swap; SWAPS],
-    /// Entry `i`'s writing round; 0 when the entry is free.
-    pub rounds: [u32; SWAPS],
+    /// Current worker records, borrowed read-only between Steps.
+    pub pending: *const Swap,
+    /// Only entries named by `changed` are output, including round zero to clear.
+    pub updates: [Swap; SWAPS],
+    pub changed: [u64; 2],
+}
+
+impl Swaps {
+    /// Read this hook's latest record, including an earlier change in the same call.
+    /// # Safety
+    /// `i < SWAPS`; `pending` names SWAPS live records, read-only until the hook returns.
+    pub unsafe fn current(&self, i: usize) -> Swap {
+        if self.changed[i / 64] & (1 << (i % 64)) != 0 { self.updates[i] }
+        else { *self.pending.add(i) }
+    }
+    pub fn set(&mut self, i: usize, swap: Swap) {
+        self.updates[i] = swap;
+        self.changed[i / 64] |= 1 << (i % 64);
+    }
 }
 
 /// One ready Request's next decode window and preceding fenced outcome.

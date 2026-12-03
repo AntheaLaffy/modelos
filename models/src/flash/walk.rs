@@ -57,38 +57,8 @@ const PLE_STRIDE: usize = 1536;
 const TAG_PLE: u32 = 1;
 /// Distinct sources in a Flash layer, including Scan keys without routed rows.
 pub(crate) const MAX_MISSES: usize = modelos_core::model::experts::source::MAX_MISSES;
-/// A pending swap of the adaptive tier, packed in one word: valid, landed
-/// (its fetch is in a published round), layer, incoming and outgoing
-/// Experts, and the VRAM slot the incoming one takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Pending {
-    layer: u32,
-    incoming: u32,
-    outgoing: u32,
-    slot: u32,
-    landed: bool,
-}
-const PENDING_VALID: u64 = 1 << 63;
-const PENDING_LANDED: u64 = 1 << 62;
-impl Pending {
-    fn pack(self) -> u64 {
-        PENDING_VALID
-            | if self.landed { PENDING_LANDED } else { 0 }
-            | u64::from(self.layer & 0xff) << 44
-            | u64::from(self.incoming & 0xfff) << 32
-            | u64::from(self.outgoing & 0xfff) << 20
-            | u64::from(self.slot & 0xf_ffff)
-    }
-    fn unpack(word: u64) -> Option<Self> {
-        (word & PENDING_VALID != 0).then_some(Self {
-            layer: (word >> 44 & 0xff) as u32,
-            incoming: (word >> 32 & 0xfff) as u32,
-            outgoing: (word >> 20 & 0xfff) as u32,
-            slot: (word & 0xf_ffff) as u32,
-            landed: word & PENDING_LANDED != 0,
-        })
-    }
-}
+use modelos_core::engine::policy::abi::Swap;
+const EMPTY_SWAP: Swap = Swap { gain: 0.0, layer: 0, incoming: 0, outgoing: 0, slot: 0, round: 0 };
 /// The policy table names no PCIe share: the Image's captured one holds.
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
 pub(crate) const MAX_ROWS: usize = 8;
@@ -124,12 +94,13 @@ pub(crate) struct Fills {
     pool_jobs: AtomicU64,
     /// The adaptive tier (Strata's, `os/policy-default`): whether this round is
     /// a decode round (its routings count), the walk's residency table and
-    /// cache geometry, the pending swaps and the round each was chosen in,
+    /// cache geometry, the shared pending records and their publication handshake,
     /// and the decode windows so far.
     round_decode: AtomicU32,
     pub(crate) resident_view: Cell<Option<ResidentSources<'static>>>,
-    pending: [AtomicU64; modelos_core::engine::policy::abi::SWAPS],
-    pending_round: [AtomicU32; modelos_core::engine::policy::abi::SWAPS],
+    pending: [Cell<Swap>; modelos_core::engine::policy::abi::SWAPS],
+    /// Release/Acquire publication: 0 free, 1 pending, 2 landed in the posted round.
+    pending_state: [AtomicU32; modelos_core::engine::policy::abi::SWAPS],
     windows: AtomicU32,
     /// The placement table's route tail skip rank (0: off) and this round's
     /// rank (the table's in a decode window of one Request, else 0).
@@ -213,8 +184,8 @@ impl Filler {
                 pool_jobs: AtomicU64::new(0),
                 round_decode: AtomicU32::new(0),
                 resident_view: Cell::new(None),
-                pending: [const { AtomicU64::new(0) }; modelos_core::engine::policy::abi::SWAPS],
-                pending_round: [const { AtomicU32::new(0) };
+                pending: [const { Cell::new(EMPTY_SWAP) }; modelos_core::engine::policy::abi::SWAPS],
+                pending_state: [const { AtomicU32::new(0) };
                     modelos_core::engine::policy::abi::SWAPS],
                 windows: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
@@ -352,8 +323,9 @@ impl Filler {
         let f = &self.fills;
         let Some(view) = f.resident_view.get() else { return 0; };
         let mut landed = 0u32;
-        for entry in f.pending.iter() {
-            if let Some(p) = Pending::unpack(entry.load(Ordering::Acquire)).filter(|p| p.landed) {
+        for (entry, state) in f.pending.iter().zip(&f.pending_state) {
+            if state.load(Ordering::Acquire) == 2 {
+                let p = entry.get();
                 let replace = |expert, slot: i32| unsafe {
                     let previous = view.replace(p.layer, expert, slot);
                     let present = |slot: i32| view.filled(slot);
@@ -362,7 +334,8 @@ impl Filler {
                 };
                 replace(p.outgoing, -1);
                 replace(p.incoming, p.slot as i32);
-                entry.store(0, Ordering::Release);
+                entry.set(EMPTY_SWAP);
+                state.store(0, Ordering::Release);
                 landed += 1;
             }
         }
@@ -1020,6 +993,7 @@ impl Walk<'_> {
                     misses: &mut misses[..missed],
                     room: self.staging_cap.min(64),
                     pending: &fills.pending,
+                    pending_state: &fills.pending_state,
                     resident: self.resident_view,
                     counts,
                 },
@@ -1062,37 +1036,30 @@ impl Filler {
         out.usage = usage.as_ptr();
         out.usage_len = usage.len() as u32;
         out.decay = 1.0;
-        for (i, entry) in self.fills.pending.iter().enumerate() {
-            match Pending::unpack(entry.load(Ordering::Acquire)) {
-                Some(p) => {
-                    out.entries[i] = modelos_core::engine::policy::abi::Swap {
-                        gain: 0.0, layer: p.layer, incoming: p.incoming, outgoing: p.outgoing,
-                    };
-                    out.rounds[i] = self.fills.pending_round[i].load(Ordering::Relaxed);
-                }
-                None => {
-                    out.entries[i] = modelos_core::engine::policy::abi::Swap::default();
-                    out.rounds[i] = 0;
-                }
-            }
-        }
+        // Cell is transparent; the owner lends records only after the Step drains.
+        out.pending = self.fills.pending.as_ptr().cast();
+        out.changed = [0; 2];
         true
     }
     pub(super) fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
-        for (i, entry) in self.fills.pending.iter().enumerate() {
-            let held = Pending::unpack(entry.load(Ordering::Acquire));
-            if swaps.rounds[i] == 0 { entry.store(0, Ordering::Release); continue; }
-            let next = swaps.entries[i];
-            if next.gain == 0.0 && held.is_some_and(|p|
-                (p.layer, p.incoming, p.outgoing) == (next.layer, next.incoming, next.outgoing)) {
-                continue;
+        for (word, &changed) in swaps.changed.iter().enumerate() {
+            let mut changed = changed;
+            while changed != 0 {
+                let i = word * 64 + changed.trailing_zeros() as usize;
+                changed &= changed - 1;
+                // External policy output is admitted once, before worker publication.
+                let Some(entry) = self.fills.pending.get(i) else { continue; };
+                let mut next = swaps.updates[i];
+                let state = &self.fills.pending_state[i];
+                if next.round == 0 { entry.set(EMPTY_SWAP); state.store(0, Ordering::Release); continue; }
+                let Some(view) = self.fills.resident_view.get() else { continue; };
+                let (layers, experts) = view.geometry();
+                if next.layer >= layers || next.incoming >= experts || next.outgoing >= experts { continue; }
+                let Some(slot) = view.slot(next.layer, next.outgoing) else { continue; };
+                next.slot = slot;
+                entry.set(next);
+                state.store(1, Ordering::Release);
             }
-            entry.store(0, Ordering::Release);
-            let Some(slot) = self.fills.resident_view.get().and_then(|view| view.slot(next.layer, next.outgoing)) else { continue; };
-            self.fills.pending_round[i].store(swaps.rounds[i], Ordering::Relaxed);
-            entry.store(Pending {
-                layer: next.layer, incoming: next.incoming, outgoing: next.outgoing, slot, landed: false,
-            }.pack(), Ordering::Release);
         }
         if swaps.decay != 1.0 && self.fills.resident_view.get().is_some_and(|view| view.geometry() == (swaps.layers, swaps.experts)) {
             if let Some(usage) = self.fills.source.tier.usage() {

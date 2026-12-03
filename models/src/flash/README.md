@@ -431,3 +431,6 @@ captured grouping and adaptive source management. Policy destinations do not
 establish that a cache slot has completed its transfer. The adaptive policy
 borrows routing counts read-only and returns a decay multiplier; only a
 successful hook applies it in place, without a usage mirror or copy.
+It borrows the worker's same Swap records, including writing round and VRAM slot,
+and returns only changed records. The owner admits those outputs once between
+Steps; release/acquire publication and the landed handshake fence slot replacement.

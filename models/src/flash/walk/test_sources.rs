@@ -143,12 +143,13 @@ fn resident_replacement_publishes_only_after_the_swap_fence() {
         core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 1], 1) }));
     filler.resident.set(1);
     unsafe { Join::set_fact(&mut *filler.resident_sources.get(), 0, 0, true); }
-    let pending = Pending { layer: 0, incoming: 1, outgoing: 0, slot: 0, landed: false };
-    filler.fills.pending[0].store(pending.pack(), Ordering::Release);
+    let pending = Swap { layer: 0, incoming: 1, outgoing: 0, slot: 0, round: 1, gain: 0.0 };
+    filler.fills.pending[0].set(pending);
+    filler.fills.pending_state[0].store(1, Ordering::Release);
     assert_eq!(filler.land_swaps(false), 0);
     assert!(Join::fact(filler.sources().0, 0, 0));
     assert!(!Join::fact(filler.sources().0, 0, 1));
-    filler.fills.pending[0].store(Pending { landed: true, ..pending }.pack(), Ordering::Release);
+    filler.fills.pending_state[0].store(2, Ordering::Release);
     assert_eq!(filler.land_swaps(false), 1);
     assert!(!Join::fact(filler.sources().0, 0, 0));
     assert!(Join::fact(filler.sources().0, 0, 1));
