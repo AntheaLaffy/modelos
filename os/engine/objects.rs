@@ -1955,7 +1955,7 @@ static PLACEMENTS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64
 
 
 
-/// The Step time the owner paces an Instance by (`owner_loop::paced_out`):
+/// The Step time the owner paces an Instance by (`policy::schedule::Table::choose`):
 /// a shorter Step takes it at once, a longer one moves it an eighth of the
 /// way. A long prefill Step then does not hold the decode Steps after it
 /// back (RQ1 count-6 on e8609c447 paced by the last Step alone: 0.6B TPOT

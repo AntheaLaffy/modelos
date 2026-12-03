@@ -161,7 +161,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         )
         .with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
         assert!(live
-            .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule| {
+            .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule, _| {
                 assert_eq!(copy.preferred, if now == 10 { None } else { Some(1) });
                 assert_eq!(
                     schedule.priority,
@@ -182,7 +182,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         // A replacement cannot discard the owner of an accepted activation.
         let mut replacement = activation(id, turns.clone());
         let rejected = live
-            .install_activation_with_scheduling(Box::new(move |now, _, _, _| replacement(now)))
+            .install_activation_with_scheduling(Box::new(move |now, _, _, _, _| replacement(now)))
             .err()
             .unwrap();
         drop(rejected);

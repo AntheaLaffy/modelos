@@ -112,7 +112,7 @@ impl Owner {
         self.schedule_table = table;
         self.images.set_schedule_table(table);
     }
-    /// ModelOS's own runlist schedule (`owner_loop::schedule_plan`), posted
+    /// ModelOS's own runlist schedule (`policy::schedule::Table::choose`), posted
     /// on the restored GPU's GSP queue once its initial schedule is ready
     /// (`Restore::replace_schedule`). Without a GPU nothing is posted; a
     /// refused control stays in the posting and `runlists` keeps the levels

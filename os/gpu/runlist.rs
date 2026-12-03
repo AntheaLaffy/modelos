@@ -105,7 +105,7 @@ impl Runlists {
         self
     }
     /// Set each compute list's level in the same channel-index namespace,
-    /// for ModelOS's own schedule (`engine::policy::schedule::plan`); copy
+    /// for ModelOS's own schedule (`engine::policy::schedule::Table::choose`); copy
     /// lists keep theirs.
     pub(crate) fn with_priority(mut self, mut level: impl FnMut(usize) -> Priority) -> Self {
         for (at, list) in self.lists.iter_mut().enumerate() {

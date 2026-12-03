@@ -652,7 +652,7 @@ impl<'a, H: Hardware> Booted<'a, H> {
             self.next_sequence,
         )
     }
-    /// ModelOS's own schedule (`engine::owner_loop::schedule_plan`) replaces
+    /// ModelOS's own schedule (`engine::policy::schedule::Table::choose`) replaces
     /// one whose controls all have their replies: the same
     /// `Runlists::controls` encoding, posted by `post_schedule` on the same
     /// queue at the next sequence. A plan equal to the held one posts

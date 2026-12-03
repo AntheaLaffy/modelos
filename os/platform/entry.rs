@@ -131,18 +131,17 @@ mod kernel_entry {
         if stage
             .engine
             .install_activation_with_scheduling(alloc::boxed::Box::new(
-                move |_now, runlists, copy, schedule| {
+                move |_now, runlists, copy, schedule, plan| {
                     activation.set_schedule_table(*schedule);
                     activation.set_copy_table(*copy);
+                    // Consume the preceding policy publication before polling
+                    // can change the acknowledged hardware state.
+                    if let Some(plan) = plan {
+                        activation.post_schedule(&plan);
+                    }
                     let moved = activation.poll();
                     if let Some(actual) = activation.runlists() {
                         *runlists = actual;
-                    }
-                    // ModelOS's own runlist schedule from the priority
-                    // table, posted when it differs from the acknowledged one.
-                    if let Some(plan) = crate::engine::owner_loop::schedule_plan(schedule, runlists)
-                    {
-                        activation.post_schedule(&plan);
                     }
                     moved
                 },

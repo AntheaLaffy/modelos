@@ -464,6 +464,7 @@ fn drive_instance<'a>(
     use modelos_core::engine::owner_loop::{self, Candidate};
     let mut candidates = [Candidate {
         id: 1,
+        class: modelos_core::engine::policy::schedule::Class::Latency,
         state: 1,
         channel: 37,
         in_flight: 0,
@@ -477,6 +478,7 @@ fn drive_instance<'a>(
             &mut [Some(held)],
             &mut owner_events,
             &modelos_core::gpu::runlist::Runlists::empty(),
+            &modelos_core::engine::policy::schedule::Table::DEFAULT,
             &mut posted,
             &mut cursor,
             now,
@@ -670,6 +672,7 @@ fn drive_late_cohort<'a>(
     }
     let mut candidates = [Candidate {
         id: 1,
+        class: modelos_core::engine::policy::schedule::Class::Latency,
         state: 1,
         channel: 37,
         in_flight: 0,
@@ -684,6 +687,7 @@ fn drive_late_cohort<'a>(
             &mut [Some(instance)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
+            &modelos_core::engine::policy::schedule::Table::DEFAULT,
             &mut posted,
             &mut cursor,
             now,
@@ -837,6 +841,7 @@ fn drive_waiting_cohort<'a>(
     let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 7).max().unwrap()];
     let mut candidates = [Candidate {
         id: 1,
+        class: modelos_core::engine::policy::schedule::Class::Latency,
         state: 1,
         channel: 37,
         in_flight: 0,
@@ -886,6 +891,7 @@ fn drive_waiting_cohort<'a>(
             &mut [Some(instance)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
+            &modelos_core::engine::policy::schedule::Table::DEFAULT,
             &mut posted,
             &mut cursor,
             now,

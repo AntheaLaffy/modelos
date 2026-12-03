@@ -37,6 +37,7 @@ fn refs(all: &mut BTreeMap<u64, TestInstance>) -> std::vec::Vec<Option<&mut Inst
 fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
     Candidate {
         id,
+        class: crate::engine::policy::schedule::Class::Latency,
         state: 1,
         channel,
         in_flight,
@@ -54,6 +55,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut posted,
         &mut 0,
         100,
@@ -68,6 +70,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut posted,
         &mut 0,
         130,
@@ -80,6 +83,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut posted,
         &mut 0,
         160,
@@ -91,12 +95,31 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut posted,
         &mut 0,
         190,
     ).unwrap();
     assert_eq!(fourth.events, 0);
     assert!(events.iter().all(Option::is_none));
+}
+
+#[test]
+fn a_pass_consumes_pacing_and_publishes_the_hardware_schedule() {
+    use crate::{engine::policy::schedule::Table, gpu::channel::Engine};
+    let mut held = BTreeMap::from([(1, serving(2)), (2, serving(2))]);
+    for (id, elapsed_ns) in [(1, 100), (2, 500)] {
+        held.get_mut(&id).unwrap().observe(&Observation { tokens: 1, elapsed_ns, busy_ns: 0 });
+    }
+    let mut candidates = [candidate(1, 0, 0), candidate(2, 1, 0)];
+    let runlists = Runlists::of([Engine::Compute; 2].into_iter());
+    let pass = pass(&mut candidates, &mut refs(&mut held), &mut [None; EVENTS],
+        &runlists, &Table::DEFAULT, &mut [0; MAX_INSTANCES], &mut 0, 5).unwrap();
+    assert_eq!(pass.posted, 1);
+    assert!(held[&1].step_in_flight() && !held[&2].step_in_flight());
+    let planned = pass.schedule.unwrap();
+    assert_eq!(planned.get(0).unwrap().priority, crate::gpu::runlist::Priority::High);
+    assert_eq!(planned.get(1).unwrap().priority, crate::gpu::runlist::Priority::Low);
 }
 
 #[test]
@@ -116,6 +139,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut posted,
         &mut cursor,
         100,
@@ -149,6 +173,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut posted,
         &mut cursor,
         130,
@@ -172,6 +197,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut [0; MAX_INSTANCES],
         &mut 0,
         1,
@@ -187,6 +213,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
+        &crate::engine::policy::schedule::Table::DEFAULT,
         &mut [0; MAX_INSTANCES],
         &mut 0,
         2,
@@ -209,42 +236,6 @@ fn an_instance_is_blocked_only_by_another_in_flight_step_on_its_channel() {
     assert!(mine.blockers(&[mine, candidate(2, -1, 1)]).next().is_some());
     let captured = candidate(3, -1, 0);
     assert!(captured.blockers(&[captured, candidate(2, 5, 1)]).next().is_some());
-}
-
-#[test]
-fn a_longer_step_yields_to_a_shorter_one_whose_token_is_due_first() {
-    let now = 1_000;
-    // Instance 1 runs 500 ns Steps; instance 0 has a token due in 100 ns.
-    let pace = [(100, Some(now + 100), Some(now + 100)), (500, None, Some(1))];
-    assert!(paced_out(1, &pace, now));
-    // The short Step is never held for the long one.
-    assert!(!paced_out(0, &pace, now));
-    // A token due after the long Step would end does not hold it.
-    let late = [(100, Some(now + 600), Some(now + 600)), (500, None, Some(1))];
-    assert!(!paced_out(1, &late, now));
-    // An unmeasured Step (0) neither holds nor is held.
-    let unmeasured = [(0, Some(now), Some(now)), (500, None, Some(1))];
-    assert!(!paced_out(1, &unmeasured, now));
-    assert!(!paced_out(0, &unmeasured, now));
-    // Equal Steps never hold each other.
-    let equal = [(500, Some(now), Some(now)), (500, None, Some(1))];
-    assert!(!paced_out(1, &equal, now));
-    // An index outside the table holds nothing.
-    assert!(!paced_out(9, &pace, now));
-}
-
-#[test]
-fn late_work_yields_to_a_shorter_step_that_has_on_time_work() {
-    let now = 1_000;
-    // Both Instances' due times are far off; the long one has no on-time work.
-    let pace = [(100, None, Some(now + 9_999)), (500, None, None)];
-    assert!(paced_out(1, &pace, now));
-    // If it has on-time work itself, it is not held.
-    let on_time = [(100, None, Some(now + 9_999)), (500, None, Some(now + 9_999))];
-    assert!(!paced_out(1, &on_time, now));
-    // If the shorter Instance has none either, nobody yields.
-    let both_late = [(100, None, None), (500, None, None)];
-    assert!(!paced_out(1, &both_late, now));
 }
 
 fn event(request: u32, sequence: u32) -> Option<Event> {

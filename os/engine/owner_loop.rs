@@ -32,69 +32,6 @@ fn runlist_of(runlists: &crate::gpu::runlist::Runlists, channel: i32) -> Option<
     usize::try_from(channel).ok().filter(|&at| runlists.get(at).is_some())
 }
 
-/// ModelOS's own runlist schedule (experiments.md RQ3): the priority table
-/// (`policy::schedule::Table::choose`) picks, among the Instances bound to a
-/// compute channel, the one whose runlist is High, and `policy::schedule::plan`
-/// raises the list that holds its channel. None while `held`, the schedule
-/// the device acknowledged, already is that plan, or the table chooses none.
-///
-/// # Safety
-/// Serialized registry owner, as for `pass_once`.
-pub unsafe fn schedule_plan(
-    table: &crate::engine::policy::schedule::Table,
-    held: &crate::gpu::runlist::Runlists,
-) -> Option<crate::gpu::runlist::Runlists> {
-    use crate::engine::policy::schedule::{Class, Contender};
-    let mut contenders = [Contender {
-        id: 0,
-        class: Class::Latency,
-        deadline: None,
-    }; MAX_INSTANCES];
-    let mut lists = [0usize; MAX_INSTANCES];
-    let mut count = 0;
-    for (info, class, instance) in crate::engine::owner::registry::entries() {
-        if count == MAX_INSTANCES {
-            break;
-        }
-        let Some(instance) = instance else {
-            continue;
-        };
-        let channel = crate::step::Gpu::channel(&instance.engine);
-        let Some(at) = runlist_of(held, channel) else {
-            continue;
-        };
-        contenders[count] = Contender {
-            id: info.id,
-            class,
-            deadline: instance.waiting_deadline(),
-        };
-        lists[count] = at;
-        count += 1;
-    }
-    let choice = table.choose(&contenders[..count])?;
-    let index = contenders[..count]
-        .iter()
-        .position(|c| c.id == choice.high)?;
-    let plan = crate::engine::policy::schedule::plan(choice, lists[index], held)?;
-    if plan == *held {
-        return None;
-    }
-    // One line each time the High holder changes: which Image's Steps
-    // preempt the others' at a CTA boundary is otherwise not in the log (RQ1
-    // count-6 on 9608e0368: 0.6B TPOT medians 107-128 ms beside two 8B
-    // Images, 15.7 ms in the fixed twin).
-    crate::log::note(
-        b"ROLE_SCHEDULE high instance=",
-        &[
-            (b"", choice.high),
-            (b" deadline=", contenders[index].deadline.unwrap_or(0)),
-            (b" contenders=", count as u64),
-            (b" now=", crate::platform::envelope::role_now_ns()),
-        ],
-    );
-    Some(plan)
-}
-
 /// One pass over every Instance: poll each, then post where a channel is free.
 ///
 /// Polling comes first for both reasons: a fence publishes tokens *and* frees
@@ -108,6 +45,7 @@ pub fn pass<'a>(
     instances: &mut [Option<&mut Instance<'a>>],
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
+    schedule: &crate::engine::policy::schedule::Table,
     posted_at: &mut [u64; MAX_INSTANCES],
     cursor: &mut u64,
     now: u64,
@@ -116,9 +54,8 @@ pub fn pass<'a>(
     events.fill(None);
     let count = candidates.len().min(MAX_INSTANCES);
     pass.overflow = candidates.len() > MAX_INSTANCES;
-    // Each Instance's measured Step time and earliest next-token deadline,
-    // which the pacing rule reads (`paced_out`).
-    let mut pace = [(0u64, None::<u64>, None::<u64>); MAX_INSTANCES];
+    use crate::engine::policy::schedule::Contender;
+    let mut contenders = [Contender { channel: -1, ..Contender::default() }; MAX_INSTANCES];
     // Service compute and admission/restore receipts before choosing the
     // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
@@ -181,11 +118,19 @@ pub fn pass<'a>(
         if candidate.in_flight != 0 {
             instance.prepare_step()?;
         }
-        let (deadline, on_time) = instance.deadlines(now);
-        pace[index] = (instance.step_ns(), deadline, on_time);
+        contenders[index] = Contender {
+            id: candidate.id,
+            class: candidate.class,
+            channel: candidate.channel,
+            waiting_deadline: instance.waiting_deadline(),
+            step_ns: instance.step_ns(),
+            deadlines: instance.deadlines(now),
+        };
     }
     order_events(&mut events[..pass.events]);
     if !pass.overflow {
+        let choice = schedule.choose(&contenders[..count], runlists, now);
+        pass.schedule = choice.runlists;
         pass.posted = post_ranked(
             &mut candidates[..count],
             cursor,
@@ -204,7 +149,7 @@ pub fn pass<'a>(
                 _ => false,
             },
             |index, candidate| {
-                if paced_out(index, &pace[..count], now) {
+                if choice.dispatch & (1 << index) == 0 {
                     return Ok(0);
                 }
                 crate::platform::objects::act_for(candidate.id);
@@ -244,6 +189,8 @@ pub struct Pass {
     /// compute Steps instead of behind them. `None` when both copy engines
     /// are busy, or the Image provisioned none.
     pub free_copy: Option<usize>,
+    /// Policy output for the activation owner's next hardware turn.
+    pub schedule: Option<crate::gpu::runlist::Runlists>,
 }
 
 impl Pass {
@@ -323,6 +270,7 @@ pub fn poll(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub id: u64,
+    pub class: crate::engine::policy::schedule::Class,
     /// The Instance's state code; 1 (ready) and 2 (running) may post.
     pub state: u8,
     /// The device channel this Instance's Step runs on; -1 when its Step may
@@ -347,39 +295,6 @@ impl Candidate {
                 && (self.channel < 0 || other.channel < 0 || self.channel == other.channel)
         })
     }
-}
-
-/// Whether Instance `at` holds its next Step back this pass: another Instance
-/// whose Steps are shorter has a token due before a Step of `at` would end
-/// (`pace` holds each Instance's measured Step time and earliest next-token
-/// deadline), so posting it now would take the GPU that token needs. RQ1
-/// count-6 on 9608e0368 met 249 SLOs against 1042 for its fixed twin: the
-/// 0.6B TPOT medians were 107-128 ms with both 8B Images' Steps beside
-/// theirs, 15.7 ms in the fixed twin, where no 8B ran. A Step not yet
-/// measured (0) is never held and holds nobody; Instances of equal Steps
-/// never hold each other, and a short Step is never held for a long one.
-///
-/// Late work yields too: an Instance whose producing Requests are all past
-/// their deadlines (the third `pace` entry, the earliest deadline still
-/// ahead, is None) holds back while a shorter-Step Instance has on-time work.
-/// RQ1 count-6 on 4476efb6e met 460 SLOs (fixed twin 1042): the 8B Images,
-/// their first tokens at medians of 81-86 s, completed 194 and 138 requests
-/// and met 7 SLOs, while the 0.6B TPOT medians rose to 88-91 ms beside them.
-pub fn paced_out(at: usize, pace: &[(u64, Option<u64>, Option<u64>)], now: u64) -> bool {
-    let Some(&(mine, _, on_time)) = pace.get(at) else {
-        return false;
-    };
-    mine != 0
-        && pace
-            .iter()
-            .enumerate()
-            .any(|(other, &(step, due, theirs))| {
-                other != at
-                    && step != 0
-                    && step < mine
-                    && (due.is_some_and(|due| due < now.saturating_add(mine))
-                        || (on_time.is_none() && theirs.is_some()))
-            })
 }
 
 /// Post in priority order: every Instance whose channel is on a higher
@@ -536,6 +451,7 @@ pub type ActivationTurn = alloc::boxed::Box<
         &mut crate::gpu::runlist::Runlists,
         &crate::gpu::copy::Table,
         &crate::engine::policy::schedule::Table,
+        Option<crate::gpu::runlist::Runlists>,
     ) -> bool,
 >;
 
@@ -554,6 +470,7 @@ pub struct Live {
     /// Class binding and initial hardware-preemption policy, separate from live runlist facts.
     pub schedule_table: crate::engine::policy::schedule::Table,
     post_cursor: u64,
+    schedule: Option<crate::gpu::runlist::Runlists>,
     activation: Option<ActivationTurn>,
 }
 
@@ -568,6 +485,7 @@ impl Live {
             schedule_table: crate::engine::policy::schedule::Table::configured(),
             activation: None,
             post_cursor: 0,
+            schedule: None,
         }
     }
     /// The same activation owner consumes class/preemption policy before any binding.
@@ -607,18 +525,20 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             &mut live.runlists,
             &live.copy_table,
             &live.schedule_table,
+            live.schedule.take(),
         ),
         None => false,
     };
     let mut candidates = [Candidate {
         id: 0,
+        class: crate::engine::policy::schedule::Class::Latency,
         state: 0,
         channel: -1,
         in_flight: 0,
     }; MAX_INSTANCES];
     let mut count = 0;
     let mut found: [Option<&mut Instance<'static>>; MAX_INSTANCES] = [const { None }; MAX_INSTANCES];
-    for (info, _, instance) in crate::engine::owner::registry::entries() {
+    for (info, class, instance) in crate::engine::owner::registry::entries() {
         if count == MAX_INSTANCES {
             break;
         }
@@ -627,6 +547,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         };
         candidates[count] = Candidate {
             id: info.id,
+            class,
             state: info.state as u8,
             channel: crate::step::Gpu::channel(&instance.engine),
             in_flight: u32::from(instance.step_in_flight()),
@@ -647,6 +568,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut found,
         &mut live.events,
         &live.runlists,
+        &live.schedule_table,
         &mut live.posted_at,
         &mut live.post_cursor,
         now,
@@ -655,5 +577,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     let mut result = result?;
     result.activation = activation;
     live.copy_table.preferred = result.free_copy;
+    live.schedule = result.schedule;
     Ok(result)
 }
