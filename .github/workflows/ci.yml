@@ -49,7 +49,7 @@ jobs:
           import json, os
           from pathlib import Path
           from tools.arch.publish import publish
-          from tools.arch.flash import refresh
+          from tools.arch.flash import directory_footer, refresh
           from tools.paths import build_locks, paths
           out = Path(os.environ['UNIT_OUTPUT'])
           for model in ('0.6b', '8b'):
@@ -61,8 +61,15 @@ jobs:
                   with build_locks(paths['build'], exclusive=True):
                       publish(image, image, records)
           manifest = paths['cache'] / 'flash-live8-captured/flash-parts.json'
-          with build_locks(paths['build'], exclusive=True):
-              refresh(json.loads(manifest.read_text()), manifest)
+          with build_locks(paths['build']):
+              parts = json.loads(manifest.read_text())
+              footer = directory_footer(parts['path'])
+              with open(parts['path'], 'rb') as stream:
+                  stream.seek(parts['parts']['8']['offset'] + int.from_bytes(footer[:8], 'little'))
+                  changed = stream.read() != footer[8:]
+          if changed:
+              with build_locks(paths['build'], exclusive=True):
+                  refresh(json.loads(manifest.read_text()), manifest)
           PYTHON
       - name: Run unit tests with retained inputs
         run: |
