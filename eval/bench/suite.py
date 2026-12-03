@@ -129,6 +129,9 @@ def plan(history):
                  "agentx-27b-sglang-mtp-hicache-sample20", "agentx-flash-strata-sample20",
                  "agentx-flash-llamacpp-sample20"):
         add("RQ4", name, 84, window=None, vendor=True)
+    for name in history:
+        if name.startswith("agentx-") and name.endswith("-sessions20") and "modelos" not in name:
+            add("RQ4", name, 0, window=None, vendor=True)
     for model in ("27b", "flash"):
         add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
@@ -304,6 +307,11 @@ def prepare(item, out, real_traffic=False):
                 cfg['scene']['windows'].append(dict(label=label, corpus=str(target),
                     source_corpus=str(source), poisson_rate=rate, source_window_s=source_window,
                     closed_clients=False, slo=slo, timeout_ms=cfg.get('request_timeout_ms', 120000)))
+        session_name = f"agentx-{model}-modelos-sessions20"
+        session = scene(session_name)
+        cfg["artifacts"].extend(session["artifacts"])
+        cfg["scene"]["windows"].append(dict(label=session_name, corpus=absolute(session["corpus"]),
+            timeout_ms=session["request_timeout_ms"], closed_clients=session["scene"]["closed_clients"]))
     if real_traffic:
         cfg.pop('closed_shapes', None)
         if cfg.get('lifecycle'):
@@ -616,7 +624,9 @@ def figure_numbers(report, history=()):
                        source=str(folder/'perf-done.json') if (folder/'perf-done.json').is_file() else str(folder/'source-control/data/done.json') if linux else provenance,
                        boundary=perf.get('boundary'),
                        corpus=mode.get('corpus', cfg.get('corpus')),
-                       replay=(measured.get('config') or {}).get('replay'), metrics={})
+                       replay=(measured.get('config') or {}).get('replay'), partial=measured.get('partial', False), metrics={})
+            if label.endswith('-sessions20'):
+                row['corpus'] = scene(label)['corpus']
             if label.startswith('w2-'):
                 row['corpus'] = f"bench/corpora/sharegpt-{label.split('-')[2]}-{model}.jsonl"
             metrics = row['metrics']
@@ -666,7 +676,7 @@ def figure_numbers(report, history=()):
                 raw = folder/'observed.jsonl'
             observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()] if raw.is_file() else measured.get('request_timings') or []
             row['requests'] = dict(offered=n, complete=measured.get('complete'))
-            if measured.get('partial') or (linux and not linux.get('complete')):
+            if (measured.get('partial') and not measured.get('jobs')) or (linux and not linux.get('complete')):
                 continue
             if linux:
                 for key in ('ttft', 'tpot'):
@@ -916,6 +926,7 @@ def main():
     for name, _ in list(configs):
         if name.startswith('agentx-') and 'modelos' in name and not name.endswith('sessions20'):
             model = '27b' if '27b' in name else 'flash'
+            configs.append((name, scene(f"agentx-{model}-modelos-sessions20")))
             configs.extend((name, dict(corpus=f'bench/corpora/sharegpt-{variant}-{model}.jsonl'))
                            for variant in ('1x', 'in2x', 'out2x'))
             if not args.part:
@@ -1011,10 +1022,10 @@ def main():
         return [j for jobs in batches.values() for j in jobs if 'job' in j]
     for part, key, source in (('RQ2', 'park_wake_sources', 'RQ1'),
                               ('RQ5-M1', 'native_counter_sources', 'RQ4'),
-                              ('RQ4', 'session_sources', 'RQ2')):
+                              ('RQ4', 'session_sources', 'RQ4')):
         if part in report['parts']:
             report['parts'][part][key] = [j['job'] for j in sources(source)
-                if (key != 'session_sources' or j['points'] == ['agentx-flash-modelos-sessions20'])
+                if (key != 'session_sources' or scene(j['points'][0]).get('engine') == 'modelos')
                 and (key != 'native_counter_sources' or scene(j['points'][0]).get('engine') == 'modelos')]
     if 'RQ2' in report['parts']:
         rq2 = report['parts']['RQ2']

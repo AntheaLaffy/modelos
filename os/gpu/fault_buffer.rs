@@ -121,7 +121,12 @@ impl<'a> FaultBuffer<'a> {
         if self.stage != Stage::Live {
             return Err(Error::Busy);
         }
-        self.ring.take(io, (PUT, GET), (INDEX, 0xc0000000), |words| Ok(fault::decode(words)))
+        self.ring.take(io, (PUT, GET), (INDEX, 0xc0000000), |words| {
+            crate::log::trace::positions(b"ROLE_GPU_FAULT packet w0=", &[(b"", words[0] as u64),
+                (b" w1=", words[1] as u64), (b" w2=", words[2] as u64), (b" w3=", words[3] as u64),
+                (b" w4=", words[4] as u64), (b" w5=", words[5] as u64), (b" w6=", words[6] as u64), (b" w7=", words[7] as u64)]);
+            Ok(fault::decode(words))
+        })
     }
     pub fn stop(&mut self, io: &mut impl Registers) -> Result<Progress> {
         if !matches!(

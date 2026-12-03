@@ -710,6 +710,14 @@ class Guest:
                         self.record['termination_registers'] = self.qmp('human-monitor-command', {'command-line': 'info registers -a'})
                     except Exception as error:
                         self.record['termination_registers'] = dict(error=repr(error))
+                    try:
+                        from eval.observe_failure import gpu_bar0
+                        bar = gpu_bar0(self.qmp('query-pci'))
+                        self.record['termination_mmu'] = {hex(offset): self.qmp('human-monitor-command',
+                            {'command-line': f'xp /{count}wx {bar + offset:#x}'})
+                            for offset, count in ((0xb83000, 5), (0xb83020, 5), (0xb83080, 6))}
+                    except Exception as error:
+                        self.record['termination_mmu'] = dict(error=repr(error))
                     self.save()
                     self.close()
                     if callable(old):

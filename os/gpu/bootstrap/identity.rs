@@ -39,14 +39,10 @@ impl Allocation {
         self.flags & (1 << 5) != 0 && self.flags & (1 << 22) == 0
     }
     fn pdb(self, hw: &mut impl Hardware) -> Result<Option<u64>> {
-        let Some(instance) = self.framebuffer_instance() else {
-            return Ok(None);
-        };
-        hw.read(Location {
+        self.framebuffer_instance().map(|instance| hw.read(Location {
             address: instance.address + 0x200,
             ..instance
-        })
-        .map(Some)
+        })).transpose()
     }
     fn matches_root(pdb: u64, root: Location) -> bool {
         let aperture_matches = match root.tier {
@@ -72,10 +68,10 @@ impl Allocation {
         let Some(pdb) = self.pdb(hw)? else {
             return Ok(None);
         };
-        if !Self::matches_root(pdb, root) || pdb & 0x30 != 0x30 {
-            return Ok(None);
-        }
-        Ok(Some(Binding {
+        crate::log::trace::positions(b"ROLE_GPU_PDB channel=", &[(b"", self.channel as u64),
+            (b" instance=", self.instance), (b" pdb=", pdb),
+            (b" root=", root.address), (b" tier=", root.tier as u64)]);
+        Ok((Self::matches_root(pdb, root) && pdb & 0x30 == 0x30).then_some(Binding {
             version: 1,
             channel: self.channel as u64,
             instance: self.instance,

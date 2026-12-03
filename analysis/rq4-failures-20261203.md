@@ -198,3 +198,84 @@ add a scheduled 27B session source or change RQ4's sample20 inputs. The frozen p
 corpora, pass conditions, paper, original results and baseline reuse stay as
 recorded. Completing the requested full-session output still requires the
 original session-source wiring as well as the execution repair.
+## RQ4 session wiring and next-failure capture, 2026-12-03
+
+The source boundary in `06557eb26` remains the observation: the last published
+27B position is 8,192 tokens, the initial backed KV limit. The saved receipt
+has no fault packet or live PDB establishing why the following Step stopped.
+This change does not claim to repair that execution failure.
+
+The existing two RQ4 jobs now append one window containing their original
+sessions20 source, with all original parallel sessions, dependencies and tool
+gaps. Every preceding sample20/W2 window is unchanged, including its rows and
+ordering. The added windows retain all 42 turns across five 27B sessions and
+all 76 turns across eight Flash sessions, with original prompt/output lengths.
+They use the original session scene's 1200-second per-request timeout and no
+short-window cutoff. The 540/900-second job limits, 1500-second batch limit,
+baseline receipt reuse and frozen corpora are unchanged. Each session window
+shares the original model's resident instance; there is no new boot or job.
+It executes if the original prefix finishes within the original budget; neither
+an execution stall nor an outer time limit is reported as a completed session.
+RQ2's existing session observation windows are unchanged. Existing vendor
+sessions20 receipts are referenced where present; none is scheduled again.
+
+RQ4's session sources now name its own two model jobs. The existing figure
+collector retains their session jobs/hour and request P50/P99 TTFT/TPOT,
+including interrupted session observations with the original full planned
+session denominator. These rows carry `partial` and `censored` and point to
+the sessions20 corpus. A host fixture exercises zero completed sessions and
+measured request latencies; it is not serving performance. Missing latencies
+remain absent.
+
+The existing RQ4 trace build records each submitted Step's request positions before
+it completes, instead of waiting for answer publication. The existing round
+profile still records completions. Each acknowledged framebuffer channel's
+actual PDB, expected private root and tier is logged at binding observation;
+no PDB flag is written and no optional binding is promoted to replay permission.
+The trace also records all eight fault-buffer packet words before binding
+selection and before GET acknowledgement, including an entry held by a failed
+acknowledgement. The unused last-fault copy is removed. Existing ring ownership,
+mapping completion and replay rules are unchanged.
+
+Before teardown, the existing TERM handler additionally reads both MMU fault
+ring register sets and the six fault address/instance/info/status registers
+through QMP at the GPU's actual PCI BAR0. It saves the raw read responses or the
+observation error in `guest/launcher.json:termination_mmu`, beside the existing
+CPU register snapshot. There is no fault acknowledgement, MMU write or manual
+GPU job. The next scheduled RQ4 request must retain that launcher, the full
+serial log, `TRACE_SUBMIT` versus `ROLE_ROUND_PROFILE`, all `ROLE_GPU_PDB` lines,
+and raw packet/placement/replay lines. Those observations are required to
+locate and repair the 27B stop; the current source and historical receipt do
+not distinguish an unbound/nonreplayable channel fault from an in-flight
+kernel or mapping/replay failure.
+
+Host verification on `9dd153f2f` plus this change passed all four ordinary/kernel
+`os`/`models` no-run builds and the actual `x86_64-unknown-none` release role
+build with `trace`. Both configurations passed 105 GPU and 37 object tests,
+with identical names/results to the unmodified parent. Fifty existing Python
+checks passed. The original TERM handler was also exercised with successful
+MMU reads and failed PCI observation, retaining save/close and original signal
+handling. RQ4 dry-runs resolve both g485 model jobs and lab's 27B job, with
+`gpu_started=false`; their nonzero status records the dry-run notice and
+missing local files for reused baseline receipts, not configuration errors.
+No test source lines were added. No manual device run or baseline rerun occurred.
+
+On the publication parent `f588d8687`, ordinary/kernel trace configurations
+both retain the same existing `gpu::program::recipe` failure,
+`a_launch_checks_argument_count_and_writes_the_declared_field_width`
+(`Bounds` at `tests.rs:155`), with the other 104 GPU tests passing. The
+unmodified parent reproduces it in both configurations; the recipe source
+changed in `791a27693` and is untouched here. Object tests pass 37/37 in both
+trace configurations, all four no-run builds pass, and the final real trace
+role build passes. There is no additional failure from this task.
+
+The existing scheduled RQ4 run `47191132122` (source `4039471a6`, artifact
+`15768931426`) was also read. Its new 27B job
+`bench-agentx-27b-modelos-sample20-1796328012598206745` exits -15 after
+530.294 seconds, with only the outer build log. Its new Flash job
+`bench-agentx-flash-modelos-sample20-1796328542892582634` exits 1 after
+318.429 seconds; `tools.arch.publish.with_records` reports SIGTERM while
+running the records command. Neither new job directory or guest exists in
+this artifact. The older included guest logs name other job IDs. This run
+therefore supplies no new 8,192-token execution state. The original archive,
+manifest, suite receipt and outer build logs are retained in the task evidence.

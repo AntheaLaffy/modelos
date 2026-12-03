@@ -1531,6 +1531,15 @@ impl<'a> Instance<'a> {
         for w in &self.batch[..count] {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
             r.state = if r.phase() == Phase::Prefill { RequestState::Prefill } else { RequestState::Decode };
+            if crate::log::trace::ON {
+                crate::log::trace::positions(b"TRACE_SUBMIT instance=", &[
+                    (b"", self.instance), (b" step=", self.engine.serial),
+                    (b" session=", r.admission.session), (b" request=", u64::from(w.request)),
+                    (b" handle=", u64::from(w.handle.slot)), (b" position=", u64::from(w.position)),
+                    (b" rows=", u64::from(w.count)),
+                    (b" prefill=", u64::from(phase == Phase::Prefill && w.position < r.prompt)),
+                ]);
+            }
         }
         self.output[..count].fill(u32::MAX);
         self.flight = Some(Flight {
@@ -1754,15 +1763,6 @@ impl<'a> Instance<'a> {
             };
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
             let prefill = flight.is_some_and(|f| f.phase == Phase::Prefill && w.position < r.prompt);
-            if let Some(flight) = flight.filter(|_| crate::log::trace::ON && !cancelled_only) {
-                crate::log::trace::positions(b"TRACE_REQUEST instance=", &[
-                    (b"", self.instance), (b" step=", flight.step),
-                    (b" session=", r.admission.session), (b" request=", u64::from(w.request)),
-                    (b" handle=", u64::from(w.handle.slot)), (b" position=", u64::from(w.position)),
-                    (b" rows=", u64::from(self.engine.posted_rows()[j].count)),
-                    (b" prefill=", u64::from(prefill)),
-                ]);
-            }
             if r.state == RequestState::Cancelling {
                 r.state = RequestState::Cancelled;
                 events[emitted] = Some(Event {

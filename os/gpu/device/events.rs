@@ -31,7 +31,6 @@ pub struct Counts {
     pub faults: u64,
     pub notifications: u64,
     pub accesses: u64,
-    pub last_fault: Option<Fault>,
     /// Program-time CONFIG readback. Unknown remains absent and cannot supply
     /// an attribution granule or a notification epoch.
     pub counter_configuration: Option<access::Configuration>,
@@ -121,7 +120,6 @@ impl Events {
                         match faults.poll(port) {
                             Ok(Some(fault)) => {
                                 self.counts.faults += 1;
-                                self.counts.last_fault = Some(fault);
                                 faulted(fault);
                             }
                             Ok(None) => break,
