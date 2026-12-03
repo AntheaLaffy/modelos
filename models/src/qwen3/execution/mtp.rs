@@ -9,7 +9,7 @@ use crate::{
     qwen3::native::metadata::KvAssignment,
     qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
-use crate::activation::preparation::StepStorage;
+use crate::activation::preparation::{ProgramImage, StepStorage};
 use core::{
     cell::UnsafeCell,
     mem::MaybeUninit,
@@ -20,7 +20,7 @@ use modelos_core::{
         program::{CopyOperands, CopySlot},
     },
     memory::state::transfer::MappedRange,
-    model::program::{ProgramStep, CompletedStep, SlotLease},
+    model::program::{ProgramBinding, ProgramStep, CompletedStep, SlotLease, StepTicket},
     step::{Node, Op},
     Error, Phase, Result, Work,
 };
@@ -476,20 +476,20 @@ impl<'a> Binding<'a> {
             }
             let mut key = round.template_key(preparation.image, &prime_rows);
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
-            let mut vendor_image: Option<(usize, bool)> = None;
+            let cache = &mut *preparation.cache.get();
+            let at = cache.iter().position(|(shape, _)| *shape == key);
             #[cfg(target_os = "linux")]
-            if let Some(vendor) = self.vendor.as_mut() {
-                use crate::activation::preparation::ProgramImage;
-                let cache = &mut *preparation.cache.get();
-                let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
-                    let at = cache.len();
-                    cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: alloc::vec::Vec::new() }));
-                    at
-                });
-                let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
-                vendor_image = Some((at, vendor.select(*key, None)?));
-            }
-            let cached = preparation.cached(&key);
+            let at = if at.is_none() && self.vendor.is_some() {
+                let at = cache.len();
+                cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: alloc::vec::Vec::new() }));
+                Some(at)
+            } else { at };
+            let (cached, vendor_image): (_, Option<(usize, bool)>) = match at.map(|at| (at, &cache[at].1)) {
+                Some((_, ProgramImage::Native(program))) => (Some(&**program), None),
+                #[cfg(target_os = "linux")]
+                Some((at, ProgramImage::Vendor { key, .. })) => (None, Some((at, self.vendor.as_mut().unwrap().select(*key, None)?))),
+                _ => (None, None),
+            };
             let mut recording = if cached.is_none() && vendor_image.is_none() {
                 slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
@@ -660,63 +660,60 @@ impl<'a> Binding<'a> {
             } else { None };
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
             self.compiler.inputs.retain_indices(batch, index_destination);
-            #[cfg(target_os = "linux")]
-            if let Some((at, ready)) = vendor_image {
-                use crate::activation::preparation::ProgramImage;
-                let ProgramImage::Vendor { copies, .. } = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
-                if let Some(sequence) = sequence {
-                    sequence.finish_stream()?;
-                    copies.clear();
-                    copies.extend_from_slice(core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count));
-                }
-                if ready {
-                    for (copy, binding) in port_operands.iter().zip(copies.iter()) {
-                        self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
+            let (binding, timing) = match vendor_image {
+                #[cfg(target_os = "linux")]
+                Some((at, ready)) => {
+                    let ProgramImage::Vendor { copies, .. } = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
+                    if let Some(sequence) = sequence {
+                        sequence.finish_stream()?;
+                        copies.clear();
+                        copies.extend_from_slice(core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count));
                     }
-                }
-                step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
-                let sampled = round.sampled;
-                let receipt = &output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
-                if mtp {
-                    for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
-                    frame.write(Flight { round, rounds, output, timing: None });
-                    self.retained = Some(RetainedRound::Mtp(&mut *frame));
-                } else {
-                    for (w, a) in batch.iter().zip(assignments) {
-                        a.reservation().begin_write(serial, w.position);
+                    if ready {
+                        for (copy, binding) in port_operands.iter().zip(copies.iter()) {
+                            self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
+                        }
                     }
-                    self.retained = Some(RetainedRound::Target { sampled });
+                    (ProgramBinding::Vendor(slot), None)
                 }
-                step.seal();
-                return Ok(modelos_core::model::program::StepTicket::new(step,
-                    modelos_core::model::program::ProgramBinding::Vendor(slot), sampled.then_some(receipt)));
-            }
-            let program = if let Some(sequence) = sequence {
-                let recorded = sequence.finish_template()?;
-                let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
-                preparation.retain_and_install(&recorded, ports, key)?
-            } else { cached.unwrap() };
-            if !mtp {
-                return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
-            }
+                _ => {
+                    let program = if let Some(sequence) = sequence {
+                        let recorded = sequence.finish_template()?;
+                        let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
+                        preparation.retain_and_install(&recorded, ports, key)?
+                    } else { cached.unwrap() };
+                    if !mtp {
+                        return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
+                    }
+                    let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap());
+                    let timing = storage.timing;
+                    let bound = modelos_core::model::program::bind(
+                        program, slot, storage, (&port_operands[..count], &|port| arguments[port]), &[],
+                    )?;
+                    self.device.as_mut().unwrap().prepare(bound.submission(self.compiler.mappings))?;
+                    (ProgramBinding::Native(bound), timing)
+                }
+            };
+            step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
+            let sampled = round.sampled;
             let receipt = &output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
-            for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
-            let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap());
-            frame.write(Flight { round, rounds, output, timing: storage.timing });
-            let bound = modelos_core::model::program::bind(
-                program, slot, storage, (&port_operands[..count], &|port| arguments[port]), &[],
-            )?;
-            let submission = bound.submission(self.compiler.mappings);
-            self.device.as_mut().unwrap().prepare(submission)?;
-            step.append(Node {
-                device: 0,
-                op: Op::Gpu,
-                after: 0,
-            })?;
-            let sampled = (*frame).round.sampled;
-            let step = bound.prepare_step(step, sampled.then_some(receipt));
-            self.retained = Some(RetainedRound::Mtp(&mut *frame));
-            Ok(step)
+            if mtp {
+                for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
+                frame.write(Flight { round, rounds, output, timing });
+                self.retained = Some(RetainedRound::Mtp(&mut *frame));
+            } else {
+                for (w, a) in batch.iter().zip(assignments) {
+                    a.reservation().begin_write(serial, w.position);
+                }
+                self.retained = Some(RetainedRound::Target { sampled });
+            }
+            Ok(match binding {
+                ProgramBinding::Native(bound) => bound.prepare_step(step, sampled.then_some(receipt)),
+                ProgramBinding::Vendor(slot) => {
+                    step.seal();
+                    StepTicket::new(step, ProgramBinding::Vendor(slot), sampled.then_some(receipt))
+                }
+            })
         })();
         if result.is_err() { self.compiler.inputs.retain_indices(&[], 0); }
         if result.is_err() && self.retained.is_none() && self.device.as_ref().is_none_or(|d| !d.channel().in_flight()) {
