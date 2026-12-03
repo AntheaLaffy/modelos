@@ -303,5 +303,28 @@
       "exit": 0
     }
   ],
-  "validated_base": "e340ea94a"
+  "validated_base": "e340ea94a",
+  "additional_host_diagnostic": {
+    "model": "8b",
+    "single_request_prefill_rows": [
+      64,
+      412,
+      64,
+      1
+    ],
+    "binding_slots": [
+      0,
+      1,
+      1,
+      0
+    ],
+    "exit": 0,
+    "evidence": "single-dense-corrected.log",
+    "fixture_patch": "single-dense-diagnostic-corrected.patch",
+    "fixture_changes_committed": false
+  },
+  "remaining": [
+    "Read the next ordinary lab CI result after the in-place 27B metadata publication and record before/after numbers.",
+    "If mixed source growth refuses, use ROLE_TEMPLATE_RAM bytes/room/free/records to locate the capacity limit, then fix that limit. The original stage=6 Capacity log alone does not distinguish allocation and command storage."
+  ]
 }
