@@ -39,6 +39,35 @@ does not emulate hardware writes or create a second opcode classifier. Legacy
 tapes remain readable, but cannot be claimed by a physical resource factory
 without those facts. NativeContext v2 stays exactly 288 bytes.
 
+BAR1 ownership is a separate missing producer input, independent of NVMe.
+At `095e1e7eb`, `kernels/capture/replay.py:480–482` emits op31 only for the
+private VAS; `execution::Program::parse` imports that Domain and op33 Facts,
+and `Booted::domain` returns the same private root. Neither record carries
+the BAR1 instance, its PDB/format, retired old mappings or relinquished BAR1
+management. Completing this bootstrap Step and the initial runlist replies
+does not supply those missing facts.
+
+The retained NVIDIA source (`nvidia-capture`, `229880ff`) separates these
+operations: `gpu/bus/arch/maxwell/kern_bus_gm107.c:5054–5124` initializes the
+BAR1 instance from the BAR VAS, flushes it and rebinds it;
+`gpu/bus/arch/hopper/kern_bus_gh100.c:2812–2907` writes LOW before HIGH and
+waits for both pending and outstanding to clear. That bind completion says
+the hardware fetched the instance, not that GSP's BAR VAS relinquished its
+mappings. `gpu/bus/kern_bus.c:769–829` instead patches CPU-RM's walker to
+GSP's `bar1PdeBase` and invalidates the shared BAR VAS. The BAR1 address
+query `NV2080_CTRL_CMD_INTERNAL_GPU_GET_PF_BAR1_SPA` returns a physical
+address, not an ownership transfer. No relinquishment command was found in
+the retained control headers or the current tape producer. This source
+search does not establish that no such firmware facility exists elsewhere.
+
+The missing implementation is producer-side retirement and transfer of
+that BAR1 VAS, or a takeover that establishes which old BAR1 users have
+stopped and which firmware actions may still modify it.
+Its acknowledged instance/PDB and walk format must reach the completed
+Booted owner before Space changes BAR1 PTEs. Merely recording register
+values, substituting the private PDB, or supplying a fabricated peer route
+to `bar::Resource::inherit` cannot provide the missing handoff.
+
 `gpu::device::Claim` supplies actual identity-checked UC BAR and exact-width
 PCI ports to this interface. It retains partial ownership on failure and does
 not grant bootstrap success. Its privileged path is not CPU-qualified by the
