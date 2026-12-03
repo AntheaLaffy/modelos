@@ -34,7 +34,9 @@ success. This shared value carries no engine loop or scheduling policy.
 
 `Model::state_layout_for_tokens` is a layout query for owner-selected capacity.
 Models apply their Image ceiling and exact byte/stride/metadata geometry; fixed
-state models keep their original capacity. The query allocates nothing and
+state models keep their original capacity. `initialize_inputs` binds the same
+fenced C5 pool to every model; models without a host input arena receive the
+state range and an empty CPU slice. The query allocates nothing and
 publishes no readiness.
 
 `Runtime::checkpoint_layout/checkpoint` project opaque model state from a

@@ -5,19 +5,11 @@ use modelos_core::log::trace;
 use modelos_core::memory::state::{self, Commit};
 
 impl FlashSlot<'_> {
-    /// Invalidate the selected banks and collect every reset before binding compute.
+    /// Collect fresh reservations' physical resets before binding compute.
     pub(super) fn native_bank_state(&mut self, r: &PromptRound<'_>, copies: &mut [CopyOperands]) -> Result<usize> {
         let mut copied = 0;
         for group in r.groups.iter().flatten() {
-            if let Some(request) = self.requests[group.work.handle.slot as usize].as_mut() {
-                request.bank = None;
-            }
             if group.reset {
-                let frame = self.native_execution;
-                // Keep the prefix unpublished through the COPY and compute fences.
-                unsafe { frame.version_record(group.bank as u32).write(Version {
-                    history: [-1, -1], ..Version::default()
-                }) };
                 for copy in self.model.state_frame()?.reset(group.bank as u32) {
                     copies[copied] = copy?;
                     copied += 1;
@@ -29,9 +21,8 @@ impl FlashSlot<'_> {
 }
 
 impl FlashSlot<'_> {
-    pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
+    pub(super) fn publish_native_batch(&mut self, proof: &CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let r = self.native.as_ref().ok_or(Error::State)?;
-        let frame = self.native_execution;
         let targets = r
             .window
             .map(|window| unsafe { window.target_tokens(self.model.image().description().vocab) })
@@ -104,50 +95,44 @@ impl FlashSlot<'_> {
         }; MAX_REQUESTS];
         let mut count = 0;
         // Validate every device output before any Commit.
-        // Released Requests still consume their inputs in the same batch.
         for group in groups.iter().flatten() {
             out[count] = group.answer.unwrap_or_else(|| {
                 targets[(group.first + if group.known { group.rows - 1 } else { 0 }) as usize]
             });
-            commits[count] = Commit {
-                version: unsafe { frame.version_record(group.bank as u32) },
-                tokens: tokens[group.first as usize..].as_ptr().cast(),
-                keep: group.rows,
-                position: u64::from(group.work.position),
-            };
+            let reservation = &self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation;
+            if group.reset { unsafe { reservation.initialize_after_fence() }; }
+            commits[count] = reservation.commit_item(proof,
+                unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), group.rows as usize) }, group.rows);
             count += 1;
         }
         unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
         for (index, group) in groups.iter().flatten().enumerate() {
             let end = (group.work.position + group.rows) as usize;
-            if let Some(request) = self.requests[group.work.handle.slot as usize].as_mut() {
-                if !group.known {
-                    request.prompt[group.work.position as usize + 1..=end].copy_from_slice(
-                        &targets[group.first as usize..(group.first + group.rows) as usize],
-                    );
-                } else if group.answer.is_none() {
-                    request.prompt[end] = out[index];
-                }
-                request.bank = Some(group.bank);
-                request.drafts = drafts;
-                request.draft_count = r
-                    .native_tail
-                    .as_ref()
-                    .map_or(0, |tail| tail.generated as usize);
-                request.drafts_at = end as u32;
+            let request = self.requests[group.work.handle.slot as usize].as_mut().unwrap();
+            if !group.known {
+                request.prompt[group.work.position as usize + 1..=end].copy_from_slice(
+                    &targets[group.first as usize..(group.first + group.rows) as usize],
+                );
+            } else if group.answer.is_none() {
+                request.prompt[end] = out[index];
             }
+            request.drafts = drafts;
+            request.draft_count = r
+                .native_tail
+                .as_ref()
+                .map_or(0, |tail| tail.generated as usize);
+            request.drafts_at = end as u32;
             if trace::ON {
-                if let Some(version) = frame.version(group.bank as u32) {
-                    trace::positions(
-                        b"TRACE_COMMIT before=",
-                        &[
-                            (b"", u64::from(group.work.position)),
-                            (b" after=", version.position),
-                            (b" end=", end as u64),
-                            (b" bank=", group.bank as u64),
-                        ],
-                    );
-                }
+                let version = request.reservation.version();
+                trace::positions(
+                    b"TRACE_COMMIT before=",
+                    &[
+                        (b"", u64::from(group.work.position)),
+                        (b" after=", version.position),
+                        (b" end=", end as u64),
+                        (b" bank=", group.bank as u64),
+                    ],
+                );
             }
         }
         Ok(())

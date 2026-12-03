@@ -16,7 +16,7 @@ use modelos_core::{
         launch::LocalStorage,
         program::CopyOperands,
     },
-    memory::{Region, Version},
+    memory::{state::{KvDemand, kv::KvReservation}, Region, Version},
     model::{self as os_model, program::CompletedStep, CheckpointLayout, Runtime, StateCopy},
     step::{Node, Op, Step},
     Error, Phase, Result, Work,
@@ -47,22 +47,16 @@ use modelos_core::model::experts::resident::ResidentSources;
 
 /// The prompt is copied at admission, retaining tokens across rounds.
 struct Request<'a> {
-    work: Work,
     prompt: &'a mut [u32],
     count: usize,
-    /// The state slot (`Live::slots`) that holds it, once it ran a row.
-    bank: Option<usize>,
+    reservation: KvReservation,
+    /// Native kernel address projection of the admitted reservation.
+    bank: usize,
     /// The draft head's proposals for the window at `drafts_at`.
     drafts: [u32; MAX_WINDOW],
     draft_count: usize,
     drafts_at: u32,
 }
-impl Request<'_> {
-    fn select_bank(&self, banks: usize, occupied: impl Fn(usize) -> bool) -> Option<usize> {
-        self.bank.or_else(|| (0..banks).find(|&bank| !occupied(bank)))
-    }
-}
-
 /// The most rows a window runs (the Live port's own token count is 8).
 const MAX_WINDOW: usize = 8;
 
@@ -95,8 +89,6 @@ pub(crate) struct FlashSlot<'a> {
     pub(crate) vendor: Option<crate::linux::Vendor<'a>>,
     queue_id: u32,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
-    /// Vacant request entries own disjoint slices of the charged token bank.
-    sequences: [Option<&'a mut [u32]>; MAX_REQUESTS],
     serial: u64,
     /// Registry and driver geometry shared by the frame's recorded Programs.
     registry: Registry<'a>,
@@ -244,10 +236,6 @@ impl<'a> FlashSlot<'a> {
             vendor: None,
             queue_id,
             requests: [const { None }; MAX_REQUESTS],
-            sequences: core::array::from_fn(|index| {
-                (index < native_execution.layout().banks as usize)
-                    .then(|| unsafe { native_execution.request_sequence(index) })
-            }),
             serial: 0,
             registry,
             windows,
@@ -288,25 +276,17 @@ impl<'a> FlashSlot<'a> {
     fn snapshot_bank(&self, work: Work, copy: StateCopy) -> Result<u32> {
         let index = work.handle.slot as usize;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
-        if let StateCopy::Restore(_) = copy {
-            return request.select_bank(self.native_execution.layout().banks as usize, |bank|
-                self.requests.iter().flatten().any(|r| r.bank == Some(bank)))
-                .map(|bank| bank as u32).ok_or(Error::Capacity);
-        }
-        let bank = request.bank.ok_or(Error::Capacity)? as u32;
-        let version = self.native_execution.version(bank).ok_or(Error::Capacity)?;
-        if matches!(copy, StateCopy::SavePrefix(n) if u64::from(n) != version.position) {
+        let bank = request.bank as u32;
+        if let StateCopy::Restore(_) = copy { return Ok(bank); }
+        let version = self.request_version(request).checkpoint().map_err(|_| Error::Capacity)?;
+        if version.position == 0 || matches!(copy, StateCopy::SavePrefix(n) if u64::from(n) != version.position) {
             return Err(Error::Capacity);
         }
         Ok(bank)
     }
     fn request_version(&self, request: &Request<'_>) -> Version {
-        request.bank
-            .and_then(|bank| self.native_execution.version(bank as u32))
-            .unwrap_or(Version {
-                position: u64::from(request.work.position),
-                ..Version::default()
-            })
+        if request.reservation.writer().is_some() { Version::default() }
+        else { request.reservation.version() }
     }
     fn request(&self, work: Work) -> Result<&Request<'a>> {
         self.requests[work.handle.slot as usize].as_ref().ok_or(Error::Invalid)
@@ -387,15 +367,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.device.as_mut().map_or(0, |d| d.channel().link())
     }
     fn training_mappings(&self) -> &'a [&'a Mapping] { self.mappings }
-    fn reserve(&mut self, work: Work, prompt: &[u32], _budget: u32) -> Result<()> {
+    fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let index = work.handle.slot as usize;
-        let copy = self.sequences[index].take().ok_or(Error::State)?;
+        if self.requests[index].is_some() { return Err(Error::State); }
+        let context = self.native_execution.layout().sequence_capacity;
+        let tokens = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?
+            .checked_add(budget).filter(|&tokens| tokens <= context).ok_or(Error::Capacity)?;
+        let (pool, memory) = self.workers.reservations.get();
+        let reservation = unsafe { &mut *pool }.reserve(unsafe { &mut *memory },
+            work.handle, KvDemand { request: work.request, tokens })?;
+        let bank = (reservation.slot(0).unwrap() - 1) as usize / context as usize;
+        let copy = unsafe { self.native_execution.request_sequence(index) };
         copy[..prompt.len()].copy_from_slice(prompt);
         self.requests[index] = Some(Request {
-            work,
+            bank,
             prompt: copy,
             count: prompt.len(),
-            bank: None,
+            reservation,
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
             drafts_at: 0,
@@ -423,17 +411,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn consumed(&self, work: Work) -> Result<&[u32]> {
         let request = self.request(work)?;
-        if let Some(bank) = request.bank {
-            if let Some(version) = self.native_execution.version(bank as u32) {
-                return Ok(&request.prompt[..version.position as usize]);
-            }
-        }
-        Ok(&request.prompt[..request.count])
+        let version = self.request_version(request);
+        Ok(&request.prompt[..if version.position != 0 { version.position as usize } else { request.count }])
     }
     fn release(&mut self, work: Work) -> Result<()> {
         let index = work.handle.slot as usize;
-        self.sequences[index] = Some(self.requests[index].take().ok_or(Error::State)?.prompt);
-        Ok(())
+        let request = self.requests[index].take().ok_or(Error::State)?;
+        let (pool, memory) = self.workers.reservations.get();
+        match unsafe { &mut *pool }.release(unsafe { &mut *memory }, request.reservation) {
+            Ok(()) => Ok(()),
+            Err((error, reservation)) => {
+                self.requests[index] = Some(Request { reservation, ..request });
+                Err(error.into())
+            }
+        }
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
         self.prefill = table.prefill != 0;
@@ -507,7 +498,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let rows = if (work.position as usize) < request.count {
             work.count
         } else { plan.request_passes().next().unwrap()[0].target_rows };
-        join.pcie_supported = u32::from(prompt || (join.window != 0 && request.bank.unwrap_or(0) == 0
+        join.pcie_supported = u32::from(prompt || (join.window != 0 && request.bank == 0
             && unsafe { &*self.native_execution.captured.get() }.get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some)));
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         Ok(())
@@ -554,14 +545,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut capacity = window;
         if work.len() == 1 && self.prefill {
             let request = self.request(work[0])?;
-            if (request.count as u32).saturating_sub(work[0].position) > window {
-                if request.select_bank(self.native_execution.layout().banks as usize, |bank|
-                    self.requests.iter().flatten().any(|r| r.bank == Some(bank))).and_then(|bank| self.state_bank(bank))
-                    .is_some()
-                {
-                    round = StepRound::Prefill;
-                    capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
-                }
+            if (request.count as u32).saturating_sub(work[0].position) > window
+                && self.state_bank(request.bank).is_some() {
+                round = StepRound::Prefill;
+                capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
             }
         }
         let each = if round == StepRound::Slots { 1 } else { capacity };
@@ -660,25 +647,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         &mut self,
         work: Work,
         version: &Version,
-        _done: &os_model::program::CompletedStep<'_>,
+        done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        let bank = self.snapshot_bank(work, StateCopy::Restore(*version))?;
-        let native = self.native_execution;
-        modelos_core::memory::state::copy_version(native.version_record(bank), version);
-        let index = work.handle.slot as usize;
-        let request = self.requests[index].as_mut().ok_or(Error::State)?;
-        request.bank = Some(bank as usize);
+        self.request(work)?.reservation.restore_after_fence(done, version);
         Ok(())
     }
     /// The existing Snapshot Object owns running state, positional KV and maps.
     fn checkpoint_layout(&self, work: Work, copy: StateCopy) -> Result<Option<CheckpointLayout>> {
-        let Ok(bank) = self.snapshot_bank(work, copy) else {
+        let Ok(_) = self.snapshot_bank(work, copy) else {
             return Ok(None);
         };
-        let native = self.native_execution;
         let version = match copy {
             StateCopy::Restore(version) => version,
-            _ => native.version(bank).ok_or(Error::State)?,
+            _ => self.request_version(self.request(work)?),
         };
         let (count, payload_bytes) = self.model.state()?.checkpoint_regions(version.position, &mut [])?;
         Ok(Some(CheckpointLayout {

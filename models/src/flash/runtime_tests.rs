@@ -56,6 +56,16 @@ impl<'a> FlashSlot<'a> {
         unsafe { crate::activation::FACTORY.bind_graph(model.image(),
             core::slice::from_raw_parts_mut(context, layout.size())) }.unwrap();
         let workers = unsafe { &*context.cast::<crate::activation::FlashContext<'a>>() };
+        // The hardware seam supplies one ledger/backing; reservations, pins,
+        // logical capacity and Versions use the production owner unchanged.
+        use modelos_core::memory::{KvBacking, KvPool, ObjectMemory, Range, Tier};
+        let memory = Box::leak(Box::new(ObjectMemory::new(901)));
+        memory.add_range(Tier::Ram, Range { address: 4096, bytes: 4096 }).unwrap();
+        let context = native_execution.layout().sequence_capacity;
+        let backing = KvBacking::reserve(memory, Tier::Ram, 4096, 4096,
+            context * native_execution.layout().banks, context).unwrap();
+        let pool = Box::leak(Box::new(KvPool::from_backing(backing).unwrap()));
+        unsafe { modelos_core::model::Model::initialize_inputs(workers, native_execution.host, &mut [], pool, memory) }.unwrap();
         let residency = Box::leak((0..model.experts().layers() * model.experts().experts())
             .map(|_| UnsafeCell::new(-1)).collect::<std::vec::Vec<_>>().into_boxed_slice());
         let resident = unsafe { ResidentSources::after_activation(model.live().plan.cache_base, model.experts().experts(), residency, &[], 0) };
@@ -68,10 +78,6 @@ impl<'a> FlashSlot<'a> {
             device: None, #[cfg(target_os = "linux")] vendor: None,
             queue_id: 0,
             requests: [const { None }; MAX_REQUESTS],
-            sequences: core::array::from_fn(|index| {
-                (index < native_execution.layout().banks as usize)
-                    .then(|| unsafe { native_execution.request_sequence(index) })
-            }),
             serial: 0,
             registry: modelos_core::image::modules::Registry { entries: &[] },
             windows: DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
@@ -100,11 +106,15 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
         let mut live = *model.live();
         live.slots.count = 2;
         unsafe { model.bind_native_live(&live) };
-        with_committed_slot(&model, 0, |slot| {
+        with_committed_slot(&model, |slot| {
             let prompt = [5u32, 6, 7];
             let w = work(1, 2);
+            assert_eq!(slot.reserve(w, &prompt, u32::MAX), Err(Error::Capacity));
             slot.reserve(w, &prompt, 16).unwrap();
-            assert!(slot.requests[0].is_none());
+            let reservation = &slot.requests[1].as_ref().unwrap().reservation;
+            assert_eq!(reservation.capacity(), 19);
+            let (_, memory) = slot.workers.reservations.get();
+            assert_eq!(unsafe { &mut *memory }.free(reservation.object()), Err(modelos_core::memory::Error::Busy));
             let retained = slot.requests[1].as_ref().unwrap().prompt.as_ptr();
             assert_eq!(slot.prompt(w).unwrap(), &prompt[..], "the retained copy");
             // A second admitted request owns a distinct retained token slice.
@@ -199,8 +209,18 @@ pub(crate) fn mapped_weights(model: &Model<'_>)
     }))
 }
 
+pub(super) fn metadata_step() -> Step<'static> {
+    let mut step = Step::open(1, &[]);
+    step.seal();
+    step
+}
+pub(super) fn restore_version(request: &Request<'_>, version: Version) {
+    let step = metadata_step();
+    unsafe { request.reservation.restore_after_fence(&step.retirement().unwrap(), &version); }
+}
+
 // Use the production charged frame and Version for publication-facing tests.
-fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut FlashSlot<'_>)) {
+fn with_committed_slot(model: &Model<'_>, test: impl FnOnce(&mut FlashSlot<'_>)) {
     use modelos_core::{
         memory::state::transfer::MappedRange,
         memory::{Kind, Range, Tier},
@@ -244,16 +264,6 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
         .unwrap();
     let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
     let frame = unsafe { &*frame_owner };
-    unsafe {
-        modelos_core::memory::state::copy_version(
-            frame.version_record(0),
-            &Version {
-                position,
-                valid: 1,
-                ..Version::default()
-            },
-        )
-    };
     let filler = crate::flash::walk::Filler::new();
     let mut slot = FlashSlot::device_less(model, &composition, frame, &filler);
     test(&mut slot);
@@ -269,7 +279,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let data = physical_parts().expect("Workspace Flash parts");
         let model = crate::flash::Model::parse(&data).unwrap();
-        with_committed_slot(&model, 4, |slot| {
+        with_committed_slot(&model, |slot| {
             if model.draft_input.is_some() {
                 assert!(
                     model.facts().rows >= model.prompt().chunk(),
@@ -286,7 +296,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
             };
             slot.reserve(cached, &[5, 6, 7], 4).unwrap();
             let request = slot.requests[0].as_mut().unwrap();
-            request.bank = Some(0);
+            restore_version(request, Version { position: 4, valid: 1, ..Version::default() });
             request.prompt[3..5].copy_from_slice(&[17, 18]);
             assert_eq!(slot.committed_output(cached), Ok(Some(18)));
         });
@@ -299,11 +309,11 @@ fn the_runtime_hands_the_policy_one_outcome_and_retains_its_lookup_drafts() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let data = physical_parts().unwrap();
         let model = Model::parse(&data).unwrap();
-        with_committed_slot(&model, 3, |slot| {
+        with_committed_slot(&model, |slot| {
             let w = work(0, 1);
             slot.reserve(w, &[5, 6, 7], 16).unwrap();
             let request = slot.requests[0].as_mut().unwrap();
-            request.bank = Some(0);
+            restore_version(request, Version { position: 3, valid: 1, ..Version::default() });
             request.prompt[3] = 17;
             slot.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
                 rows: 3,

@@ -291,6 +291,9 @@ impl<'a> FlashSlot<'a> {
             });
         match prepared {
             Ok(bound) => {
+                for group in r.groups.iter().flatten() {
+                    self.request(group.work)?.reservation.begin_write(serial, group.work.position);
+                }
                 self.native = Some(r);
                 if solo && !prompt {
                     self.lookup = None;
@@ -623,7 +626,7 @@ impl<'a> FlashSlot<'a> {
                     return Err(Error::Engine);
                 }
             }
-            self.publish_native_batch(out)?;
+            self.publish_native_batch(&proof, out)?;
             let r = self.native.as_ref().ok_or(Error::State)?;
             if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
                 self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
@@ -638,6 +641,9 @@ impl<'a> FlashSlot<'a> {
         }
         let r = self.native.as_ref().ok_or(Error::State)?;
         let decode = r.groups.iter().flatten().any(|g| !g.known);
+        for group in r.groups.iter().flatten() {
+            unsafe { self.request(group.work)?.reservation.release_writer_after_fence() };
+        }
         self.native = None;
         self.filler.land_swaps(decode);
         Ok(())

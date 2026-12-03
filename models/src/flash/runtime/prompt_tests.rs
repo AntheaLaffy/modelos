@@ -247,14 +247,14 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.device = Some(GpuDevice::new(channels.pop().unwrap()));
         let mut planner = Planner::new(1, 2).unwrap();
         slot.reserve(work, &std::vec![17; 158], 128).unwrap();
-        slot.requests[0].as_mut().unwrap().bank = Some(0);
+        super::super::tests::restore_version(slot.requests[0].as_ref().unwrap(), Version { valid: 1, ..Version::default() });
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
         let key = work.handle;
         let ready = [ReadyRequest { key, ready_tokens: 157, proposals: 0, ..Default::default() }];
         let costs = [PassDemand { request: key, pass: 0, target_rows: 157, target_query_work: 0 }];
         let limits = [PassLimit { pass: 0, physical_rows: 157, query_work: 0, per_request_rows: 157 }];
-        slot.requests[0].as_mut().unwrap().bank = None;
+        super::super::tests::restore_version(slot.requests[0].as_ref().unwrap(), Version::default());
         filler.set_placement(modelos_core::engine::policy::abi::Placement {
             pcie_num: 1, ..modelos_core::engine::policy::abi::Placement::NONE });
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
@@ -301,7 +301,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { filler.finish_prompt_inputs() }.unwrap();
         slot.release_copy().unwrap();
         filler.set_placement(modelos_core::engine::policy::abi::Placement::NONE);
-        slot.requests[0].as_mut().unwrap().bank = Some(0);
+        super::super::tests::restore_version(slot.requests[0].as_ref().unwrap(), Version { valid: 1, ..Version::default() });
         filler.resident.set(model.experts().layers() * model.experts().experts());
         for (i, (position, rows, drafts)) in [(157, 1, 0), (158, 1, 2), (159, 5, 4)].into_iter().enumerate() {
             let batch = &batches[i];
@@ -341,7 +341,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             slot.native = None;
             unsafe { filler.finish_prompt_inputs() }.unwrap();
             slot.release_copy().unwrap();
-            slot.requests[0].as_mut().unwrap().bank = Some(0);
+            super::super::tests::restore_version(slot.requests[0].as_ref().unwrap(), Version { valid: 1, ..Version::default() });
         }
         slot.release(work).unwrap();
         unsafe { modelos_core::platform::objects::with_memory(|memory|

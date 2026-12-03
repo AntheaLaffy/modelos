@@ -211,10 +211,14 @@ COPY for a nonempty prelude or its prompt PCIe share.
 The slot takes its request capacity from the retained execution layout at construction.
 Activation lends the original runtime directly as `&mut dyn Runtime`.
 
-Every Request uses its owner's `Work.handle.slot` for the request table and a
-disjoint context-sized slice of the activation's charged token bank. Releasing
-a Request returns that slot's slice; all Image formats use the same storage,
-including captured-kernel Images.
+At admission every Request reserves prompt plus output capacity through C5's
+`KvPool`, retaining its backing pins, Version and writer in `KvReservation`.
+The original kernel ABI requires a context-sized bank, so the pool rounds each
+span to that granule and the adapter projects its logical start into a bank.
+C7 retains the same whole state backing. `Work.handle.slot` selects a disjoint
+slice of the charged token bank; release returns the reservation to that pool.
+Captured and composed Programs share these owners. Linux vendor activation
+binds the same pool over its original state allocation after its sync fence.
 Builders append GPU, COPY and CPU worker Ops directly to the owner's open Step;
 the Program ticket seals it without a temporary node array or copy.
 Admission writes the prompt prefix; publication initializes each following token.
@@ -225,12 +229,12 @@ including solo windows; prompt chunks create their group there once. Reset and
 publication use that same bank/reset ownership, and a solo tail supplies only
 its accepted length and draft results. The loop admits all returned tokens
 before committing any bank, then publishes
-answers, draft metadata and bank ownership. A bound Request reads its committed
-position from that bank's Version. Preparing its bank clears the Request's
-association until successful Commit rebinds it; the Step retains the bank
-through drainage. A Request without a bank uses its initial Work position.
-Reset clears the old Version and history before the first state COPY; the
-prefix stays unpublished until the same Step drains and commits. Commit and fenced Store restore need no separate publication flag.
+answers and draft metadata. The Request's reservation supplies its committed
+position and the canonical Commit item. Seal claims its writer after preparation
+succeeds; that writer hides uncommitted output until the Step drains. Fresh state
+remains unpublished through reset and compute; successful retirement initializes
+its empty Version before Commit. Fenced Store restore adopts the copied Version
+into that same reservation. No bank occupancy scan or separate Version array remains.
 Execution failures reset the Instance after accepted work drains, without
 per-round recovery snapshots. Store SAVE/RESTORE remains the checkpoint path.
 A window keeps its layer views and head/PLE buffer offsets until the Program shape changes.

@@ -1678,6 +1678,8 @@ impl<'c> Resources<'c> {
                 ),
                 pool, memory,
             )?;
+        } else {
+            self.model.initialize_inputs(self.kv_mapped()?, &mut [], pool, memory)?;
         }
         if self.kv_layout.state.metadata_bytes != 0 {
             let source = self.native_arena.as_ref().map(|native| {

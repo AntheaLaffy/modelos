@@ -96,6 +96,7 @@ pub struct FlashContext<'a> {
     state_banks:
         UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
     state_range: UnsafeCell<Option<MappedRange<'a>>>,
+    pub(crate) reservations: core::cell::Cell<(*mut KvPool<{ objects::RANGES }>, *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>)>,
     ngram: core::cell::Cell<Option<MappedRange<'a>>>,
     pool_mappings: core::cell::Cell<&'a [&'a Mapping]>,
     /// The runtime this context hands the OS at activation. It lives in the
@@ -419,7 +420,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             input_bytes: 0,
             metadata_bytes: layout.metadata_device_bytes,
             metadata_source_bytes: layout.metadata.size() as u64,
-            page_tokens: 1,
+            page_tokens: layout.context,
         })
     }
     fn state_tail(&self) -> Result<Option<modelos_core::gpu::page_tables::demand::KvTail>> {
@@ -459,6 +460,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
+        Ok(())
+    }
+    unsafe fn initialize_inputs(
+        &self, _: MappedRange<'a>, _: &'a mut [u64],
+        pool: *mut KvPool<{ objects::RANGES }>,
+        memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
+    ) -> Result<()> {
+        self.reservations.set((pool, memory));
         Ok(())
     }
     unsafe fn initialize_metadata(
@@ -529,6 +538,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         *self.preparation.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         *self.state_range.get() = None;
+        self.reservations.set((core::ptr::null_mut(), core::ptr::null_mut()));
         self.ngram.set(None);
         for i in 0..self.assignments.len() {
             *self.assignments[i].get() = None;
@@ -617,6 +627,7 @@ impl modelos_core::model::Factory for Models {
             execution: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
             state_range: UnsafeCell::new(None),
+            reservations: core::cell::Cell::new((core::ptr::null_mut(), core::ptr::null_mut())),
             ngram: core::cell::Cell::new(None),
             pool_mappings: core::cell::Cell::new(&[]),
             slot: UnsafeCell::new(None),

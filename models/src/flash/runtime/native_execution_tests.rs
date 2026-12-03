@@ -49,8 +49,8 @@ from tests.support import flash_image
 from models.flash.live import native
 geometry=json.loads(sys.argv[1]);encode=flash_image.directory
 def configured(**fields):
- fields['context']=262144
- fields['live']=native(geometry,['--max-context','262144','--batch','2','--spec','4','--suffix-draft','0'],cache_blob=int(sys.argv[2]))
+ fields['context']=262143
+ fields['live']=native(geometry,['--max-context','262143','--batch','2','--spec','4','--suffix-draft','0'],cache_blob=int(sys.argv[2]))
  return encode(**fields)
 prompt=sys.stdin.buffer.read()
 with patch.object(flash_image,'directory',configured):
@@ -64,12 +64,12 @@ with patch.object(flash_image,'directory',configured):
         drop(original);
         data.truncate(payload);data.extend_from_slice(&output.stdout[8..]);
         let model=Model::parse(&data).unwrap();
-        assert_eq!(model.image().description().context,262144);
+        assert_eq!(model.image().description().context,262143);
         assert_eq!(model.live().slots.count,2);
         let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
         let composition=CompositionLayout::new(&model,&graph,170,2048).unwrap();
         let layout=NativeExecutionLayout::new(&model,composition).unwrap();
-        assert_eq!((layout.sequence_capacity,layout.sequences.bytes),(262144,2*262144*4));
+        assert_eq!((layout.sequence_capacity,layout.sequences.bytes),(262143,2*262143*4));
         assert!(layout.sequences.offset>=layout.ports_host.offset+layout.ports_host.bytes);
         let allocation=Layout::from_size_align(layout.frame.size().next_multiple_of(4096),layout.frame.align()).unwrap();
         let cpu=unsafe { alloc(allocation) };assert!(!cpu.is_null());
@@ -121,7 +121,6 @@ with patch.object(flash_image,'directory',configured):
             }
         }
         drop(leases);
-        assert!(frame.version(0).is_none() && frame.version(1).is_none());
         let filler = crate::flash::walk::Filler::new();
         let mut slot=super::super::FlashSlot::device_less(&model, &composition, frame, &filler);
         assert_eq!(slot.native_execution.layout().banks, layout.banks);
@@ -133,7 +132,7 @@ with patch.object(flash_image,'directory',configured):
         first.fill(29);
         slot.reserve(work(2),&first,1).unwrap();
         let b=slot.requests[1].as_ref().unwrap().prompt.as_ptr();
-        assert_eq!(unsafe { a.add(262144) },b);
+        assert_eq!(unsafe { a.add(262143) },b);
         assert_eq!(slot.prompt(work(1)).unwrap()[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[16384],29);
         assert!(slot.reserve(work(3),&first,1).is_err());
@@ -157,13 +156,15 @@ with patch.object(flash_image,'directory',configured):
         }
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.
-        let record=unsafe { slot.native_execution.version_record(0) };
-        unsafe { modelos_core::memory::state::initialize(record) };
+        let step = super::super::tests::metadata_step();
+        let proof = unsafe { step.retirement().unwrap() };
+        let reservation = &slot.requests[0].as_ref().unwrap().reservation;
+        unsafe { reservation.initialize_after_fence() };
+        reservation.begin_write(1, 0);
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
-        let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),keep:16384,position:0};
+        let commit=reservation.commit_item(&proof, &inputs, 16384);
         unsafe { modelos_core::memory::state::commit_batch(&commit,1) };
-        let request=slot.requests[0].as_mut().unwrap();
-        request.bank=Some(0);
+        unsafe { reservation.release_writer_after_fence() };
         let expected=slot.consumed(work(1)).unwrap().to_vec();
         assert_eq!(expected.len(),16384);
         slot.release(work(1)).unwrap();
@@ -208,11 +209,6 @@ with patch.object(flash_image,'directory',configured):
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank),&maps, None)
         }).collect();
-        let first=unsafe { native.version_record(0).read() };
-        let second_record=unsafe { native.version_record(1) };
-        unsafe { modelos_core::memory::state::initialize(second_record) };
-        assert_eq!(native.version(0),Some(first));
-        assert!(native.version(1).is_none(), "an empty initialized bank publishes no prefix");
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,&composition,cpu,full(&host),&filler);
         unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };
@@ -222,9 +218,3 @@ with patch.object(flash_image,'directory',configured):
         owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
     }).unwrap().join().unwrap();
 }
-
-
-
-
-
-

@@ -24,8 +24,13 @@ boundary extents by virtual address without walking prefixes or summing coverage
 Command views use `sub` to select their first Mapping and relative offset.
 
 Inputs admits and releases directly through that same pool and ObjectMemory
-table. It initializes each fresh logical Version at reserve, after the owner
-has fenced the physical pool initialization.
+table. Qwen initializes each fresh logical Version at reserve, after the owner
+has fenced physical pool initialization. Flash retains the same reservation in
+its Request, projects a context-sized span into the native bank ABI, and initializes
+its Version after the first reset/compute Step fences. Both use the reservation's
+writer, canonical Commit item and fenced restore; the pool keeps the existing
+whole backing pinned. Granule-rounded spans and holes start at granule multiples,
+including non-power-of-two context sizes.
 Model adapters use the same whole-batch Commit port; no
 architecture-specific state publisher lives in Memory. Native stores these pins in its charged Inputs arena and publishes its original
 canonical batch only after the matching Step drains.

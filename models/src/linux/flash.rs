@@ -117,7 +117,16 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let state = model.state_layout()?;
     let state_source = allocate(driver, state.metadata_source_bytes, true)?;
     let state_destination = allocate(driver, state.metadata_bytes, false)?;
-    let kv = allocate(driver, state.kv_bytes, false)?;
+    let kv_bytes = state.kv_bytes.max(4096).next_multiple_of(4096);
+    let address = (driver.allocate)(kv_bytes);
+    if address == 0 { return Err(Error::Capacity); }
+    let mut pool = objects::with_memory(|memory| {
+        memory.add_range(Tier::Ram, Range { address, bytes: kv_bytes })?;
+        let backing = memory::KvBacking::reserve(memory, Tier::Ram, kv_bytes, 256,
+            state.kv_tokens, state.page_tokens)?;
+        memory::KvPool::<{ objects::RANGES }>::from_backing(backing).map_err(|(error, _)| error)
+    })?;
+    let kv = objects::with_memory(|memory| Mapping::after_vendor_mapping(memory, pool.object(), address))?;
     bytes(&state_source).fill(0);
     model.initialize_metadata(Some((range(&state_source), core::slice::from_raw_parts(
         state_source.virtual_address() as *const UnsafeCell<u8>, state.metadata_source_bytes as usize))), range(&state_destination), range(&kv))?;
@@ -220,6 +229,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     mappings.extend([&state_source, &state_destination, &kv, &arguments, &workspace, &slot]);
     model.initial_content(&mappings)?;
     status((driver.sync)())?;
+    model.initialize_inputs(range(&kv), &mut [], &mut pool, objects::with_memory(|memory| memory as *mut _))?;
     let count = driver.workers.min(crate::flash::walk::MAX_HELPERS as u32 + 1);
     let mut workers = Workers { running: Arc::new(AtomicBool::new(true)), threads: Vec::new(),
         previous: modelos_core::platform::processor::CPUS.swap(count + 1, Ordering::AcqRel) };

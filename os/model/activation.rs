@@ -218,18 +218,18 @@ pub trait Model<'a> {
         None
     }
     /// # Safety
-    /// `words` is the exact exclusive coherent alias of the fenced `range`;
+    /// Nonempty `words` is the exact exclusive coherent alias of the fenced `range`;
     /// retain it and the initialized pool through every reader. Memory stays
     /// at its original address; only the serialized owner accesses it.
-    /// A model without host inputs (Flash) refuses.
+    /// Models without a host input arena receive the state range and no words.
     unsafe fn initialize_inputs(
         &self,
         _range: MappedRange<'a>,
-        _words: &'a mut [u64],
+        words: &'a mut [u64],
         _pool: *mut KvPool<{ objects::RANGES }>,
         _memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     ) -> Result<()> {
-        Err(Error::Invalid)
+        if words.is_empty() { Ok(()) } else { Err(Error::Invalid) }
     }
     /// # Safety
     /// A declared coherent publisher supplies its fenced Mapping and CPU alias;

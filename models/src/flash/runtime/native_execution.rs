@@ -16,7 +16,6 @@ use modelos_core::{
     gpu,
     memory::{
         state::transfer::MappedRange,
-        Version,
     },
     model::graph::Graph,
     Error, Result, Work,
@@ -37,7 +36,6 @@ pub struct NativeExecutionLayout<'a> {
     mtp_host: Span,
     mtp_device: Span,
     workers: [Span; 2],
-    versions: Span,
     ports_host: Span,
     sequences: Span,
 }
@@ -93,7 +91,6 @@ impl<'a> NativeExecutionLayout<'a> {
             .try_fold(0, |count, i| Ok::<_, Error>(count + model.image().graphs.get(i)?.waits() as usize))?;
         let workers = [append(&mut frame, array::<gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?,
             append(&mut frame, array::<&gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?];
-        let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
         let ports = if model.live().roles.seq.bytes == 0 {
             let live = model.live();
             Some(crate::flash::live::WindowPortsLayout::new(
@@ -129,7 +126,6 @@ impl<'a> NativeExecutionLayout<'a> {
             mtp_host,
             mtp_device,
             workers,
-            versions,
             ports_host,
             sequences,
         })
@@ -168,14 +164,6 @@ impl<'a> NativeExecutionArguments<'a> {
             model,
             &mut prefix[..layout.composition.frame.size()],
         )?;
-        for bank in 0..layout.banks {
-            native
-                .as_mut_ptr()
-                .add((layout.versions.offset - layout.window_host.offset) as usize)
-                .cast::<Version>()
-                .add(bank as usize)
-                .write(Version::default());
-        }
         native
             .as_mut_ptr()
             .add((layout.sequences.offset - layout.window_host.offset) as usize)
@@ -393,14 +381,6 @@ impl<'a> NativeExecutionFrame<'a> {
     pub fn layout(&self) -> &'a NativeExecutionLayout<'a> {
         self.layout
     }
-    /// Empty initialization is ready for Commit but has no published prefix.
-    pub(crate) fn version(&self, bank: u32) -> Option<Version> {
-        if bank >= self.layout.banks {
-            return None;
-        }
-        let version = unsafe { self.version_record(bank).read() }.checkpoint().ok()?;
-        (version.position != 0).then_some(version)
-    }
     pub(super) unsafe fn cpu(&self, span: Span) -> &'a mut [u8] {
         core::slice::from_raw_parts_mut(
             self.cpu
@@ -438,16 +418,7 @@ impl<'a> NativeExecutionFrame<'a> {
     pub(super) fn preparation(&self) -> &'a Preparation<'a> {
         self.preparation
     }
-    /// Original invalid-by-default Version cells in charged owner storage.
-    /// # Safety
-    /// The caller excludes all metadata users and invokes Memory's canonical
-    /// initialize/commit only after the matching actual state/Step fence.
-    pub unsafe fn version_record(&self, bank: u32) -> *mut Version {
-        self.cpu(self.layout.versions)
-            .as_mut_ptr()
-            .cast::<Version>()
-            .add(bank as usize)
-    }
+
 }
 
 #[cfg(test)]

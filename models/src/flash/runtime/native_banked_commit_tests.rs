@@ -78,8 +78,6 @@ pub(super) fn exercise(
             native.workspace.sub(layout.window_device.offset, layout.window_device.bytes))
     }
     .unwrap();
-    let version0 = native.version(0);
-    let version1 = native.version(1);
     assert_eq!(window.inputs().tokens(), [17, 19, 23]);
     assert_eq!(
         unsafe { window.inputs().positions() }
@@ -575,8 +573,6 @@ pub(super) fn exercise(
             }
         }
     }
-    assert_eq!(native.version(0), version0);
-    assert_eq!(native.version(1), version1);
     owner.retire(local);
     owner.retire(seed);
     owner.retire(prompt_data);

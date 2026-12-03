@@ -426,7 +426,8 @@ impl<const R: usize> KvPool<R> {
         let rounded = u64::from(tokens)
             .checked_next_multiple_of(u64::from(self.granule))
             .ok_or(Error::Capacity)?;
-        let span = match self.ranges.reserve(rounded, u64::from(self.granule)) {
+        // Live spans and released holes are granule multiples from zero.
+        let span = match self.ranges.reserve(rounded, 1) {
             Ok(span) => span,
             Err(error) => {
                 return Err(error);

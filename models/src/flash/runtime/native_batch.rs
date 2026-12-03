@@ -43,19 +43,13 @@ impl<'a> FlashSlot<'a> {
             drafts,
             lookup: None,
         };
-        let mut used = [false; MAX_REQUESTS];
-        for bank in self.requests.iter().flatten().filter_map(|r| r.bank)
-            .chain(self.native.iter().flat_map(|r| r.groups.iter().flatten().map(|g| g.bank))) {
-            used[bank] = true;
-        }
         for (index, &work) in batch.iter().enumerate() {
             let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
             let rows = if known { work.count } else if solo { target_rows } else { 1 };
             let preceding = self.native.as_ref().and_then(|r| r.groups.iter().flatten().find(|g| g.work.handle == work.handle));
-            let bank = preceding.map(|g| g.bank).or_else(|| r.select_bank(self.native_execution.layout().banks as usize, |bank| used[bank]))
-                .ok_or(Error::Capacity)?;
+            let bank = r.bank;
             let lookup = if solo && !known {
                 self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
             } else {
@@ -63,7 +57,6 @@ impl<'a> FlashSlot<'a> {
             };
             plan.lookup = lookup.map(|l| l.matched);
             let end = work.position + rows;
-            used[bank] = true;
             let first = plan.rows;
             plan.rows += rows;
             for j in 0..if prompt { 0 } else { rows } {
@@ -88,7 +81,7 @@ impl<'a> FlashSlot<'a> {
                 } else {
                     None
                 },
-                reset: r.bank.is_none() && preceding.is_none(),
+                reset: r.reservation.version().valid == 0 && preceding.is_none(),
             });
         }
         Ok(plan)
