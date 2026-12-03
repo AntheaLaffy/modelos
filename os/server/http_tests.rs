@@ -207,11 +207,9 @@ fn the_harness_routes_and_unknown_paths() {
     ] {
         let route = http::route(line);
         assert_eq!(route, Route::Unknown);
-        assert!(!route.served());
+        assert_eq!(route, Route::Unknown);
     }
     assert!(http::NOT_FOUND.starts_with(b"HTTP/1.1 404 "));
-    assert!(Route::ServerInfo.served() && Route::ServerInfo.control_plane());
-    assert!(Route::Generate(0).served() && !Route::Generate(0).control_plane());
 }
 
 #[test]
@@ -368,10 +366,7 @@ fn a_json_head_needs_room_for_its_whole_text_and_the_end_event_is_fixed() {
     assert!(http::content_length(http::OK, 1234, &mut out[..n]).is_some());
     assert!(http::content_length(http::NOT_FOUND, 1234, &mut out[..n - 1]).is_none());
 
-    let mut end = [0u8; 64];
-    let n = http::terminal(&mut end).unwrap();
-    assert_eq!(&end[..n], b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n");
-    assert!(http::terminal(&mut end[..n - 1]).is_none());
+    assert_eq!(http::SSE_END, b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n");
 }
 
 #[test]

@@ -1,17 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! The text component, as the serving stage's token producer: the binding.
-//!
-//! `server/text` is the crate that carries the tokenizer and the SSE encoders,
-//! built over `std` as a staticlib and merged into the role's runtime object.
-//! Its entries are `mos_text_*`, so this module is the whole of the binding -
-//! one call per method, and a result code turned into the crate's `Error`.
-//!
-//! It is the server's own: `stage::drain` is the only code that frames from
-//! it, and the boot reserves its heap and binds the Image's tokenizer before
-//! the first pass.
-//!
-//! `http_event` is the stage `serve::drain` frames from: it takes a token and
-//! hands back the frame the peer receives, already `data: {...}\n\n`.
+//! The `mos_text_*` binding to the upstream tokenizer and SSE encoder in
+//! `server/text`. The serving owner serializes these calls; the same charged
+//! Object-backed heap supplies its freestanding standard library.
 
 use crate::{Error, Result};
 
@@ -70,15 +60,15 @@ pub fn event(id: u32, op: u32, sequence: u32, value: u32, out: &mut [u8]) -> Res
     }
 }
 
-/// Bind one Image's tokenizer part.
-/// Called once, at `text_owner`.
-pub fn init(part: &[u8], slots: usize, binding: usize) -> Result<()> {
+/// Initialize an admitted Image's text binding, retaining it across reactivation.
+pub fn init(part: &[u8], binding: u64) -> Result<()> {
+    reserve_heap(part.len())?;
     // The component retains its own copy of the Image tokenizer bytes.
     #[cfg(all(target_os = "none", not(test)))]
     unsafe {
         crate::platform::tls::initialize()?;
     }
-    let status = unsafe { mos_text_init(part.as_ptr(), part.len(), slots, binding) };
+    let status = unsafe { mos_text_init(part.as_ptr(), part.len(), super::stage::MIN_CONNECTIONS, binding as usize) };
     if status == 0 {
         Ok(())
     } else {
@@ -139,14 +129,11 @@ mod heap {
         alloc::{GlobalAlloc, Layout},
         mem::{align_of, size_of},
     };
-    struct Chunk {
-        _owner: MemoryRegion<CoherentRam>,
-    }
-    static mut ARENA: Arena = Arena::new();
+    pub(super) static mut ARENA: Arena = Arena::new();
     static mut GROWN: bool = false;
     static mut NEXT_BYTES: usize = 0;
     fn header() -> usize {
-        (size_of::<Chunk>() + 15) & !15
+        (size_of::<MemoryRegion<CoherentRam>>() + 15) & !15
     }
     // Serialized serving owner only. No allocator or registry borrow survives
     // this call into the original allocation table; no std allocation occurs.
@@ -155,7 +142,7 @@ mod heap {
             .and_then(|n| n.checked_add(header()))
             .ok_or(crate::Error::Capacity)?;
         let preferred = NEXT_BYTES.max(minimum).max(4096);
-        let alignment = layout.align().max(4096).max(align_of::<Chunk>());
+        let alignment = layout.align().max(4096).max(align_of::<MemoryRegion<CoherentRam>>());
         let held = match MemoryRegion::allocate(crate::memory::Kind::Tensor, preferred as u64, alignment as u64) {
             Ok(held) => held,
             Err(_) if preferred > minimum => {
@@ -166,8 +153,8 @@ mod heap {
         };
         let base = held.pointer();
         let bytes = held.physical().bytes as usize;
-        let chunk = base.cast::<Chunk>();
-        chunk.write(Chunk { _owner: held });
+        let chunk = base.cast::<MemoryRegion<CoherentRam>>();
+        chunk.write(held);
         GROWN = true;
         // Chunk metadata lives outside the reusable payload. Distinct Objects
         // retain distinct region IDs even when their CPU aliases are adjacent.
@@ -205,12 +192,6 @@ mod heap {
             (&mut *core::ptr::addr_of_mut!(ARENA)).release(pointer);
         }
     }
-    pub(super) unsafe fn usable_size(pointer: *mut u8) -> usize {
-        Arena::usable_size(pointer)
-    }
-    pub(super) unsafe fn grow_in_place(pointer: *mut u8, bytes: usize) -> bool {
-        (&mut *core::ptr::addr_of_mut!(ARENA)).grow(pointer, bytes)
-    }
     pub(super) struct Heap;
     // Safety: the same serialized owner and retained Object/pin lifetime as
     // the original allocator. AP numerical kernels do not call this std heap.
@@ -220,13 +201,6 @@ mod heap {
         }
         unsafe fn dealloc(&self, pointer: *mut u8, _layout: Layout) {
             release(pointer)
-        }
-        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-            let p = allocate(layout);
-            if !p.is_null() {
-                p.write_bytes(0, layout.size());
-            }
-            p
         }
     }
 }
@@ -269,10 +243,7 @@ mod libc {
         let Some(total) = count.checked_mul(bytes) else {
             return core::ptr::null_mut();
         };
-        let Ok(layout) = core::alloc::Layout::from_size_align(total.max(1), 16) else {
-            return core::ptr::null_mut();
-        };
-        let pointer = heap::allocate(layout);
+        let pointer = malloc(total);
         if !pointer.is_null() {
             core::ptr::write_bytes(pointer, 0, total);
         }
@@ -295,12 +266,12 @@ mod libc {
         }
         // Growing in place avoids the copy a growing buffer would otherwise pay
         // on every growth step, which is what a JSON parser's accumulation does.
-        if heap::grow_in_place(pointer, bytes) {
+        if (&mut *core::ptr::addr_of_mut!(super::heap::ARENA)).grow(pointer, bytes) {
             return pointer;
         }
         // The old length is in the block's header, which is what makes a copy
         // here exact rather than a guess.
-        let held = heap::usable_size(pointer);
+        let held = crate::memory::heap::Heap::usable_size(pointer);
         let fresh = malloc(bytes);
         if fresh.is_null() {
             return core::ptr::null_mut();

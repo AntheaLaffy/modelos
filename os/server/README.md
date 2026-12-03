@@ -10,7 +10,8 @@ decoding, admission into an Instance, and the text path.
 `server/mod.rs` exports the HTTP head parser and route types, the binary body
 decoder, and the serving functions the owner calls to accept, read, admit
 and drain connections. The head parser reads framing, the model name and the
-optional scheduling headers in one pass.
+optional scheduling headers in one pass. Route parsing propagates missing or
+invalid operands to the single unknown-route result.
 `GET /modelos_stats` publishes owner-core `cpu_cycles` and its
 `cpu_cycle_mask`, observed online execution contexts as `threads`, and actual
 external `interrupts`. Hardware observations absent on this platform remain
@@ -31,7 +32,9 @@ ending snapshot over scene traffic, recording the scopes in its receipt.
 - `body::align` copies binary HTTP body bytes into the owner's shared words.
   The text component emits the same word format. `body::decode` validates the
   complete request body before `serve::admit_body` submits rows in order to the
-  Instance. A refusal retains the pending suffix on the connection.
+  Instance. A refusal retains the pending suffix on the connection. Encoding
+replaces the body extent in that same connection; prompt lengths come from
+the decoded slices, and refusal replies use the connection's retained Instance.
 
 Core's last successful Event contains the final token. Drain feeds each token
 to the retained decoder once; at the output budget it returns the final JSON
@@ -71,7 +74,7 @@ A refused command reports that same current accounting when its owner exists.
 Parking needs drained
 Request/output work. A generate for a Retained model starts its activation
 while preserving the original buffered body. Replies remain frozen through
-partial transport writes.
+partial transport writes and share the stream's pending-byte sender.
 
 The original ObjectMemory-backed role allocator owns the HTTP input and
 connection tables. Each socket owns its input and pending output buffers, including any next

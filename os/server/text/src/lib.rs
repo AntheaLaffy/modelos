@@ -2,23 +2,15 @@
 //! The host serializes calls; no tokenizer algorithm or vocabulary is authored.
 use serde::Serialize;
 use std::io::{Cursor, Write};
-use std::cell::UnsafeCell;
 use tokenizers::{
     decoders::DecoderWrapper, models::ModelWrapper, normalizers::NormalizerWrapper,
     pre_tokenizers::PreTokenizerWrapper, processors::PostProcessorWrapper, tokenizer::DecodeStream,
     Tokenizer,
 };
 
-type Stream = DecodeStream<
-    'static,
-    ModelWrapper,
-    NormalizerWrapper,
-    PreTokenizerWrapper,
-    PostProcessorWrapper,
-    DecoderWrapper,
->;
 struct Request {
-    stream: Stream,
+    stream: DecodeStream<'static, ModelWrapper, NormalizerWrapper, PreTokenizerWrapper,
+                         PostProcessorWrapper, DecoderWrapper>,
     ids: Vec<u32>,
     text: String,
     index: usize,
@@ -33,20 +25,9 @@ struct BoundTokenizer {
     source: &'static [u8],
     tokenizer: &'static Tokenizer,
 }
-/// State touched only by the serialized owner calls, so it takes no lock.
-struct Owned<T>(UnsafeCell<T>);
-// SAFETY: the host serializes every entry point (see each `# Safety` note).
-unsafe impl<T> Sync for Owned<T> {}
-impl<T> Owned<T> {
-    #[allow(clippy::mut_from_ref)]
-    fn get(&self) -> &mut T {
-        // SAFETY: calls are serialized and no borrow outlives its call.
-        unsafe { &mut *self.0.get() }
-    }
-}
-/// The existing per-Image binding table.
-static TOKENIZERS: Owned<Vec<Option<BoundTokenizer>>> = Owned(UnsafeCell::new(Vec::new()));
-static REQUESTS: Owned<Vec<Option<Request>>> = Owned(UnsafeCell::new(Vec::new()));
+// The host serializes all entry points; no table borrow survives a call.
+static mut TOKENIZERS: Vec<Option<BoundTokenizer>> = Vec::new();
+static mut REQUESTS: Vec<Option<Request>> = Vec::new();
 
 // The host library keeps its normal OS backend. Only the role staticlib
 // provides std's libc entropy call through the same upstream hardware backend.
@@ -64,7 +45,7 @@ pub unsafe extern "C" fn mos_text_init(
 ) -> i32 {
     tokenizers::utils::parallelism::set_parallelism(false);
     let input = std::slice::from_raw_parts(json, bytes);
-    let table = TOKENIZERS.get();
+    let table = unsafe { &mut *std::ptr::addr_of_mut!(TOKENIZERS) };
     let shared = table.iter().flatten().find(|bound| bound.source == input).copied();
     let bound = match shared {
         Some(bound) => bound,
@@ -88,7 +69,7 @@ pub unsafe extern "C" fn mos_text_init(
 
 /// The tokenizer bound to one Image.
 fn tokenizer(binding: usize) -> &'static Tokenizer {
-    TOKENIZERS.get()[binding - 1].as_ref().unwrap().tokenizer
+    unsafe { (&*std::ptr::addr_of!(TOKENIZERS))[binding - 1].as_ref().unwrap().tokenizer }
 }
 /// # Safety
 /// `body` must be readable for `bytes` bytes; `output` must be writable for
@@ -103,7 +84,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
 ) -> i32 {
 
     let tokenizer = tokenizer(binding);
-    let body: serde_json::Value =
+    let mut body: serde_json::Value =
         match serde_json::from_slice(std::slice::from_raw_parts(body, bytes)) {
             Ok(value) => value,
             Err(_) => return -1,
@@ -116,17 +97,12 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         return -1;
     }
     let encoded: Vec<Vec<u32>> = if !body["text"].is_null() {
-        let texts: Vec<&str> = match &body["text"] {
+        let texts = match body["text"].take() {
             serde_json::Value::String(value) => vec![value],
-            serde_json::Value::Array(values) => match values
-                .iter()
-                .map(serde_json::Value::as_str)
-                .collect::<Option<Vec<_>>>()
-            {
-                Some(value) => value,
-                None => return -1,
+            value => match serde_json::from_value::<Vec<String>>(value) {
+                Ok(values) => values,
+                Err(_) => return -1,
             },
-            _ => return -1,
         };
         if texts.is_empty() {
             return -7;
@@ -144,41 +120,18 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     } else {
         // The existing asynchronous ownership check uses worker-qualified IDs.
         // Timed service requests always use text and the branch above.
-        let ids = match body["input_ids"].as_array() {
-            Some(value) => value,
-            None => return -1,
+        let ids = body["input_ids"].take();
+        let single = ids.as_array().and_then(|rows| rows.first())
+            .is_some_and(serde_json::Value::is_number);
+        let rows = if single {
+            serde_json::from_value::<Vec<u32>>(ids).map(|row| vec![row])
+        } else {
+            serde_json::from_value::<Vec<Vec<u32>>>(ids)
         };
-        let rows: Vec<&Vec<serde_json::Value>> =
-            if ids.first().is_some_and(serde_json::Value::is_number) {
-                vec![ids]
-            } else {
-                match ids
-                    .iter()
-                    .map(serde_json::Value::as_array)
-                    .collect::<Option<Vec<_>>>()
-                {
-                    Some(value) => value,
-                    None => return -1,
-                }
-            };
-        if rows.is_empty() {
-            return -7;
-        }
-        match rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|value| {
-                        value
-                            .as_u64()
-                            .and_then(|value| u32::try_from(value).ok())
-                    })
-                    .collect::<Option<Vec<_>>>()
-            })
-            .collect::<Option<Vec<_>>>()
-        {
-            Some(value) => value,
-            None => return -1,
+        match rows {
+            Ok(rows) if rows.is_empty() => return -7,
+            Ok(rows) => rows,
+            Err(_) => return -1,
         }
     };
 
@@ -215,7 +168,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
 /// Reserve decoder credits for the owner's serving table, from the existing text heap.
 #[no_mangle]
 pub extern "C" fn mos_text_http_reserve(slots: usize) -> i32 {
-    let requests = REQUESTS.get();
+    let requests = unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) };
     let additional = slots.saturating_sub(requests.len());
     if requests.try_reserve_exact(additional).is_err() { return -11; }
     if additional != 0 { requests.resize_with(slots, || None); }
@@ -226,7 +179,7 @@ pub extern "C" fn mos_text_http_reserve(slots: usize) -> i32 {
 /// or retain an encoder mailbox while another Model may need that CPU port.
 #[no_mangle]
 pub extern "C" fn mos_text_http_available() -> usize {
-    REQUESTS.get().iter().filter(|entry| entry.is_none()).count()
+    unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) }.iter().filter(|entry| entry.is_none()).count()
 }
 
 /// # Safety
@@ -238,7 +191,7 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize, bindin
     let tokenizer = tokenizer(binding);
     let wire = std::slice::from_raw_parts_mut(wire, bytes).as_chunks_mut::<4>().0;
     let count = u32::from_le_bytes(wire[3]) as usize;
-    let requests = REQUESTS.get();
+    let requests = unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) };
     if requests.iter().filter(|request| request.is_none()).take(count).count() != count {
         return -11; // EAGAIN: no owner table or prepared wire changed.
     }
@@ -296,7 +249,7 @@ pub unsafe extern "C" fn mos_text_http_event(
         Some(value) => value as usize,
         None => return -7,
     };
-    let requests = REQUESTS.get();
+    let requests = unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) };
     let request = match requests.get_mut(slot).and_then(Option::as_mut) {
         Some(value) => value,
         None => return -7,
@@ -367,7 +320,7 @@ pub unsafe extern "C" fn mos_text_http_event(
 #[no_mangle]
 pub extern "C" fn mos_text_http_drop(id: u32) {
     if let Some(slot) = id.checked_sub(1) {
-        if let Some(value) = REQUESTS.get().get_mut(slot as usize) {
+        if let Some(value) = unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) }.get_mut(slot as usize) {
             *value = None;
         }
     }

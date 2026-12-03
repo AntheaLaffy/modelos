@@ -50,10 +50,8 @@ pub struct Connection {
     /// (`/modelos/control/park/<name>`), which the scene writes.
     pub named: usize,
     pub name: [u8; NAMED_BYTES],
-    /// Body bytes owed for that request.
+    /// Body extent: received bytes, then the retained encoded wire after adoption.
     pub body: usize,
-    /// Encoded wire bytes the Model handed back.
-    pub wire: usize,
     /// Prompt plus output reservation in this retained encoded body.
     pub state_tokens: u32,
     /// Requests in this body, and those still to finish.
@@ -89,17 +87,16 @@ pub struct Connection {
 pub enum Refusal {
     /// No reclaimable memory could back the KV growth it waits for
     /// (`end_refused`): 507 Insufficient Storage.
-    KvState { instance: u64, tokens: u32 },
+    KvState { tokens: u32 },
     /// Its own prompt and output take more tokens than the most its
     /// Instance can hold (`Instance::state_ceiling`): 400, context exceeded.
     Context {
-        instance: u64,
         tokens: u64,
         ceiling: u64,
     },
     /// Its Instance refused it for good for another reason
     /// (`Error::Invalid`): 400.
-    Invalid { instance: u64 },
+    Invalid,
 }
 
 impl Connection {
@@ -119,7 +116,6 @@ impl Connection {
         named: 0,
         name: [0; NAMED_BYTES],
         body: 0,
-        wire: 0,
         state_tokens: 0,
         count: 0,
         live: 0,
@@ -137,7 +133,7 @@ impl Connection {
     };
     /// Retire the served request and keep bytes belonging to the next request.
     pub fn restart(&mut self) {
-        let end = self.length + if self.wire != 0 { self.wire } else { self.body };
+        let end = self.length + self.body;
         let have = self.have.saturating_sub(end);
         let mut input = core::mem::take(&mut self.input);
         input.copy_within(end..self.have, 0);
@@ -195,12 +191,20 @@ impl Live {
     /// Reserve the connection tables before changing logical sizes.
     pub fn grow(
         &mut self,
-        required: Capacity,
+        images: impl IntoIterator<Item = (usize, usize)>,
+        deferred: u64,
         grow_text: impl FnOnce(usize) -> crate::Result<()>,
         grow_net: impl FnOnce(usize) -> crate::Result<()>,
     ) -> crate::Result<bool> {
-        let connections = required.connections.max(self.connections.len());
-        let events = required.events.max(self.engine.events.len());
+        let current = self.connections.len();
+        let grown = usize::try_from(deferred).ok().filter(|n| *n != 0)
+            .and_then(|n| current.checked_add(n))
+            .map_or(current, |n| n.next_power_of_two().min(MAX_CONNECTIONS));
+        let (requests, events) = images.into_iter().fold((0, 0), |(r, e), (batch, publications)| {
+            (r + batch, e + publications)
+        });
+        let connections = (requests * 2 + 1).max(MIN_CONNECTIONS).max(current).max(grown);
+        let events = events.max(crate::engine::EVENTS).max(self.engine.events.len());
         if connections == self.connections.len() && events == self.engine.events.len() {
             return Ok(false);
         }
@@ -230,11 +234,16 @@ impl Live {
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     #[cfg(all(feature = "kernel", not(test)))]
     {
-        let before = live.connections.len();
         let deferred = crate::net::take_deferred_syns();
-        let mut required = required_capacity();
-        required.connections = required.connections.max(Capacity::grown_for(before, deferred).unwrap_or(before));
-        let _ = live.grow(required, crate::server::text_binding::reserve, |slots| crate::net::grow(slots));
+        let (mut requests, mut events, mut after) = (0usize, 0usize, 0u64);
+        while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
+            after = info.id;
+            if let Ok(instance) = crate::engine::owner::registry::get(info.id) {
+                requests += instance.image().bounds().max_batch;
+                events += instance.event_capacity();
+            }
+        }
+        let _ = live.grow([(requests, events)], deferred, crate::server::text_binding::reserve, |slots| crate::net::grow(slots));
     }
     #[cfg(all(feature = "kernel", not(test)))]
     let served = serve(live, now);
@@ -262,49 +271,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
 
 /// Each connection retains the original parser's full head/body capacity.
 pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
-/// Serving storage demand from registered Images, independent of model names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Capacity {
-    pub connections: usize,
-    pub events: usize,
-}
-impl Capacity {
-    /// Images contribute their Request batch and publication widths. One
-    /// waiting cohort and the control port share the same connection table.
-    pub fn from_images(images: impl IntoIterator<Item = (usize, usize)>) -> Self {
-        let (requests, events) = images.into_iter().fold((0, 0), |(r, e), (batch, publications)| {
-            (r + batch, e + publications)
-        });
-        Self {
-            connections: (requests * 2 + 1).max(MIN_CONNECTIONS),
-            events: events.max(crate::engine::EVENTS),
-        }
-    }
-    /// The table sized to admit what the stack had to defer, or `None` when the present table
-    /// already does.
-    pub fn grown_for(current: usize, deferred: u64) -> Option<usize> {
-        let deferred = usize::try_from(deferred).ok()?;
-        if deferred == 0 {
-            return None;
-        }
-        let want = current.checked_add(deferred)?.next_power_of_two();
-        let want = want.min(MAX_CONNECTIONS);
-        (want > current).then_some(want)
-    }
-}
-/// Registry-owned Image facts; called only by the serialized serving owner.
-#[cfg(all(feature = "kernel", not(test)))]
-unsafe fn required_capacity() -> Capacity {
-    let (mut requests, mut events, mut after) = (0usize, 0usize, 0u64);
-    while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
-        after = info.id;
-        if let Ok(instance) = crate::engine::owner::registry::get(info.id) {
-            requests += instance.image().bounds().max_batch;
-            events += instance.event_capacity();
-        }
-    }
-    Capacity::from_images([(requests, events)])
-}
 /// What the stage buffers for one connection's frames.
 pub const OUTPUT_BYTES: usize = 8 << 10;
 
@@ -493,21 +459,15 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
         let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
             continue;
         };
-        if !instance.state_refused() {
+        if instance.take_state_refusal().is_none() {
             continue;
         }
         let largest = (0..connections.len())
             .filter(|&at| waiting(&connections[at]) && connections[at].instance == id)
             .max_by_key(|&at| (connections[at].state_tokens, core::cmp::Reverse(at)));
-        let Some(at) = largest else {
-            continue;
-        };
-        let _ = instance.take_state_refusal();
+        let at = largest.unwrap();
         let c = &mut connections[at];
-        c.refusal = Some(Refusal::KvState {
-            instance: id,
-            tokens: c.state_tokens,
-        });
+        c.refusal = Some(Refusal::KvState { tokens: c.state_tokens });
         c.state_tokens = 0;
         ended += 1;
     }

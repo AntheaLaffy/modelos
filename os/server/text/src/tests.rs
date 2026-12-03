@@ -45,8 +45,15 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     let mut caller=input("same");
     bind(&caller,1,4);
+    for (ids, expected) in [("[1,2]",36), ("[[1],[2]]",48), ("[]",-7),
+        ("[[]]",-7), ("[4294967296]",-1), ("[-1]",-1), ("[1.0]",-1), ("[true]",-1)] {
+        let body=std::format!("{{\"input_ids\":{ids},\"stream\":true,\"sampling_params\":{{\"max_new_tokens\":1}}}}");
+        let mut wire=[0u32;64];
+        assert_eq!(unsafe { mos_text_http_prepare(body.as_ptr(),body.len(),
+            wire.as_mut_ptr().cast(),wire.len()*4,1) },expected);
+    }
     let first=tokenizer(1);
-    let held=TOKENIZERS.get()[0].unwrap();
+    let held=unsafe { (&*std::ptr::addr_of!(TOKENIZERS))[0].unwrap() };
     assert_ne!(held.source.as_ptr(),caller.as_ptr());
     caller.fill(0); // The FFI buffer no longer belongs to this component.
     let id = open(1, "same", 1)[4];
@@ -54,7 +61,7 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     bind(&original,2,1);
     assert!(std::ptr::eq(first,tokenizer(2)));
     assert_eq!(held.source,&original[..]);
-    assert!(REQUESTS.get()[id as usize - 1].is_some());
+    assert!(unsafe { (&*std::ptr::addr_of!(REQUESTS))[id as usize - 1].is_some() });
     mos_text_http_drop(id);
 }
 #[test]
@@ -76,7 +83,7 @@ fn a_rebind_cannot_change_an_open_requests_final_vocabulary() {
 fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     {
-        let requests=REQUESTS.get();
+        let requests=unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) };
         assert!(requests.iter().all(Option::is_none));
         requests.clear();
     }
@@ -92,7 +99,7 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
             assert_eq!(mos_text_http_available(),0);
             assert_eq!(mos_text_http_reserve(289),0);
             assert_eq!(mos_text_http_available(),257);
-            let requests=REQUESTS.get();
+            let requests=unsafe { &mut *std::ptr::addr_of_mut!(REQUESTS) };
             assert!(requests[..32].iter().all(|r|r.as_ref().is_some_and(|r|std::ptr::eq(r.tokenizer,bound))));
         }
         let wire = open(1, &prompt, 128);

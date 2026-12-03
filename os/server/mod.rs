@@ -12,11 +12,3 @@ pub mod text_binding;
 #[cfg(test)]
 #[path = "http_tests.rs"]
 mod http_tests;
-
-/// Initialize an admitted Image's text binding once, in the server that owns it.
-/// The startup caller supplies the Image identity and keeps tokenizer bytes
-/// alive for this call; reactivation reuses the already retained text binding.
-pub fn register_text(tokenizer: &[u8], key: u64) -> crate::Result<()> {
-    text_binding::reserve_heap(tokenizer.len())?;
-    text_binding::init(tokenizer, stage::MIN_CONNECTIONS, key as usize)
-}

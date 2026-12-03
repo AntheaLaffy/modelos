@@ -24,7 +24,7 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
         return Ok(instance);
     }
     if registration.operation.is_none() {
-        crate::server::register_text(registration.tokenizer, key)?;
+        crate::server::text_binding::init(registration.tokenizer, key)?;
         if registration.native {
             crate::log::note(b"ROLE_NATIVE_TEXT ready", &[(b" binding=", key)]);
         }

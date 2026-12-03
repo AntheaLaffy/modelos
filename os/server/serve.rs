@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The serving stage around the owner loop: accept, read, admit, stream.
 //!
-//! `sched::Connection` is the state one connection passes through and
-//! `http`/`body`/`event` are the pure parsers and framers. This is the step
-//! that advances a connection from one to the next, over the NIC's sockets. It keeps no storage of its own, so the owner's one
-//! set of connections and buffers is the only one there is.
+//! Advances the owner's `stage::Connection` storage through HTTP framing,
+//! body admission and output over the NIC's sockets.
 
 use crate::engine::{EngineEvent as Event, PortInstance as Instance};
 use crate::net::stack;
@@ -176,12 +174,7 @@ pub fn body_range(connection: &Connection) -> Option<core::ops::Range<usize>> {
     {
         return None;
     }
-    let bytes = if matches!(connection.phase, Phase::Adopt | Phase::Stream) {
-        connection.wire
-    } else {
-        connection.body
-    };
-    let end = connection.length.checked_add(bytes)?;
+    let end = connection.length.checked_add(connection.body)?;
     (end <= connection.have).then_some(connection.length..end)
 }
 
@@ -219,7 +212,7 @@ fn retain_wire(
         {
             *raw = word.to_le_bytes();
         }
-        connection.wire = bytes;
+        connection.body = bytes;
         connection.have = required;
         connection.phase = Phase::Adopt;
         return Ok(count);
@@ -241,7 +234,6 @@ pub fn admit_body(
     let admission = (|| -> Result<(usize, Option<Error>, usize, u64)> {
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
-            tokens: 0,
             budget: 0,
             prompt: &[],
         }; body::MAX_REQUESTS];
@@ -305,11 +297,11 @@ pub fn admit_body(
             }
         }
         connection.state_tokens = pending[admitted..].iter().fold(0u32, |sum, row| {
-            sum.saturating_add(row.tokens.saturating_add(row.budget))
+            sum.saturating_add((row.prompt.len() as u32).saturating_add(row.budget))
         });
         let refused_demand = pending
             .get(admitted)
-            .map_or(0, |row| u64::from(row.tokens) + u64::from(row.budget));
+            .map_or(0, |row| row.prompt.len() as u64 + u64::from(row.budget));
         Ok((admitted, refused, decoded.len(), refused_demand))
     })();
     if admission.is_err() && connection.phase == Phase::Body && connection.text_id != 0 {
@@ -325,12 +317,11 @@ pub fn admit_body(
             let ceiling = instance.state_ceiling();
             connection.refusal = Some(if refused_demand > ceiling {
                 crate::server::stage::Refusal::Context {
-                    instance: identity,
                     tokens: refused_demand,
                     ceiling,
                 }
             } else {
-                crate::server::stage::Refusal::Invalid { instance: identity }
+                Refusal::Invalid
             });
         }
     }
@@ -370,37 +361,6 @@ pub fn accept(connections: &mut [Connection], session: u64) -> usize {
         accepted += 1;
     }
     accepted
-}
-
-// The same row decoder and terminal ownership path, injectable for host tests.
-fn decode_frame(
-    request: u32,
-    op: u32,
-    sequence: u32,
-    value: u32,
-    output: &mut Vec<u8>,
-    decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
-) -> Result<Option<usize>> {
-    let mut render = op;
-    loop {
-        let half = output.len() / 2;
-        let Some(bytes) = decode(request, render, sequence, value, &mut output[..half])? else {
-            return Ok(None);
-        };
-        // Both regions must hold the actual payload; the framing region also
-        // owes the largest usize chunk header and the existing terminal pair.
-        let terminal = http::SSE_END.len();
-        let required = (bytes + 2 * core::mem::size_of::<usize>() + 4 + terminal) * 2;
-        if required > output.len() {
-            output
-                .try_reserve(required - output.len())?;
-            output.resize(required, 0);
-        }
-        if bytes <= half {
-            return Ok(Some(bytes));
-        }
-        render = if op == 16 { 18 } else { 19 };
-    }
 }
 
 /// The most bytes one connection may owe its transport: as many as it may receive
@@ -473,34 +433,42 @@ fn frame_event(
     output: &mut Vec<u8>,
     decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
 ) -> Result<Option<usize>> {
+    let mut bytes = 0;
     if held != 0 {
         // The decoder knows the output budget: its final token already
         // returns the completed frame. Cancellation consumes no token.
-        let payload = decode_frame(
-            event.request,
-            if event.cancelled { 17 } else { 16 },
-            event.sequence,
-            if event.cancelled { 1 } else { event.token },
-            output,
-            &mut *decode,
-        )?;
+        let op = if event.cancelled { 17 } else { 16 };
+        let mut render = op;
+        let payload = loop {
+            let half = output.len() / 2;
+            let Some(bytes) = decode(
+                event.request, render, event.sequence,
+                if event.cancelled { 1 } else { event.token }, &mut output[..half],
+            )? else { break None; };
+            // Keep payload and HTTP framing in separate halves. A render retry
+            // reads the decoder's retained text without consuming another token.
+            let required = (bytes + 2 * core::mem::size_of::<usize>() + 4 + http::SSE_END.len()) * 2;
+            if required > output.len() {
+                output.try_reserve(required - output.len())?;
+                output.resize(required, 0);
+            }
+            if bytes <= half { break Some(bytes); }
+            render = if op == 16 { 18 } else { 19 };
+        };
         if let Some(n) = payload {
             let half = output.len() / 2;
             let (piece_at, frame_at) = output.split_at_mut(half);
-            let mut bytes = http::chunk_parts(&[&piece_at[..n]], frame_at).ok_or(Error::Capacity)?;
-            if last {
-                bytes += http::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
-            }
-            return Ok(Some(bytes));
+            bytes = http::chunk_parts(&[&piece_at[..n]], frame_at).ok_or(Error::Capacity)?;
         }
     }
-    // No decoder text for this event. The body's last terminal still ends the
-    // body, or its peer would wait on a stream that never ends.
-    if !last {
-        return Ok(None);
+    // A missing decoder still closes the body's final terminal.
+    if last {
+        let at = output.len() / 2 + bytes;
+        output.get_mut(at..at + http::SSE_END.len()).ok_or(Error::Capacity)?
+            .copy_from_slice(http::SSE_END);
+        bytes += http::SSE_END.len();
     }
-    let half = output.len() / 2;
-    http::terminal(&mut output[half..]).map(Some).ok_or(Error::Capacity)
+    Ok((bytes != 0).then_some(bytes))
 }
 
 pub fn drain(
@@ -662,34 +630,6 @@ fn write_operation(
     }
 }
 
-fn write_class(
-    json: &mut Json<'_>,
-    instance: u64,
-    class: Option<crate::engine::policy::schedule::Class>,
-    share: Option<u64>,
-    applies: &str,
-) -> fmt::Result {
-    use crate::engine;
-    let result: Result<_> = (|| unsafe {
-        let channel = engine::owner::registry::get(instance)?.engine.channel();
-        if let Some(class) = class {
-            engine::owner::registry::set_workload_class(instance, class)?;
-        }
-        if let Some(share) = share {
-            engine::owner::registry::set_vram_share(instance, share)?;
-        }
-        Ok((
-            engine::owner::registry::workload_class(instance)?,
-            engine::owner::registry::vram_share(instance)?,
-            channel,
-        ))
-    })();
-    match result {
-        Ok((class, share, channel)) => write!(json, "{{\"accepted\":true,\"instance\":{instance},\"class\":\"{}\",\"vram_share\":{share},\"channel\":{channel},\"applies\":\"{applies}\",\"error\":0}}", class.name()),
-        Err(error) => write!(json, "{{\"accepted\":false,\"instance\":{instance},\"class\":null,\"vram_share\":null,\"channel\":-1,\"applies\":\"{applies}\",\"error\":{}}}", error as u32),
-    }
-}
-
 fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
     use crate::engine::{self, Management};
     use http::{Name, Route, Verb};
@@ -816,9 +756,28 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                 Err(error) => write!(json, "{{\"accepted\":false,\"error\":{}}}", error as u32),
             }
         }
-        Route::Class { instance, class } => write_class(json, instance, class, None, "new-channel"),
-        Route::VramShare { instance, bytes } => {
-            write_class(json, instance, None, bytes, "placement")
+        Route::Class { instance, .. } | Route::VramShare { instance, .. } => {
+            let class = if let Route::Class { class, .. } = route { class } else { None };
+            let share = if let Route::VramShare { bytes, .. } = route { bytes } else { None };
+            let applies = if matches!(route, Route::Class { .. }) { "new-channel" } else { "placement" };
+            let result: Result<_> = (|| unsafe {
+                let channel = engine::owner::registry::get(instance)?.engine.channel();
+                if let Some(class) = class {
+                    engine::owner::registry::set_workload_class(instance, class)?;
+                }
+                if let Some(share) = share {
+                    engine::owner::registry::set_vram_share(instance, share)?;
+                }
+                Ok((
+                    engine::owner::registry::workload_class(instance)?,
+                    engine::owner::registry::vram_share(instance)?,
+                    channel,
+                ))
+            })();
+            match result {
+                Ok((class, share, channel)) => write!(json, "{{\"accepted\":true,\"instance\":{instance},\"class\":\"{}\",\"vram_share\":{share},\"channel\":{channel},\"applies\":\"{applies}\",\"error\":0}}", class.name()),
+                Err(error) => write!(json, "{{\"accepted\":false,\"instance\":{instance},\"class\":null,\"vram_share\":null,\"channel\":-1,\"applies\":\"{applies}\",\"error\":{}}}", error as u32),
+            }
         }
         Route::Policy { instance, policy } => {
             let (result, policy, placement) = match unsafe { engine::owner::registry::get(instance) } {
@@ -906,7 +865,7 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
     let mut moved = 0;
     for (index, c) in connections.iter_mut().enumerate() {
         let control = c.phase == Phase::Body
-            && c.route.control_plane()
+            && !matches!(c.route, http::Route::Generate(_))
             && (c.body == 0
                 || matches!(c.route, http::Route::PolicyObject { .. } | http::Route::Train(_))
                     && c.have >= c.length.saturating_add(c.body));
@@ -919,20 +878,21 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
                 bytes: out,
                 used: 0,
             };
+            let instance = c.instance;
             let (status, written) = match refusal {
-                Some(Refusal::KvState { instance, tokens }) => (
+                Some(Refusal::KvState { tokens }) => (
                     http::INSUFFICIENT_STORAGE,
                     write!(&mut json, "{{\"error\":\"kv_state_refused\",\"instance\":{instance},\"state_tokens\":{tokens}}}"),
                 ),
-                Some(Refusal::Context { instance, tokens, ceiling }) => (
+                Some(Refusal::Context { tokens, ceiling }) => (
                     http::BAD_REQUEST,
                     write!(&mut json, "{{\"error\":\"context_exceeded\",\"instance\":{instance},\"state_tokens\":{tokens},\"max_state_tokens\":{ceiling}}}"),
                 ),
-                Some(Refusal::Invalid { instance }) => (
+                Some(Refusal::Invalid) => (
                     http::BAD_REQUEST,
                     write!(&mut json, "{{\"error\":\"request_refused\",\"instance\":{instance}}}"),
                 ),
-                None if c.route.served() => (http::OK, write_control(&mut json, c)),
+                None if c.route != http::Route::Unknown => (http::OK, write_control(&mut json, c)),
                 None => (http::NOT_FOUND, Ok(())),
             };
             let mut head = [0; 128];
@@ -944,24 +904,19 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
             c.unsent.extend_from_slice(&head[..count]);
             c.unsent.extend_from_slice(&json.bytes[..json.used]);
         }
-        let count = match unsafe { stack::write(index as u32, &c.unsent) } {
-                Ok(n) if n <= c.unsent.len() => n,
-                _ => {
-                    lose_reply(c);
-                    continue;
-                }
-            };
-            let left = c.unsent.len() - count;
-            c.unsent.copy_within(count.., 0);
-            c.unsent.truncate(left);
-            if left == 0 {
-                if c.text_id != 0 {
-                    crate::server::text_binding::drop(c.text_id);
-                }
-                c.served = true;
-                c.restart();
+        let count = send_owed(index, c);
+        if c.gone {
+            lose_reply(c);
+            continue;
+        }
+        if c.unsent.is_empty() {
+            if c.text_id != 0 {
+                crate::server::text_binding::drop(c.text_id);
             }
-            moved += usize::from(count != 0);
+            c.served = true;
+            c.restart();
+        }
+        moved += usize::from(count != 0);
     }
     Ok(moved)
 }

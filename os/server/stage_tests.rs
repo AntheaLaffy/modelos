@@ -42,17 +42,10 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     live.connections[3].ended = 1;
     live.connections[3].terminal_rows[0] = Some(event);
     live.engine.events[2] = Some(event);
-    let required = Capacity::from_images([(128, 128), (16, 16)]);
-    assert_eq!(
-        required,
-        Capacity {
-            connections: 289,
-            events: 144
-        }
-    );
+    let images = [(128, 128), (16, 16)];
     assert_eq!(
         live.grow(
-            required,
+            images, 0,
             |slots| {
                 assert_eq!(slots, 289);
                 Err(crate::Error::Capacity)
@@ -63,7 +56,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     );
     assert_eq!(
         live.grow(
-            required,
+            images, 0,
             |slots| {
                 assert_eq!(slots, 289);
                 Ok(())
@@ -81,7 +74,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     let mut decoder_slots = MIN_CONNECTIONS;
     assert_eq!(
         live.grow(
-            required,
+            images, 0,
             |slots| {
                 decoder_slots = slots;
                 Ok(())
@@ -108,12 +101,14 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
         .all(|(i, c)| i == 3 || c.input.capacity() == 0));
     assert_eq!(
         live.grow(
-            Capacity::from_images([]),
+            [], 0,
             |_| panic!("must not shrink decoder state"),
             |_| panic!("must not shrink TCP state")
         ),
         Ok(false)
     );
+    assert_eq!(live.grow([], 1, |_| Ok(()), |_| Ok(())), Ok(true));
+    assert_eq!((live.connections.len(), live.engine.events.len()), (512, 144));
 }
 
 #[test]

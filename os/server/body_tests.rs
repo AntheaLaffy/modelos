@@ -5,7 +5,7 @@ use super::*;
 use std::{vec, vec::Vec};
 
 fn storage() -> [Request<'static>; MAX_REQUESTS] {
-    [Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; MAX_REQUESTS]
+    [Request { id: 0, budget: 0, prompt: &[] }; MAX_REQUESTS]
 }
 
 fn body(rows: &[(u32, u32, &[u32])]) -> Vec<u32> {
@@ -24,7 +24,7 @@ fn a_body_decodes_into_its_requests() {
     let mut storage = storage();
     let rows = decode(&words, 16, &mut storage).unwrap();
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0], Request { id: 7, tokens: 3, budget: 8, prompt: &[1, 2, 3] });
+    assert_eq!(rows[0], Request { id: 7, budget: 8, prompt: &[1, 2, 3] });
     assert_eq!(rows[1].prompt, &[5]);
 }
 

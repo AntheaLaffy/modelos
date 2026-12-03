@@ -15,16 +15,9 @@
 //!   words   prompt[tokens]
 //! ```
 //!
-//! Everything is checked before anything is admitted: a body that is short,
-//! has a bad magic, a wrong payload length, a count beyond the Instance's
-//! admission capacity, a repeated nonzero id, a zero budget, or a Request
-//! whose prompt runs past the body is refused as a whole. Admission then sees
-//! a body it can trust, and a partially-admitted batch never exists.
-//!
-//! An id of 0 is the tokenizer's before adoption: the text component writes
-//! digits and assigns each Request its slot, so the owner reads ids only
-//! after the adopt. Two nonzero ids the same is still a fault, because one
-//! of them would be unreachable.
+//! Validate the complete wire layout before admitting its rows. A refused
+//! admission retains its suffix. Zero IDs belong to prepared text wires;
+//! adoption assigns decoder IDs before Core reads them.
 
 use crate::{Error, Result};
 
@@ -41,7 +34,6 @@ pub const REQUEST_WORDS: usize = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request<'a> {
     pub id: u32,
-    pub tokens: u32,
     pub budget: u32,
     pub prompt: &'a [u32],
 }
@@ -91,7 +83,6 @@ pub fn decode<'a>(
         }
         storage[index] = Request {
             id,
-            tokens: tokens as u32,
             budget,
             prompt: &raw[start..start + tokens],
         };

@@ -98,18 +98,6 @@ pub enum Route {
     Unknown,
 }
 
-impl Route {
-    /// Whether the control plane answers this route.
-    pub fn control_plane(self) -> bool {
-        !matches!(self, Route::Generate(_))
-    }
-
-    /// Whether this build serves this route.
-    pub fn served(self) -> bool {
-        !matches!(self, Route::Unknown)
-    }
-}
-
 /// What one pass over a connection's buffered bytes concluded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Progress<'a> {
@@ -161,29 +149,9 @@ fn instance_id(text: &str) -> Option<u64> {
     ordinal(text.as_bytes()).filter(|id| *id != 0)
 }
 
-fn copy_route(rest: &str) -> Option<Route> {
-    let mut parts = rest.splitn(3, '/');
-    let first = parts.next()?;
-    let Some(class) = parts.next() else {
-        return Some(Route::Copy {
-            source: Some(instance_id(first)?),
-            class: None,
-            vram_share: None,
-        });
-    };
-    Some(Route::Copy {
-        source: if first == "class" { None } else { Some(instance_id(first)?) },
-        class: Some(crate::engine::policy::schedule::Class::named(class)?),
-        vram_share: match parts.next() {
-            Some(bytes) => Some(ordinal(bytes.as_bytes())?),
-            None => None,
-        },
-    })
-}
-
-fn route_of(method: &str, path: &str) -> Route {
+fn route_of(method: &str, path: &str) -> Option<Route> {
     let Some(control) = path.strip_prefix("/modelos/control/") else {
-        return match (method, path) {
+        return Some(match (method, path) {
             ("POST", "/generate") => Route::Generate(0),
             ("POST", "/modelos_profile/reset" | "/modelos_profile/kernels") => Route::Ack,
             ("POST", "/flush_cache") => Route::FlushCache,
@@ -191,7 +159,7 @@ fn route_of(method: &str, path: &str) -> Route {
             ("GET", "/server_info") => Route::ServerInfo,
             ("POST", path) => {
                 if let Some(id) = path.strip_prefix("/generate/") {
-                    return ordinal(id.as_bytes()).map_or(Route::Unknown, Route::Generate);
+                    return Some(Route::Generate(ordinal(id.as_bytes())?));
                 }
                 match path.strip_prefix("/modelos_gpu_path/") {
                     Some("auto" | "captured" | "native") => Route::Ack,
@@ -199,20 +167,43 @@ fn route_of(method: &str, path: &str) -> Route {
                 }
             }
             _ => Route::Unknown,
-        };
+        });
     };
 
     let (verb, operand) = control.split_once('/').unwrap_or((control, ""));
     let explicit = verb.len() != control.len();
-    match (method, verb, explicit) {
+    Some(match (method, verb, explicit) {
         ("GET", "native-images", false) => Route::NativeImages,
         ("GET", "stats", false) => Route::ControlStats,
-        ("GET", "loads", true) => instance_id(operand).map_or(Route::Unknown, Route::LoadOperation),
+        ("GET", "loads", true) => Route::LoadOperation(instance_id(operand)?),
         ("GET", "state", true) => {
-            lifecycle(operand).map_or(Route::Unknown, |name| Route::Lifecycle(Verb::State, name))
+            Route::Lifecycle(Verb::State, lifecycle(operand)?)
         }
         ("GET" | "POST", "class" | "vram-share", true) => {
-            control_value(method, verb, operand).unwrap_or(Route::Unknown)
+            let (id, value) = if method == "POST" {
+                let (id, value) = operand.split_once('/')?;
+                (id, Some(value))
+            } else {
+                (operand, None)
+            };
+            let instance = instance_id(id)?;
+            if verb == "class" {
+                Route::Class {
+                    instance,
+                    class: match value {
+                        Some(name) => Some(crate::engine::policy::schedule::Class::named(name)?),
+                        None => None,
+                    },
+                }
+            } else {
+                Route::VramShare {
+                    instance,
+                    bytes: match value {
+                        Some(bytes) => Some(ordinal(bytes.as_bytes())?),
+                        None => None,
+                    },
+                }
+            }
         }
         ("POST", "copies", true) if operand == "post" => Route::Copy {
             source: None,
@@ -220,26 +211,38 @@ fn route_of(method: &str, path: &str) -> Route {
             vram_share: None,
         },
         ("POST", "copies", true) if operand.starts_with("post/") => {
-            copy_route(&operand[5..]).unwrap_or(Route::Unknown)
+            let mut parts = operand[5..].splitn(3, '/');
+            let first = parts.next()?;
+            let class = parts.next();
+            Route::Copy {
+                source: if class.is_some() && first == "class" { None } else { Some(instance_id(first)?) },
+                class: match class {
+                    Some(name) => Some(crate::engine::policy::schedule::Class::named(name)?),
+                    None => None,
+                },
+                vram_share: match parts.next() {
+                    Some(bytes) => Some(ordinal(bytes.as_bytes())?),
+                    None => None,
+                },
+            }
         }
         ("POST" | "GET" | "DELETE", "training", true) => {
-            instance_id(operand).map_or(Route::Unknown, |id| match method {
+            let id = instance_id(operand)?;
+            match method {
                 "POST" => Route::Train(id), "GET" => Route::Training(id),
                 _ => Route::CancelTraining(id),
-            })
+            }
         }
         ("POST", "policy-object", true) => {
-            instance_id(operand).map_or(Route::Unknown, |instance| Route::PolicyObject { instance })
+            Route::PolicyObject { instance: instance_id(operand)? }
         }
-        ("POST", "policy", true) => operand
-            .split_once('/')
-            .and_then(|(id, name)| {
-                Some(Route::Policy {
-                    instance: instance_id(id)?,
-                    policy: crate::engine::Policy::named(name.as_bytes())?,
-                })
-            })
-            .unwrap_or(Route::Unknown),
+        ("POST", "policy", true) => {
+            let (id, name) = operand.split_once('/')?;
+            Route::Policy {
+                instance: instance_id(id)?,
+                policy: crate::engine::Policy::named(name.as_bytes())?,
+            }
+        }
         ("POST", "park" | "activate" | "prefix-flush" | "load" | "unload" | "prefix-spill", _) => {
             let verb = match verb {
                 "park" => Verb::Park,
@@ -254,36 +257,9 @@ fn route_of(method: &str, path: &str) -> Route {
                 (false, Verb::Park | Verb::Load | Verb::Unload) => Some(Name::First),
                 _ => None,
             };
-            name.map_or(Route::Unknown, |name| Route::Lifecycle(verb, name))
+            Route::Lifecycle(verb, name?)
         }
         _ => Route::Unknown,
-    }
-}
-
-fn control_value(method: &str, verb: &str, operand: &str) -> Option<Route> {
-    let (id, value) = if method == "POST" {
-        let (id, value) = operand.split_once('/')?;
-        (id, Some(value))
-    } else {
-        (operand, None)
-    };
-    let instance = instance_id(id)?;
-    Some(if verb == "class" {
-        Route::Class {
-            instance,
-            class: match value {
-                Some(name) => Some(crate::engine::policy::schedule::Class::named(name)?),
-                None => None,
-            },
-        }
-    } else {
-        Route::VramShare {
-            instance,
-            bytes: match value {
-                Some(bytes) => Some(ordinal(bytes.as_bytes())?),
-                None => None,
-            },
-        }
     })
 }
 
@@ -308,7 +284,7 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
             let (Some(method), Some(path)) = (request.method, request.path) else {
                 return Progress::Invalid;
             };
-            let route = route_of(method, path);
+            let route = route_of(method, path).unwrap_or(Route::Unknown);
             let name = match route {
                 Route::Lifecycle(_, Name::Key) => {
                     path.rsplit('/').next().unwrap_or_default().as_bytes()
@@ -391,11 +367,6 @@ Transfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n";
 
 /// The terminal SSE event and the HTTP zero chunk.
 pub(crate) const SSE_END: &[u8] = b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
-
-pub(crate) fn terminal(out: &mut [u8]) -> Option<usize> {
-    out.get_mut(..SSE_END.len())?.copy_from_slice(SSE_END);
-    Some(SSE_END.len())
-}
 
 /// Frame borrowed payload pieces through the same HTTP encoder, without a
 /// temporary allocation. The fallback SSE producer supplies prefix/text/tail.

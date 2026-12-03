@@ -892,7 +892,6 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
     c.session = 3;
     c.instance = 9;
     c.refusal = Some(crate::server::stage::Refusal::KvState {
-        instance: 9,
         tokens: 262_144,
     });
     let mut out = [0u8; 512];
