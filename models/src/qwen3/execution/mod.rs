@@ -154,55 +154,61 @@ fn stage(stage: u64) -> impl Fn(Error) -> Error {
 }
 
 impl<'a> Binding<'a> {
-    /// Same slot, writer and device preparation for every retained target Program.
-    #[allow(clippy::too_many_arguments)]
-    fn bind_target_step(
-        &mut self,
-        program: &'a modelos_core::gpu::program::ProgramTemplate<'a>,
-        slot: modelos_core::model::program::SlotLease<'a, 'a>,
-        copies: &[modelos_core::gpu::program::CopyOperands],
-        mut step: modelos_core::step::Step<'a>,
-        output: &'a [UnsafeCell<i64>],
-        sampled: bool,
+    /// Dense and hybrid share the slot, writer and device handoff.
+    fn bind_program_step(
+        &mut self, slot: modelos_core::model::program::SlotLease<'a, 'a>,
+        mut step: modelos_core::step::Step<'a>, output: &'a [UnsafeCell<i64>],
+        arguments: &[u64], mut retained: RetainedRound<'a>,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
+        let result = (|| {
         let batch = step.batch();
-        let preparation = self.compiler.stable_preparation;
-        let (storage, _) = unsafe {
-            preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap())
+        let mut slot = Some(slot);
+        let bound = if self.device.is_some() {
+            let slot = slot.take().unwrap();
+            let (program, copies, _) = slot.program.unwrap();
+            let (storage, _) = unsafe { self.compiler.stable_preparation.slot_recording_storage(
+                &slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()) };
+            if let RetainedRound::Mtp(flight) = &mut retained { flight.timing = storage.timing; }
+            Some(unsafe { modelos_core::model::program::bind(program, slot, storage, (copies, &|port| arguments[port]), &[]) }.map_err(stage(7))?)
+        } else { None };
+        let (sampled, work) = match &retained {
+            RetainedRound::Target { sampled } => (*sampled, batch),
+            RetainedRound::Mtp(flight) => (flight.round.sampled, &flight.round.work[..batch.len()]),
         };
-        let bound = unsafe {
-            modelos_core::model::program::bind(program, slot, storage, (copies, &|port| [][port]), &[])
-        }.map_err(stage(7))?;
-
-        let output = &output[..batch.len()];
-        let assignments = self.compiler.inputs.assignments();
-        let submission = unsafe { bound.submission(self.compiler.mappings) };
-        let serial = step.id();
-
-        let compute = modelos_core::step::Node {
-            device: 0,
-            op: modelos_core::step::Op::Gpu,
-            after: 0,
-        };
-        for (work, assignment) in batch.iter().zip(assignments) {
-            assignment.reservation().begin_write(serial, work.position);
+        let assignments = self.compiler.inputs.assigned;
+        for (work, assignment) in work.iter().zip(assignments) {
+            assignment.reservation().begin_write(step.id(), work.position);
         }
-        if let Err(error) = self.device.as_mut().unwrap().prepare(submission) {
-            for assignment in assignments {
+        let posted = (|| {
+            if let Some(bound) = bound.as_ref() {
+                self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.compiler.mappings) }).map_err(stage(9))?;
+            }
+            step.append(modelos_core::step::Node { device: 0, op: modelos_core::step::Op::Gpu, after: 0 }).map_err(stage(10))
+        })();
+        if let Err(error) = posted {
+            self.clear_prepared()?;
+            for assignment in self.compiler.inputs.assigned {
                 unsafe { assignment.reservation().release_writer_after_fence() };
             }
-            return Err(stage(9)(error));
+            return Err(error);
         }
-        if let Err(error) = step.append(compute) {
-            self.device.as_mut().unwrap().clear_prepared()?;
-            for assignment in assignments {
-                unsafe { assignment.reservation().release_writer_after_fence() };
-            }
-            return Err(stage(10)(error));
+        self.retained = Some(retained);
+        let output = sampled.then_some(&output[..batch.len()]);
+        if let Some(bound) = bound { return Ok(unsafe { bound.prepare_step(step, output) }); }
+        #[cfg(target_os = "linux")]
+        {
+            step.seal();
+            Ok(modelos_core::model::program::StepTicket::new(step,
+                modelos_core::model::program::ProgramBinding::Vendor(slot.take().unwrap()), output))
         }
-        let prepared_step = unsafe { bound.prepare_step(step, sampled.then_some(output)) };
-        self.retained = Some(RetainedRound::Target { sampled });
-        Ok(prepared_step)
+        #[cfg(not(target_os = "linux"))]
+        { unreachable!() }
+        })();
+        if result.is_err() {
+            self.compiler.inputs.retain_indices(&[], 0);
+            self.compiler.inputs.assigned = &[];
+        }
+        result
     }
 
     /// The idle owner's reservation and token sequence a checkpoint covers.

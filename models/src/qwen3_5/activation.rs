@@ -74,7 +74,7 @@ impl<'a> Model<'a, Schema<'a>> {
         let batch = self.schema().facts().batch;
         let geometry = state::Layout::for_tokens(self.schema(), state.kv_tokens)?;
         let ports = crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, batch as usize);
-        let extra = crate::qwen3::execution::mtp::Flight::layout(true).bytes
+        let extra = crate::qwen3::execution::mtp::Flight::layout().bytes
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
             + (crate::qwen3::execution::mtp::ARGUMENTS * batch as usize + crate::qwen::arch::MTP_TARGET_ROWS as usize) * size_of::<u64>();
         let layout = crate::activation::preparation::preparation_layout(

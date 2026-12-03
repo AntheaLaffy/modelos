@@ -124,7 +124,8 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let execution = model.execution_layout(0, driver.compute_units)?;
     let arguments = allocate(driver, execution.frame.size() as u64, true)?;
     let workspace = allocate(driver, execution.workspace_bytes, false)?;
-    let slot = allocate(driver, 4096, true)?;
+    let extra = model.preparation_layout(model.eager_preparation_shape().unwrap(), state, 0)?.unwrap().slots[0].unwrap().extra.size();
+    let slot = allocate(driver, (16 + extra) as u64, true)?;
     bytes(&slot).fill(0);
     let unused = MappedRange::new(&slot, 0, 0);
     model.initialize_program_preparation(0, slot.object(), PreparationHandoff {
@@ -132,10 +133,10 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
             gpu::program::TemplateStorage { descriptors: &mut [], push_words: &mut [], relocations: &mut [] })),
         slots: [Some(PreparationSlot {
             storage: SlotStorage { rows: unused, descriptor_source: None, descriptors: unused,
-                push: unused, readback: unused, signal: range(&slot).sub(0, 4), extra: Some(range(&slot).sub(16, 32)) },
+                push: unused, readback: unused, signal: range(&slot).sub(0, 4), extra: Some(range(&slot).sub(16, extra as u64)) },
             rows: &mut [], descriptor_source: &mut [], push: &mut [], readback: &mut [],
             signal: core::slice::from_raw_parts_mut(slot.virtual_address() as *mut UnsafeCell<u32>, 1), relocations: &mut [],
-            extra: core::slice::from_raw_parts_mut((slot.virtual_address() + 16) as *mut UnsafeCell<u64>, 4),
+            extra: core::slice::from_raw_parts_mut((slot.virtual_address() + 16) as *mut UnsafeCell<u64>, extra / 8),
         }), None],
     })?;
     let mut programs = vec![modelos_core::image::Program { role: &[], entry: &[], offset: 0, bytes: 0,

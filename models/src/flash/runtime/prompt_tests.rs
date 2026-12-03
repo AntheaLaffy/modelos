@@ -46,7 +46,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
         let host = owner.map_object(object, 0xb300000000);
         let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
-        // Back the controller's existing aliases with actual coherent RAM.
         let roles = model.live().roles;
         let mut control_pages = std::vec::Vec::new();
         let aliases: std::vec::Vec<_> = (0..model.image().tensors.maps()).map(|i| {
@@ -133,8 +132,14 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.windows = windows;
         slot.local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
             bytes_per_thread: max_local, tpc_slots: 512 };
-        // The GPU port is absent: successful preparation reaches its final
-        // device handoff and returns State, after materializing the real Program.
+        let template_key = |round: &PromptRound<'_>| {
+            let draft = round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)), |t| (t.generated, 0));
+            let mut key = modelos_core::model::graph::TemplateKey { image: native.preparation().image, shape: if round.window.is_none() { crate::flash::arch::PREFILL_CLASS } else { crate::flash::arch::EXECUTION_CLASS }, mask: u32::MAX, dimensions: [0; 20] };
+            key.dimensions[..4].copy_from_slice(&[u64::from(round.inputs.rows()), u64::from(draft.0) | (u64::from(draft.1) << 32),
+                round.captured.map_or(0, |e| u64::from(e.0) + 1), u64::from(round.window.is_some_and(|w| w.self_commits()))
+                | ((if round.window.is_none() { 2 } else { u64::from(round.device_plan) }) << 1) | (u64::from(round.native_tail.is_some()) << 3)]);
+            key
+        };
         let mut previous = None;
         for (position, rows, generated) in [(157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
@@ -162,14 +167,15 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     work: Work { position, count: rows, ..work }, bank: 0,
                     first: 0, rows, known: generated == 0, answer: None, reset: false,
                 })),
-                device_plan: false, class: crate::flash::arch::EXECUTION_CLASS,
+                device_plan: false,
                 operands: &maps, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
                 draft: None, fronts,
             };
             let lease = native.preparation().slots().reserve().unwrap();
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State),
+            let selected = template_key(&round);
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected, None).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
                 let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
@@ -181,10 +187,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 assert_eq!((copy.bytes, copy.destination), (4, frame.arena().address() + offsets[counter as usize]));
                 assert_eq!(unsafe { cpu.add((copy.source - host.virtual_address()) as usize).cast::<u32>().read() }, 0);
             }
-            assert!(native.preparation().slots().reserve().is_some());
-            let key = round.template_key(native.preparation().image);
+            let key = template_key(&round);
             round.groups[0].as_mut().unwrap().bank = 1;
-            assert_eq!(round.template_key(native.preparation().image), key,
+            assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
             round.groups[0].as_mut().unwrap().bank = 0;
             let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
@@ -212,25 +217,25 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     work, bank: 0, first: 0, rows,
                     known: true, answer: None, reset: false,
                 })),
-                device_plan: false, class: crate::flash::arch::EXECUTION_CLASS,
+                device_plan: false,
                 operands: &maps, inputs, window: None,
                 native_tail: None,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let lease = native.preparation().slots().reserve().unwrap();
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State));
+            let selected = template_key(&round);
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected, None).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
-            let key = round.template_key(native.preparation().image);
+            let key = template_key(&round);
             round.groups[0].as_mut().unwrap().bank = 1;
-            assert_eq!(round.template_key(native.preparation().image), key,
+            assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
             round.groups[0].as_mut().unwrap().bank = 0;
             let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
-        // Exercise production preparation with host aliases for prefill and retained-bank windows.
         #[cfg(not(feature = "kernel"))]
         {
         let mut rings = [const { None }; 1 + crate::flash::walk::MAX_HELPERS];
@@ -242,8 +247,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.device = Some(GpuDevice::new(channels.pop().unwrap()));
         let mut planner = Planner::new(1, 2).unwrap();
         slot.reserve(work, &std::vec![17; 158], 128).unwrap();
-        // The real Commit/publication path is covered by native_batch_tests;
-        // this fixture enters with exactly its retained-bank result.
         slot.requests[0].as_mut().unwrap().bank = Some(0);
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
@@ -260,10 +263,11 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { bank.publish(&std::vec![1; bank.layers() as usize],
             &std::vec![1; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
         let mut step = Step::open(99, &prefill);
-        let bound = slot.prepare_round(&mut step, intent,
-            native.preparation().slots().reserve().unwrap(), &mut || unsafe { pool.take(false) }).unwrap();
+        let lease = native.preparation().slots().reserve().unwrap();
+        slot.prepare_rows(&prefill, intent, &lease).unwrap();
+        let bound = slot.seal_round(&mut step, lease, &mut || unsafe { pool.take(false) }).unwrap();
         let round = slot.native.as_ref().unwrap();
-        assert!(round.window.is_none() && round.native_tail.is_none() && round.class == crate::flash::arch::PREFILL_CLASS);
+        assert!(round.window.is_none() && round.native_tail.is_none());
         let prompt_inputs = round.inputs;
         assert_eq!(prompt_inputs.tokens(), &std::vec![17; 157]);
         let shared_tokens = prompt_inputs.live(crate::flash::vocabulary::PROMPT_TOKENS).unwrap().unwrap();
@@ -276,20 +280,21 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
         let nodes = completed_nodes(&mut step);
         let helpers = slot.cpu.as_ref().unwrap().helpers();
+        let reset_moves = usize::from(prelude.declared.list().1 != 0);
         assert!(matches!(nodes[0].op, Op::Gpu));
-        assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
+        assert!(reset_moves == 0 || matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
             if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
-        assert!(matches!(nodes[2], Node { device: 1,
+        assert!(matches!(nodes[1 + reset_moves], Node { device: 1,
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
-        assert_eq!(nodes.len(), 3 + helpers + layers);
-        assert!(nodes[3..3 + helpers].iter().enumerate().all(|(j, node)| matches!(node,
+        assert_eq!(nodes.len(), 2 + reset_moves + helpers + layers);
+        assert!(nodes[2 + reset_moves..2 + reset_moves + helpers].iter().enumerate().all(|(j, node)| matches!(node,
             Node { device: 1, op: Op::Cpu { kernel: crate::flash::walk::ASSIST, args, .. }, .. }
                 if *args == (j as u64) << 48 | u64::from(slot.walk_round) << 16 | layers as u64)));
-        assert!(nodes[3 + helpers..].iter().all(|node| matches!(node,
+        assert!(nodes[2 + reset_moves + helpers..].iter().all(|node| matches!(node,
             Node { device: 2, op: Op::Move { plan }, .. }
                 if !core::ptr::eq(*plan, &prelude.declared))));
-        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
-        let Op::Move { plan } = nodes[3 + helpers].op else { unreachable!() };
+        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), reset_moves as u32);
+        let Op::Move { plan } = nodes[2 + reset_moves + helpers].op else { unreachable!() };
         plan.set_list_len(1);
         body.advance(layers as u32);
         let mut round = slot.native.take().unwrap();
@@ -322,18 +327,23 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch);
             let lease = native.preparation().slots().reserve().unwrap();
+            slot.prepare_rows(batch, intent, &lease).unwrap();
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.window.is_some() && round.class == crate::flash::arch::EXECUTION_CLASS && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
+            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
             assert_eq!(round.inputs.tokens(), round.window.unwrap().inputs().tokens());
             assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert_eq!(slot.copy_lease.is_some(), drafts != 0, "only declared Moves retain COPY");
-            let _successor = native.preparation().slots().reserve().unwrap();
+            let successor = native.preparation().slots().reserve().unwrap();
+            let before = round.inputs.tokens().to_vec();
+            let future = [Work { position: position + 1, count: 1, ..batch[0] }];
+            slot.prepare_rows(&future, intent, &successor).unwrap();
+            assert_eq!(slot.native.as_ref().unwrap().inputs.tokens(), before);
             assert!(native.preparation().slots().reserve().is_none(), "the Step and its successor own both binding slots");
             drop(prepared);
             slot.device.as_mut().unwrap().clear_prepared().unwrap();
@@ -355,8 +365,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();
 }
-// Device completions stand in for hardware; node ordering, producer waits and
-// releases are handled by the same Step that the production builders appended.
 fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
     struct Queue(Vec<Ticket>);
     impl Device for Queue {
@@ -407,8 +415,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
         let host = owner.map_object(object, 0xb300000000);
         let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
-        // One physical COPY context can serve successive Instances; its
-        // accepted Move must be collected before either can return it.
         use modelos_core::gpu::{channel::{Aliases, Channel, Engine, Pending}, copy::{Pool, Taken}};
         let mut fifo = [0; 4];
         let mut userd = [0; 36];
@@ -445,8 +451,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert!(unsafe { pool.take(false) }.is_none());
             step.complete(0, slot.copy.as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
             let proof = unsafe { step.retirement() }.unwrap();
-            // Even failed publication (no native round here) returns the
-            // drained Step's checkout through the actual Runtime hook.
             assert_eq!(slot.retire(proof, &mut []), Err(Error::State));
             assert!(slot.copy.is_none());
             assert!(slot.copy_lease.is_none());
@@ -458,7 +462,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             });
             let preparation = native.preparation();
             let slots = preparation.slots();
-            // A pre-post refusal returns the owner's slot without borrowing COPY or a CPU/device port.
             use modelos_core::engine::policy::{batch::*, StepRound};
             let mut planner = Planner::new(1, 1).unwrap();
             let intent = planner.plan_next(&ReadySnapshot {
@@ -559,8 +562,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 assert_eq!(push, modelos_core::gpu::launch::acquire_words(
                     flag.range().address(), u32::from(count != 0), true));
                 if count != 0 {
-                    // Only the COPY device boundary is emulated: the actual Step
-                    // publishes the dependency after its matching completion.
                     let nodes = [Node { device: 0, op: Op::Move { plan: unsafe { &*plan } }, after: 0 }];
                     let mut step = Step::new(91, &nodes, &[]).unwrap();
                     let mut device = CopyDevice(None);

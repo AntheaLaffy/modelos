@@ -16,11 +16,10 @@ impl Gpu<'_> {
         work: &mut [Work], ready: &mut [crate::engine::policy::batch::ReadyRequest],
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
-        predecessor: bool,
     ) -> Result<()> {
         if self.planned_slot.is_some() { return Ok(()); }
         let Some(native) = self.native.as_mut() else { return Ok(()) };
-        let Some(mut slot) = native.program_slots(predecessor).and_then(|slots| slots.reserve()) else { return Ok(()) };
+        let Some(mut slot) = native.program_slots().reserve() else { return Ok(()) };
         let Some(batch) = policy.order(ready, work, order)? else { return Ok(()) };
         let (phase, count, first) = (if ready.iter().find(|r| r.key.slot == batch.first).unwrap().phase == 0 { Phase::Prefill } else { Phase::Decode }, batch.len as usize, batch.first as usize);
         self.program_planner.as_mut().unwrap().row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];
@@ -37,7 +36,7 @@ impl Gpu<'_> {
         let first = if work[..selected].iter().any(|w| w.handle.slot as usize == first) {
             first
         } else { work[0].handle.slot as usize };
-        native.prepare_program_step(phase, &work[..selected], &mut slot)?;
+        native.prepare_program_step(phase, &work[..selected], self.program_planner.as_ref().unwrap().intent(), &mut slot)?;
         self.planned_slot = Some((phase, first, slot));
         Ok(())
     }

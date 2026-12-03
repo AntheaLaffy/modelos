@@ -149,7 +149,7 @@ fn drive_observe<'a>(
         let mut ready = ready_batch(&scheduled, quantum);
         let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
         let inputs = modelos_core::engine::policy::loaded::Inputs::default();
-        gpu.prepare_step(row_policy, &mut scheduled, &mut ready, &mut policy, &inputs, false).unwrap();
+        gpu.prepare_step(row_policy, &mut scheduled, &mut ready, &mut policy, &inputs).unwrap();
         assert_eq!(gpu.submit_batch(&mut scheduled, &mut policy, &inputs)
             .map(|plan| plan.map(|(_, count, _)| count)), Ok(Some(scheduled.len())));
         if pass == 1 {
@@ -961,7 +961,7 @@ pub fn drive_prefill_replays<'a>(
                 },
                 &mut [work],
                 &mut ready,
-                &mut policy, &inputs, false).unwrap();
+                &mut policy, &inputs).unwrap();
         assert_eq!(gpu.submit_batch(&mut [work], &mut policy, &inputs),
             Ok(Some((modelos_core::Phase::Prefill, 1, 0))));
         assert_eq!(ready[0].ready_tokens, count);

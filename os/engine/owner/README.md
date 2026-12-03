@@ -10,10 +10,12 @@ share the same Source record without unpacking its fields.
 
 ## What it is
 
-`mod.rs` submits the model's retained Program through its `Gpu` Step engine.
-After preparing a slot, `submit_batch` borrows the native Runtime once for
-draft policy and Program facts; planning consumes the demand prefix it filled.
-The Instance calls that Runtime's reserve/release ports directly. Request
+`prepare_step` reserves a charged slot, gathers draft policy and Program facts,
+and passes the Planner's frozen BatchIntent to model preparation while N runs.
+After Commit, `submit_batch` seals that same slot through the `Gpu` Step engine.
+A Commit exposing cached answers releases the prepared successor before another
+writer is claimed; the existing answer path consumes those tokens first.
+The Instance calls the Runtime's reserve/release ports directly. Request
 lookup combines slot existence and session ownership in the Instance.
 
 `registry.rs` is the Instance table: `Info` (id, Image, state, live) and the

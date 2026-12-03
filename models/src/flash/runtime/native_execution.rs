@@ -45,12 +45,12 @@ impl<'a> NativeExecutionLayout<'a> {
     pub(crate) fn preparation_layout(
         staging: gpu::program::StagingLayout,
     ) -> Result<modelos_core::model::PreparationLayout> {
-        use modelos_core::gpu::program::{RelocationSlot, Timing};
+        use modelos_core::gpu::program::RelocationSlot;
         // State pointers use five sites per launch. Fixed Groups, score-row
         // tables and Commit add at most three extra sites per row and layer.
         let sites = staging.relocation_slots()
             + (3 + 3 * MAX_WINDOW) * super::super::walk::MAX_LAYERS + 5 * staging.kernels;
-        let mut layout = crate::activation::preparation::preparation_layout(staging, 0, 0, Timing::BYTES)?;
+        let mut layout = crate::activation::preparation::preparation_layout(staging, 0, 0, crate::activation::preparation::StepStorage::new::<super::prompt::PreparedRound<'_>>().bytes as u64)?;
         layout.template_relocations = array::<RelocationSlot>(sites as u64)?;
         for slot in layout.slots.iter_mut().flatten() {
             slot.relocations = layout.template_relocations;

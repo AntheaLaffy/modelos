@@ -24,8 +24,8 @@ pub struct Rounds<'a> {
 impl<'a> Rounds<'a> {
     /// # Safety
     /// All mappings/aliases and original code/data are initialized/fenced.
-    /// Layers and metadata live in the one pinned argument frame. Only the
-    /// existing idle compiler may write metadata/scratch between drained Steps.
+    /// Layers and metadata live in the one pinned argument frame. Each leased
+    /// slot supplies private CPU rows; GPU scratch is written only after seal.
     /// State is the exact Memory pool with exclusive Request row-slot leases.
     pub unsafe fn after_mapping(
         model: &'a Model<'a, Schema<'a>>,

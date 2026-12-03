@@ -138,7 +138,7 @@ impl<'a> Preparation<'a> {
     /// the storage so the same lease owns every mutable byte used by `Sequence`.
     ///
     /// # Safety
-    /// The caller holds `slot`, is the exclusive idle owner and retains the
+    /// The caller owns the idle `slot` and retains the
     /// supplied timing/signal layout and context windows/local allocation through
     /// recording and every later use of the retained template. Each recording
     /// carries the Activation's context settings, including on an unshared channel.
@@ -185,7 +185,7 @@ impl<'a> Preparation<'a> {
 
     /// Retain this shape in C7-owned source storage, independently of its slot.
     /// # Safety
-    /// The exclusive idle owner retains C7 and every recorded Mapping through
+    /// The serialized source allocator retains C7 and every recorded Mapping through
     /// the last template and Step reader; COPY ports belong to this recording.
     pub(crate) unsafe fn retain_and_install(
         &self,

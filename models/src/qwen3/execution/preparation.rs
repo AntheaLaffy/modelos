@@ -26,7 +26,7 @@ impl<'a> Preparation<'a> {
     /// are filled once for recording or replay, independently of graph composition.
     ///
     /// # Safety
-    /// The caller is the exclusive idle owner. `model`, `plan`, Registry,
+    /// The caller owns the idle slot. `model`, `plan`, Registry,
     /// metadata ranges and `slot` are the same live binding; every
     /// backing remains retained through cache removal and all later Flights.
     #[allow(clippy::too_many_arguments)]

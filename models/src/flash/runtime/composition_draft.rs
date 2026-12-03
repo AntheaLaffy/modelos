@@ -67,10 +67,10 @@ impl<'a> Composition<'a> {
     /// source's small-region fallback; None means every cell is unreachable.
     ///
     /// # Safety
-    /// Previous Step readers drained. prompt_inputs prepared next-token
-    /// records for exactly original's position/count. The same Program orders
-    /// Expert work before E-9's StreamRing/Fixup reuse. Keep all row records,
-    /// residuals and mappings pinned through the entire Step, including errors.
+    /// Retain the Composition and mappings. This only plans views; earlier
+    /// readers drain and prompt_inputs stages next-token records before
+    /// DraftRound::prepare. The same Program orders Expert work before E-9's
+    /// StreamRing/Fixup reuse and retains its rows through drainage or errors.
     pub unsafe fn draft_round(
         &self,
         model: &Model<'_>,

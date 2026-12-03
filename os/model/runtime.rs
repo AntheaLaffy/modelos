@@ -182,12 +182,12 @@ pub trait Runtime<'a> {
     ) -> Result<(usize, TokenBudget<'p>)>;
 
     /// The activation's charged slots; accepted work keeps its actual lease.
-    fn program_slots(&self, predecessor: bool) -> Option<&'a BindingSlots<'a>>;
+    fn program_slots(&self) -> &'a BindingSlots<'a>;
 
     /// Fill only the leased successor's rows and immutable Program selection.
     /// No state writer, shared scratch or device submission is acquired here.
     fn prepare_program_step(
-        &self, _phase: Phase, _work: &[Work], _slot: &mut SlotLease<'a, 'a>,
+        &mut self, _phase: Phase, _work: &[Work], _intent: BatchIntent<'_>, _slot: &mut SlotLease<'a, 'a>,
     ) -> Result<()> { Ok(()) }
 
     /// Seal the prepared Program and its peers in the owner's reusable Step.

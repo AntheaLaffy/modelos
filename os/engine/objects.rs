@@ -1446,9 +1446,7 @@ impl<'a> Instance<'a> {
         if self.kv_placement { return Ok(false) }
         let predecessor = self.flight.is_some();
         if self.engine.planned_slot.is_some() { return Ok(true); }
-        if self.engine.native.as_ref().and_then(|native| native.program_slots(predecessor)).is_none() {
-            return Ok(false);
-        }
+        if self.engine.native.is_none() { return Ok(false); }
         let requests = &self.requests;
         let flight = self.flight.filter(|f| !f.answered);
         // Planning cannot mutate N's separately retained posted rows.
@@ -1495,7 +1493,7 @@ impl<'a> Instance<'a> {
             },
         };
         self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n],
-            &mut self.loaded, &self.policy_inputs, predecessor)?;
+            &mut self.loaded, &self.policy_inputs)?;
         Ok(n != 0)
     }
     /// Seal after predecessor Commit; only returned tokens and writer ownership remain.
@@ -1783,6 +1781,10 @@ impl<'a> Instance<'a> {
             r.sequence += 1;
             r.token = token;
             r.state = RequestState::Completing;
+            if self.engine.planned_slot.is_some() && self.engine.native.as_ref().unwrap()
+                .committed_output(Work { count: 1, ..r.work() })?.is_some() {
+                self.engine.planned_slot = None;
+            }
             events[emitted] = Some(Event {
                 handle: r.handle,
                 request: r.admission.request,

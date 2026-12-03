@@ -28,11 +28,12 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn native_row_plan(
         &self,
         batch: &[Work],
-        solo: bool,
+        round: modelos_core::engine::policy::StepRound,
         target_rows: u32,
         drafts: u32,
-    ) -> Result<Option<NativeBatch>> {
-        let frame = self.native_execution;
+    ) -> Result<NativeBatch> {
+        let solo = round == modelos_core::engine::policy::StepRound::Window;
+        let prompt = round == modelos_core::engine::policy::StepRound::Prefill;
         let mut plan = NativeBatch {
             groups: [None; MAX_REQUESTS],
             rows: 0,
@@ -43,21 +44,18 @@ impl<'a> FlashSlot<'a> {
             lookup: None,
         };
         let mut used = [false; MAX_REQUESTS];
-        for r in self.requests.iter().flatten() {
-            if let Some(bank) = r.bank {
-                used[bank] = true;
-            }
+        for bank in self.requests.iter().flatten().filter_map(|r| r.bank)
+            .chain(self.native.iter().flat_map(|r| r.groups.iter().flatten().map(|g| g.bank))) {
+            used[bank] = true;
         }
         for (index, &work) in batch.iter().enumerate() {
             let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
             let rows = if known { work.count } else if solo { target_rows } else { 1 };
-            let bank = r.select_bank(frame.layout().banks as usize, |bank| used[bank])
+            let preceding = self.native.as_ref().and_then(|r| r.groups.iter().flatten().find(|g| g.work.handle == work.handle));
+            let bank = preceding.map(|g| g.bank).or_else(|| r.select_bank(self.native_execution.layout().banks as usize, |bank| used[bank]))
                 .ok_or(Error::Capacity)?;
-            if solo && self.state_bank(bank).is_none() {
-                return Ok(None);
-            }
             let lookup = if solo && !known {
                 self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
             } else {
@@ -73,14 +71,12 @@ impl<'a> FlashSlot<'a> {
                     .checked_sub(2 - i as u32)
                     .map_or(-1, |at| r.prompt[at as usize] as i32)
             });
-            for j in 0..rows {
+            for j in 0..if prompt { 0 } else { rows } {
                 let row = (first + j) as usize;
                 let token = if solo && !known && j != 0 {
-                    lookup.map_or(r.drafts[j as usize - 1], |l| l.tokens[j as usize - 1])
-                } else {
-                    *r.prompt
-                        .get((work.position + j) as usize)
-                        .ok_or(Error::Capacity)?
+                    if lookup.is_none() && self.next_drafts(work).is_some() { 0 } else { lookup.map_or(r.drafts[j as usize - 1], |l| l.tokens[j as usize - 1]) }
+                } else if !known { work.token } else {
+                    r.prompt[(work.position + j) as usize]
                 };
                 plan.tokens[row] = token;
                 plan.positions[row] = work.position + j;
@@ -98,10 +94,10 @@ impl<'a> FlashSlot<'a> {
                 } else {
                     None
                 },
-                reset: r.bank.is_none(),
+                reset: r.bank.is_none() && preceding.is_none(),
             });
         }
-        Ok(Some(plan))
+        Ok(plan)
     }
 }
 

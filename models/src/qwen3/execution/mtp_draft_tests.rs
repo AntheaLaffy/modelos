@@ -64,7 +64,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let batch = [work];
     let known: Vec<_> = (100..228).map(UnsafeCell::new).collect();
     let mut r = MtpRound {
-        batch: &batch, work: [EMPTY; ROWS], phase: Phase::Decode, verify: true, sampled: true, passes: 3,
+        count: batch.len(), work: [EMPTY; ROWS], phase: Phase::Decode, verify: true, sampled: true, passes: 3,
         keep: [0; ROWS], answers: [0; ROWS], next: [0; ROWS], states: [Speculation::EMPTY; ROWS],
         prompt: [0; ROWS], capacity: [0; ROWS], known: [&[]; ROWS], assignments: &assignments,
         first_draft: 0,
@@ -174,7 +174,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     // All draft outputs remain distinct until the enclosing Step retires.
     // These cells stand in for device returns; no completion is invented.
     let two = [work, Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work }];
-    let mut both = MtpRound { batch: &two, passes: 0xf, ..r };
+    let mut both = MtpRound { count: two.len(), passes: 0xf, ..r };
     both.work[..2].copy_from_slice(&two);
     both.keep[..2].copy_from_slice(&[3, 3]);
     both.prompt[..2].copy_from_slice(&[2, 2]);

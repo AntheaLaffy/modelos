@@ -12,7 +12,7 @@ fn round<'a>(
     PromptRound {
         captured: None,
         groups: plan.groups,
-        device_plan: false, class: crate::flash::arch::SLOTS_CLASS,
+        device_plan: false,
         operands,
         inputs: *window.inputs(),
         window: Some(window),
@@ -48,7 +48,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.state_banks = bindings;
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();
-    let plan = slot.native_row_plan(&works, false, 1, 0).unwrap().unwrap();
+    let plan = slot.native_row_plan(&works, modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
     assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (2, 3));
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
@@ -56,13 +56,13 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(plan.groups[0].unwrap().bank, 0);
     assert_eq!(plan.groups[1].unwrap().bank, 1);
     slot.requests[0].as_mut().unwrap().bank = Some(1);
-    let reordered = slot.native_row_plan(&works, false, 1, 0).unwrap().unwrap();
+    let reordered = slot.native_row_plan(&works, modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
     assert_eq!(reordered.groups[0].unwrap().bank, 1);
     assert_eq!(reordered.groups[1].unwrap().bank, 0);
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(0));
     slot.requests[0].as_mut().unwrap().bank = None;
     // Solo windows and slots write the same token/position/history records.
-    let solo = slot.native_row_plan(&works[..1], true, 1, 0).unwrap().unwrap();
+    let solo = slot.native_row_plan(&works[..1], modelos_core::engine::policy::StepRound::Window, 1, 0).unwrap();
     assert_eq!((solo.groups.iter().flatten().count(), solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
     assert_eq!(&solo.positions[..2], &plan.positions[..2]);
@@ -169,12 +169,12 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.lookup = Some(Lookup {
         request: 0, at: 2, tokens: [201, 0, 0, 0, 0, 0, 0, 0], count: 1, matched: 3,
     });
-    let solo = slot.native_row_plan(&next, true, 2, 2).unwrap().unwrap();
+    let solo = slot.native_row_plan(&next, modelos_core::engine::policy::StepRound::Window, 2, 2).unwrap();
     assert_eq!((solo.rows, solo.drafts, solo.lookup), (2, 2, Some(3)));
     assert_eq!(&solo.tokens[..2], &[105, 201]);
     assert_eq!(&solo.positions[..2], &[2, 3]);
     assert_eq!(&solo.previous[..2], &[[11, 12], [12, 105]]);
-    let slots = slot.native_row_plan(&next, false, 1, 0).unwrap().unwrap();
+    let slots = slot.native_row_plan(&next, modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
     assert_eq!((slots.rows, slots.drafts, slots.lookup), (1, 0, None));
     assert_eq!(slots.tokens[0], 105);
     assert_eq!(frame.version(0).unwrap().position, 2);
@@ -207,8 +207,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         assert_eq!(intent.entries[0].useful_tokens, 1);
         let passes = intent.request_passes().next().unwrap();
         assert_eq!(passes[0].target_rows, target_rows);
-        let prepared = slot.native_row_plan(&next, !sibling_present,
-            passes[0].target_rows, passes.get(1).map_or(0, |p| p.target_rows - target_rows)).unwrap().unwrap();
+        let prepared = slot.native_row_plan(&next, if sibling_present { modelos_core::engine::policy::StepRound::Slots } else { modelos_core::engine::policy::StepRound::Window },
+            passes[0].target_rows, passes.get(1).map_or(0, |p| p.target_rows - target_rows)).unwrap();
         assert_eq!(prepared.rows, target_rows);
         assert_eq!(&prepared.tokens[..target_rows as usize], &[105, 201, 202, 203][..target_rows as usize]);
         assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
@@ -229,8 +229,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         ready_requests: &ready, pass_demands: &demands[..count_mixed],
     }, budget).unwrap();
     assert_eq!(intent.entries.len(), 2);
-    let prepared = slot.native_row_plan(&works_mixed, false,
-        intent.request_passes().next().unwrap()[0].target_rows, 0).unwrap().unwrap();
+    let prepared = slot.native_row_plan(&works_mixed, modelos_core::engine::policy::StepRound::Slots,
+        intent.request_passes().next().unwrap()[0].target_rows, 0).unwrap();
     assert_eq!((prepared.groups.iter().flatten().count(), prepared.rows), (2, 2));
     assert_eq!(&prepared.tokens[..2], &[105, 22]);
     assert_eq!(&prepared.positions[..2], &[2, 1]);
@@ -262,7 +262,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // The owner answers the committed sibling before planning the remaining
     // row. Release/reuse still leaves its producing bank's Commit intact.
     assert_eq!(slot.committed_output(Work { count: 1, ..mixed[0] }), Ok(Some(12)));
-    let plan = slot.native_row_plan(&mixed[1..], false, 1, 0).unwrap().unwrap();
+    let plan = slot.native_row_plan(&mixed[1..], modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
     assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     let frame = slot.native_execution;
@@ -373,7 +373,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
-        let planned = slot.native_row_plan(batch, true, 2, 0).unwrap().unwrap();
+        let planned = slot.native_row_plan(batch, modelos_core::engine::policy::StepRound::Window, 2, 0).unwrap();
         let mut r = round(maps, planned, window);
         if mode == 0 {
             r.window = None;
@@ -429,7 +429,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // The owner publishes the solo round before releasing its Request;
     // reusing the slot then leaves the new prompt and bank untouched.
     slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
-    let plan = slot.native_row_plan(&works[..1], true, 2, 0).unwrap().unwrap();
+    let plan = slot.native_row_plan(&works[..1], modelos_core::engine::policy::StepRound::Window, 2, 0).unwrap();
     let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
         frame.inputs.stage(&plan.tokens[..2], execution.window.capacity, plan.positions[..2].iter().copied()).unwrap(), false,
         frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),

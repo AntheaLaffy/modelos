@@ -323,14 +323,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         use modelos_core::engine::policy::abi::Drafts;
         let mut drafts = Drafts { outcome: self.draft_outcome.take().unwrap_or_default(), ..Drafts::EMPTY };
         let request = self.request(work).unwrap();
-        let start = self.request_version(request).position as usize;
+        let start = work.position as usize;
         if self.requests.iter().flatten().count() != 1 || start < request.count
             || start >= request.prompt.len()
             || start as u64 + 2 * MAX_WINDOW as u64 > self.model.image().description().context {
             return drafts;
         }
         drafts.history = request.prompt.as_ptr();
-        drafts.history_len = (start + 1) as u32;
+        drafts.history_len = if self.next_drafts(work).is_some() { 0 } else { (start + 1) as u32 };
+        drafts.mtp_len = self.next_drafts(work).unwrap_or(0);
         drafts.widest = (MAX_WINDOW - 1) as u32;
         let max = self.model.live().draft.max_drafts as usize;
         if request.draft_count == max && request.drafts_at as usize == start && max < MAX_WINDOW {
@@ -341,11 +342,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn set_lookup(&mut self, work: Work, tokens: &[u32], matched: usize) {
         let index = work.handle.slot as usize;
-        let request = self.requests[index].as_ref().unwrap();
         let count = tokens.len().min(MAX_WINDOW - 1);
         let mut l = Lookup {
             request: index,
-            at: self.request_version(request).position as u32,
+            at: work.position,
             tokens: [0; MAX_WINDOW],
             count,
             matched,
@@ -556,7 +556,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut capacity = window;
         if work.len() == 1 && self.prefill {
             let request = self.request(work[0])?;
-            if (request.count as u32).saturating_sub(self.request_version(request).position as u32) > window {
+            if (request.count as u32).saturating_sub(work[0].position) > window {
                 if request.select_bank(self.native_execution.layout().banks as usize, |bank|
                     self.requests.iter().flatten().any(|r| r.bank == Some(bank))).and_then(|bank| self.state_bank(bank))
                     .is_some()
@@ -575,7 +575,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut used = 0;
         for (item, ready) in work.iter().zip(ready.iter_mut()) {
             let request = self.request(*item)?;
-            let left = (request.count as u32).saturating_sub(self.request_version(request).position as u32);
+            let left = (request.count as u32).saturating_sub(item.position);
             let useful = if left == 0 { 1 } else {
                 ready.ready_tokens.min(left).min(capacity)
                     .min(each)
@@ -588,12 +588,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 && u64::from(item.position) + u64::from(window_shape.candidates) * 2 <= context
             {
                 let drafts = self.model.live().draft.max_drafts;
-                let proposals = self.lookup.filter(|l| l.request == item.handle.slot as usize
+                let proposals = self.next_drafts(*item).unwrap_or_else(|| self.lookup.filter(|l| l.request == item.handle.slot as usize
                     && l.at == item.position).map_or_else(|| {
                         if request.draft_count == drafts as usize && request.drafts_at == item.position {
                             drafts
                         } else { 0 }
-                    }, |l| l.count as u32);
+                    }, |l| l.count as u32));
                 (drafts, proposals)
             } else { (0, 0) };
             for rows in core::iter::once(useful).chain((2..=1 + proposals).rev()) {
@@ -624,9 +624,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Each bank group carries its own known prompt or sampled decode input.
     fn mixed(&self) -> bool { true }
-    fn program_slots(&self, predecessor: bool) -> Option<&'a os_model::program::BindingSlots<'a>> {
-        (!predecessor).then(|| self.native_execution.preparation().slots())
+    fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
+        self.native_execution.preparation().slots()
     }
+    fn prepare_program_step(
+        &mut self, _phase: Phase, batch: &[Work], intent: modelos_core::engine::policy::batch::BatchIntent<'_>,
+        slot: &mut os_model::program::SlotLease<'a, 'a>,
+    ) -> Result<()> { self.prepare_rows(batch, intent, slot) }
     fn seal_program_step(
         &mut self,
         _phase: Phase,
@@ -637,7 +641,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.native.is_some() || self.cpu.is_none() {
             return Err(Error::State);
         }
-        let bound = self.prepare_round(&mut step, plan.0, plan.1, checkout)
+        let bound = self.seal_round(&mut step, plan.1, checkout)
             .inspect_err(|error| {
                 note(b"ROLE_FLASH_PREPARE site=", &[(b"", 1), (b" code=", *error as u64)]);
             })?;

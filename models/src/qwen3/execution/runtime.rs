@@ -17,7 +17,7 @@ use modelos_core::{
 impl<'a> Runtime<'a> for Binding<'a> {
     fn drafts(&mut self, w: Work) -> modelos_core::engine::policy::abi::Drafts {
         let inputs = &self.compiler.inputs;
-        let state = inputs.speculation(w);
+        let state = self.speculation(w);
         let proposals = state.proposals(w.position, w.token);
         let mut drafts = modelos_core::engine::policy::abi::Drafts {
             outcome: inputs.outcome(w).take(),
@@ -112,7 +112,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 } else { 1 };
                 let capacity = self.compiler.inputs.reservation(*w).capacity();
                 let proposals = if phase == Phase::Decode && supports_mtp {
-                    (self.compiler.inputs.speculation(*w).proposals(w.position, w.token).len() as u32)
+                    (self.speculation(*w).proposals(w.position, w.token).len() as u32)
                         .min(capacity.saturating_sub(w.position + 2))
                 } else { 0 };
                 // The planner admits the target-only action for every Request,
@@ -201,13 +201,19 @@ impl<'a> Runtime<'a> for Binding<'a> {
             },
         ))
     }
-    fn program_slots(&self, predecessor: bool) -> Option<&'a os_model::program::BindingSlots<'a>> {
-        (!predecessor || !self.compiler.model.hybrid()).then(|| self.compiler.stable_preparation.slots())
+    fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
+        self.compiler.stable_preparation.slots()
     }
     fn prepare_program_step(
-        &self, phase: Phase, batch: &[Work], slot: &mut os_model::program::SlotLease<'a, 'a>,
+        &mut self, phase: Phase, batch: &[Work], intent: modelos_core::engine::policy::batch::BatchIntent<'_>, slot: &mut os_model::program::SlotLease<'a, 'a>,
     ) -> Result<()> {
-        let Source::Qwen(rounds) = self.compiler.model else { return Ok(()) };
+        let Source::Qwen(rounds) = self.compiler.model else {
+            let Source::Hybrid(rounds) = self.compiler.model else { unreachable!() };
+            return self.prepare_hybrid_program(rounds, phase, batch, intent, slot).or_else(|error| {
+                if self.device.is_none() { self.clear_prepared()?; }
+                Err(error)
+            });
+        };
         let preparation = self.compiler.stable_preparation;
         unsafe {
             let aliases = slot.aliases();
@@ -270,35 +276,26 @@ impl<'a> Runtime<'a> for Binding<'a> {
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
         let batch = step.batch();
-        let (intent, slot) = plan;
+        let (_, slot) = plan;
         let rounds = match self.compiler.model {
             Source::Qwen(rounds) => rounds,
-            Source::Hybrid(rounds) => return self.prepare_hybrid_program(rounds, phase, step, (intent, slot)),
+            Source::Hybrid(_) => return self.seal_hybrid_program(step, slot),
         };
-        unsafe { self.compiler.inputs.prepare_assignments(batch, rounds.inputs.kv) };
-        let (program, copies, sampled) = slot.program.unwrap();
+        unsafe {
+            let inputs = &mut self.compiler.inputs;
+            let assignments = inputs.cpu.add(inputs.layout.assignments).cast::<crate::qwen3::native::metadata::KvAssignment<'a>>();
+            for (i, &w) in batch.iter().enumerate() { assignments.add(i).write(inputs.assignment(w, rounds.inputs.kv)); }
+            inputs.assigned = core::slice::from_raw_parts(assignments, batch.len());
+        }
+        let (_, copies, sampled) = slot.program.unwrap();
         let output = unsafe {
             let aliases = slot.aliases();
-            // Positions and KV rows were known before N completed. Only its
-            // sampled decode tokens arrive at seal, after the original Commit.
-            let ids = aliases.rows.as_ptr().cast::<u64>().cast_mut();
-            let mut row = 0;
-            for w in batch {
-                if w.position >= self.compiler.inputs.prompt(*w).len() as u32 {
-                    ids.add(row).write(u64::from(w.token));
-                }
-                row += w.count as usize;
-            }
+            self.compiler.inputs.seal_tokens(batch, aliases.rows.as_ptr().cast::<u64>().cast_mut());
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
             &*aliases.readback
         };
         self.compiler.inputs.retain_indices(batch, copies[0].destination + u64::from(copies[0].bytes));
-        let step = self.bind_target_step(program, slot, copies, step, output, sampled);
-        if step.is_err() {
-            self.compiler.inputs.retain_indices(&[], 0);
-            unsafe { self.compiler.inputs.clear_assignments() };
-        }
-        step
+        self.bind_program_step(slot, step, output, &[], RetainedRound::Target { sampled })
     }
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
@@ -328,12 +325,12 @@ impl<'a> Runtime<'a> for Binding<'a> {
         if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
-            self.compiler.inputs.assignments().iter()
+            self.compiler.inputs.assigned.iter()
                 .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
         }
         self.clear_prepared()?;
         self.retained = None;
-        unsafe { self.compiler.inputs.clear_assignments() };
+        self.compiler.inputs.assigned = &[];
         validation
     }
     unsafe fn restore(

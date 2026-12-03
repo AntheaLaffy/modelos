@@ -28,14 +28,15 @@ After the actual stream fence, the original Runtime reads the managed readback
 and publishes only its successfully retired output. No separate target-only
 lowering, output read loop or model-side CUDA command cache remains.
 
-While a Step runs, the same Planner selects its known dense successor in the
-other charged slot, writes the causal row source and retains the immutable
-Program selection there. The posted Work copy keeps predecessor publication
-independent of that preparation. Seal supplies returned decode tokens, claims
-KV writers and binds the original device. A single admitted slot runs the same
-path after the predecessor fences. Hybrid acceptance and draft-dependent shape
-selection remain after predecessor Commit; their workspace layouts are retained
-once per `(rows, prompt)` in the original preparation.
+While a Step runs, the Planner prepares dense and hybrid successor rows,
+COPY operands and immutable Programs in the other charged slot. Hybrid candidate
+tokens and assignment views stay in that slot. The predecessor's admitted passes
+supply the successor's MTP capacity; actual tokens and acceptance tables are
+filled at seal. Preparation never claims a writer
+or changes the preceding Step's input frame. Seal patches returned decode tokens,
+adopts the prepared assignment views and claims KV writers through the shared
+device handoff. One admitted slot uses the same path serially. Workspace layouts
+remain cached per `(rows, prompt)` in the original preparation.
 
 After the device fence, sampled tokens are read and validated once into the
 caller's output scratch. The entire batch must pass before Commit, which consumes that approved completion;
@@ -149,6 +150,6 @@ establishes no device performance result.
 
 The Linux CUDA adapter binds the same `Binding`, `Inputs` and preparation slot.
 The original Instance owns admission, prompt chunking, output progression and
-transport release. Hybrid seal lowers its prepared target into the vendor's
-capture callbacks; the Device launches and fences it, then the common Runtime
-validates readback and commits its reserved inputs.
+transport release. Hybrid preparation records target/draft ports through vendor
+capture callbacks. Seal claims writers before the Device launches and fences it;
+the common Runtime validates readback and commits its reserved inputs.

@@ -73,8 +73,9 @@ Workers borrow the validated Target cells directly; there is no compiled
 fallback publisher.
 
 The owner reserves the charged successor slot while the preceding Step runs
-and gives that lease to seal after Commit. Candidate identities and capacities
-are prepared independently of the predecessor's scratch and writers. Binding
+and passes its frozen BatchIntent to model preparation. Dense, hybrid and Flash
+prepare candidate rows and Program selection independently of the predecessor's
+scratch and writers; seal consumes the same lease after Commit. Binding
 uses the actual selected template, preserving its materialized bytes when the
 slot already holds that source. Recorders discard CPU relocations before
 writing. Successful Step retirement publishes the slot's device upload;

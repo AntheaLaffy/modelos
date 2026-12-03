@@ -231,10 +231,11 @@ width and MTP front bitmap; the remaining group widths distinguish the original
 MMVF ABIs and PLE/recurrence command topology.
 The original charged template capacity is one shared arena; distinct
 geometries remain available until the idle owner reclaims that arena. While a
-Step runs, the owner prepares immutable commands in the other charged slot.
-The shared Step ticket owns each bound Program and its slot through drainage;
-the runtime clears the device submission when retiring that same Step.
-After predecessor Commit, sealing binds current rows, workers and writers;
+Step runs, the other charged slot holds candidate rows, the selected bank,
+draft geometry and immutable Program source. It preserves the preceding Step's
+unpublished bank without touching its inputs, worker flags or state. The shared
+Step ticket retains its slot through drainage. After predecessor Commit, seal
+patches returned tokens/history and binds shared operands, workers and writers;
 continuation passes reuse their Step's slot after its preceding GPU fence.
 Retiring the native frame drops the shared preparation after its readers drain.
 

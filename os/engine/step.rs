@@ -524,7 +524,7 @@ impl<'a> Gpu<'a> {
         self.serial = next_id(self.serial)?;
         let task = if let Some(job) = self.training.as_mut() {
             let step = Step::open_in(self.serial, &[], core::mem::take(&mut self.spare));
-            let slot = native.program_slots(false).and_then(|slots| slots.reserve()).ok_or(Error::State)?;
+            let slot = native.program_slots().reserve().ok_or(Error::State)?;
             let mappings = native.training_mappings();
             self.count = 0;
             unsafe { job.bind_step(step, slot, native.device_mut(), mappings) }?

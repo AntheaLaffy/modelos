@@ -20,8 +20,7 @@ use modelos_core::{
         program::{CopyOperands, CopySlot},
     },
     memory::state::transfer::MappedRange,
-    model::program::{ProgramBinding, ProgramStep, CompletedStep, SlotLease, StepTicket},
-    step::{Node, Op},
+    model::program::{ProgramStep, CompletedStep, SlotLease},
     Error, Phase, Result, Work,
 };
 pub(crate) const ARGUMENTS: usize = 9; // State bases, sample, length, metadata banks and last draft ID.
@@ -45,12 +44,12 @@ const EMPTY: Work = Work {
     count: 0,
     token: 0,
 };
-struct MtpRound<'a> {
-    batch: &'a [Work],
-    work: [Work; ROWS],
+pub(super) struct MtpRound<'a> {
+    count: usize,
+    pub(super) work: [Work; ROWS],
     phase: Phase,
     verify: bool,
-    sampled: bool,
+    pub(super) sampled: bool,
     passes: u32, // Recorded pass presence, retained with its fenced output banks.
     keep: [u32; ROWS],
     answers: [u32; ROWS],
@@ -71,7 +70,7 @@ impl<'a> MtpRound<'a> {
     }
     fn accept(&mut self, samples: &[u32; ROWS]) {
         let mut row = 0;
-        for i in 0..self.batch.len() {
+        for i in 0..self.count {
             let w = self.work[i];
             let keep = self.keep[i];
             let at = if self.verify { row } else { i };
@@ -150,7 +149,7 @@ impl<'a> MtpRound<'a> {
     }
     fn template_key(&self, image: modelos_core::resources::ObjectId, prime_rows: &[u32; ROWS]) -> modelos_core::model::graph::TemplateKey {
         let mut dimensions = [0; 20];
-        for (i, w) in self.work[..self.batch.len()].iter().enumerate() {
+        for (i, w) in self.work[..self.count].iter().enumerate() {
             dimensions[i] = u64::from(if !self.pass(i, true) { 0u32 } else { prime_rows[i] })
                 | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
                 | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
@@ -160,8 +159,8 @@ impl<'a> MtpRound<'a> {
         }
         dimensions[ROWS] = u64::from(
             u32::from(self.verify) | (u32::from(self.sampled) << 1)
-                | ((self.batch.len() as u32) << 2)
-                | (self.work[..self.batch.len()].iter().map(|w| w.count).sum::<u32>() << 8));
+                | ((self.count as u32) << 2)
+                | (self.work[..self.count].iter().map(|w| w.count).sum::<u32>() << 8));
         modelos_core::model::graph::TemplateKey {
             image,
             shape: match (self.phase == Phase::Decode, self.passes != 0) {
@@ -176,10 +175,18 @@ impl<'a> MtpRound<'a> {
     }
 }
 pub(crate) struct Flight<'a> {
-    round: MtpRound<'a>,
+    pub(super) round: MtpRound<'a>,
     rounds: Rounds<'a>,
     output: &'a [UnsafeCell<i64>],
-    timing: Option<gpu::program::Timing<'a>>,
+    pub(super) timing: Option<gpu::program::Timing<'a>>,
+}
+#[repr(C)]
+struct Prepared<'a> {
+    flight: MaybeUninit<Flight<'a>>,
+    assignments: [MaybeUninit<KvAssignment<'a>>; ROWS],
+    candidates: [UnsafeCell<u32>; ROWS],
+    arguments: &'a [u64],
+    indices: u64,
 }
 impl<'a> Flight<'a> {
     fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
@@ -190,11 +197,11 @@ impl<'a> Flight<'a> {
     }
     fn collect(&mut self) -> Result<()> {
         let count = if self.round.verify {
-            self.round.work[..self.round.batch.len()].iter().map(|w| w.count as usize).sum()
-        } else { self.round.batch.len() };
+            self.round.work[..self.round.count].iter().map(|w| w.count as usize).sum()
+        } else { self.round.count };
         let samples = if self.round.sampled { self.samples(0, count)? } else { [0; ROWS] };
         if self.round.verify {
-            for i in 0..self.round.batch.len() {
+            for i in 0..self.round.count {
                 // Validate the device return once, after the enclosing GPU fence.
                 let column = unsafe { self.output[COLUMN_BANK * ROWS + i].get().read_volatile() };
                 if column < 0 || column >= i64::from(self.round.work[i].count) { return Err(Error::Engine); }
@@ -202,7 +209,7 @@ impl<'a> Flight<'a> {
             }
         }
         self.round.accept(&samples);
-        for i in 0..self.round.batch.len() {
+        for i in 0..self.round.count {
             if self.round.pass(i, true) {
                 let n = self.round.keep[i];
                 self.round.first_draft = if self.round.proposes(i) {
@@ -234,32 +241,50 @@ impl Flight<'_> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * draft_bytes.div_ceil(8) as u64)
             .map_err(|_| Error::Capacity)
     }
-    pub(crate) fn layout(mtp: bool) -> StepStorage {
-        if mtp { StepStorage::new::<Self>() }
-        else { StepStorage::new::<()>() }
+    pub(crate) fn layout() -> StepStorage {
+        StepStorage::new::<Prepared<'_>>()
     }
 }
 impl<'a> Binding<'a> {
 
-    /// All original passes, acceptance and handoffs are recorded in one GPU node.
+    pub(super) fn speculation(&self, w: Work) -> Speculation {
+        if let Some(RetainedRound::Mtp(flight)) = self.retained.as_ref() {
+            let r = &flight.round;
+            if let Some(i) = r.work[..r.count].iter().position(|old| old.handle == w.handle) {
+                let old = r.work[i];
+                let next = old.position + if old.position < r.prompt[i] { old.count } else { 1 };
+                let room = r.capacity[i] - next;
+                if w.position == next {
+                    return Speculation { previous: if r.verify { next - old.position } else { 0 }, drafts_at: next, draft_input: w.token,
+                        draft_count: if next >= r.prompt[i] && r.pass(i, true) && room >= 2 { (room - 1).min(1 + u32::from(r.pass(i, false))) } else { 0 },
+                        ..Speculation::EMPTY };
+                }
+            }
+        }
+        self.compiler.inputs.speculation(w)
+    }
+    /// Record known rows into this slot without claiming writers or submitting.
     pub(super) fn prepare_hybrid_program(
-        &mut self,
-        rounds: Rounds<'a>,
-        phase: Phase,
-        mut step: modelos_core::step::Step<'a>,
-        plan: (
-            modelos_core::engine::policy::batch::BatchIntent<'_>,
-            SlotLease<'a, 'a>,
-        ),
-    ) -> Result<ProgramStep<'a>> {
-        let serial = step.id();
-        let (intent, slot) = plan;
-        let result = (|| unsafe {
-            let batch = step.batch();
+        &mut self, rounds: Rounds<'a>, phase: Phase, batch: &[Work],
+        intent: modelos_core::engine::policy::batch::BatchIntent<'_>, slot: &mut SlotLease<'a, 'a>,
+    ) -> Result<()> {
+        unsafe {
             let mtp = rounds.geometry().has_mtp();
             let preparation = self.compiler.stable_preparation;
+            let layout = Flight::layout();
+            let (_, extra_cpu) = preparation.step_storage(slot)?;
+            let prepared = extra_cpu.add(layout.frame).cast::<Prepared<'a>>();
+            let frame = core::ptr::addr_of_mut!((*prepared).flight).cast::<Flight<'a>>();
+            let assignment_cpu = core::ptr::addr_of_mut!((*prepared).assignments).cast::<KvAssignment<'a>>();
+            for (i, &w) in batch.iter().enumerate() {
+                assignment_cpu.add(i).write(self.compiler.inputs.assignment(w, rounds.metadata.kv));
+            }
+            let assignments = core::slice::from_raw_parts(assignment_cpu, batch.len());
+            core::ptr::addr_of_mut!((*prepared).candidates).write(core::array::from_fn(|_| UnsafeCell::new(0)));
+            let candidates = core::ptr::addr_of_mut!((*prepared).candidates).cast::<UnsafeCell<u32>>();
+            let mut candidate = 0;
             let mut round = MtpRound {
-                batch,
+                count: batch.len(),
                 work: [EMPTY; ROWS],
                 phase,
                 verify: false,
@@ -286,25 +311,31 @@ impl<'a> Binding<'a> {
                     round.passes |= 1 << (2 * i + usize::from(pass.pass - 1));
                 }
                 if phase == Phase::Decode && mtp {
-                    self.compiler.inputs.stage_candidates(w, rows);
                     round.verify |= rows > 1;
                 }
                 let input = Work { count: rows, ..w };
                 round.work[i] = input;
                 round.keep[i] = rows;
                 if mtp {
-                    round.states[i] = self.compiler.inputs.speculation(w);
-                    round.known[i] = self.compiler.inputs.round_tokens(input);
+                    round.states[i] = self.speculation(w);
+                    round.known[i] = if w.position < round.prompt[i] {
+                        self.compiler.inputs.round_tokens(input)
+                    } else {
+                        let state = self.speculation(w);
+                        let proposals = state.proposals(w.position, w.token);
+                        for (j, token) in core::iter::once(w.token).chain(proposals.iter().copied()).take(rows as usize).enumerate() {
+                            candidates.add(candidate + j).write(UnsafeCell::new(token));
+                        }
+                        let cells = core::slice::from_raw_parts(candidates.add(candidate), rows as usize);
+                        candidate += rows as usize;
+                        cells
+                    };
                 }
                 let end = input.position + input.count;
                 round.next[i] = prompt.get(end as usize).copied().unwrap_or(0);
                 round.sampled |= end >= round.prompt[i];
                 decode += u32::from(w.position >= round.prompt[i]);
             }
-            let assignments = self
-                .compiler
-                .inputs
-                .prepare_assignments(batch, rounds.metadata.kv);
             round.assignments = assignments;
             let aliases = slot.aliases();
             let (readback, output) = (aliases.storage.readback, &*aliases.readback);
@@ -365,9 +396,6 @@ impl<'a> Binding<'a> {
                 .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
                     destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
-            let layout = Flight::layout(mtp);
-            let (_, extra_cpu) = preparation.step_storage(&slot)?;
-            let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
             let capacity = Flight::copy_ports(&rounds.geometry(), batch.len());
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
             let mut count = 0;
@@ -406,12 +434,6 @@ impl<'a> Binding<'a> {
                     p.shape().maximum.div_ceil(rounds.metadata.layout.conv_tokens))),
                 _ => None,
             };
-            if mtp {
-                // Claim all target writers before preparing any declared draft data.
-                for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
-                    a.reservation().begin_write(step.id(), w.position);
-                }
-            }
             let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
             if mtp {
                 for i in 0..ROWS { output[IDENTITY + i].get().write(i as i64); }
@@ -421,10 +443,6 @@ impl<'a> Binding<'a> {
                     for column in 0..3 {
                         output[RECURRENT_TABLE + 3*i + column].get().write(i64::from(rounds.geometry().recurrent_slot(round.work[i].handle.slot, column as u32)));
                     }
-                }
-                if round.verify {
-                    let lengths: [u32; ROWS] = core::array::from_fn(|i| round.work[i].count);
-                    GREEDY.stage(output.as_ptr().add(ACCEPTANCE).cast::<u8>().cast_mut(), &lengths[..batch.len()], &tokens[..rows]);
                 }
             }
             let stride = rounds.metadata.layout.draft_bytes();
@@ -659,91 +677,83 @@ impl<'a> Binding<'a> {
                 Some(sequence)
             } else { None };
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
-            self.compiler.inputs.retain_indices(batch, index_destination);
-            let (binding, timing) = match vendor_image {
-                #[cfg(target_os = "linux")]
-                Some((at, ready)) => {
-                    let ProgramImage::Vendor { copies, .. } = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
-                    if let Some(sequence) = sequence {
-                        sequence.finish_stream()?;
-                        copies.clear();
-                        copies.extend_from_slice(core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count));
-                    }
-                    if ready {
-                        for (copy, binding) in port_operands.iter().zip(copies.iter()) {
-                            self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
-                        }
-                    }
-                    (ProgramBinding::Vendor(slot), None)
+            #[cfg(target_os = "linux")]
+            if let Some((at, ready)) = vendor_image {
+                let ProgramImage::Vendor { copies, .. } = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
+                if let Some(sequence) = sequence {
+                    sequence.finish_stream()?;
+                    copies.clear();
+                    copies.extend_from_slice(core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count));
                 }
-                _ => {
-                    let program = if let Some(sequence) = sequence {
-                        let recorded = sequence.finish_template()?;
-                        let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
-                        preparation.retain_and_install(&recorded, ports, key)?
-                    } else { cached.unwrap() };
-                    if !mtp {
-                        return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
+                if ready {
+                    for (copy, binding) in port_operands.iter().zip(copies.iter()) {
+                        self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
                     }
-                    let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap());
-                    let timing = storage.timing;
-                    let bound = modelos_core::model::program::bind(
-                        program, slot, storage, (&port_operands[..count], &|port| arguments[port]), &[],
-                    )?;
-                    self.device.as_mut().unwrap().prepare(bound.submission(self.compiler.mappings))?;
-                    (ProgramBinding::Native(bound), timing)
                 }
-            };
-            step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
-            let sampled = round.sampled;
-            let receipt = &output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
-            if mtp {
-                for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
-                frame.write(Flight { round, rounds, output, timing });
-                self.retained = Some(RetainedRound::Mtp(&mut *frame));
-            } else {
-                for (w, a) in batch.iter().zip(assignments) {
-                    a.reservation().begin_write(serial, w.position);
-                }
-                self.retained = Some(RetainedRound::Target { sampled });
+                (*prepared).arguments = arguments;
+                (*prepared).indices = index_destination;
+                frame.write(Flight { round, rounds, output, timing: None });
+                return Ok(());
             }
-            Ok(match binding {
-                ProgramBinding::Native(bound) => bound.prepare_step(step, sampled.then_some(receipt)),
-                ProgramBinding::Vendor(slot) => {
-                    step.seal();
-                    StepTicket::new(step, ProgramBinding::Vendor(slot), sampled.then_some(receipt))
-                }
-            })
-        })();
-        if result.is_err() { self.compiler.inputs.retain_indices(&[], 0); }
-        if result.is_err() && self.retained.is_none() && self.device.as_ref().is_none_or(|d| !d.channel().in_flight()) {
-            self.clear_prepared()?;
-            for a in self.compiler.inputs.assignments() {
-                if a.reservation().writer() == Some(serial) {
-                    unsafe { a.reservation().release_writer_after_fence() };
-                }
-            }
-            unsafe { self.compiler.inputs.clear_assignments() };
+            let program = if let Some(sequence) = sequence {
+                let recorded = sequence.finish_template()?;
+                let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
+                preparation.retain_and_install(&recorded, ports, key)?
+            } else { cached.unwrap() };
+            slot.program = Some((program, port_operands, round.sampled));
+            (*prepared).arguments = arguments;
+            (*prepared).indices = index_destination;
+            frame.write(Flight { round, rounds, output, timing: None });
+            Ok(())
         }
-        result
+    }
+    pub(super) fn seal_hybrid_program(
+        &mut self, step: modelos_core::step::Step<'a>, slot: SlotLease<'a, 'a>,
+    ) -> Result<ProgramStep<'a>> {
+        unsafe {
+            let preparation = self.compiler.stable_preparation;
+            let (_, cpu) = preparation.step_storage(&slot)?;
+            let prepared = cpu.add(Flight::layout().frame).cast::<Prepared<'a>>();
+            let flight = &mut *(*prepared).flight.as_mut_ptr();
+            let round = &mut flight.round;
+            let batch = step.batch();
+            self.compiler.inputs.assigned = round.assignments;
+            for (i, &w) in batch.iter().enumerate() {
+                round.work[i].token = w.token;
+                round.states[i] = self.compiler.inputs.speculation(w);
+                if flight.rounds.geometry().has_mtp() { round.known[i] = self.compiler.inputs.round_tokens(round.work[i]); }
+            }
+            self.compiler.inputs.seal_tokens(&round.work[..batch.len()], slot.aliases().rows.as_ptr().cast::<u64>().cast_mut());
+            if round.verify {
+                let mut tokens = [0; ROWS];
+                let mut rows = 0;
+                for cell in round.known[..batch.len()].iter().flat_map(|cells| cells.iter()) { tokens[rows] = cell.get().read(); rows += 1; }
+                let lengths = round.work.map(|w| w.count);
+                GREEDY.stage(flight.output.as_ptr().add(ACCEPTANCE).cast::<u8>().cast_mut(), &lengths[..batch.len()], &tokens[..rows]);
+            }
+            self.compiler.inputs.retain_indices(batch, (*prepared).indices);
+            core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+            let receipt = &flight.output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
+            let retained = if flight.rounds.geometry().has_mtp() { RetainedRound::Mtp(flight) }
+                else { RetainedRound::Target { sampled: round.sampled } };
+            self.bind_program_step(slot, step, receipt, (*prepared).arguments, retained)
+        }
     }
     pub(super) fn retire_mtp(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let Some(RetainedRound::Mtp(flight)) = self.retained.as_mut() else { return Err(Error::State); };
-        let batch = flight.round.batch;
+        let count = flight.round.count;
         if !proof.succeeded() {
             self.compiler.inputs.retain_indices(&[], 0);
             if proof.was_accepted() {
                 self.in_place_failed = true;
                 return Err(Error::Engine);
             }
-            for a in self.compiler.inputs.assignments() {
+            for a in self.compiler.inputs.assigned {
                 unsafe { a.reservation().release_writer_after_fence() };
             }
-            if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
-            #[cfg(target_os = "linux")]
-            if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
+            self.clear_prepared()?;
             self.retained = None;
-            unsafe { self.compiler.inputs.clear_assignments() };
+            self.compiler.inputs.assigned = &[];
             return Err(Error::State);
         }
         if let Err(error) = flight.collect() {
@@ -753,11 +763,11 @@ impl<'a> Binding<'a> {
         unsafe {
             self.compiler.inputs.commit_work(
                 &proof,
-                &flight.round.work[..batch.len()],
-                &flight.round.keep[..batch.len()],
+                &flight.round.work[..count],
+                &flight.round.keep[..count],
             )
         };
-        for (i, &work) in flight.round.work[..batch.len()].iter().enumerate() {
+        for (i, &work) in flight.round.work[..count].iter().enumerate() {
             self.compiler
                 .inputs
                 .set_speculation(work, flight.round.states[i]);
@@ -770,12 +780,10 @@ impl<'a> Binding<'a> {
                 });
             }
         }
-        if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
-        #[cfg(target_os = "linux")]
-        if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
-        out.copy_from_slice(&flight.round.answers[..batch.len()]);
+        out.copy_from_slice(&flight.round.answers[..count]);
+        self.clear_prepared()?;
         self.retained = None;
-        unsafe { self.compiler.inputs.clear_assignments() };
+        self.compiler.inputs.assigned = &[];
         Ok(())
     }
 }
@@ -795,7 +803,7 @@ mod tests {
         let mut work = [EMPTY; ROWS];
         work[0] = Work { count, ..batch[0] };
         let mut result = MtpRound {
-            batch,
+            count: batch.len(),
             work,
             phase: Phase::Decode,
             verify: count > 1,

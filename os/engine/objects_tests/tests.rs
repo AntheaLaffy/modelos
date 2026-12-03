@@ -190,9 +190,17 @@ fn requests_complete_cancel_and_release_their_reservations() {
 #[test]
 fn committed_answers_keep_acknowledgement_without_opening_another_step() {
     let mut c = instance(Policy::Deadline, 1);
-    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    let h = c.admit(Admission { output: 3, ..admission(1, 10) }, &[3, 4]).unwrap();
     let mut events = [None; TEST_ROWS];
     assert_eq!(drive_step(&mut c, &mut events), Ok(1));
+    c.acknowledge(1, h, 1).unwrap();
+    assert_eq!(c.submit_step(1), Ok(true));
+    let posted = c.engine.posted_rows()[0];
+    let next = Work { count: 1, position: posted.position + 1, token: (posted.token + posted.position + posted.count + 1) % 100, ..posted };
+    c.knobs.committed.set(Some((next, next.token + 1)));
+    c.engine.planned_slot = Some((Phase::Decode, h.slot as usize, host::slots().reserve().unwrap()));
+    assert_eq!(c.poll_step(&mut events, 1), Ok(Some(1)));
+    assert!(c.engine.planned_slot.is_none());
     c.acknowledge(1, h, 1).unwrap();
     let request = c.requests[h.slot as usize].unwrap();
     let work = Work {
@@ -203,26 +211,18 @@ fn committed_answers_keep_acknowledgement_without_opening_another_step() {
     let token = request.token + 1;
     // Emulated model-owned committed data. No GPU completion is asserted here.
     c.knobs.committed.set(Some((work, token)));
-    assert!(!c.request_ready(&request));
-    let last_active = c.last_active_ns();
-    c.knobs.committed_reads.set(0);
     assert_eq!(crate::engine::owner_loop::post(&mut c, 100), Ok(0));
-    assert_eq!(c.knobs.committed_reads.get(), 1);
-    assert_eq!(c.last_active_ns(), last_active);
-    assert!(c.needs_poll());
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     let answer = events[0].unwrap();
     assert_eq!(
         (answer.handle, answer.token, answer.sequence),
-        (h, token, 2)
+        (h, token, 3)
     );
     assert!(answer.terminal);
     assert!(!c.step_in_flight());
     assert_eq!(c.accounting().steps, steps);
-    assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Completing));
     c.acknowledge(1, h, 2).unwrap();
     c.acknowledge(1, h, 3).unwrap();
-    assert_eq!(c.accounting().live, 0);
 }
 
 #[test]

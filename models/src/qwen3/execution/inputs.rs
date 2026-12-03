@@ -43,7 +43,7 @@ pub struct InputsLayout {
     pub(super) ids: usize,
     wide: usize,
     slots: usize,
-    assignments: usize,
+    pub(super) assignments: usize,
     commits: usize,
     count: usize,
     sequence: usize,
@@ -79,12 +79,12 @@ impl InputsLayout {
 pub struct Inputs<'a> {
     // Retain this arena's MMU-fenced Mapping borrow through its readers.
     pub(super) range: MappedRange<'a>,
-    cpu: *mut u8,
+    pub(super) cpu: *mut u8,
     pub(super) layout: InputsLayout,
     // Reborrow original owner storage only during serialized pool operations.
     pool: *mut KvPool<{ objects::RANGES }>,
     memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
-    assigned: usize,
+    pub(super) assigned: &'a [KvAssignment<'a>],
     index_table: Cell<Option<(u32, u64)>>,
     _exclusive: core::marker::PhantomData<&'a mut [u64]>,
 }
@@ -120,7 +120,7 @@ impl<'a> Inputs<'a> {
             cpu,
             layout,
             pool, memory,
-            assigned: 0,
+            assigned: &[],
             index_table: Cell::new(None),
             _exclusive: core::marker::PhantomData,
         })
@@ -242,16 +242,18 @@ impl<'a> Inputs<'a> {
     pub(super) fn outcome(&self, w: Work) -> &Cell<modelos_core::engine::policy::DraftOutcome> {
         &self.slots()[w.handle.slot as usize].outcome
     }
-    /// Stage a known decode input and its already fenced proposals into the
-    /// Request's reserved token bank. Only Version.position exposes history.
-    pub(super) fn stage_candidates(&self, w: Work, count: u32) {
-        let state = self.speculation(w);
-        let proposals = state.proposals(w.position, w.token);
-
-        unsafe {
-            let tokens = self.word_ptr::<u32>(self.bank(w) + w.position as usize);
-            tokens.write(w.token);
-            ptr::copy_nonoverlapping(proposals.as_ptr(), tokens.add(1), count as usize - 1);
+    /// Publish the completed predecessor's inputs into the leased row source.
+    pub(super) unsafe fn seal_tokens(&self, batch: &[Work], ids: *mut u64) {
+        let mut row = 0;
+        for &w in batch {
+            if w.position >= self.prompt(w).len() as u32 {
+                let state = self.speculation(w);
+                for (j, token) in core::iter::once(w.token).chain(state.proposals(w.position, w.token).iter().copied()).take(w.count as usize).enumerate() {
+                    ids.add(row + j).write(u64::from(token));
+                    self.word_ptr::<u32>(self.bank(w) + w.position as usize + j).write(token);
+                }
+            }
+            row += w.count as usize;
         }
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
@@ -272,42 +274,15 @@ impl<'a> Inputs<'a> {
             }
         }
     }
-    /// No live/accepted current Program may borrow these CPU view records.
-    pub(super) unsafe fn clear_assignments(&mut self) {
-        self.assigned = 0;
-    }
     pub(super) unsafe fn slot_ids(&self, w: Work) -> &'a [u32] {
         unsafe { slice::from_raw_parts(
             self.cpu.add(self.layout.ids).cast::<u32>().add(w.handle.slot as usize * self.layout.sequence),
             self.reservation(w).capacity() as usize,
         ) }
     }
-    pub(super) unsafe fn prepare_assignments(
-        &mut self,
-        work: &[Work],
-        kv: MappedRange<'a>,
-    ) -> &'a [KvAssignment<'a>] {
-        for w in work {
-            let i = w.handle.slot as usize;
-            let slot: &'a InputSlot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i);
-            let r = slot.reservation.as_ref().unwrap();
-            let a = KvAssignment::from_memory(r, self.slot_ids(*w), kv);
-            self.cpu
-                .add(self.layout.assignments)
-                .cast::<KvAssignment<'a>>()
-                .add(self.assigned)
-                .write(a);
-            self.assigned += 1;
-        }
-        slice::from_raw_parts(
-            self.cpu.add(self.layout.assignments).cast(),
-            self.assigned,
-        )
-    }
-    pub(super) fn assignments(&self) -> &[KvAssignment<'a>] {
-        unsafe {
-            slice::from_raw_parts(self.cpu.add(self.layout.assignments).cast(), self.assigned)
-        }
+    pub(super) unsafe fn assignment(&self, w: Work, kv: MappedRange<'a>) -> KvAssignment<'a> {
+        let slot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(w.handle.slot as usize);
+        KvAssignment::from_memory(slot.reservation.as_ref().unwrap(), self.slot_ids(w), kv)
     }
     /// Publish only the target's accepted input prefix, after every pass of
     /// the enclosing Step (including selected state copies) really fenced.
@@ -321,7 +296,7 @@ impl<'a> Inputs<'a> {
             return;
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
-        for (i, (w, a)) in work.iter().zip(self.assignments()).enumerate() {
+        for (i, (w, a)) in work.iter().zip(self.assigned).enumerate() {
             let prompt = self.prompt(*w);
             if w.position as usize >= prompt.len() {
                 if w.count == 1 {
@@ -339,8 +314,8 @@ impl<'a> Inputs<'a> {
                 .commit_item(done, tokens, keep);
             records.add(i).write(record);
         }
-        commit_batch(records, self.assigned as u32);
-        for a in self.assignments() {
+        commit_batch(records, self.assigned.len() as u32);
+        for a in self.assigned {
             a.reservation()
                 .release_writer_after_fence();
         }
