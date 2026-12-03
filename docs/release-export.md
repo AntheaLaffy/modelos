@@ -17,11 +17,11 @@ paths are validated and symlinks are preserved without following them outside
 the output tree. Nothing under `.git` is copied.
 
 `original.cubin` and `leader.cubin` in the archived queue-poll artifacts directory
-are verified against the coordinator-named SHA256 values, then replaced by
-`.cubin.sha256` and `.cubin.REBUILD.json`. The latter names the original rebuild
-script, historical input requirements and provenance limits. Rebuilding is not
-run by export, and the record does not pretend missing historical inputs exist.
-A changed hash or a tag missing either artifact fails explicitly.
+are replaced in the export by `.cubin.REBUILD.json` receipts. Each receipt
+records the original path, byte size, rebuild script, historical input
+requirements and provenance limits; `EXPORT-MANIFEST.json` records the selected
+tag and commit. Rebuilding is not run by export, and the record does not pretend
+missing historical inputs exist. A tag missing either artifact fails explicitly.
 
 The scanner reports token/private-key/credential candidates, personal/root home
 paths, internal Workspace references, compiled or potential proprietary binaries,

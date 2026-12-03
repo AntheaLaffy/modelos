@@ -58,8 +58,9 @@ model POST and supplied no numerical result.
 The successful second-case raw evidence is
 `/workspaces/modelos/jobs/native-model-varied-r4/`; its actual build receipt
 records `527a9966`, which replaced the earlier artifact before this reader
-acquired both leases. No retired Image was restored. The reference SHA256
-remains `dc225b140aa3f17a55bcd2e44a67a3675f07e1b57db58c983c085f6d709e285d`.
+acquired both leases. No retired Image was restored. The retained reference
+is `eval/bench/corpora/qwen3-0.6b-smoke-reference.json`, case
+`sharegpt-5-128-89e199092990`; all 128 IDs and final text match as recorded above.
 The RSS supervisor recorded a 36507222016-byte main budget, an 8589934592-byte
 host budget and main process-tree peak 34472587264 bytes;
 `kernel_memory_limit` remained false. This is not a memory.max or performance
@@ -122,8 +123,8 @@ that spread; strict comparison remains failed. No new case-5 Rust 8B result
 is claimed here, and neither the reference nor sampling is changed.
 
 Raw evidence remains under `/workspaces/modelos/jobs/native-model-8b-r3/`.
-The reference SHA256 is
-`55a32f327c65f07f9d9b269a72612bc1a3220cb631053590cfd2c477f14271ff`.
+The reference is `eval/bench/corpora/qwen3-8b-smoke-reference.json`, case 4;
+source `34f1076a` and the original request/comparison remain in that job.
 The main RSS watchdog budget is 36,507,222,016 bytes, the host budget
 8,589,934,592 bytes and the main tree peak 34,478,419,968 bytes;
 `kernel_memory_limit` is false. This is not a memory.max or performance result.

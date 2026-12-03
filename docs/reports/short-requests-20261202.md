@@ -1064,10 +1064,12 @@ channel fields. It uses release compilation, black_box inputs/results, 256
 samples and eight rounds per sample; tape read/parse is outside the timer.
 On parent edbb35785 the per-round median is 319,193.9375 ns (0.319194 ms).
 With one-time context decoding it is 4.25 ns. Both original logs, all sample
-values, exact probe source, input hash and conditions are retained in
+values, exact probe source, input path/size and conditions are retained in
 `results/short-requests-context-lookups-20261202.json` and the local
-`verification/context-decoding-20261202/` directory. The temporary test is
-removed from the source after these measurements. This is the cost of those
+`verification/context-decoding-20261202/` directory. The receipt identifies
+parent edbb35785 and replacement 48818f84b in `os/gpu/bootstrap.rs`; both
+measurements use the recorded 126,273,664-byte boot input and query sequence.
+The temporary test is removed from the source after these measurements. This is the cost of those
 host metadata reads, not a device latency or an isolated measurement of the
 whole activation callback.
 

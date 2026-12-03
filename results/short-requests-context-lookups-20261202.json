@@ -577,12 +577,12 @@
         "channel": 3404726305,
         "role": 0
       }
-    ],
-    "sha256": "5e52e9088f5b1881f68e4500ac4040f73b470ea925e6cd770f716c3c453f3d79"
+    ]
   },
   "source": {
     "parent": "edbb3578534a0fe96a52a79a0e567a41f3a13172",
-    "diff_sha256": "09fe1b23b1850d7e60b002cfc3aa87123c60554b5783e264e76d36b7cf7b4e14"
+    "commit": "48818f84b49d13f6a4484cd9800b2f170c7e4ec8",
+    "path": "os/gpu/bootstrap.rs"
   },
   "conditions": {
     "date": "2026-12-02T20:32:37.167720+00:00",

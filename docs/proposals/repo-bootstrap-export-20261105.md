@@ -37,9 +37,10 @@ capture or HTTP acceptance is claimed by the CPU check.
 ## Public export
 
 `tools/export-release.sh TAG NEW_DIR --report NEW_REPORT` is local only. It
-reads an exact tag, omits history, verifies and replaces the two named cubins
-with SHA256/rebuild receipts, then reports candidates without redacting quotes
-or internal records. Private source bytes/history are preserved. It never
+reads an exact tag, omits history, and replaces the two named cubins with
+rebuild receipts recording paths and byte sizes under that tag/commit, then
+reports candidates without redacting quotes or internal records. Private source
+bytes/history are preserved. It never
 pushes or creates a remote; publication remains the operator's decision.
 
 A local fixture tag at `643ff643b9d4092a1303e45b9add2508aa8e1eba` produced a

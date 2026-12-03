@@ -64,8 +64,9 @@ CPU 套件使用现有 HTTP/SSE、tokenizer 和 fixture：8 请求/1,024 token I
 以下是未来执行模板，**本次一条也没有执行**。实际磁盘、ESP 分区号和新 Boot ID
 须由上面的清单填入并复核；不是可直接复制执行的主机部署脚本。
 
-1. 在 Workspace 冻结 `build-done.json` 中的 kernel/Image SHA256、source/firmware
-   pins，并把完整介质和 receipt 保存到 g485 以外。安装后读回并校验。
+1. 在 Workspace 冻结 `build-done.json` 中的 kernel/Image 路径、字节数、
+   source/firmware commits 和构建条件，并把完整介质和 receipt 保存到 g485
+   以外。安装后读回，与原介质逐字节对照。
 2. 保持原有 root、LUKS、ESP 中的旧系统 loader 和默认启动顺序。若 T710 没有
    已确认可用的 Image 分区空间，停止安装，重新审查存储方案；不缩分区或覆盖
    root 来凑空间。MOSGPU01 必须是 NVMe 可直接读的专用分区内容，不能只是

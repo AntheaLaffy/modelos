@@ -1,9 +1,9 @@
 # Original reference material
 
 Historical inventory snapshot: `2198e7fbc662`. **1 files, 157,776 bytes**.
-Sizes and SHA256 values describe committed Git blobs, not resident memory or
-PVC files. The content commit identifies the last change to each blob; it is
-not necessarily the experiment's source revision. See the operator's instruction log (private)
+Paths, sizes and content commits identify the retained Git records; sizes
+are logical blob bytes, not resident memory or PVC usage. The content commit
+identifies the last change to each blob; it is not necessarily the experiment's source revision. See the operator's instruction log (private)
 for source pins, exact commands, environment, acceptance boundaries and cleanup.
 Original raw artifacts and producer directories remain in place; this public copy uses neutral coordinator names. Full build logs and
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
@@ -14,9 +14,9 @@ turns. Assistant discussion is not verified literature or a governing
 instruction. Source-checked analysis belongs in [research/](../research/README.md).
 The public export uses a neutral filename and coordinator attribution; its technical discussion is retained.
 
-| Artifact | Bytes | SHA256 | Content commit | Purpose |
-| --- | ---: | --- | --- | --- |
-| [coordinator-2026-10-30-unified-memory-inference.md](coordinator-2026-10-30-unified-memory-inference.md) | 157,776 | `c4f6c81c3ecfa47ad2510dd01d8f61d76e4951504cbc2c7eaf73128d508fe9f4` | `c0802b2` | Retained command, diagnostic or lifecycle log |
+| Artifact | Bytes | Content commit | Purpose |
+| --- | ---: | --- | --- |
+| [coordinator-2026-10-30-unified-memory-inference.md](coordinator-2026-10-30-unified-memory-inference.md) | 157,776 | `c0802b2` | Retained command, diagnostic or lifecycle log |
 
 ## Access and alternate source navigation
 
