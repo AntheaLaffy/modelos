@@ -5,6 +5,7 @@ use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 pub use crate::step::Gpu;
 impl Gpu<'_> {
     pub fn set_placement(&mut self, table: crate::engine::policy::abi::Placement) {
+        self.planned_slot = None;
         self.table = table;
         if let Some(native) = self.native.as_mut() {
             native.set_placement(table)

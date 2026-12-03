@@ -141,8 +141,7 @@ fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
         CopyOperands { source: data.address() + 768, destination: data.address() + 1024, bytes: 128 },
         CopyOperands { source: data.address(), destination: data.address() + 2048, bytes: 256 },
     ];
-    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 0);
-    plan.set_list_len(2);
+    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 2);
     let mut peer = unsafe { Mover::bind(taken.channel, (push, &mut words), (signal, &done)) };
     let ticket = Ticket { step: 7, op: 3 };
     assert!(Step::poll(&mut peer).unwrap().is_none());
@@ -160,7 +159,7 @@ fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
     assert!(Step::poll(&mut peer).unwrap().is_none());
     assert_eq!(share.outstanding, 0);
     // A layer with nothing to copy completes without a hardware post.
-    plan.set_list_len(0);
+    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 0);
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
     peer = peer.into_device().err().unwrap();
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));

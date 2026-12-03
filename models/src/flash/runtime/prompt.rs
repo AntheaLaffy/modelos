@@ -35,7 +35,6 @@ pub(super) struct PreparedRound<'a> {
     plan: native_batch::NativeBatch,
     draft: Option<DraftRound<'a>>,
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
-    device_plan: bool,
     key: modelos_core::model::graph::TemplateKey,
     cached: Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>,
 }
@@ -127,7 +126,7 @@ impl<'a> FlashSlot<'a> {
         unsafe {
             let (_, cpu) = frame.preparation().step_storage(slot)?;
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame)
-                .cast::<PreparedRound<'a>>().write(PreparedRound { plan, draft, captured, device_plan,
+                .cast::<PreparedRound<'a>>().write(PreparedRound { plan, draft, captured,
                     cached: frame.preparation().cached(&key), key });
         }
         Ok(())
@@ -138,7 +137,7 @@ impl<'a> FlashSlot<'a> {
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
         let (_, cpu) = unsafe { self.native_execution.preparation().step_storage(&slot) }?;
-        let PreparedRound { mut plan, draft, captured, device_plan, key, cached } = unsafe {
+        let PreparedRound { mut plan, draft, captured, key, cached } = unsafe {
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>().read()
         };
         let prompt = key.shape == crate::flash::arch::PREFILL_CLASS;
@@ -241,7 +240,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let mut r = PromptRound {
-            groups: plan.groups, captured, device_plan,
+            groups: plan.groups, captured, device_plan: key.dimensions[3] & 2 != 0,
             operands,
             inputs,
             window,
@@ -289,7 +288,7 @@ impl<'a> FlashSlot<'a> {
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, mut key: modelos_core::model::graph::TemplateKey, cached: Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
+    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey, cached: Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
         let c = self.composition;
         let (copied, _) = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
@@ -335,13 +334,6 @@ impl<'a> FlashSlot<'a> {
             frame.program_workers(3 * layers, [Ok(copied)], start..start + count)
         }?;
         let copied = Some(workers[3 * layers]);
-        // Join may have changed with N's completed Expert transfers.
-        let device_plan = round.captured.is_none() && round.window.is_some() && self.resident_program();
-        let cached = if round.device_plan == device_plan { cached } else {
-            round.device_plan = device_plan;
-            key.dimensions[3] = (key.dimensions[3] & !2) | (u64::from(device_plan) << 1);
-            unsafe { preparation.cached(&key) }
-        };
         let mut vendor_image: Option<(usize, bool)> = None;
         #[cfg(target_os = "linux")]
         if let Some(vendor) = self.vendor.as_mut() {

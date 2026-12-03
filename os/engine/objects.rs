@@ -902,7 +902,6 @@ impl<'a> Instance<'a> {
         if self.step_in_flight() {
             return Err(Error::State);
         }
-        self.engine.planned_slot = None;
         self.policy = policy;
         self.engine.set_placement(policy.placement());
         Ok(())

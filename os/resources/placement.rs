@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Shared placement descriptions, not an allocator or transaction owner.
 use super::{ObjectId, Producer, Release};
-use core::sync::atomic::{AtomicU32, Ordering};
 
 /// Backing tier of the current Object placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +47,7 @@ pub struct Move {
     destination: Location,
     producer: Producer,
     release: Release,
-    list: (u64, AtomicU32),
+    list: (u64, u32),
 }
 impl Move {
     /// A stand-in with no backing, for a node slot a Step may not fill: the
@@ -74,7 +73,7 @@ impl Move {
         },
         producer: Producer::NONE,
         release: Release::NONE,
-        list: (0, AtomicU32::new(0)),
+        list: (0, 0),
     };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
@@ -84,7 +83,7 @@ impl Move {
             destination,
             producer: Producer::NONE,
             release: Release::NONE,
-            list: (0, AtomicU32::new(0)),
+            list: (0, 0),
         }
     }
     /// Declared at recording: the copy posts once `producer` has reached its
@@ -95,20 +94,15 @@ impl Move {
         self
     }
     /// Declared at recording: exactly `count` operands at `list` (a CPU
-    /// address). The producer writes operands and length before publishing.
+    /// address). The producer writes operands before publishing.
     /// GPU Moves use this list; object/destination retain the Memory plan.
     pub fn listed(mut self, list: u64, count: u32) -> Self {
-        self.list = (list, AtomicU32::new(count));
+        self.list = (list, count);
         self
     }
-    /// The sole producer updates the length while no COPY reads the list,
-    /// before publishing this Move's producer flag.
-    pub fn set_list_len(&self, count: u32) {
-        self.list.1.store(count, Ordering::Relaxed);
-    }
-    /// The producer-selected CPU operand list and its current length.
+    /// The declared CPU operand list and its length.
     pub fn list(&self) -> (u64, u32) {
-        (self.list.0, self.list.1.load(Ordering::Relaxed))
+        self.list
     }
     pub(crate) fn flags(&self) -> (Producer, Release) {
         (self.producer, self.release)

@@ -698,10 +698,7 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
 
 #[test]
 fn a_round_publishes_the_join_table_the_object_wrote() {
-    // The sample's Join rule: every key not resident in VRAM goes to the
-    // CPU, and each layer scans. The round fills the facts from the
-    // engine's own source view, runs the object, and publishes what it
-    // wrote into the same bank.
+    // The sample routes nonresident keys to CPU and scans each layer.
     let mut joined = join_instance(Policy::Deadline, 2, 4, &[(0, 1), (1, 3)]);
     assert!(joined.engine.model().unwrap().join_policy().is_some(), "the engine owns a bank");
     let object = Box::new(
@@ -743,7 +740,10 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
         crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
     );
-    plain.attach_policy(object).unwrap();
+    plain.loaded = object;
+    plain.engine.planned_slot = Some((Phase::Decode, 0, host::slots().reserve().unwrap()));
+    plain.policy_round();
+    assert!(plain.engine.planned_slot.is_none());
     assert!(plain.engine.model().unwrap().join_policy().is_none());
 }
 
