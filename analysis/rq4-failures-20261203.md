@@ -260,7 +260,7 @@ handling. RQ4 dry-runs resolve both g485 model jobs and lab's 27B job, with
 missing local files for reused baseline receipts, not configuration errors.
 No test source lines were added. No manual device run or baseline rerun occurred.
 
-On the publication parent `f588d8687`, ordinary/kernel trace configurations
+On the checked parent `f588d8687`, ordinary/kernel trace configurations
 both retain the same existing `gpu::program::recipe` failure,
 `a_launch_checks_argument_count_and_writes_the_declared_field_width`
 (`Bounds` at `tests.rs:155`), with the other 104 GPU tests passing. The
