@@ -71,11 +71,13 @@
     "models_kernel_no_run": 0,
     "role_x86_64_unknown_none": 0,
     "job_measurements_tests_passed": 1,
-    "device_launched": false
+    "device_launched": false,
+    "termination_simulations_passed": 2,
+    "replay_host_metrics": null
   },
   "rust_production_line_delta": 0,
   "test_line_delta": 0,
-  "shell_python_production_line_delta": -2,
+  "shell_python_production_line_delta": -1,
   "deployment_state": "The registered g485 runner is online. No workflow has run yet. The existing private hourly path remains active until the scheduled CI handoff.",
   "scheduled_window_utc": "2026-12-03T04:00:00Z",
   "lab_state": "No lab runner is registered. This pod has only the g485 GPU at VFIO group 14; lab access is not available here.",

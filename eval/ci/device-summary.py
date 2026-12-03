@@ -52,7 +52,8 @@ scenes = []
 for line in Path(tsv).read_text().splitlines():
     scene, limit, code, job, jobs, load, available = line.split("\t")
     scenes.append(dict(scene=scene, limit_seconds=int(limit), bench_exit=code,
-                       job=job or None, host_load=load, mem_available_kib=int(available),
+                       job=job or None, host_load=None if os.environ.get("REPLAY") else load,
+                       mem_available_kib=None if os.environ.get("REPLAY") else int(available),
                        **(summary(Path(jobs) / job) if job else {})))
 Path(output).write_text(json.dumps(dict(commit=commit, time=stamp,
     run_url=(f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
