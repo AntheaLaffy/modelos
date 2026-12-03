@@ -63,12 +63,12 @@ class SourceControl(unittest.TestCase):
         module = SimpleNamespace(freeze=lambda inputs, storage: dict(inputs, boundary='component'))
         with patch.object(source_control.importlib, 'import_module', return_value=module):
             frozen = source_control.freeze(dict(module='original.head', inputs={'image': '/sole/image'}), Path('/storage'))
-        self.assertEqual(frozen, dict(module='original.head', inputs={'image': '/sole/image', 'boundary': 'component'}))
+        self.assertEqual(frozen, dict(module='original.head', inputs={'image': '/sole/image', 'boundary': 'component'}, bench=None))
 
     def execute_receipt(self, receipt, exit_code=0):
         with tempfile.TemporaryDirectory() as temporary:
             job = Path(temporary)
-            config = dict(module='original.component', inputs=dict(
+            config = dict(module='original.component', inputs=dict(library='/sole/linux-image.so',
                 data_disks=[dict(path='/sole/image', device='vda', readonly=True)]))
             class VM:
                 def __enter__(self): return self
@@ -80,19 +80,20 @@ class SourceControl(unittest.TestCase):
                     (root/'data').mkdir()
                     (root/'data/done.json').write_text(json.dumps(receipt))
             self_timeout = []
-            with patch.object(source_control.importlib, 'import_module',
-                    return_value=SimpleNamespace(__file__='/original/component.py')), \
-                 patch.object(source_control.stock, 'prepare') as prepare, \
+            with patch.object(source_control.stock, 'prepare') as prepare, \
                  patch.object(source_control.stock, 'payload', return_value=['original-stock-boot']), \
                  patch.object(source_control, 'launch', return_value=VM()) as launch:
                 result = source_control.execute(job, config)
-                prepare.assert_called_once_with(job/'source-control')
+                prepare.assert_called_once_with(job/'source-control', external_roots=['/sole/linux-image.so'])
                 launch.assert_called_once_with(['original-stock-boot'], job/'source-control',
                     profile='small', no_disk=True, data_disks=['/sole/image'])
             self.assertEqual(self_timeout, [600])
             script = (job/'source-control/guest.sh').read_text()
             self.assertIn('modprobe virtio_blk', script)
             self.assertIn('LD_LIBRARY_PATH=/usr/lib', script)
+            self.assertIn('/usr/bin/python3', script)
+            self.assertIn('-m original.component worker', script)
+            self.assertIn(str(source_control.TOKENIZERS.parent), script)
             return result
 
     def test_numerical_difference_is_a_completed_observation(self):
@@ -104,8 +105,6 @@ class SourceControl(unittest.TestCase):
             self.execute_receipt(dict(complete=True), exit_code=1)
         with self.assertRaisesRegex(RuntimeError, 'no completed receipt'):
             self.execute_receipt(dict(complete=False))
-
-
 
 
 if __name__ == '__main__': unittest.main()

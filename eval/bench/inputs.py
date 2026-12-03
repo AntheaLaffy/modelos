@@ -29,16 +29,24 @@ def provision(root, configs, out, fetch=False):
     roots.update({'/workspaces/venvs': 'venvs', '/workspaces/models': 'models',
                   '/workspaces/core/mtp-build': 'mtp-build',
                   '/workspaces/core/vllm-8b-capture-tool-r7': 'modelos-assets/timeline-observer'})
-    inventory, errors, parsed, attempted = {}, {}, set(), set()
+    inventory, errors, parsed, attempted, links = {}, {}, set(), set(), {}
     endpoint = os.environ.get('MODELOS_INPUT_XFER', 'http://10.42.10.49:18485').rstrip('/')
 
     def transfer(path, url):
         # Keep the sole canonical destination; publish only a complete download.
+        if target := links.get(unquote(url.removeprefix(endpoint+'/')).rstrip('/')):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.is_symlink() and not path.exists():
+                path.symlink_to(target)
+            return
         with urlopen(url, timeout=30) as response:
             if response.headers.get_content_type() == 'text/html' and response.url.endswith('/'):
                 path.mkdir(parents=True, exist_ok=True)
+                pending = path.with_name(path.name+'.download')
+                pending.touch()
                 for member in Listing(response.read().decode()).members:
                     transfer(path/member.rstrip('/'), response.url+quote(member))
+                pending.unlink()
             elif not path.exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 temporary = path.with_name(path.name+'.download')
@@ -63,7 +71,7 @@ def provision(root, configs, out, fetch=False):
         if owner not in row['scenes']:
             row['scenes'].append(owner)
         try:
-            if fetch and not path.exists() and key not in attempted:
+            if fetch and (not path.exists() or path.with_name(path.name+'.download').exists()) and key not in attempted:
                 attempted.add(key)
                 for local, remote in ((Path(p).resolve(), r) for p, r in roots.items()):
                     if path.is_relative_to(local):
@@ -112,6 +120,13 @@ def provision(root, configs, out, fetch=False):
                 require(value, owner)
 
     for owner, config in configs:
+        if config.get('source_control'):
+            from eval.source_control import INPUTS
+            if fetch and any(not path.exists() or path.with_name(path.name+'.download').exists() for path in INPUTS):
+                with urlopen(endpoint+'/coordinator/source-control-links.json', timeout=30) as response:
+                    links.update(json.load(response))
+            for path in INPUTS:
+                require(str(path), owner)
         visit(config, owner)
     result = dict(inputs=list(inventory.values()), missing=[dict(path=p, error=e) for p, e in errors.items()])
     (out/'inputs.json').write_text(json.dumps(result, indent=1)+'\n')

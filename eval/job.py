@@ -795,7 +795,7 @@ def _run(job):
                         verify(inputs[key])
             r["pass_"] = True
     except BaseException as error:
-        r["error"] = repr(error)
+        r["error"] = f"{type(error).__name__}: {error}"
     finally:
         native_state = r.get("native_kernel", {}).get("modelos", {})
         if native_state.get("status") == "pending" and not r["pass_"]:

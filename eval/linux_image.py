@@ -431,7 +431,7 @@ def worker(config, out):
     cycles, cuda = Cycles(), Cuda()
     result = dict(complete=False, same_image_linux=None, tpot_ns=None, cpu_cycles=None, threads=None,
                   interrupts=None, kernel_text_bytes=kernel_text(), requests=[],
-                  kernel_release=platform.release(), cuda_driver_version=cuda.version.value,
+                  kernel_release=platform.release(), python_version=sys.version, cuda_driver_version=cuda.version.value,
                   cycle_boundary='Hardware user+kernel cycles of the Linux inference owner thread; all helper threads excluded',
                   interrupt_boundary='All guest CPUs, /proc/stat intr delta during each request',
                   thread_boundary='Linux process threads sampled at request start, each committed output, and request end',
