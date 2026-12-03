@@ -488,7 +488,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
         let filler = self.filler;
         let single = self.single_request(batch);
-        let prompt = self.composed_for(batch, plan.round)?.is_some();
+        let prompt = plan.round == modelos_core::engine::policy::StepRound::Prefill;
         let alone = single && plan.round != modelos_core::engine::policy::StepRound::Slots && !prompt;
         let work = batch[0];
         let rows = if (work.position as usize) < self.requests[work.handle.slot as usize].as_ref().unwrap().count {
