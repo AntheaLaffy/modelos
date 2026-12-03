@@ -23,7 +23,11 @@ fn build(
         f.config.rows,
         0,
         |_| modelos_core::gpu::Error::Invalid,
-        |op, layer, _, o| f.lower(&recipes(), last, sample, op, layer, o, &mut sink),
+        |op, layer, _, o| if op == "select" {
+            f.select_copies(last, sample).try_for_each(|c| sink(Step::Copy {
+                source: c.source, destination: c.destination, bytes: c.bytes,
+            }))
+        } else { f.lower(&recipes(), last, sample, op, layer, o, &mut sink) },
     )
     .map(|_| ())
 }
@@ -217,12 +221,8 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     } else {
                         assert_eq!(source, f.config.hidden + u64::from(last[copies]) * 2048);
                         assert_eq!(destination, f.config.selected + copies as u64 * 2048);
-                        assert_eq!(bytes % 2048, 0);
-                        let run = bytes as usize / 2048;
-                        for j in 0..run {
-                            assert_eq!(last[copies + j], last[copies] + j as u32);
-                        }
-                        copies += run;
+                        assert_eq!(bytes, 2048);
+                        copies += 1;
                     }
                 }
             }

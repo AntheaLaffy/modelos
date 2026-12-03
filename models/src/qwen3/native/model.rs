@@ -6,7 +6,7 @@ use crate::qwen3::native::{
     program::{Recipe, Step},
     Error, Result,
 };
-use modelos_core::model::graph::{Places, Resolved, OPERANDS};
+use modelos_core::{gpu::program::CopyOperands, model::graph::{Places, Resolved, OPERANDS}};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -140,6 +140,18 @@ impl Places for Forward<'_> {
 }
 
 impl Forward<'_> {
+    /// Dynamic select ports shared by recording and replay. An exact contiguous
+    /// hidden-row view already supplies the head input without a transfer.
+    pub fn select_copies<'r>(&self, last_rows: &'r [u32], sampled: bool) -> impl Iterator<Item = CopyOperands> + 'r {
+        let (hidden, selected) = (self.config.hidden, self.config.selected);
+        let bytes = u64::from(self.config.hidden_size) * 2;
+        let gather = sampled && !(selected == hidden + u64::from(last_rows[0]) * bytes
+            && last_rows.windows(2).all(|r| r[1] == r[0] + 1));
+        last_rows.iter().take(if gather { last_rows.len() } else { 0 }).enumerate().map(move |(i, &row)| CopyOperands {
+            source: hidden + u64::from(row) * bytes,
+            destination: selected + i as u64 * bytes, bytes: bytes as u32,
+        })
+    }
     /// Lower one stage the OS composer resolved from the Image's graph; `o`
     /// holds the stage's operands in the graph's order. After the final KV
     /// write, only sampled rows need the output projection and FFN.
@@ -158,7 +170,6 @@ impl Forward<'_> {
         sink: &mut impl FnMut(Step<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = &self.config;
-        let a = |i: usize| o.get(i).map(|r| r.value).ok_or(Error::Invalid);
         let outputs = last_rows.len() as u32;
         let hidden = f.hidden_size;
         let widths = match op {
@@ -172,65 +183,45 @@ impl Forward<'_> {
         let final_rows = widths[0] != 0 && (layer + 1 == f.layer_count || op == "final_norm");
         if final_rows && !sample { return Ok(()); }
         let tail = final_rows && outputs == 1;
-        match op {
-            "select" => {
-                let (rows, selected) = (a(0)?, a(1)?);
-                // An owner may bind selected to the exact contiguous hidden-row
-                // view; the final norm has completed before the head reads it.
-                // A distinct selected buffer keeps the ordinary gather.
-                let hidden_bytes = u64::from(hidden) * 2;
-                let alias = selected == rows + u64::from(last_rows[0]) * hidden_bytes
-                    && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
-                // One port per output keeps the recording independent of
-                // which rows happen to be adjacent in this round.
-                for (i, &row) in last_rows.iter().enumerate().filter(|_| !alias) {
-                    sink(Step::Copy { source: rows + u64::from(row) * hidden_bytes,
-                        destination: selected + i as u64 * hidden_bytes, bytes: hidden_bytes as u32 })?;
-                }
-                Ok(())
-            }
-            _ => {
-                let input = |name: &[u8]| {
-                    Ok(match name {
-                        b"sample" => i64::from(sample),
-                        b"outputs" => i64::from(outputs),
-                        b"rows" => if tail { 1 } else { f.rows.into() },
-                        b"config_outputs" => f.outputs.into(),
-                        b"max_extend" => f.max_extend.into(),
-                        b"kv_slots" => f.kv_slots as i64,
-                        b"scale_bits" => scale_bits(f.head_dim),
-                        b"layer" => layer.into(),
-                        b"hidden" => f.hidden_size.into(),
-                        b"vocab" => f.vocab_size.into(),
-                        b"intermediate" => f.intermediate_size.into(),
-                        b"query_heads" => f.query_heads.into(),
-                        b"kv_heads" => f.kv_heads.into(),
-                        b"head_dim" => f.head_dim.into(),
-                        b"epsilon" => f.epsilon_bits.into(),
-                        b"norm_abi" => f.norm_abi.into(),
-                        b"phase" => f.phase.into(),
-                        b"decode_rows" => f.decode_rows.into(),
-                        b"attention_maximum" => f.attention_maximum.into(),
-                        b"device_cores" => f.device_cores.into(),
-                        b"metadata_shared" => f.metadata_shared.into(),
-                        b"down_splits" => f.down_splits.into(),
-                        b"logits_f32" => f.logits_f32 as i64,
-                        b"tokens" => f.tokens as i64,
-                        b"partial" => f.partial as i64,
-                        b"counters" => f.counters as i64,
-                        b"counter_zero" => f.counter_zero as i64,
-                        _ => return Err(Error::Invalid),
-                    })
-                };
-                let mut addresses = [0; OPERANDS];
-                addresses.iter_mut().zip(o).for_each(|(a, r)| *a = r.value);
-                if tail {
-                    for (address, width) in addresses.iter_mut().zip(widths) {
-                        *address += u64::from(last_rows[0]) * u64::from(width) * 2;
-                    }
-                }
-                recipe.stage(op.as_bytes(), f.device_cores, input, &addresses[..o.len().min(OPERANDS)], sink)
+        let input = |name: &[u8]| {
+            Ok(match name {
+                b"sample" => i64::from(sample),
+                b"outputs" => i64::from(outputs),
+                b"rows" => if tail { 1 } else { f.rows.into() },
+                b"config_outputs" => f.outputs.into(),
+                b"max_extend" => f.max_extend.into(),
+                b"kv_slots" => f.kv_slots as i64,
+                b"scale_bits" => scale_bits(f.head_dim),
+                b"layer" => layer.into(),
+                b"hidden" => f.hidden_size.into(),
+                b"vocab" => f.vocab_size.into(),
+                b"intermediate" => f.intermediate_size.into(),
+                b"query_heads" => f.query_heads.into(),
+                b"kv_heads" => f.kv_heads.into(),
+                b"head_dim" => f.head_dim.into(),
+                b"epsilon" => f.epsilon_bits.into(),
+                b"norm_abi" => f.norm_abi.into(),
+                b"phase" => f.phase.into(),
+                b"decode_rows" => f.decode_rows.into(),
+                b"attention_maximum" => f.attention_maximum.into(),
+                b"device_cores" => f.device_cores.into(),
+                b"metadata_shared" => f.metadata_shared.into(),
+                b"down_splits" => f.down_splits.into(),
+                b"logits_f32" => f.logits_f32 as i64,
+                b"tokens" => f.tokens as i64,
+                b"partial" => f.partial as i64,
+                b"counters" => f.counters as i64,
+                b"counter_zero" => f.counter_zero as i64,
+                _ => return Err(Error::Invalid),
+            })
+        };
+        let mut addresses = [0; OPERANDS];
+        addresses.iter_mut().zip(o).for_each(|(a, r)| *a = r.value);
+        if tail {
+            for (address, width) in addresses.iter_mut().zip(widths) {
+                *address += u64::from(last_rows[0]) * u64::from(width) * 2;
             }
         }
+        recipe.stage(op.as_bytes(), f.device_cores, input, &addresses[..o.len().min(OPERANDS)], sink)
     }
 }

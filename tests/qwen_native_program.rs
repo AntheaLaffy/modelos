@@ -565,11 +565,7 @@ fn actual_image_projection(
         };
         Ok(())
     };
-    if sample {
-        build(&f, &last, true, &mut sink).unwrap();
-    } else {
-        build(&f, &last, false, &mut sink).unwrap();
-    }
+    build(&f, &last, sample, &mut sink).unwrap();
     let registry = Registry {
         entries: &entries,
         functions: &functions,
@@ -1247,7 +1243,11 @@ fn build(
         f.config.rows,
         0,
         |_| modelos_core::gpu::Error::Invalid,
-        |op, layer, _, o| f.lower(&recipes(), last, sample, op, layer, o, &mut sink),
+        |op, layer, _, o| if op == "select" {
+            f.select_copies(last, sample).try_for_each(|c| sink(Step::Copy {
+                source: c.source, destination: c.destination, bytes: c.bytes,
+            }))
+        } else { f.lower(&recipes(), last, sample, op, layer, o, &mut sink) },
     )
     .map(|_| ())
 }
