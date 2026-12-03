@@ -703,17 +703,18 @@ impl Filler {
     /// writes a table between Steps.
     pub(crate) unsafe fn hold_keep_share(&self, model: &super::Model<'_>) -> u32 {
         let share = self.ram_keep.get();
+        let budget = modelos_core::memory::tier::seed::budget(&self.tier, share);
         {
             if let Some(seed) = (*self.seed.get())
                 .as_mut()
                 .and_then(|state| state.cursor.as_mut())
             {
-                seed.limit(&self.tier, share);
+                seed.limit(budget);
             }
         }
         let experts = model.experts();
         let per = experts.experts().max(1);
-        let returned = modelos_core::memory::tier::seed::return_surplus(&self.tier, share, |key| {
+        let returned = modelos_core::memory::tier::seed::return_surplus(&self.tier, budget, |key| {
             let key = key as u32;
             experts
                 .initial(key / per, key % per)
@@ -806,22 +807,16 @@ impl Filler {
     /// indexes that need a read, and its length count is the return.
     fn assign(&self, layer: u32, count: u32) -> Result<()> {
         let fills = &self.fills;
-        let entries: heapless::Vec<u32, MAX_MISSES> = fills.entries[..count as usize]
-            .iter().map(|entry| entry.load(Ordering::Relaxed)).collect();
-        let mut slots: heapless::Vec<u32, MAX_MISSES> = entries.iter().map(|_| 0).collect();
         let need = unsafe { &mut *self.need.get() };
         let needed = self
             .tier
             .assign(
                 layer,
-                &entries,
-                &mut slots,
+                fills.entries[..count as usize].iter().map(|entry| entry.load(Ordering::Relaxed)),
+                &fills.slots[..count as usize],
                 need,
             )
             .map_err(|_| Error::State)?;
-        for (cell, &slot) in fills.slots.iter().zip(slots.iter()) {
-            cell.store(slot, Ordering::Relaxed);
-        }
         self.need_count.set(needed as u32);
         Ok(())
     }
@@ -829,11 +824,9 @@ impl Filler {
     /// failed read, the slots it was reading hold nothing.
     fn release(&self, count: u32, failed: bool) {
         let fills = &self.fills;
-        let slots: heapless::Vec<u32, MAX_MISSES> = fills.slots[..count as usize]
-            .iter().map(|slot| slot.load(Ordering::Relaxed)).collect();
         let need = unsafe { &*self.need.get() };
         self.tier.release(
-            &slots,
+            &fills.slots[..count as usize],
             &need[..self.need_count.get() as usize],
             failed,
         );

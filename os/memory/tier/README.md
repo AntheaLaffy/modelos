@@ -11,6 +11,10 @@ RamTier publishes kept GPU-source eligibility when a blob is kept, its mapping
 lands or leaves, or placement returns it to the clock. Flash publishes resident
 facts at initial binding and landed slot replacement. Placement and Join copy
 these owner-maintained facts instead of observing every Expert again.
+Assignment reads the published Expert iterator and writes the retained atomic
+slot table directly; rollback releases only its assigned prefix, and completion
+releases the same table. Keep handling counts usable and kept slots in one
+clock traversal, sharing those counts between cursor limiting and surplus return.
 
 The Engine prefix hooks retain one pending SAVE or RESTORE and drive it from
 the existing Image owner, using the same GPU Space, model Device and Step.

@@ -6,7 +6,7 @@
 //! (`policy::abi::Placement::ram_keep`) through one rule, `budget`: the cursor
 //! reads it at its start and at a later table (`Seed::limit`), and a smaller
 //! share gives its surplus back to the clock (`return_surplus`).
-use super::{resident::SlotReads, RamTier, CLASS, KEPT};
+use super::{resident::SlotReads, AtomicU32, Ordering, RamTier, CLASS, KEPT};
 use crate::{image::FileRange, memory::{CoherentRam, MemoryRegion}, model::CachePart, Error, Result};
 
 impl SlotReads for crate::disk::weights::WeightReader {
@@ -28,32 +28,22 @@ impl SlotReads for crate::disk::weights::WeightReader {
 /// pool's usable slots, as `pcie_num` is of a layer's misses.
 pub const WHOLE: u16 = 256;
 
-/// The blobs a keep share lets the pool hold kept: `share` 256ths of its
+/// The allowed and currently kept blobs: `share` 256ths of the pool's
 /// usable slots (the last chunk can contain an invalid suffix), and at most
 /// all of them less the Image's maximum miss set, which a Step's cold reads
 /// take from the clock (the rule before the share, `WHOLE` now). The one
-/// budget rule: the cursor's start (`Seed::new`), a later table
-/// (`Seed::limit`) and a smaller share's surplus (`return_surplus`).
-pub fn budget(tier: &RamTier, share: u16) -> usize {
+/// budget rule counts both in one scan for the cursor's start (`Seed::new`),
+/// a later table (`Seed::limit`) and its surplus (`return_surplus`).
+pub fn budget(tier: &RamTier, share: u16) -> (usize, usize) {
     let Some((_, _, clock)) = tier.tier() else {
-        return 0;
+        return (0, 0);
     };
-    let valid = clock[..tier.slots() as usize]
-        .iter()
-        .filter(|state| **state & CLASS != 3)
-        .count();
-    (valid * usize::from(share.min(WHOLE)) / usize::from(WHOLE))
-        .min(valid.saturating_sub(tier.sizing.get().minimum_slots as usize))
-}
-
-/// The pool's kept blobs now, a pinned one included.
-fn kept_now(tier: &RamTier) -> usize {
-    tier.tier().map_or(0, |(_, _, clock)| {
-        clock[..tier.slots() as usize]
-            .iter()
-            .filter(|state| **state & KEPT != 0)
-            .count()
-    })
+    let (valid, kept) = clock[..tier.slots() as usize].iter().fold((0, 0), |(valid, kept), &state| {
+        (valid + usize::from(state & CLASS != 3), kept + usize::from(state & KEPT != 0))
+    });
+    let budget = (valid * usize::from(share.min(WHOLE)) / usize::from(WHOLE))
+        .min(valid.saturating_sub(tier.sizing.get().minimum_slots as usize));
+    (budget, kept)
 }
 
 /// Give a smaller share's surplus back to the clock: kept blobs past
@@ -62,9 +52,10 @@ fn kept_now(tier: &RamTier) -> usize {
 /// coldest go first by `rank` (a key's rank, lower is hotter; the
 /// profile's for Flash). A slot a request pins (class 2) keeps its bit, so
 /// fewer return when only pinned ones are left. Returns how many returned.
-/// Owner core between Steps: no assignment or reader runs alongside.
-pub fn return_surplus(tier: &RamTier, share: u16, rank: impl Fn(usize) -> u32) -> u32 {
-    let surplus = kept_now(tier).saturating_sub(budget(tier, share));
+/// Owner core between Steps: no assignment or reader runs alongside. Pass
+/// the same `budget` snapshot used to limit the cursor before pool changes.
+pub fn return_surplus(tier: &RamTier, (budget, kept): (usize, usize), rank: impl Fn(usize) -> u32) -> u32 {
+    let surplus = kept.saturating_sub(budget);
     let Some((_, keys, clock)) = tier.tier() else {
         return 0;
     };
@@ -146,7 +137,8 @@ impl<'a> Seed<'a> {
         if !tier.ready() || tier.experts() == 0 || tier.tier().is_none() {
             return Err(Error::State);
         }
-        let remaining = budget(tier, share).saturating_sub(kept_now(tier));
+        let (budget, kept) = budget(tier, share);
+        let remaining = budget.saturating_sub(kept);
         Ok(Self {
             keys,
             next: 0,
@@ -166,8 +158,8 @@ impl<'a> Seed<'a> {
     /// key starts, the blob being read posts no further part, and once its
     /// accepted parts drain `poll` gives its slot back to the clock unkept.
     /// Blobs kept already stay until `return_surplus`.
-    pub fn limit(&mut self, tier: &RamTier, share: u16) {
-        self.remaining = budget(tier, share).saturating_sub(kept_now(tier));
+    pub fn limit(&mut self, (budget, kept): (usize, usize)) {
+        self.remaining = budget.saturating_sub(kept);
         if self.remaining == 0 && self.pending.is_none() {
             self.done = true;
         }
@@ -181,7 +173,7 @@ impl<'a> Seed<'a> {
     }
     fn finish(&mut self, tier: &RamTier) -> Result<()> {
         let pending = self.pending.unwrap();
-        tier.release(&[pending.slot], &[], false);
+        tier.release(&[AtomicU32::new(pending.slot)], &[], false);
         tier.keep(pending.slot);
         self.pending = None;
         self.next += 1;
@@ -223,7 +215,7 @@ impl<'a> Seed<'a> {
                     return Ok(false);
                 }
                 if let Some(pending) = self.pending.take() {
-                    tier.release(&[pending.slot], &[0], pending.landed != 7);
+                    tier.release(&[AtomicU32::new(pending.slot)], &[0], pending.landed != 7);
                 }
                 self.done = true;
                 return Ok(true);
@@ -240,11 +232,11 @@ impl<'a> Seed<'a> {
                         continue;
                     }
                     let parts = parts(layer, expert)?;
-                    let mut slots = [0];
+                    let slots = [AtomicU32::new(0)];
                     let mut need = [0];
-                    let needed = tier.assign(layer, &[expert], &mut slots, &mut need)?;
+                    let needed = tier.assign(layer, [expert].into_iter(), &slots, &mut need)?;
                     self.pending = Some(Pending {
-                        slot: slots[0],
+                        slot: slots[0].load(Ordering::Relaxed),
                         parts,
                         posted: 0,
                         landed: 0,
@@ -301,7 +293,7 @@ impl<'a> Seed<'a> {
             return Ok(false);
         }
         if let Some(pending) = self.pending.take() {
-            tier.release(&[pending.slot], &[0], true);
+            tier.release(&[AtomicU32::new(pending.slot)], &[0], true);
         }
         self.done = true;
         Ok(true)
@@ -491,15 +483,15 @@ mod tests {
             assert!((0..4096).any(|_| unsafe {
                 seed.poll(tier, &mut reader, parts)
             }.unwrap()));
-            assert_eq!(kept_now(tier), 256);
+            assert_eq!(budget(tier, WHOLE), (509, 256));
             // A request pins the coldest kept blob, key 255, as a fill does
             // while the walk reads it.
-            let (mut pinned, mut need) = ([0], [0]);
-            assert_eq!(tier.assign(0, &[255], &mut pinned, &mut need), Ok(0));
+            let (pinned, mut need) = ([AtomicU32::new(0)], [0]);
+            assert_eq!(tier.assign(0, [255].into_iter(), &pinned, &mut need), Ok(0));
             assert_eq!(state(255), KEPT | 2);
             // A later table halves the share: 128 stay kept. The pinned blob
             // stays, so the 128 coldest released ones, 127 to 254, go back.
-            assert_eq!(return_surplus(tier, 64, rank), 128);
+            assert_eq!(return_surplus(tier, budget(tier, 64), rank), 128);
             assert_eq!(state(255), KEPT | 2);
             for key in 0..=126 {
                 assert!(tier.kept(slot(key) as u32));
@@ -507,21 +499,21 @@ mod tests {
             for key in 127..=254 {
                 assert_eq!(state(key), 1, "released on the clock, its blob in place");
             }
-            assert_eq!(kept_now(tier), 128);
+            assert_eq!(budget(tier, 64), (128, 128));
             // A returned blob is an ordinary hit until the clock takes it.
-            let (mut hit, mut none) = ([0], [0]);
-            assert_eq!(tier.assign(0, &[200], &mut hit, &mut none), Ok(0));
+            let (hit, mut none) = ([AtomicU32::new(0)], [0]);
+            assert_eq!(tier.assign(0, [200].into_iter(), &hit, &mut none), Ok(0));
             tier.release(&hit, &[], false);
             assert_eq!(state(200), 1);
             // The same share again returns nothing; a share of 0 returns
             // every released kept blob, the pinned one still excepted.
-            assert_eq!(return_surplus(tier, 64, rank), 0);
-            assert_eq!(return_surplus(tier, 0, rank), 127);
+            assert_eq!(return_surplus(tier, budget(tier, 64), rank), 0);
+            assert_eq!(return_surplus(tier, budget(tier, 0), rank), 127);
             assert_eq!(state(255), KEPT | 2);
             tier.release(&pinned, &[], false);
             assert_eq!(state(255), KEPT | 1);
-            assert_eq!(return_surplus(tier, 0, rank), 1);
-            assert_eq!(kept_now(tier), 0);
+            assert_eq!(return_surplus(tier, budget(tier, 0), rank), 1);
+            assert_eq!(budget(tier, 0), (0, 0));
         });
     }
 
@@ -539,7 +531,7 @@ mod tests {
             assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 8, "two parts of key 2 in flight");
             // The table's share drops to nothing while key 2 is read.
-            seed.limit(tier, 0);
+            seed.limit(budget(tier, 0));
             assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             reader.ready = true;
             assert_eq!(seed.poll(tier, &mut reader, parts), Ok(true));
@@ -549,9 +541,9 @@ mod tests {
                 None,
                 "a partial blob leaves its slot empty"
             );
-            assert_eq!((seed.kept(), kept_now(tier)), (2, 2));
+            assert_eq!((seed.kept(), budget(tier, WHOLE).1), (2, 2));
             // The blobs kept before stay until the surplus goes back.
-            assert_eq!(return_surplus(tier, 0, |key| key as u32), 2);
+            assert_eq!(return_surplus(tier, budget(tier, 0), |key| key as u32), 2);
             assert_eq!(seed.poll(tier, &mut reader, parts), Ok(true));
         });
     }

@@ -2,7 +2,7 @@
 //! A charged source pool and the prompt PCIe source rule (check 27).
 extern crate std;
 use super::*;
-use modelos_core::{memory::{ObjectMemory, Range}, platform::objects};
+use modelos_core::{memory::{tier::seed::{budget, return_surplus}, ObjectMemory, Range}, platform::objects};
 use std::{alloc::{alloc_zeroed, dealloc, Layout}, sync::{Mutex, MutexGuard}};
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -184,15 +184,15 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     pool.bind_gpu(alias.virtual_address());
     assert!(filler.tier.kept_gpu(1, 3).is_some());
     // Placement may return kept inputs after the tier hook and before Join.
-    assert_eq!(modelos_core::memory::tier::seed::return_surplus(&filler.tier, 0, |_| 0), 1);
+    assert_eq!(return_surplus(&filler.tier, budget(&filler.tier, 0), |_| 0), 1);
     assert_eq!(filler.tier.kept_gpu(1, 3), None);
     assert!(!eligible());
     // The returned slot can be overwritten without reviving the old fact.
-    let mut slots = [0];
+    let slots = [AtomicU32::new(0)];
     let mut need = [0];
     filler.tier.set_lru(true);
     for expert in 0..8 {
-        filler.tier.assign(0, &[expert], &mut slots, &mut need).unwrap();
+        filler.tier.assign(0, [expert].into_iter(), &slots, &mut need).unwrap();
         filler.tier.release(&slots, &need, false);
     }
     assert!(!eligible());
