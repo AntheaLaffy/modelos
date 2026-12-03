@@ -79,10 +79,7 @@ def graph_images(inputs,native,refresh):
         parts = dict(parts, path=str(Path(row.get("parts_disk", parts["path"])).resolve()))
         if refresh:
             from tools.arch.flash import refresh as refresh_graphs
-            updated = refresh_graphs(parts)
-            if updated != parts:
-                publish(Path(row["parts_manifest"]), updated)
-                parts = updated
+            parts = refresh_graphs(parts, row["parts_manifest"])
         # The retained producer manifest is provenance. A permitted move of
         # the SAME pack changes its path/device/inode, not its Image geometry.
         recorded=parts["weights"]

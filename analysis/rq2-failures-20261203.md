@@ -41,8 +41,9 @@ The canonical builder refreshes graph/recipe/Program records while holding
 its existing exclusive leases. Native records use the existing host producer
 and in-place publisher. Flash regenerates the architecture catalogue in its
 one cold-parts file, preserving the original payload and bank offsets and
-updating the container length/CRC fields. Identical records leave the files
-untouched. The host producer's fixture path resolver now finds the repository
+updating the container length/CRC fields. The write and manifest update also
+hold the existing GPU lease because queued inputs reference the immutable inode.
+Record derivation runs before that lease; identical records leave files untouched. The host producer's fixture path resolver now finds the repository
 root from both crate and nested tool manifests. Native record generation runs
 inside one cargo invocation, so its executable stays under the existing build
 slot lease until every record has been written.

@@ -99,3 +99,7 @@ including on a runner whose model disks predate a graph format change.
 `modelos-arch-host records <image.bin> <output-dir>` derives the paired native
 records in one host invocation: `arch.bin`, `recipe.bin`, and the hybrid
 `program.bin`. The publisher runs that command before replacing any records.
+
+In-place publication holds the existing GPU lease only while writing the Image
+and manifest, excluding active guests that reference the immutable inode.
+Record derivation and equal-record reuse do not hold that lease.

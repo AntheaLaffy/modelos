@@ -541,7 +541,7 @@ def catalogue(graphs, origin):
     return table
 
 
-def refresh(parts):
+def refresh(parts, manifest):
     """Replace derived graph records in the one cold-parts Image in place.
 
     Original programs, tensors and captured payload bytes stay at their offsets.
@@ -549,6 +549,8 @@ def refresh(parts):
     """
     import json
     import zlib
+    import fcntl
+    from tools.paths import paths
     from pathlib import Path
     from kernels.capture.image.flash_descriptor import ROOT, LOCATOR
     from models.flash.prompt import HEADER as PROMPT
@@ -584,34 +586,42 @@ def refresh(parts):
                                         live=live, captured=captured), arch)
         if directory[arch:live_at] == records:
             return parts
-        delta = len(records) - (live_at - arch)
-        directory[arch:live_at] = records
-        for index in (7, 20, 21):
-            if root[index]:
-                root[index] += delta
-        ROOT.pack_into(directory, 0, *root)
-        total = (at + len(directory) + LOCATOR.size + 511) & ~511
-        for index in (13, 14):
-            struct.pack_into("<Q", directory, root[index], total)
-        stream.seek(base + at)
-        stream.write(directory)
-        stream.write(bytes(total - at - len(directory) - LOCATOR.size))
-        stream.write(LOCATOR.pack(magic, at, len(directory), version, reserved))
-        stream.truncate(base + total)
-        stream.flush()
-        stream.seek(base)
-        crc, left = 0, total
-        while left:
-            data = stream.read(min(left, 4 << 20))
-            crc = zlib.crc32(data, crc)
-            left -= len(data)
-        stream.seek(0)
-        header = bytearray(stream.read(512))
-        struct.pack_into("<Q", header, 16, base + total)
-        struct.pack_into("<Q", header, 56, total)
-        struct.pack_into("<II", header, 68, crc, 0)
-        struct.pack_into("<I", header, 72, zlib.crc32(header))
-        stream.seek(0)
-        stream.write(header)
-    return dict(parts, bytes=base + total,
-                parts={**parts["parts"], "8": dict(offset=base, bytes=total, crc32=crc)})
+        with paths['gpu_lock'].open('a') as guard:
+            fcntl.flock(guard, fcntl.LOCK_EX)
+            delta = len(records) - (live_at - arch)
+            directory[arch:live_at] = records
+            for index in (7, 20, 21):
+                if root[index]:
+                    root[index] += delta
+            ROOT.pack_into(directory, 0, *root)
+            total = (at + len(directory) + LOCATOR.size + 511) & ~511
+            for index in (13, 14):
+                struct.pack_into("<Q", directory, root[index], total)
+            stream.seek(base + at)
+            stream.write(directory)
+            stream.write(bytes(total - at - len(directory) - LOCATOR.size))
+            stream.write(LOCATOR.pack(magic, at, len(directory), version, reserved))
+            stream.truncate(base + total)
+            stream.flush()
+            stream.seek(base)
+            crc, left = 0, total
+            while left:
+                data = stream.read(min(left, 4 << 20))
+                crc = zlib.crc32(data, crc)
+                left -= len(data)
+            stream.seek(0)
+            header = bytearray(stream.read(512))
+            struct.pack_into("<Q", header, 16, base + total)
+            struct.pack_into("<Q", header, 56, total)
+            struct.pack_into("<II", header, 68, crc, 0)
+            struct.pack_into("<I", header, 72, zlib.crc32(header))
+            stream.seek(0)
+            stream.write(header)
+            updated = dict(parts, bytes=base + total,
+                           parts={**parts["parts"], "8": dict(offset=base, bytes=total, crc32=crc)})
+            stream.flush()
+            target = Path(manifest)
+            pending = target.with_suffix('.next')
+            pending.write_text(json.dumps(updated, indent=2)+'\n')
+            pending.replace(target)
+    return updated

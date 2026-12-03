@@ -10,6 +10,8 @@ place. The original banks stay at the same offsets and no second Image is made.
     python3 -m tools.arch.publish SOURCE_DIR OUTPUT_DIR name=file [name=file ...]
 """
 import copy
+import fcntl
+from contextlib import ExitStack
 import json
 import shutil
 import subprocess
@@ -19,6 +21,7 @@ from pathlib import Path
 
 from kernels.capture.image import native_descriptor, native_image
 from kernels.capture.image.metadata import producer_commit
+from tools.paths import paths
 
 
 def publish(source, output, records):
@@ -49,30 +52,34 @@ def publish(source, output, records):
     if not inplace:
         output.mkdir(parents=True, exist_ok=False)
     partial = payload if inplace else output / "image.bin.next"
-    with partial.open("r+b" if inplace else "w+b") as stream:
+    with ExitStack() as held:
         if inplace:
-            stream.seek(info["offset"])
-        else:
+            guard = held.enter_context(paths['gpu_lock'].open('a'))
+            fcntl.flock(guard, fcntl.LOCK_EX)
+        with partial.open("r+b" if inplace else "w+b") as stream:
+            if inplace:
+                stream.seek(info["offset"])
+            else:
+                stream.write(page)
+                native_image.copy_input(payload, stream, offset=native_image.PAGE, count=info["offset"] - native_image.PAGE)
+            stream.write(directory)
+            stream.write(bytes(info["image_bytes"] - stream.tell()))
+            stream.truncate()
+            stream.seek(0)
             stream.write(page)
-            native_image.copy_input(payload, stream, offset=native_image.PAGE, count=info["offset"] - native_image.PAGE)
-        stream.write(directory)
-        stream.write(bytes(info["image_bytes"] - stream.tell()))
-        stream.truncate()
-        stream.seek(0)
-        stream.write(page)
-    new["layout"]["bytes"] = info["image_bytes"]
-    new["payload"] = dict(old["payload"], bytes=info["image_bytes"])
-    new["runtime_descriptor"] = dict(
-        old["runtime_descriptor"], offset=info["offset"], bytes=info["bytes"],
-        source=str(source / "image.json"),
-        boundary="Original weight, rotary and program bytes unchanged; directory records " + ", ".join(records),
-    )
-    new["producer_commit"] = producer_commit()
-    with partial.open("rb") as stream:
-        native_descriptor.read_published(new, stream)
-    if not inplace:
-        partial.replace(output / "image.bin")
-    (output / "image.json").write_text(json.dumps(new, indent=2) + "\n")
+        new["layout"]["bytes"] = info["image_bytes"]
+        new["payload"] = dict(old["payload"], bytes=info["image_bytes"])
+        new["runtime_descriptor"] = dict(
+            old["runtime_descriptor"], offset=info["offset"], bytes=info["bytes"],
+            source=str(source / "image.json"),
+            boundary="Original weight, rotary and program bytes unchanged; directory records " + ", ".join(records),
+        )
+        new["producer_commit"] = producer_commit()
+        with partial.open("rb") as stream:
+            native_descriptor.read_published(new, stream)
+        if not inplace:
+            partial.replace(output / "image.bin")
+        (output / "image.json").write_text(json.dumps(new, indent=2) + "\n")
     return new
 
 
