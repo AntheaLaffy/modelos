@@ -95,15 +95,6 @@ pub const MAX_KV_SPLITS: u32 = 8;
 /// Image carries, and the vendored upstream SGLang rmsnorm sources.
 pub const NORM_ABI_FLASHINFER: u32 = 0;
 pub const NORM_ABI_UPSTREAM: u32 = 1;
-/// The float32 bits of `1 / sqrt(dim)`, the attention scale.
-fn scale_bits(dim: u32) -> i64 {
-    let x = f64::from(dim);
-    let mut root = x;
-    for _ in 0..32 {
-        root = (root + x / root) * 0.5;
-    }
-    i64::from(((1.0 / root) as f32).to_bits())
-}
 /// The dense graph's live ports and weight roles, numbered as `modelos.arch`
 /// declares them (`tools/arch/graph.rs`). A layer's K and V are its KV ports.
 impl Places for Forward<'_> {
@@ -162,6 +153,7 @@ impl Forward<'_> {
     pub fn lower(
         &self,
         recipe: &Recipe<'_>,
+        scale_bits: u32,
         last_rows: &[u32],
         sample: bool,
         op: &str,
@@ -191,7 +183,7 @@ impl Forward<'_> {
                 b"config_outputs" => f.outputs.into(),
                 b"max_extend" => f.max_extend.into(),
                 b"kv_slots" => f.kv_slots as i64,
-                b"scale_bits" => scale_bits(f.head_dim),
+                b"scale_bits" => scale_bits.into(),
                 b"layer" => layer.into(),
                 b"hidden" => f.hidden_size.into(),
                 b"vocab" => f.vocab_size.into(),

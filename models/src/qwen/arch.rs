@@ -10,7 +10,12 @@ use modelos_core::model::graph::ShapeClassId;
 pub const DENSE_SAMPLE_CLASS: ShapeClassId = ShapeClassId(1);
 /// The graph's facts for one round: the Image's geometry, then the round's
 /// requests and outputs. The structure itself is the Image's `modelos.arch`.
-pub(crate) fn dense_facts(config: &ForwardConfig, outputs: u32) -> [[u8; 4]; 9] {
+pub(crate) fn dense_facts(config: &ForwardConfig, outputs: u32) -> [[u8; 4]; 10] {
+    let dim = f64::from(config.head_dim);
+    let mut root = dim;
+    for _ in 0..32 {
+        root = (root + dim / root) * 0.5;
+    }
     [
         config.layer_count,
         config.rows,
@@ -21,6 +26,7 @@ pub(crate) fn dense_facts(config: &ForwardConfig, outputs: u32) -> [[u8; 4]; 9] 
         config.head_dim,
         config.outputs,
         outputs,
+        ((1.0 / root) as f32).to_bits(),
     ]
     .map(u32::to_le_bytes)
 }

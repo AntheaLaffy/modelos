@@ -82,7 +82,7 @@ impl<'a> Preparation<'a> {
                 }
                 return Ok(());
             }
-            plan.lower(&model.family, last_rows, sampled, op, layer, o, &mut |command| match command {
+            plan.lower(&model.family, u32::from_le_bytes(facts[9]), last_rows, sampled, op, layer, o, &mut |command| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
                     registry.find(|s| s.role == role)?.launch(&mut sequence, parameters, grid, block, shared, None)?;
                     if role == b"argmax" {

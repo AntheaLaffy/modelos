@@ -27,7 +27,7 @@ fn build(
             f.select_copies(last, sample).try_for_each(|c| sink(Step::Copy {
                 source: c.source, destination: c.destination, bytes: c.bytes,
             }))
-        } else { f.lower(&recipes(), last, sample, op, layer, o, &mut sink) },
+        } else { f.lower(&recipes(), ((1.0 / f64::from(f.config.head_dim).sqrt()) as f32).to_bits(), last, sample, op, layer, o, &mut sink) },
     )
     .map(|_| ())
 }
