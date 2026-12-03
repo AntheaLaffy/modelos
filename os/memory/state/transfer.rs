@@ -34,10 +34,8 @@ impl<'a> MappedRange<'a> {
         offset: u64,
         words: usize,
     ) -> crate::memory::MemoryRegion<&'a Mapping> {
-        let bytes = words as u64 * 4;
-        let address = self.address() + offset;
-        let mapping = self.mappings().find(|m| contains(m, address)).unwrap();
-        crate::memory::MemoryRegion::mapped(mapping, address - mapping.virtual_address(), bytes)
+        let range = self.sub(offset, words as u64 * 4);
+        crate::memory::MemoryRegion::mapped(range.mapping, range.address - range.mapping.virtual_address(), range.bytes)
     }
 
     pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Self {
@@ -94,10 +92,6 @@ impl<'a> MappedRange<'a> {
         core::iter::once(self.mapping).chain(self.more.iter().copied())
     }
 }
-fn contains(m: &Mapping, address: u64) -> bool {
-    address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
-}
-
 /// Command storage for the existing checked transfer encoder. The destination
 /// payload already has an owner; this layout charges only descriptors, commands
 /// and their release word. It neither allocates nor grants a completion fence.

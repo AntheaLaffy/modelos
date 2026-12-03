@@ -21,6 +21,7 @@ KV views locate the first retained Mapping and project the owner's existing
 extent order. They do not rescan Object aliases or revalidate that internal layout.
 `MappedRange::sub` and `head` project constructed ranges directly, locating
 boundary extents by virtual address without walking prefixes or summing coverage.
+Command views use `sub` to select their first Mapping and relative offset.
 
 Inputs admits and releases directly through that same pool and ObjectMemory
 table. It initializes each fresh logical Version at reserve, after the owner

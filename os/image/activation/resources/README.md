@@ -15,7 +15,10 @@ query and allocation use one packed metadata layout with the actual channel
 depth and KV tail references. Construction carries those exact offsets and copy
 capacity into preparation instead of computing them again. DMA command sizing
 uses the shared `dma::batch_words` rule. Resource geometry comes directly from
-`kv_layout.state`; `kv_bytes` retains the actual aligned backing size. Initial zeroing posts the emitted CopyOperands through the existing Move/Mover
+`kv_layout.state`; `kv_bytes` retains the actual aligned backing size. Initial
+zeroing uses the shared `zero_copies` recipe: seed from the zero source, then
+extend each range from its initialized prefix within the original copy capacity.
+It posts the emitted CopyOperands through the existing Move/Mover
 using Resources' original command backing, then seals the same activation Step. All six RAM backings allocate directly
 from the same Requirements that admission consumed.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
