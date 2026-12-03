@@ -54,7 +54,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
                     assert_eq!(
                         names
                             .iter()
-                            .filter(|n| n.contains(s.symbol.as_str()))
+                            .filter(|n| n.ends_with(s.symbol.as_str()))
                             .count(),
                         1,
                         "{}",
@@ -122,7 +122,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
             )
             .unwrap();
             assert!(
-                name.contains(selection.symbol.as_str()),
+                name.ends_with(selection.symbol.as_str()),
                 "{name} {}",
                 selection.symbol
             );

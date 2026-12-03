@@ -201,7 +201,6 @@ impl<'a> NativeWindowFrame<'a> {
         );
         let commit_cpu = words(layout.commit_host);
         let targets = words(layout.target_host);
-        core::ptr::write_bytes(targets.as_ptr().cast_mut(), 0xff, targets.len());
         Ok(Self {
             layout,
             inputs,

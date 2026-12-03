@@ -70,15 +70,20 @@ pub(super) fn copy_range<'a>(
 
 impl Model<'_> {
     pub(super) fn entry_role<'a>(&self, registry: Registry<'a>, symbol: &str) -> Result<&'a Entry<'a>> {
-        for index in 0..self.prompt().kernels() {
-            if let Some(kernel) = self.prompt().kernel(index).map_err(|_| gpu::Error::Invalid)? {
-                if kernel.name.contains(symbol) {
-                    let source = self.graph_program(kernel.module, false, kernel.name.as_bytes()).map_err(|_| gpu::Error::Invalid)?;
-                    return registry.find(|s| s == source);
-                }
+        registry.find(|source| {
+            if !source.entry.ends_with(symbol.as_bytes()) { return false; }
+            // Skip encoded namespace components, including the original
+            // module's build-specific anonymous namespace, at their boundaries.
+            let mut entry = source.entry.strip_prefix(b"_ZN").unwrap_or(source.entry);
+            while entry.len() > symbol.len() {
+                let digits = entry.iter().take_while(|b| b.is_ascii_digit()).count();
+                let Some(bytes) = core::str::from_utf8(&entry[..digits]).ok()
+                    .and_then(|n| n.parse::<usize>().ok()) else { return false; };
+                let Some(tail) = bytes.checked_add(digits).and_then(|end| entry.get(end..)) else { return false; };
+                entry = tail;
             }
-        }
-        Err(gpu::Error::Missing)
+            entry == symbol.as_bytes()
+        })
     }
     /// Bind an Image table's ordinal before a Call enters the recorder.
     pub(super) fn entry<'a>(&self, registry: Registry<'a>, index: u32) -> Result<&'a Entry<'a>> {

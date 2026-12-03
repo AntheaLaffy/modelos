@@ -96,8 +96,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let first = unsafe { frame.version_record(0).read() };
     // Ready-phase fixture supplies frozen head IDs only, never model output
     // arithmetic or transport. Existing ABI tests cover physical Commit Calls.
-    let target = unsafe { window.target_tokens(model.image().description().vocab) };
-    assert!(target.is_err(), "unwritten output cells are not samples");
     // The readback is in the same actual charged Object as window metadata.
     struct Base;
     impl modelos_core::model::graph::Places for Base {
@@ -125,6 +123,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         }
     }
     sample(&window, cpu, host_va, &[101, -1, 103]);
+    let target = unsafe { window.target_tokens(model.image().description().vocab) };
+    assert!(target.is_err(), "out-of-range head IDs are not samples");
     slot.native = Some(round(maps, plan, window));
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));

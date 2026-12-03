@@ -70,7 +70,13 @@ impl<'image> Model<'image> {
         let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4);
         let steps = p.steps.head(u64::from(p.rows) * 16);
         let pool = self.state().map_err(|_| Error::Invalid)?.draft_pool();
-        let [keys, values, key_scale, value_scale, pages] = self.mtp_bank_ranges(p.bank)?;
+        let bytes = [pool.physical_slots, pool.page_size, pool.kv_heads, pool.head_dim]
+            .into_iter().try_fold(1u64, |v, n| v.checked_mul(u64::from(n)).ok_or(Error::Bounds))?;
+        let keys = p.bank.range(pool.key, bytes).map_err(|_| Error::Invalid)?;
+        let values = p.bank.range(pool.value, bytes).map_err(|_| Error::Invalid)?;
+        let key_scale = p.bank.range(pool.key_scale, bytes / 32).map_err(|_| Error::Invalid)?;
+        let value_scale = p.bank.range(pool.value_scale, bytes / 32).map_err(|_| Error::Invalid)?;
+        let pages = p.bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4).map_err(|_| Error::Invalid)?;
         let role = |key| self.entry_role(registry, key);
         let norm_role = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = if options.rotate_cache { Some(role(native_qsa::FWHT_KEY)?) } else { None };

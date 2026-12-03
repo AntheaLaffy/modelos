@@ -7,7 +7,8 @@ The adapter reads the selected Image's prompt, tensor, Live, routing and state
 records. Weight parsing retains the admitted Geometry for direct reads.
 Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
 and Expert operations into the shared GPU recorder. Builders bind the retained
-Entry once; recording launches that Entry directly. H/X dependencies and the
+Entry directly from the activation Registry by its complete encoded signature;
+recording launches that Entry directly. H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
@@ -27,7 +28,8 @@ owner buffer ports in the graph facts. GDN declares both Commit variants;
 QSA shares one graph. The head includes its output copy. Activation retains
 borrowed Image graph views and the existing OS composer lowers them directly.
 Execution sizing retains the native layer layouts and parsed graph views;
-argument initialization and subsequent windows borrow that same layout.
+argument initialization and subsequent windows borrow that same layout. The head
+overwrites active target rows; CPU acceptance seeds overwrite their selected cells.
 MMQ rejects zero row counts/divisors and bounds its original ABI output storage.
 PLE row preparation borrows the charged destination slice and rejects excess rows.
 Expert catalogue parsing bounds each Image record array. Source slicing uses

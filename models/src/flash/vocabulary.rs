@@ -1001,7 +1001,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let destination = range(1)?;
                 let source = range(0)?;
 
-                let copy = role("27copy_i32_from_mapped_kernelE")?;
+                let copy = role("27copy_i32_from_mapped_kernelEPiPVKii")?;
                 let args = Recipe::arguments::<256>([
                     (8, destination.address()), (8, source.address()),
                     (4, ((destination.bytes() / 4) as u32) as u64),
@@ -1320,39 +1320,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
     }
 }
 
-impl<'image> Model<'image> {
-    pub(super) fn mtp_bank_ranges<'a>(
-        &self,
-        bank: &'a BankBinding<'a>,
-    ) -> gpu::Result<[MappedRange<'a>; 5]> {
-        let pool = self.state().map_err(|_| gpu::Error::Invalid)?.draft_pool();
-        let bytes = [
-            pool.physical_slots,
-            pool.page_size,
-            pool.kv_heads,
-            pool.head_dim,
-        ]
-        .into_iter()
-        .try_fold(1u64, |v, n| {
-            v.checked_mul(u64::from(n)).ok_or(gpu::Error::Bounds)
-        })?;
-        Ok([
-            bank.range(pool.key, bytes).map_err(|_| gpu::Error::Invalid)?,
-            bank.range(pool.value, bytes).map_err(|_| gpu::Error::Invalid)?,
-            bank.range(pool.key_scale, bytes / 32).map_err(|_| gpu::Error::Invalid)?,
-            bank.range(pool.value_scale, bytes / 32).map_err(|_| gpu::Error::Invalid)?,
-            bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4).map_err(|_| gpu::Error::Invalid)?,
-        ])
-    }
-
-    /// The native draft pool belongs to this Instance's selected bank.
-    pub(crate) fn prompt_bank_supported(
-        &self,
-        bank: &BankBinding<'_>,
-    ) -> modelos_core::Result<bool> {
-        Ok(!self.composed_draft_declared()? || self.mtp_bank_ranges(bank).is_ok())
-    }
-}
 #[cfg(test)]
 #[path = "vocabulary_tests.rs"]
 pub(super) mod tests;

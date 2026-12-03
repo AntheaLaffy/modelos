@@ -531,13 +531,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if work.len() == 1 && self.prefill {
             let request = self.request(work[0])?;
             if (request.count as u32).saturating_sub(self.request_version(request).position as u32) > window {
-                if let Some(binding) = request.select_bank(self.native_execution.layout().banks as usize, |bank|
+                if request.select_bank(self.native_execution.layout().banks as usize, |bank|
                     self.requests.iter().flatten().any(|r| r.bank == Some(bank))).and_then(|bank| self.state_bank(bank))
+                    .is_some()
                 {
-                    if self.model.prompt_bank_supported(binding)? {
-                        round = StepRound::Prefill;
-                        capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
-                    }
+                    round = StepRound::Prefill;
+                    capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
                 }
             }
         }

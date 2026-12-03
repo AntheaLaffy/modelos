@@ -104,7 +104,7 @@ pub enum Layout {
     Interleaved,
 }
 pub struct Selection {
-    pub symbol: String<128>,
+    pub symbol: String<192>,
     pub layout: Layout,
     pub grid: [u32; 3],
     pub block: [u32; 3],
@@ -133,7 +133,7 @@ impl Selection {
                 let small = inputs / 32 < 2 * 4 * 32 / qi;
                 write!(
                     symbol,
-                    "24native_small_mmvq_kernelINS1_{}{block_name}ELi{qi}ELb{}EEE",
+                    "24native_small_mmvq_kernelINS1_{}{block_name}ELi{qi}ELb{}EEEvPKT_PKNS1_8Q81BlockEPfii",
                     block_name.len(),
                     u8::from(small)
                 )
@@ -143,7 +143,7 @@ impl Selection {
                     binding.outputs.div_ceil(if small { 4 } else { 1 }),
                 )
             } else {
-                write!(symbol,"24native_mmvq_multi_kernelINS1_11SmallTraitsINS1_{}{block_name}ELi{qi}EEELi{}ELi4ELi2ELb0ELb0EEE",block_name.len(),binding.columns)
+                write!(symbol,"24native_mmvq_multi_kernelINS1_11SmallTraitsINS1_{}{block_name}ELi{qi}EEELi{}ELi4ELi2ELb0ELb0EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfiiS9_SD_",block_name.len(),binding.columns)
                     .map_err(|_|Error::Bounds)?;
                 (Layout::Multiple, binding.outputs.div_ceil(2))
             };
@@ -173,9 +173,9 @@ impl Selection {
                 let small = inputs / 256 < small_blocks;
                 write!(
                     symbol,
-                    "{}native_{kind}_mmvq_kernelILb{}EEE",
+                    "{}native_{kind}_mmvq_kernelILb{}EEEvPKNS1_{}{il}BlockEPKNS1_8Q81BlockEPfii",
                     kind.len() + 19,
-                    u8::from(small)
+                    u8::from(small), il.len() + 5,
                 )
                 .map_err(|_| Error::Bounds)?;
                 (
@@ -187,7 +187,7 @@ impl Selection {
             0 => {
                 write!(
                     symbol,
-                    "24native_mmvq_multi_kernelINS1_{}{il}TraitsELi{columns}ELi4ELi2ELb0ELb0EEE",
+                    "24native_mmvq_multi_kernelINS1_{}{il}TraitsELi{columns}ELi4ELi2ELb0ELb0EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfiiS7_SB_",
                     il.len() + 6,
                 )
                 .map_err(|_| Error::Bounds)?;
@@ -202,7 +202,7 @@ impl Selection {
                 };
                 write!(
                     symbol,
-                    "21native_mmvq_il_kernelINS1_{}Il{il}ELi{columns}ELi{rows}EEE",
+                    "21native_mmvq_il_kernelINS1_{}Il{il}ELi{columns}ELi{rows}EEEvPKNT_1F5BlockEPKiPKfPfii",
                     il.len() + 2,
                 )
                 .map_err(|_| Error::Bounds)?;
