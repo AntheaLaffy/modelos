@@ -100,7 +100,8 @@ def plan(history):
             + [f"rq1-rate-{r}{fixed}-modelos" for r in ("0_125", "0_25", "1", "2", "4")]
             + [f"rq1-slo-{s}{fixed}-modelos" for s in ("0_5", "0_3")]
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
-    add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)], 1140, window=None)
+    add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)]
+        + [f"rq3-budget-large-{state}-sample20" for state in ("off", "on")], 1140, window=None)
     for item in jobs['RQ1']:
         item['independent_boot_timings'] = {name: timing([name], history) for name in item['names']}
     for vendor in ("kvcached", "sleep1", "sleep2", "sllm-native", "mps", "resident-timeslice"):
@@ -114,7 +115,7 @@ def plan(history):
         add("RQ4", name, 84, window=None, vendor=True)
     for model in ("27b", "flash"):
         add("RQ2", f"cold-start-{model}-modelos-sample20", 240, window=None)
-    add("RQ2", "agentx-flash-modelos-sample20", 180, window=None)
+    add("RQ2", "agentx-flash-modelos-sessions20", 180, window=None)
     jobs['RQ2'][-1]['sessions'] = True
     for name in ("cold-start-criu", "cold-start-sglang", "cold-start-27b-sglang-sample20",
                  "cold-start-27b-vllm-sample20", "cold-start-27b-llamacpp-sample20",
@@ -166,15 +167,32 @@ def prepare(item, out):
             cfg['scene'].pop('model_instances', None)
     if item.get('sessions'):
         # Same resident Flash; concurrency changes between windows, never by another boot.
+        # Window receipts carry the session metrics; the single-replay indexer
+        # would otherwise look for requests.json and report a missing replay.
+        cfg.pop('session_sample_manifest', None)
+        cfg['result_metrics'] = dict(requests='values.measurements.measurements.windows.measurements.request_timings',
+            sessions='values.measurements.measurements.windows.measurements.jobs.sessions',
+            throughput='values.measurements.measurements.windows.measurements.jobs.jobs_per_hour_per_gpu')
         cfg["scene"]["windows"] = []
         for n in (1, 2, 4):
             rows = [json.loads(line) for line in Path(windows[0]["corpus"]).read_text().split('\n') if line.strip()]
+            sessions, tails = {}, [None] * n
+            for row in rows:
+                session = row['prefix_group']
+                if session not in sessions:
+                    lane = len(sessions) % n
+                    sessions[session] = lane
+                    if tails[lane]:
+                        row['after'] = [*row.get('after', []), tails[lane]]
+                lane = sessions[session]
+                row['client'] = f'session-{lane}'
+                tails[lane] = row['case_id']
             target = out / f"flash-sessions-{n}.jsonl"
-            target.write_text("".join(json.dumps(dict(r, client=f"session-{i % n}"))+"\n"
-                              for i, r in enumerate(rows)))
+            target.write_text("".join(json.dumps(r)+"\n" for r in rows))
             cfg["artifacts"].append(dict(path=str(target), immutable=True))
             cfg["scene"]["windows"].append(dict(label=f"flash-sessions-{n}", corpus=str(target),
-                                                   closed_clients=True))
+                source_corpus=absolute(scene(names[0])['corpus']), concurrent_clients=n,
+                timeout_ms=cfg['request_timeout_ms'], closed_clients=True))
     if names[0].startswith("agentx-") and "modelos" in names[0] and not item.get('sessions'):
         model = "27b" if "27b" in names[0] else "flash"
         if model == "27b":
@@ -193,8 +211,27 @@ def prepare(item, out):
                     timeout_ms=source.get('request_timeout_ms', 120000)))
                 cfg["artifacts"].extend(source.get("artifacts", []))
             cfg['scene']['windows'].extend(agent)
+        # Replay the same ten-second source prefix at each rate. W2's frozen
+        # corpora are Poisson at 1 rps; scaling arrivals preserves that process.
+        budget = scene('rq3-budget-large-on-sample20')['scene']
+        logical = next(key for key, name in budget['model_names'].items() if name == cfg['scene']['model'])
+        for variant in ('1x', 'in2x', 'out2x'):
+            source = ROOT/'eval/bench/corpora'/f'sharegpt-{variant}-{model}.jsonl'
+            rows = [json.loads(line) for line in source.read_text().splitlines() if line.strip()]
+            slo = dict(budget['slo'], models={rows[0]['model_id']: budget['slo']['models'][logical]})
+            for rate in (.125, .25, .5, 1, 2, 4):
+                label = f'w2-{model}-{variant}-rate-{rate:g}'
+                target = out/(label+'.jsonl')
+                scaled = [dict(r, arrival_ns=round(r['arrival_ns']/rate)) for r in rows if r['arrival_ns'] < 10e9]
+                target.write_text(''.join(json.dumps(r)+'\n' for r in scaled))
+                cfg['artifacts'].append(dict(path=str(target), immutable=True))
+                cfg['scene']['windows'].append(dict(label=label, corpus=str(target),
+                    source_corpus=str(source), poisson_rate=rate, source_window_s=10,
+                    closed_clients=False, slo=slo, timeout_ms=cfg.get('request_timeout_ms', 120000)))
     cfg["boundary"] = (cfg.get("boundary", "") +
-        " Quote565 suite: original request lengths and timestamps; arrival prefix only; one repeat. "
+        " Quote565 suite: original request lengths; arrival prefix only; one repeat. "
+        "W2 source-prefix arrivals are divided by the labelled Poisson rate. "
+        "Session windows retain every sessions20 turn and tool gap; session tails serialize admission to the labelled client count. "
         "Consecutive windows share the boot and its cache state. Budget termination is censored, not completion.")
     if len(names) > 1:
         cfg['boundary'] += " Retained copies require matching source, creation class and placement quota, with drained requests; changed copies are unloaded and recreated. Published unloaded/live=0 is required before reusing their capacity. Base quotas are restored then reapplied. Warm state is not a cold-state equivalence claim. Original per-point response limits and input/output lengths are retained."
@@ -219,6 +256,153 @@ def group(pid, sig):
         os.killpg(pid, sig)
     except ProcessLookupError:
         pass
+
+
+def outputs(cfg, job):
+    """Account for figure inputs, independently of the performance verdict."""
+    job, missing = Path(job), []
+    if not cfg.get('corpus'):
+        cfg = cfg.get('lifecycle') or cfg
+
+    def read(name):
+        path = job/name
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError) as error:
+            missing.append(f'{path}: {error}')
+            return {}
+
+    def fields(row, names, label):
+        missing.extend(f'{label}.{name}' for name in names if row.get(name) is None)
+
+    def replay(window, stem):
+        label = window.get('label', stem)
+        try:
+            planned = [json.loads(line) for line in Path(absolute(window['corpus'])).read_text().splitlines() if line.strip()]
+        except (KeyError, OSError, ValueError) as error:
+            missing.append(f'{label}: planned corpus: {error}')
+            return
+        measured = read(stem+'.json')
+        fields(measured, ('requests', 'complete', 'ttft_p50_ms', 'ttft_p99_ms',
+                         'tpot_p50_ms', 'tpot_p99_ms'), label)
+        if not planned or measured.get('partial') or measured.get('requests') != len(planned):
+            missing.append(label+': full planned request accounting')
+        raw = job/(stem+'-observed.jsonl')
+        # The initial replay historically uses observed.jsonl; windows use the stem.
+        if stem == 'requests' and not raw.exists():
+            raw = job/'observed.jsonl'
+        try:
+            observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
+        except (OSError, ValueError) as error:
+            observed = []
+            missing.append(f'{raw}: {error}')
+        if len(observed) != len(planned) or {r.get('case_id') for r in observed} != {r['case_id'] for r in planned}:
+            missing.append(label+': every planned request observation')
+        for row in observed:
+            fields(row, ('case_id', 'input_tokens', 'output_tokens', 'complete', 'done_offset_ns'),
+                   label+'/'+str(row.get('case_id')))
+            if row.get('complete'):
+                fields(row, ('ttft_ms', 'tpot_ms'), label+'/'+str(row.get('case_id')))
+        if window.get('slo'):
+            fields(measured.get('scaled_slo') or {}, ('attainment', 'requests'), label+'.scaled_slo')
+        if any(r.get('prefix_group') for r in planned):
+            jobs = measured.get('jobs') or {}
+            fields(jobs, ('jobs_per_hour_per_user', 'jobs_per_hour_per_gpu'), label+'.jobs')
+            sessions = {r['prefix_group'] for r in planned if r.get('prefix_group')}
+            actual = jobs.get('sessions') or []
+            if {r.get('session') for r in actual} != sessions:
+                missing.append(label+': every planned session')
+            for row in actual:
+                fields(row, ('planned_turns', 'complete_turns', 'miss'), label+'/'+str(row.get('session')))
+                if row.get('complete'):
+                    fields(row, ('completion_time_s',), label+'/'+str(row.get('session')))
+            timings = measured.get('request_timings') or []
+            if len(timings) != len(planned) or {r.get('case_id') for r in timings} != {r['case_id'] for r in planned}:
+                missing.append(label+': per-turn session timings')
+
+    perf = read('perf-done.json')
+    if cfg.get('cold_start'):
+        samples = read('cold-start.json').get('samples') or []
+        if len(samples) != cfg['cold_start']['samples']:
+            missing.append('cold_start: every fresh guest sample')
+        for n, sample in enumerate(samples):
+            fields(sample, ('qemu_to_first_ns', 'guest_resume_to_first_ns', 'completed'), f'cold_start.{n}')
+    else:
+        for n, window in enumerate(cfg.get('scene', {}).get('windows') or []):
+            replay(window, f'window-{n}')
+        if not cfg.get('scene', {}).get('windows'):
+            replay(cfg, 'requests')
+        if cfg.get('closed_shapes'):
+            loops = (read('closed.json').get('result') or {}).get('closed_loops') or []
+            for shape, batch in cfg['closed_shapes']:
+                ins, outs = map(int, shape.split('/'))
+                rows = [r for r in loops if (r.get('input_tokens'), r.get('output_tokens'), r.get('batch')) == (ins, outs, batch)]
+                if len(rows) != cfg.get('closed_repeats', 1):
+                    missing.append(f'closed: {shape} B{batch} repeats')
+                for row in rows:
+                    fields(row, ('client_ttft_s', 'client_stream_tail_s', 'completion_token_counts'), f'closed.{shape}.B{batch}')
+    if cfg.get('timeline_capture'):
+        # M1 requires stage/graph measurements, not just a directory of raw events.
+        stages = perf.get('stages') or {}
+        fields(stages, ('driver_init_s', 'weight_load_s', 'pinned_staging_s', 'graph_capture_s',
+                        'first_token_s', 'graph_count', 'graph_memory_bytes'), 'M1.stages')
+        graphs = stages.get('graphs') or []
+        if stages.get('graph_count') != len(graphs):
+            missing.append('M1: every captured graph')
+        for n, graph in enumerate(graphs):
+            fields(graph, ('capture_s', 'memory_bytes'), f'M1.graphs.{n}')
+    return missing
+
+
+def finish(report):
+    report['complete'] = (not report['dry_run'] and not report['unavailable']
+        and not report['missing_outputs']
+        and set(report['parts']) == set(PARTS)
+        and all(len(p['jobs']) == len(p['planned_jobs']) for p in report['parts'].values())
+        and all(j.get('exitcode') == 0 and not j.get('censored') and not j.get('error')
+                and j.get('missing_outputs') == [] for p in report['parts'].values() for j in p['jobs']))
+    return 0 if report['complete'] else 1
+
+
+def figure_inputs(report):
+    """Paths alone do not supply the stage CDF or the OS-cost figure."""
+    rq2 = report['parts']['RQ2']
+    rq2['park_wake_samples'] = []
+    for source in rq2['park_wake_sources']:
+        path = Path(source)/'parking.json'
+        if path.is_file():
+            rq2['park_wake_samples'].extend(dict(source=str(path), **row)
+                for row in json.loads(path.read_text()).get('samples', []))
+        perf = Path(source)/'perf-done.json'
+        data = json.loads(perf.read_text()) if perf.is_file() else {}
+        if not (data.get('activation') or {}).get('samples'):
+            report['missing_outputs'].append(f'{perf}: RQ2 activation stage CDF samples')
+        breakdown = data.get('request_breakdown') or []
+        if not breakdown or any(any(row.get(key) is None for key in
+                ('case_id', 'queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')) for row in breakdown):
+            report['missing_outputs'].append(f'{perf}: RQ1 per-request queueing/activation/prefill/decode')
+    if not rq2['park_wake_samples']:
+        report['missing_outputs'].append('RQ2: park/wake stage CDF samples from RQ1')
+    for n, row in enumerate(rq2['park_wake_samples']):
+        for action in ('park', 'wake'):
+            stages = row.get(action+'_profile') or {}
+            report['missing_outputs'].extend(f'RQ2.sample{n}.{action}_{stage}_ns'
+                for stage in ('submit', 'copy', 'map', 'fence', 'ready')
+                if stages.get(f'{action}_{stage}_ns') is None)
+    rq5 = report['parts']['RQ5-M1']
+    rq5['native_counters'] = []
+    for source in rq5['native_counter_sources']:
+        path = Path(source)/'perf-done.json'
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        counters = data.get('counters') or {}
+        rq5['native_counters'].append(dict(source=str(path), counters=counters))
+        if (counters.get('engine') or {}).get('reused_input_bytes') is None:
+            report['missing_outputs'].append(f'{path}: RQ4 prefix reuse')
+        report['missing_outputs'].extend(f'{path}: RQ5 {field}'
+            for field in ('cpu_cycles', 'threads', 'interrupts', 'same_image_linux')
+            if data.get(field) is None)
+    if not rq5['native_counters']:
+        report['missing_outputs'].append('RQ5: serving counters and same-Image Linux comparison')
 
 
 def run_job(item, cfg, out, deadline, build):
@@ -278,7 +462,7 @@ def run_job(item, cfg, out, deadline, build):
             values = json.loads(raw.read_text())
             row = dict(id=f'{job.name}-window-{n}', case=window['label'],
                 date=datetime.fromtimestamp(raw.stat().st_mtime, timezone.utc).isoformat(), status='current',
-                table=bench.manifest()[name]['claim'],
+                table=bench.manifest().get(window['label'], bench.manifest()[name])['claim'],
                 boundary='Consecutive suite window; same boot/cache state; see original raw receipt',
                 raw_data=[str(raw), str(job/f'window-{n}-observed.jsonl')],
                 commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
@@ -286,13 +470,15 @@ def run_job(item, cfg, out, deadline, build):
                 bench=dict(experiment=window['label'], suite_job=str(job),
                            scene=str(bench.scene_path(name).relative_to(ROOT))),
                 values=dict(measurements=dict(measurements=values),
-                    **{'pass': values.get('complete') == values.get('requests')}))
+                    **{'pass': values.get('requests') is not None and not values.get('partial')
+                       and values.get('complete') == values['requests']}))
             setup = job/f'window-{n}-setup'
             if setup.exists():
                 row['raw_data'].append(str(setup))
             index.write(json.dumps(row)+'\n')
     files = [str(job)] if job.exists() else []
     return dict(points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
+                missing_outputs=outputs(cfg, job),
                 elapsed_s=round(time.monotonic()-start, 3), raw_data=files)
 
 
@@ -305,7 +491,7 @@ def main():
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=False)
     jobs, reused = plan(receipts())
-    report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={},
+    report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],
                   margin_s=300, complete=False,
                   unavailable=["RQ1 Aegaeon: no bench scene", "RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
@@ -335,8 +521,14 @@ def main():
                 try:
                     code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=120).returncode
                     report['cpu'].append(dict(command=command, exitcode=code))
+                    artifact = args.out/script.removesuffix('.py')/dict(
+                        m2_model_idle='m2-model-idle.json', m3_agentx_state='m3-agentx-state.json',
+                        rq5_static='lines-per-model.json')[script.removesuffix('.py')]
+                    if code or not artifact.is_file():
+                        report['missing_outputs'].append(str(artifact))
                 except subprocess.TimeoutExpired:
                     report['cpu'].append(dict(command=command, censored=True))
+                    report['missing_outputs'].append(script+': CPU budget exhausted')
     report['M4'] = dict(reused_directory='/workspaces/modelos/jobs/m4-uvm-20261125/r2',
                          boundary='Existing UVM receipt; no GPU rerun')
     prepared = {}
@@ -381,11 +573,20 @@ def main():
     report["total_hard_bound_s"] = sum(PARTS.values())+300
     report['parts']['RQ2']['park_wake_sources'] = [j['job'] for j in report['parts']['RQ1']['jobs'] if 'job' in j]
     report['parts']['RQ5-M1']['native_counter_sources'] = [j['job'] for j in report['parts']['RQ4']['jobs'] if 'job' in j]
+    report['parts']['RQ4']['session_sources'] = [j.get('job', j) for j in report['parts']['RQ2']['jobs']
+        if j['points'] == ['agentx-flash-modelos-sessions20']]
+    for reused in report['reused']:
+        if 'scene' in reused:
+            reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])
+            report['missing_outputs'].extend(f"{reused['scene']}: {m}" for m in reused['missing_outputs'])
+    if args.dry_run:
+        report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')
+    figure_inputs(report)
     report["elapsed_s"] = round(time.monotonic()-start, 3)
+    code = finish(report)
     save(args.out/"suite.json", report)
     print(json.dumps(report, indent=1))
-    # A bounded attempt is not evidence that every figure can be completed.
-    return 1 if report["unavailable"] or any("error" in j for p in report["parts"].values() for j in p["jobs"]) else 0
+    return code
 
 
 if __name__ == "__main__":
