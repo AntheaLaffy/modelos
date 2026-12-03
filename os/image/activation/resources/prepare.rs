@@ -20,12 +20,12 @@ use core::{mem, ptr};
 /// CPU template sources owned and charged by C7, independent of device slots.
 /// Only the serialized preparation owner allocates; retirement follows drainage.
 pub struct TemplateSources<'a> {
-    free: core::cell::UnsafeCell<Option<TemplateStorage<'a>>>,
+    free: core::cell::UnsafeCell<TemplateStorage<'a>>,
     ram: core::cell::UnsafeCell<alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>>,
 }
 impl<'a> TemplateSources<'a> {
     pub fn new(initial: TemplateStorage<'a>) -> Self {
-        Self { free: core::cell::UnsafeCell::new(Some(initial)),
+        Self { free: core::cell::UnsafeCell::new(initial),
             ram: core::cell::UnsafeCell::new(alloc::vec::Vec::new()) }
     }
     /// Retain a disjoint source range before its first binding. The existing
@@ -35,30 +35,28 @@ impl<'a> TemplateSources<'a> {
     /// through every installed template and Step, excluding concurrent allocation.
     pub unsafe fn allocate(&self, (descriptors, p, r): (usize, usize, usize)) -> Result<TemplateStorage<'a>> {
         let d = descriptors.next_multiple_of(256);
-        let free = &mut *self.free.get();
-        let memory = free.as_ref().unwrap();
+        let memory = &mut *self.free.get();
         if d > memory.descriptors.len() || p > memory.push_words.len() || r > memory.relocations.len() {
             let at = (d + p * 4).next_multiple_of(mem::align_of::<RelocationSlot>());
             let bytes = at + r * mem::size_of::<RelocationSlot>();
-            if bytes as u64 > objects::with_memory(|m| m.cache_room(m.acting(), 0, 0)) {
-                return Err(Error::Capacity);
-            }
+            let room = objects::with_memory(|m| m.cache_room(m.acting(), 0, 0));
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            { let (free, records) = objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.occupancy().1));
+              crate::log::note(b"ROLE_TEMPLATE_RAM bytes=", &[(b"", bytes as u64), (b" room=", room), (b" free=", free), (b" records=", records as u64)]); }
+            if bytes as u64 > room { return Err(Error::Capacity); }
             let buffer = MemoryRegion::allocate_ram(Kind::Program as u32, bytes as u64, 256)?;
             let cpu = buffer.pointer();
             (&mut *self.ram.get()).push(Some(buffer));
-            *free = Some(TemplateStorage {
+            *memory = TemplateStorage {
                 descriptors: core::slice::from_raw_parts_mut(cpu, d),
                 push_words: core::slice::from_raw_parts_mut(cpu.add(d).cast(), p),
                 relocations: RelocationSlot::initialize(core::slice::from_raw_parts_mut(cpu.add(at).cast(), r)),
-            });
+            };
         }
-        let memory = free.take().unwrap();
-        let (descriptors, free_descriptors) = memory.descriptors.split_at_mut(d);
-        let (push_words, free_push) = memory.push_words.split_at_mut(p);
-        let (relocations, free_relocations) = memory.relocations.split_at_mut(r);
-        *free = Some(TemplateStorage {
-            descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
-        });
+        let (descriptors, free_descriptors) = mem::take(&mut memory.descriptors).split_at_mut(d);
+        let (push_words, free_push) = mem::take(&mut memory.push_words).split_at_mut(p);
+        let (relocations, free_relocations) = mem::take(&mut memory.relocations).split_at_mut(r);
+        *memory = TemplateStorage { descriptors: free_descriptors, push_words: free_push, relocations: free_relocations };
         Ok(TemplateStorage { descriptors, push_words, relocations })
     }
     /// # Safety
@@ -389,7 +387,7 @@ mod tests {
         let base = owner.ram[0].as_ref().unwrap().pointer();
         unsafe { ptr::write_bytes(base, 0xAA, 4096) };
         let handoff = unsafe { owner.handoff() }.unwrap();
-        let template = unsafe { &mut *handoff.template.free.get() }.as_mut().unwrap();
+        let template = unsafe { &mut *handoff.template.free.get() };
         assert_eq!(template.descriptors.as_ptr(), base.cast_const());
         assert_eq!(template.push_words.as_ptr() as usize, base as usize + 4);
         template.descriptors.fill(0x11);

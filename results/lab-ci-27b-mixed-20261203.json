@@ -1,0 +1,307 @@
+{
+  "source_commit": "981b0b0a502e040031a5e28d48c268a3fcb950ee",
+  "ci_run": 47037477177,
+  "evidence": "/workspaces/modelos/evidence/t-0538-lab-27b-mixed",
+  "jobs": [
+    "bench-qwen38-27b-nvfp4-modelos-1796273138305518947",
+    "bench-headline-qwen2-mixed-modelos-1796273193412948013"
+  ],
+  "before": {
+    "27b": {
+      "bench_exit": 1,
+      "activation": "work_data_ready",
+      "failure": "batch_submit",
+      "error": 0
+    },
+    "mixed": {
+      "requests": 178,
+      "complete": 153,
+      "requests_without_first_token": 25,
+      "complete_latency_p99_ms": 120151.307911,
+      "interactive_slo": {
+        "goodput_rps_without_exact": 0.25375626043405675,
+        "goodput_rps_with_exact": null,
+        "fraction_slo_without_exact": 0.8539325842696629,
+        "fraction_slo_with_exact": null,
+        "rate_meets_99pct_without_exact": false,
+        "rate_meets_99pct_with_exact": null
+      },
+      "no_first_token_requests": [
+        {
+          "request_index": 149,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 491341756503,
+          "done_offset_ns": 491366604304,
+          "http_status": 200,
+          "error": null
+        },
+        {
+          "request_index": 152,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 516068767031,
+          "done_offset_ns": 636215233477,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 155,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 524936277032,
+          "done_offset_ns": 645015255668,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 156,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 525232086182,
+          "done_offset_ns": 525297490078,
+          "http_status": 200,
+          "error": null
+        },
+        {
+          "request_index": 157,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 538676635027,
+          "done_offset_ns": 658827942938,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 158,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 540603150010,
+          "done_offset_ns": 660719266485,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 159,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 540863754352,
+          "done_offset_ns": 661009872161,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 160,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 547157417337,
+          "done_offset_ns": 667282842161,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 161,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 549019246698,
+          "done_offset_ns": 669155960487,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 162,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 549241040667,
+          "done_offset_ns": 669351519962,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 163,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 556455255190,
+          "done_offset_ns": 676580413172,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 164,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 558682205995,
+          "done_offset_ns": 678792854845,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 165,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 559077101191,
+          "done_offset_ns": 679212936198,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 166,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 569252844691,
+          "done_offset_ns": 689372287322,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 167,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 569324402332,
+          "done_offset_ns": 689464893774,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 168,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 571136021336,
+          "done_offset_ns": 691266882319,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 169,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 577026037852,
+          "done_offset_ns": 697126659046,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 170,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 577276961684,
+          "done_offset_ns": 697395447894,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 171,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 579061869860,
+          "done_offset_ns": 699213395233,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 172,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 585564393838,
+          "done_offset_ns": 705681579228,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 173,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 585786893328,
+          "done_offset_ns": 705933281443,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 174,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 587944860856,
+          "done_offset_ns": 708049486262,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 175,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 596534963330,
+          "done_offset_ns": 716674892093,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 176,
+          "model_id": "qwen3-0.6b-half",
+          "due_offset_ns": 596751473506,
+          "done_offset_ns": 716895444953,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        },
+        {
+          "request_index": 177,
+          "model_id": "qwen3-8b-half",
+          "due_offset_ns": 598663239678,
+          "done_offset_ns": 718763787741,
+          "http_status": 0,
+          "error": "TimeoutError('timed out')"
+        }
+      ],
+      "immediate_empty_streams": 2,
+      "client_timeouts": 23
+    }
+  },
+  "image_update": {
+    "path": "/workspaces/mirror/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin",
+    "mode": "in_place",
+    "original_producer": "0520ec4d3",
+    "records": {
+      "modelos.arch": 120352,
+      "modelos.recipe": 112936,
+      "modelos.program": 32312
+    },
+    "host_original_recording": "Invalid before publication; passed after publication",
+    "original_header_directory_manifest_retained": true
+  },
+  "production_rust_delta": -2,
+  "test_source_delta": 0,
+  "mixed_followup": "The next lab CI batch records each growing template allocation: requested bytes, current RAM share room, free RAM bytes and free Object records. Origin main 4f5abb732 RAM share enforcement is retained.",
+  "validation_before_rebase": [
+    {
+      "check": "os-host-compile",
+      "exit": 0
+    },
+    {
+      "check": "os-kernel-compile",
+      "exit": 0
+    },
+    {
+      "check": "models-host-compile",
+      "exit": 0
+    },
+    {
+      "check": "models-kernel-compile",
+      "exit": 0
+    },
+    {
+      "check": "role",
+      "exit": 0
+    },
+    {
+      "check": "execution-host",
+      "exit": 0
+    },
+    {
+      "check": "prepare-kernel",
+      "exit": 0
+    }
+  ],
+  "validation": [
+    {
+      "check": "rebased-os-host",
+      "exit": 0
+    },
+    {
+      "check": "rebased-os-kernel",
+      "exit": 0
+    },
+    {
+      "check": "rebased-models-host",
+      "exit": 0
+    },
+    {
+      "check": "rebased-models-kernel",
+      "exit": 0
+    },
+    {
+      "check": "rebased-prepare",
+      "exit": 0
+    },
+    {
+      "check": "rebased-role",
+      "exit": 0
+    }
+  ],
+  "validated_base": "e340ea94a"
+}
