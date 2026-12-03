@@ -66,6 +66,9 @@ impl<'a> NativeBinding<'a> {
         name: &[u8],
     ) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
         let tensor = self.directory.tensor_named(name)?;
+        self.mapped(tensor)
+    }
+    pub fn mapped(&self, tensor: Tensor<'a>) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
         let part = self.part(tensor)?;
         Ok(crate::memory::state::transfer::MappedRange::over(
             part.mapping,

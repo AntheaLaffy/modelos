@@ -185,6 +185,6 @@ impl<'a> Schema<'a> {
     /// allocates, changes placement, reads device memory or publishes a Version.
     pub fn mapped(&self, index: u32, binding: &NativeBinding<'a>) -> Result<MappedRange<'a>> {
         let t = self.directory.tensor(index).map_err(|_| Error::Invalid)?;
-        binding.mapped_named(t.name).map_err(|_| Error::Bounds)
+        binding.mapped(t).map_err(|_| Error::Bounds)
     }
 }

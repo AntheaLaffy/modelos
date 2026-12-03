@@ -8,6 +8,8 @@ views keep original file offsets over the retained suffix, so model metadata
 and module access do not require a RAM mirror of streamed weight banks.
 Native records are bounded individually by their Image or metadata file;
 parsing does not require sibling bank ownership, ordering or padding.
+`NativeBinding::mapped` projects an admitted directory tensor through its
+retained Mapping; `mapped_named` resolves its name before the same projection.
 
 Graph directories also retain architecture declaration records, independently
 of captured command templates. `Directory::architecture` bounds each requested

@@ -229,58 +229,16 @@ impl Wave<'_, '_> {
     }
     fn recipe_stage(&self, name: &[u8], layer: u32, scratch: &Scratch<'_>, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];
-        let state = self.stage_state(o)?;
         let input = |name: &[u8]| -> Result<i64> {
-            if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
-                return Ok(scratch.get(b).address() as i64);
-            }
             let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
-            if let Some(field) = name.strip_prefix("table.") {
-                let t = self.inputs.tables;
-                let v = match field {
-                    "indices" => t.indices, "kv_indptr" => t.kv_indptr, "last_page" => t.last_page,
-                    "query_indptr" => t.query_indptr, "requests" => t.requests, "query_tiles" => t.query_tiles,
-                    "kv_tiles" => t.kv_tiles, "merge_indptr" => t.merge_indptr, "output_indptr" => t.output_indptr,
-                    "valid" => t.valid, "chunk_size" => t.chunk_size, "total_rows" => t.total_rows, _ => return Err(Error::Invalid),
-                };
-                return Ok(v.address() as i64);
-            }
             if let Some(field) = name.strip_prefix("prompt.") {
                 let Round::Prompt(plan, _) = &self.round else { return Err(Error::Invalid); };
                 let shape = plan.shape();
                 return Ok(match field { "tokens" => shape.tokens.into(), "sequences" => shape.sequences.into(), "chunks" => shape.chunks.into(), "maximum" => shape.maximum.into(), _ => return Err(Error::Invalid) });
             }
-            if let Some((group, field)) = name.split_once('.') {
-                if group == "mtp" {
-                    let w = self.model.mtp()?;
-                    let v = match field {
-                        "fc" => w.fc, "qkv" => w.qkv, "output" => w.output, "gate_up" => w.gate_up, "down" => w.down,
-                        "input_norm" => w.input_norm, "output_norm" => w.output_norm, "norm" => w.norm,
-                        "embedding_norm" => w.embedding_norm, "hidden_norm" => w.hidden_norm, _ => return Err(Error::Invalid),
-                    };
-                    return Ok(v.range().address() as i64);
-                }
-                let v = match group {
-                    "gate_up" | "down" | "head" => {
-                        let head;
-                        let w = match group { "gate_up" => &l.gate_up, "down" => &l.down, _ => { head = self.model.head()?; &head } };
-                        match field { "weight" => w.weight, "scale" => w.input_scale_inv, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => return Err(Error::Invalid) }
-                    }
-                    "mix" | "out" => {
-                        let (mix, out) = match &l.mixing { Mixing::GatedDelta(w) => (&w.qkvz,&w.output), Mixing::Attention(w) => (&w.qkv,&w.output) };
-                        let w = if group == "mix" { mix } else { out };
-                        match field { "weight" => w.weight, "scale" => w.input_scale, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => return Err(Error::Invalid) }
-                    }
-                    _ => return Err(Error::Invalid),
-                };
-                return Ok(v.range().address() as i64);
-            }
             Ok(match name {
                 "gathered" => i64::from(self.scratch.layout().is_prompt()),
                 "first_layer" => i64::from(layer == 0),
-                "input_norm" => l.input_norm.range().address() as i64,
-                "final_norm" => self.model.tensor(b"model.norm.weight")?.range().address() as i64,
-                "ids" => self.inputs.ids.address() as i64,
                 "max_threads_per_sm" => self.device.max_threads_per_sm.into(),
                 "tokens" => self.inputs.summary.rows.into(),
                 "requests" => match &self.round {
@@ -292,43 +250,9 @@ impl Wave<'_, '_> {
                 "cores" => self.device.compute_units.into(),
                 "causal" => i64::from(self.inputs.causal),
                 "kv_slots" => i64::from(self.state_layout.kv_tokens())+1,
-                "positions" => self.inputs.positions.address() as i64,
-                "store_indices" => self.inputs.store_indices.address() as i64,
-                "key_cache" | "value_cache" => {
-                    let (k,v) = if matches!(self.round,Round::Draft {..}) {
-                        self.state_layout.mtp_kv(state)?
-                    } else { self.state_layout.kv(self.model.schema(), layer, state)? };
-                    if name == "key_cache" {k.address() as i64} else {v.address() as i64}
-                }
-                "query_norm" | "key_norm" | "rotary" | "axis_map" | "key_scale" | "value_scale" => {
-                    let v = if matches!(self.round,Round::Draft {..}) {
-                        let w = self.model.mtp()?;
-                        match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => return Err(Error::Invalid) }
-                    } else {
-                        let Mixing::Attention(w) = &l.mixing else { return Err(Error::Invalid); };
-                        match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary, "axis_map" => w.axis_map, "key_scale" => w.key_scale, _ => w.value_scale }
-                    };
-                    v.range().address() as i64
-                }
-                "output_norm" => l.output_norm.range().address() as i64,
-                "expert_mask" => self.inputs.expert_mask.address() as i64,
                 "materialized" => i64::from(matches!(self.round, Round::Prompt(..)) || matches!(l.mixing, Mixing::Attention(_))),
-                "embedding" => self.model.tensor(b"model.embed_tokens.weight")?.range().address() as i64,
-                "draft_ids" | "draft_hidden" => {
-                    let Round::Draft {ids,hidden} = self.round else { return Err(Error::Invalid); };
-                    if name == "draft_ids" {ids.address() as i64} else {hidden.address() as i64}
-                }
                 "semaphore_bytes" => scratch.get(B::Semaphores).bytes() as i64,
                 "zero_bytes" => scratch.get(B::Zeros).bytes() as i64,
-                "gdn_indices" => self.inputs.gdn_indices.address() as i64,
-                "conv_state" | "recurrent_state" => {
-                    let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, state)?;
-                    if name == "conv_state" { conv.address() as i64 } else { recurrent.address() as i64 }
-                }
-                "ba" | "conv_weight" | "a_log" | "dt_bias" | "gdn_norm" => {
-                    let Mixing::GatedDelta(w) = &l.mixing else { return Err(Error::Invalid); };
-                    match name { "ba" => w.ba, "conv_weight" => w.convolution, "a_log" => w.a_log, "dt_bias" => w.dt_bias, _ => w.norm }.range().address() as i64
-                }
                 _ => return Err(Error::Invalid),
             })
         };
@@ -366,14 +290,14 @@ impl Wave<'_, '_> {
             "gated_delta" | "attention" => self.recipe_stage(op.as_bytes(), layer, s, o, &mut |c| sink(c, None)),
             "feed_forward" => self.recipe_stage(b"feed_forward", layer, s, o, &mut |c| sink(c, None)),
             "final_norm" => {
-                self.recipe_stage(b"final_norm", 0, s, &o[..2], &mut |c| sink(c, None))?;
-                if o.get(2).is_some() { ports.emit(ports.hidden.clone(), sink)?; }
+                self.recipe_stage(b"final_norm", 0, s, if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { &o[..o.len()-2] } else { o }, &mut |c| sink(c, None))?;
+                if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { ports.emit(ports.hidden.clone(), sink)?; }
                 Ok(())
             },
             "draft" => self.recipe_stage(b"draft", 0, s, o, &mut |c| sink(c, None)),
             "sample" if s.layout().is_prompt() => {
                 ports.emit(ports.head.clone(), sink)?;
-                self.recipe_stage(b"sample", 0, &s.sample(), &o[..8], &mut |c| sink(c, None))
+                self.recipe_stage(b"sample", 0, &s.sample(), o, &mut |c| sink(c, None))
             }
             "sample" => self.recipe_stage(b"sample", 0, s, o, &mut |c| sink(c, None)),
             _ => Err(Error::Invalid),
@@ -384,10 +308,14 @@ impl Wave<'_, '_> {
 /// 0..7 for every round, a prompt's chunk tables as 8..12, a draft's ids and
 /// hidden rows as 13 and 14.
 impl Places for Wave<'_, '_> {
+    fn weight(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        let range = self.model.schema().mapped(role, &self.model.binding).map_err(|_| modelos_core::Error::Invalid)?;
+        Ok((range.address(), range.bytes()))
+    }
     fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
         Ok((self.state.address(), self.state.bytes()))
     }
-    fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let i = &self.inputs;
         let t = || match &self.round {
             Round::Prompt(_, t) => Ok(*t),
@@ -411,6 +339,19 @@ impl Places for Wave<'_, '_> {
                 Round::Draft { ids, hidden } => if role == 13 { *ids } else { *hidden },
                 _ => return Err(modelos_core::Error::Invalid),
             },
+            15 => i.tables.kv_indptr, 16 => i.tables.last_page, 17 => i.tables.query_indptr,
+            18 => i.tables.requests, 19 => i.tables.query_tiles, 20 => i.tables.kv_tiles,
+            21 => i.tables.merge_indptr, 22 => i.tables.output_indptr, 23 => i.tables.valid,
+            24 => i.tables.chunk_size, 25 => i.tables.total_rows,
+            26 | 27 => {
+                let (k, v) = if matches!(self.round, Round::Draft { .. }) { self.state_layout.mtp_kv(self.state) }
+                    else { self.state_layout.kv(self.model.schema(), layer, self.state) }.map_err(|_| modelos_core::Error::Invalid)?;
+                if role == 26 { k } else { v }
+            }
+            28 | 29 => {
+                let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, self.state).map_err(|_| modelos_core::Error::Invalid)?;
+                if role == 28 { conv } else { recurrent }
+            }
             _ => return Err(modelos_core::Error::Invalid),
         };
         Ok((range.address(), range.bytes()))

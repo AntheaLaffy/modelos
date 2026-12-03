@@ -59,7 +59,14 @@ struct Builder<'a, 'b> {
 }
 impl Stage {
     fn input(&mut self, name: &'static str) -> R {
-        if let Some(i) = self.ports.iter().position(|n| *n == name) { return self.o(i as u32); }
+        if !self.ports.is_empty() && !matches!(name,
+            "gathered" | "first_layer" | "max_threads_per_sm" | "tokens" | "requests" |
+            "partition" | "blocks" | "cores" | "causal" | "kv_slots" | "materialized" |
+            "semaphore_bytes" | "zero_bytes" | "prompt.tokens" | "prompt.sequences" | "prompt.chunks" | "prompt.maximum") {
+            let i = self.ports.iter().position(|n| *n == name).unwrap_or_else(|| { self.ports.push(name); self.ports.len() - 1 });
+            self.operands = self.ports.len() as u32; self.prog.extra = self.operands;
+            return self.o(i as u32);
+        }
         if let Some(i) = self.inputs.iter().position(|n| *n == name) { return R::A(i as u32); }
         let r = R::A(self.inputs.len() as u32);
         self.inputs.push(name); self.prog.args += 1; r
@@ -83,7 +90,7 @@ fn stage(name: &'static str, rows: u32) -> Stage {
         _ => unreachable!(),
     };
     let mut s = Stage::new(name, &[], ports.len() as u32);
-    s.ports = ports;
+    s.ports = ports.to_vec();
     s.name.extend(rows.to_le_bytes());
     s
 }
@@ -533,6 +540,31 @@ pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut
     let b = Builder::new(schema, frames, entries);
     let mut out = vec![];
     for rows in [1,16,128,2048] { for name in ["embedding","input_norm","final_norm"] { out.push(b.outer(rows,name)); } if rows <= 16 {out.push(b.sample(rows));} out.push(b.gdn_projections(rows)); out.push(b.gdn_output(rows)); out.push(b.feed_forward(rows)); out.push(b.gdn(rows)); out.push(b.attention(rows)); out.push(b.draft(rows)); if rows > 16 {out.push(b.gdn_prompt(rows));} }
+    // Related row variants and verification projections consume one declared
+    // operand order. Remap only operand registers, retaining scalar inputs.
+    let family = |s: &Stage| match &s.name[..s.name.len()-4] {
+        b"gdn_projections" | b"gdn_output" => b"gated_delta".to_vec(),
+        name => name.to_vec(),
+    };
+    for name in ["embedding","input_norm","final_norm","gated_delta","gdn_prompt","attention","feed_forward","draft","sample"] {
+        let mut ports = vec![];
+        for s in out.iter().filter(|s| family(s) == name.as_bytes()) {
+            for port in &s.ports { if !ports.contains(port) { ports.push(*port); } }
+        }
+        for s in out.iter_mut().filter(|s| family(s) == name.as_bytes()) {
+            let remap = |r: R| match r {
+                R::E(i) => R::E(ports.iter().position(|n| *n == s.ports[i as usize]).unwrap() as u32),
+                r => r,
+            };
+            for op in s.prog.ops.iter_mut().chain(s.launches.iter_mut().flat_map(|l| l.ops.iter_mut())) {
+                for code in &mut op[1..] { if *code >> 24 == 1 { *code = Prog::code(remap(R::E(*code & 0xff_ffff))); } }
+            }
+            for l in &mut s.launches {
+                for r in [&mut l.when, &mut l.entry, &mut l.out].into_iter().chain(l.args.iter_mut()).chain(l.addrs.iter_mut()) { *r = remap(*r); }
+            }
+            s.ports = ports.clone(); s.operands = ports.len() as u32; s.prog.extra = s.operands;
+        }
+    }
     out
 }
 

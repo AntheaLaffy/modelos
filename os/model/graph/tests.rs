@@ -290,7 +290,7 @@ fn graph_names_round_trip_without_truncation() {
     let mut writer = Writer::<0, 1, 1, 32>::new([]);
     let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
     writer.buffer(0, "résidual", 4, dims).unwrap();
-    writer.stage("copy", 0, 0, 0, 0, 0, &[buffer(0)]).unwrap();
+    writer.stage("copy", 0, 0, 0, 0, 0, &[buffer(0); 40]).unwrap();
 
     let mut bytes = [0; 512];
     let used = writer.finish(&mut bytes).unwrap();
@@ -300,7 +300,7 @@ fn graph_names_round_trip_without_truncation() {
     assert_eq!(graph.name(graph.buffer(0).unwrap().name), Ok("résidual"));
     assert_eq!(graph.name(graph.stage(0).unwrap().op), Ok("copy"));
     let names_bytes =
-        used - size_of::<Header>() - size_of::<BufferSpec>() - size_of::<StageSpec>();
+        used - size_of::<Header>() - size_of::<BufferSpec>() - (28 + 40 * size_of::<Operand>());
     assert_eq!(graph.name(names_bytes as u32), Err(Error::Invalid));
     assert!(Graph::parse(&bytes[..used - 1]).is_err());
 }

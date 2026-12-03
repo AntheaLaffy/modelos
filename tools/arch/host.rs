@@ -68,8 +68,8 @@ fn dump(kind: &str, output: &Path, rows: u32) {
             Layout::for_shape(model.schema(), rows, None).unwrap()
         };
         let built = graph::hybrid(&model, &layout);
-        bytes[..built.len()].copy_from_slice(&built);
-        let n = built.len();
+        bytes = built;
+        let n = bytes.len();
         let f = model.schema().facts();
         (
             n,

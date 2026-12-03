@@ -99,14 +99,14 @@ fn nine_original_parallel_prefill_entries_reconstruct_the_witnessed_abi() {
 }
 #[test]
 fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
-    let (page, directory, _) = hybrid_input::input();
-    let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-    let header = modelos_core::image::NativeHeader::parse(&page, bytes).unwrap();
-    let matrix = recipe::hybrid(header.bind(&directory).unwrap());
+    let (page, directory, schema) = hybrid_input::input();
+    let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, header.bind(&directory).unwrap()).unwrap();
+    let (matrix, ports) = recipe::record(Some(&schema));
     let recipe = Recipe::parse(&matrix).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 1 << 30);
-    let operands: Vec<_> = (0..13).map(|i| MappedRange::new(&map, i * (64 << 20), 64 << 20).address()).collect();
+    let operands: Vec<_> = ports.iter().find(|(name, _)| name.starts_with(b"gdn_prompt")).unwrap().1.iter().map(|_| map.virtual_address()).collect();
     let mut name = b"gdn_prompt".to_vec(); name.extend(2048u32.to_le_bytes());
     let mut kernels = 0;
     recipe.stage(&name, 170, |name| Ok(match name {

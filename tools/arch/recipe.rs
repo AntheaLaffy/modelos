@@ -1101,7 +1101,7 @@ struct Stage {
     name: Vec<u8>,
     inputs: Vec<&'static str>,
     operands: u32,
-    ports: &'static [&'static str],
+    ports: Vec<&'static str>,
     prog: Prog,
     launches: Vec<StageLaunch>,
 }
@@ -1121,7 +1121,7 @@ struct StageLaunch {
 }
 impl Stage {
     fn new(name: &'static str, inputs: &[&'static str], operands: u32) -> Self {
-        Self { name: name.as_bytes().to_vec(), inputs: inputs.to_vec(), operands, ports: &[], prog: Prog::new(inputs.len() as u32, operands, 0), launches: vec![] }
+        Self { name: name.as_bytes().to_vec(), inputs: inputs.to_vec(), operands, ports: vec![], prog: Prog::new(inputs.len() as u32, operands, 0), launches: vec![] }
     }
     fn i(&self, name: &str) -> R {
         R::A(self.inputs.iter().position(|i| *i == name).unwrap() as u32)
@@ -1352,15 +1352,15 @@ fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
 }
 
 /// The record for the BF16 matrix family.
-pub fn matrix() -> Vec<u8> { record(None) }
+pub fn matrix() -> Vec<u8> { record(None).0 }
 #[path = "hybrid.rs"]
 pub mod hybrid;
 pub fn hybrid(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
     let bytes = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(bytes, directory).unwrap();
-    record(Some(&schema))
+    record(Some(&schema)).0
 }
-fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8> {
+pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> (Vec<u8>, Vec<(Vec<u8>, Vec<&'static str>)>) {
     let mut frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
@@ -1436,9 +1436,10 @@ fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8
     out.extend(select);
     let index = |name: &str| entries.iter().position(|e| e.name == name).unwrap() as i64;
     let mut stages = stages(&index);
+    let ports = hybrid_stages.iter().map(|s| (s.name.clone(), s.ports.clone())).collect();
     stages.extend(hybrid_stages);
     if let Some(s) = schema { stages.extend(hybrid::verification(s, &index)); }
     out.push(stages.len() as u32);
     stages.iter().for_each(|s| out.extend(s.words()));
-    out.iter().flat_map(|w| w.to_le_bytes()).collect()
+    (out.iter().flat_map(|w| w.to_le_bytes()).collect(), ports)
 }

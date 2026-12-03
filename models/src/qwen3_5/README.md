@@ -4,7 +4,10 @@ The Image's `modelos.recipe` carries the ordered launches and copies for
 embedding, norm, mixing, feed-forward, draft, head and prompt GDN stages. `tools/arch/hybrid.rs`
 lowers the specialization and exact matrix templates when the Image is
 published. At runtime the OS composer walks `modelos.arch`; `Wave` supplies
-graph-resolved operands, retained weight addresses and round facts to `Recipe::stage`. Variable-length GDN
+graph-resolved buffer, weight and table operands to `Recipe::stage`; named
+inputs carry only scalar round facts. The Image producer resolves weight names
+to tensor ordinals, and `Places` binds those ordinals directly through the
+retained Mapping. Variable-length GDN
 verification visits the same data stages for every Request and candidate,
 restoring all prior selections before replacing histories. Original parameter
 banks are compared through the public `Recipe::launch_frame` evaluator.

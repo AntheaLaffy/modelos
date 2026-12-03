@@ -64,6 +64,11 @@ The hybrid graph holds every stage variant in one record. `arch::segment` names
 the segments and `arch::mask(prompt, mtp, sample)` selects the ones a round
 visits; the template key carries that mask. Buffer order is the fixed
 `Buffer::ALL` order, and each round's workspace extents arrive as facts.
+Hybrid Recipe resource inputs are graph operands: weights name Image tensor ordinals,
+Live ports name the bound metadata/state tables, and buffers name the shared arena.
+Only runtime scalar facts remain named Recipe inputs. Graph header word 7 stores
+the stage operand capacity (zero denotes 16), using the same record reader for
+all capacities. Publish `modelos.arch` and `modelos.recipe` together.
 Publish the 27B record with `dump q27 <dir> 1`, then `publish.py` as above.
 
 `modelos-arch-host dense-recipe <out>` writes the `modelos.recipe` record of the

@@ -5,13 +5,15 @@
 //!
 //! - `Header`, then `facts` u32 values, then `buffers` `BufferSpec`s, then
 //!   `stages` `StageSpec`s, then the names: NUL-terminated UTF-8, which
-//!   `BufferSpec::name` and `StageSpec::op` index by byte offset.
+//!   `BufferSpec::name` and `StageSpec::op` index by byte offset. Header reserved
+//!   stores each stage record's operand capacity (0 means 16); larger graphs
+//!   store exactly that many operands per record, with the same reader.
 use crate::{resources::ObjectId, Error, Result};
 use core::mem::{size_of, size_of_val};
 
 pub(super) const MAGIC: [u8; 8] = *b"MOSARC01";
 /// The most operands one stage names.
-pub const OPERANDS: usize = 16;
+pub const OPERANDS: usize = 64;
 /// The most buffers a graph declares; a round's arena layout is this many
 /// offsets.
 pub const MAX_BUFFERS: usize = 64;
@@ -111,7 +113,7 @@ impl Operand {
 /// (a layer may run as several Programs, split where the host must see a
 /// result first), and its operands.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageSpec {
     pub op: u32,
     pub first: u32,
@@ -121,6 +123,13 @@ pub struct StageSpec {
     pub segment: u32,
     pub count: u32,
     pub operands: [Operand; OPERANDS],
+}
+
+impl Default for StageSpec {
+    fn default() -> Self {
+        Self { op: 0, first: 0, last: 0, every: 0, residues: 0, segment: 0,
+            count: 0, operands: [Operand::default(); OPERANDS] }
+    }
 }
 
 /// Bounded graph-data writer, shared by architecture catalogues. This only
@@ -287,6 +296,8 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
     /// Serialize the graph once the destination can hold all of its records.
     pub fn finish(&self, out: &mut [u8]) -> Result<usize> {
         let names = self.name_bytes.next_multiple_of(4);
+        let slots = self.stages[..self.stage_count].iter().map(|s| s.count as usize).max().unwrap_or(0).max(16);
+        let stage_bytes = 28 + slots * size_of::<Operand>();
         let header = Header {
             magic: MAGIC,
             version: 1,
@@ -294,14 +305,14 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             buffers: self.buffer_count as u32,
             stages: self.stage_count as u32,
             names_bytes: names as u32,
-            reserved: 0,
+            reserved: if slots == 16 { 0 } else { slots as u32 },
         };
         let buffers = &self.buffers[..self.buffer_count];
         let stages = &self.stages[..self.stage_count];
         let bytes = size_of::<Header>()
             + size_of_val(&self.facts)
             + size_of_val(buffers)
-            + size_of_val(stages)
+            + stages.len() * stage_bytes
             + names;
         let out = out.get_mut(..bytes).ok_or(Error::Capacity)?;
         let mut at = 0;
@@ -315,7 +326,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             put(&fact.to_le_bytes());
         }
         put(record_bytes(buffers));
-        put(record_bytes(stages));
+        for stage in stages { put(&record_bytes(core::slice::from_ref(stage))[..stage_bytes]); }
         put(&self.names[..self.name_bytes]);
         put(&[0; 3][..names - self.name_bytes]);
         Ok(at)
@@ -364,7 +375,8 @@ pub struct TemplateKey {
 pub struct Graph<'a> {
     facts: &'a [[u8; size_of::<u32>()]],
     buffers: &'a [[u8; size_of::<BufferSpec>()]],
-    stages: &'a [[u8; size_of::<StageSpec>()]],
+    stages: &'a [u8],
+    stage_bytes: usize,
     names: &'a [u8],
 }
 
@@ -394,12 +406,16 @@ impl<'a> Graph<'a> {
         }
         let (facts, rest) = take_records(body, header.facts)?;
         let (buffers, rest) = take_records(rest, header.buffers)?;
-        let (stages, rest) = take_records(rest, header.stages)?;
+        let slots = (header.reserved as usize).max(16);
+        if slots > OPERANDS { return Err(Error::Invalid); }
+        let stage_bytes = 28 + slots * size_of::<Operand>();
+        let (stages, rest) = rest.split_at_checked(header.stages as usize * stage_bytes).ok_or(Error::Invalid)?;
         let names = rest.get(..header.names_bytes as usize).ok_or(Error::Invalid)?;
         let graph = Self {
             facts,
             buffers,
             stages,
+            stage_bytes,
             names,
         };
         // Check each record's format and its name bytes at the parse boundary.
@@ -415,7 +431,7 @@ impl<'a> Graph<'a> {
         }
         for s in graph.stage_records() {
             graph.name(s.op)?;
-            if s.count as usize > OPERANDS {
+            if s.count as usize > slots {
                 return Err(Error::Invalid);
             }
             if s.operands[..s.count as usize].iter().any(|o| match o.kind {
@@ -451,14 +467,19 @@ impl<'a> Graph<'a> {
         self.buffers.get(index as usize).map(read).ok_or(Error::Invalid)
     }
     pub fn stages(&self) -> u32 {
-        self.stages.len() as u32
+        (self.stages.len() / self.stage_bytes) as u32
     }
     pub fn stage(&self, index: u32) -> Result<StageSpec> {
-        self.stages.get(index as usize).map(read).ok_or(Error::Invalid)
+        self.stage_records().nth(index as usize).ok_or(Error::Invalid)
     }
 
     pub(super) fn stage_records(&self) -> impl Iterator<Item = StageSpec> + '_ {
-        self.stages.iter().map(read)
+        self.stages.chunks_exact(self.stage_bytes).map(|bytes| {
+            let mut stage = StageSpec::default();
+            // The parser bounded this integer record by StageSpec's capacity.
+            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), (&mut stage as *mut StageSpec).cast::<u8>(), bytes.len()); }
+            stage
+        })
     }
 
     /// The graph reader already admitted the index in this operand or term.

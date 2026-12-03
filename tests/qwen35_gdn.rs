@@ -112,11 +112,11 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
         v
     }).collect();
     let names: &[&[u8]] = &[b"Packed", b"GateBa", b"conv_state", b"recurrent_state", b"", b"gdn_indices", b"conv_weight", b"a_log", b"dt_bias", b"gdn_norm", b"Qkv", b"Z", b"B", b"A", b"Value", b"Normalized", b"Rstd"];
-    let input = |name: &[u8]| Ok(names.iter().position(|n| *n == name).map_or(0, |i| views[i].address() as i64));
     let stage = [b"gated_delta".as_slice(), &16u32.to_le_bytes()].concat();
-    let operands = [0, views[0].address(), views[1].address(), views[10].address(), views[14].address(), views[15].address(), 0, 0, views[5].address()];
+    let ports = recipe::record(Some(&schema)).1.into_iter().find(|(name, _)| *name == stage).unwrap().1;
+    let operands: Vec<_> = ports.iter().map(|name| names.iter().position(|n| *n == name.as_bytes()).map_or(0, |i| views[i].address())).collect();
     let mut calls = Vec::new();
-    r.stage(&stage, 0, input, &operands, &mut |c| {
+    r.stage(&stage, 0, |_| Ok(0), &operands, &mut |c| {
         if let Step::Kernel { role, parameters, grid, .. } = c {
             let op = u32::from_le_bytes(role[4..8].try_into().unwrap());
             if [Op::Convolution as u32, Op::Recurrence as u32, Op::GatedNorm as u32].contains(&op) {
@@ -138,7 +138,7 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     assert_eq!(pointer(40), views[14].address());
     assert_eq!(u64::from_le_bytes(calls[2].2[8..16].try_into().unwrap()), views[15].address());
     let mut calls = 0;
-    assert_eq!(r.stage(&stage, 0, input, &operands, &mut |_| {
+    assert_eq!(r.stage(&stage, 0, |_| Ok(0), &operands, &mut |_| {
         calls += 1;
         Err(Error::Busy)
     }), Err(Error::Busy));

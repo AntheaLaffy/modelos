@@ -90,151 +90,99 @@ pub fn dense(
 /// selects the segments it visits. Buffer extents are facts: the owner-charged
 /// workspace of `layout`, which a round replaces with its own.
 pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
-    use Buffer::*;
-    enum A {
-        V(Buffer),
-        S,
-        L(u32),
-    }
-    use A::{L, S, V};
+    use modelos_models::qwen3_5::{binding::Mixing, mtp};
     let mut facts = [0; COUNT + 1];
-    for b in Buffer::ALL {
-        facts[b as usize] = u32::try_from(layout.buffer_bytes(b)).unwrap();
-    }
+    for b in Buffer::ALL { facts[b as usize] = layout.buffer_bytes(b) as u32; }
     facts[COUNT] = layout.rows();
-    let mut w = Writer::<{ COUNT + 1 }, COUNT, 32, 2048>::new(facts);
-    let order = Buffer::ALL;
-    for (i, b) in order.into_iter().enumerate() {
-        let dims = [Term::fact(b as u32), Term::constant(1), Term::constant(1)];
-        w.buffer(i as u32, b.name(), 1, dims).unwrap();
+    let mut w = Writer::<{ COUNT + 1 }, COUNT, 512, 16384>::new(facts);
+    for b in Buffer::ALL {
+        w.buffer(b as u32, b.name(), 1, [Term::fact(b as u32), Term::constant(1), Term::constant(1)]).unwrap();
     }
-    let mut stage = |op: &str, segment: u32, first, last, every, residues| {
-        let args: &[A] = match (op, segment) {
-            ("embedding", _) => &[S, L(0), L(5), V(Residual)],
-            ("final_norm", seg::MTP_NORM) => &[V(Residual), V(Hidden), V(MtpTarget), S],
-            ("input_norm" | "final_norm", _) => &[V(Residual), V(Hidden)],
-            ("gated_delta", seg::PROMPT_MIXING) => &[
-                V(Hidden),
-                V(Packed),
-                V(GateBa),
-                V(Qkv),
-                V(Value),
-                V(Normalized),
-                S,
-                L(5),
-                L(8),
-                L(9),
-                L(10),
-                L(11),
-                L(12),
-            ],
-            ("gated_delta", _) => &[
-                V(Hidden),
-                V(Packed),
-                V(GateBa),
-                V(Qkv),
-                V(Value),
-                V(Normalized),
-                S,
-                L(5),
-                L(2),
-            ],
-            ("attention", _) => &[
-                V(Hidden),
-                V(Packed),
-                V(Query),
-                V(Key),
-                V(Gate),
-                V(KeyFp8),
-                V(ValueFp8),
-                V(Attention),
-                V(Normalized),
-                S,
-                L(5),
-                L(1),
-                L(3),
-                L(7),
-            ],
-            ("feed_forward", _) => &[
-                V(Residual),
-                V(Hidden),
-                V(GateUp),
-                V(Activation),
-                V(QuantFp4),
-                V(ScaleFp4),
-                L(5),
-                L(4),
-            ],
-            ("draft", _) => &[S, L(13), L(14)],
-            ("sample", seg::PROMPT_SAMPLE) => &[
-                V(Hidden),
-                V(HeadHidden),
-                V(Logits),
-                V(LogitsFloat),
-                V(SamplePartial),
-                V(Semaphores),
-                L(5),
-                L(6),
-                L(10),
-            ],
-            ("sample", _) => &[
-                V(Hidden),
-                V(HeadHidden),
-                V(Logits),
-                V(LogitsFloat),
-                V(SamplePartial),
-                V(Semaphores),
-                L(5),
-                L(6),
-            ],
-            _ => unreachable!(),
-        };
-        let operands: Vec<Operand> = args
-            .iter()
-            .map(|a| match a {
-                S => Operand {
-                    kind: Operand::STATE,
-                    index: 0,
-                },
-                L(index) => Operand::live(*index),
-                V(b) => Operand {
-                    kind: Operand::BUFFER,
-                    index: order.iter().position(|p| p == b).unwrap() as u32,
-                },
-            })
-            .collect();
-        w.stage(op, first, last, every, residues, segment, &operands)
-            .unwrap();
+    let ports = super::recipe::record(Some(model.schema())).1;
+    let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32| {
+        let (_, names) = ports.iter().find(|(name, _)| &name[..name.len()-4] == recipe.as_bytes()).unwrap();
+        let l = model.layer(layer).unwrap();
+        let mut operands: Vec<_> = names.iter().map(|&name| {
+            if name.is_empty() { return Operand { kind: Operand::STATE, index: 0 }; }
+            if let Some(b) = Buffer::ALL.into_iter().find(|b| b.name() == name) {
+                return match b { Buffer::Zeros => Operand::live(5), Buffer::Tokens => Operand::live(6),
+                    _ => Operand { kind: Operand::BUFFER, index: b as u32 } };
+            }
+            if let Some(role) = ["ids","positions","gdn_indices","store_indices","expert_mask","Zeros","Tokens","table.indices",
+                "prompt.indices","prompt.has_initial","prompt.indptr","prompt.chunk_indices","prompt.chunk_offsets","draft_ids","draft_hidden",
+                "table.kv_indptr","table.last_page","table.query_indptr","table.requests","table.query_tiles","table.kv_tiles",
+                "table.merge_indptr","table.output_indptr","table.valid","table.chunk_size","table.total_rows",
+                "key_cache","value_cache","conv_state","recurrent_state"].iter().position(|n| *n == name) {
+                return Operand::live(role as u32);
+            }
+            let ordinal = if let Some(field) = name.strip_prefix("mtp.") {
+                let name = match field {
+                    "fc" => mtp::Weight::Fc.name(), "qkv" => mtp::Weight::Qkv.name(), "output" => mtp::Weight::Output.name(),
+                    "gate_up" => mtp::Weight::GateUp.name(), "down" => mtp::Weight::Down.name(),
+                    "embedding_norm" => b"mtp.pre_fc_norm_embedding.weight", "hidden_norm" => b"mtp.pre_fc_norm_hidden.weight",
+                    "input_norm" => b"mtp.layers.0.input_layernorm.weight", "output_norm" => b"mtp.layers.0.post_attention_layernorm.weight",
+                    "norm" => b"mtp.norm.weight", _ => unreachable!(),
+                };
+                model.schema().named(name).unwrap().ordinal
+            } else if let Some((group, field)) = name.split_once('.') {
+                let tensor = match group {
+                    "gate_up" | "down" | "head" => {
+                        let head;
+                        let w = match group { "gate_up" => &l.gate_up, "down" => &l.down, _ => {head = model.head().unwrap(); &head} };
+                        match field { "weight" => w.weight, "scale" => w.input_scale_inv, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => unreachable!() }
+                    }
+                    "mix" | "out" => {
+                        let (mix, out) = match &l.mixing { Mixing::GatedDelta(w) => (&w.qkvz, &w.output), Mixing::Attention(w) => (&w.qkv, &w.output) };
+                        let w = if group == "mix" { mix } else { out };
+                        match field { "weight" => w.weight, "scale" => w.input_scale, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => unreachable!() }
+                    }
+                    _ => unreachable!(),
+                };
+                tensor.view().ordinal
+            } else {
+                match name {
+                    "embedding" => model.schema().named(b"model.embed_tokens.weight").unwrap().ordinal,
+                    "final_norm" => model.schema().named(b"model.norm.weight").unwrap().ordinal,
+                    "input_norm" => l.input_norm.view().ordinal, "output_norm" => l.output_norm.view().ordinal,
+                    "ba" | "conv_weight" | "a_log" | "dt_bias" | "gdn_norm" => {
+                        let Mixing::GatedDelta(w) = &l.mixing else { unreachable!() };
+                        match name { "ba" => w.ba, "conv_weight" => w.convolution, "a_log" => w.a_log, "dt_bias" => w.dt_bias, _ => w.norm }.view().ordinal
+                    }
+                    _ if recipe == "draft" => model.schema().named(format!("mtp.layers.0.self_attn.{}", match name {
+                        "query_norm" => "q_norm.weight", "key_norm" => "k_norm.weight", "rotary" => "rotary_emb.cos_sin_cache",
+                        "key_scale" => "attn._k_scale", "value_scale" => "attn._v_scale", _ => unreachable!(),
+                    }).as_bytes()).unwrap().ordinal,
+                    _ => {
+                        let Mixing::Attention(w) = &l.mixing else { unreachable!() };
+                        match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary,
+                            "axis_map" => w.axis_map, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => unreachable!() }.view().ordinal
+                    }
+                }
+            };
+            Operand::weight(ordinal)
+        }).collect();
+        if segment == seg::MTP_NORM { operands.extend([Operand { kind: Operand::BUFFER, index: Buffer::MtpTarget as u32 }, Operand { kind: Operand::STATE, index: 0 }]); }
+        w.once(op, layer, segment, &operands).unwrap();
     };
     let layers = model.schema().facts().layers;
-    let last = layers - 1;
-    stage("embedding", seg::COMMON, 0, 0, 0, 0);
-    stage("input_norm", seg::COMMON, 0, last, 1, 1);
-    for first in (0..layers).step_by(32) {
-        let end = last.min(first + 31);
-        let mut masks = [0u32; 2];
-        for layer in first..=end {
-            let kind = match model.schema().layer(layer).unwrap() {
-                Layer::GatedDelta => 0,
-                Layer::Attention => 1,
-            };
-            masks[kind] |= 1 << (layer - first);
+    stage("embedding", "embedding", seg::COMMON, 0);
+    for layer in 0..layers {
+        stage("input_norm", "input_norm", seg::COMMON, layer);
+        match model.schema().layer(layer).unwrap() {
+            Layer::GatedDelta => {
+                stage("gated_delta", "gated_delta", seg::DECODE_MIXING, layer);
+                stage("gated_delta", "gdn_prompt", seg::PROMPT_MIXING, layer);
+            }
+            Layer::Attention => stage("attention", "attention", seg::COMMON, layer),
         }
-        if masks[0] != 0 {
-            stage("gated_delta", seg::DECODE_MIXING, first, end, 32, masks[0]);
-            stage("gated_delta", seg::PROMPT_MIXING, first, end, 32, masks[0]);
-        }
-        if masks[1] != 0 {
-            stage("attention", seg::COMMON, first, end, 32, masks[1]);
-        }
+        stage("feed_forward", "feed_forward", seg::COMMON, layer);
     }
-    stage("feed_forward", seg::COMMON, 0, last, 1, 1);
-    stage("final_norm", seg::NORM, last, last, 0, 0);
-    stage("final_norm", seg::MTP_NORM, last, last, 0, 0);
-    stage("draft", seg::DRAFT, last, last, 0, 0);
-    stage("sample", seg::DECODE_SAMPLE, last, last, 0, 0);
-    stage("sample", seg::PROMPT_SAMPLE, last, last, 0, 0);
-    let mut out = vec![0; 16 << 10];
+    stage("final_norm", "final_norm", seg::NORM, layers-1);
+    stage("final_norm", "final_norm", seg::MTP_NORM, layers-1);
+    stage("draft", "draft", seg::DRAFT, layers-1);
+    stage("sample", "sample", seg::DECODE_SAMPLE, layers-1);
+    stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1);
+    let mut out = vec![0; 512 << 10];
     let n = w.finish(&mut out).unwrap();
     out.truncate(n);
     out
