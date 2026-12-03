@@ -13,12 +13,11 @@ pub static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// one under `SERIAL` for the fixture's life, and `bytes` of host memory, if
 /// any, become its RAM (a host allocation's address is its physical address
 /// here, `map_base` being 0); a pool of numerical ranges passes 0. Dropping
-/// restores the table and the id counter, also after a failed assertion, so
+/// restores the table, also after a failed assertion, so
 /// no test's ranges stay in the table later tests allocate from and
 /// dereference; only then does the host memory go.
 pub struct HostPool {
     saved: Option<std::boxed::Box<ObjectMemory<OBJECTS, RANGES>>>,
-    next_slot: u32,
     _backing: std::boxed::Box<[u64]>,
     _serial: std::sync::MutexGuard<'static, ()>,
 }
@@ -37,7 +36,6 @@ impl HostPool {
             core::mem::swap(&mut *core::ptr::addr_of_mut!(MEMORY), &mut *saved);
             Self {
                 saved: Some(saved),
-                next_slot: core::mem::replace(&mut *core::ptr::addr_of_mut!(NEXT_SLOT), 0),
                 _backing: backing,
                 _serial: serial,
             }
@@ -54,7 +52,6 @@ impl Drop for HostPool {
             if let Some(mut saved) = self.saved.take() {
                 core::mem::swap(&mut *core::ptr::addr_of_mut!(MEMORY), &mut *saved);
             }
-            core::ptr::addr_of_mut!(NEXT_SLOT).write(self.next_slot);
         }
     }
 }

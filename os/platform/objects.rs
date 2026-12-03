@@ -44,9 +44,6 @@ pub const NAMESPACE: u64 = 1;
 /// loop is one core, so a `static mut` reached only from that core is the
 /// whole of its synchronization; the accessors state that.
 static mut MEMORY: ObjectMemory<OBJECTS, RANGES> = ObjectMemory::new(NAMESPACE);
-/// The next id. The registry never reuses an Instance id, so a plain counter
-/// is enough.
-static mut NEXT_SLOT: u32 = 0;
 
 /// Borrow the SAME canonical table for a bounded resource-factory operation.
 /// No second table, allocation namespace or copied allocator state is created.
@@ -97,9 +94,7 @@ pub unsafe fn ram_alloc(
     bytes: u64,
     alignment: u64,
 ) -> crate::resources::Result<ObjectId> {
-    let object = with_memory(|memory| memory.allocate(kind, Tier::Ram, bytes, alignment))?;
-    NEXT_SLOT = NEXT_SLOT.wrapping_add(1);
-    Ok(object)
+    with_memory(|memory| memory.allocate(kind, Tier::Ram, bytes, alignment))
 }
 
 /// The object's RAM address, when it is in RAM and at least `need` bytes

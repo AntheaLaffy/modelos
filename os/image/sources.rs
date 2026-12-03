@@ -88,9 +88,8 @@ impl<'a> Sources<'a> {
     }
     /// The owner charges this exact dynamic table in its existing workspace;
     /// Disk::ExtentQueue borrows it through its actual read/Move drainage.
-    /// Validation precedes writing, and no transport/polling occurs here.
+    /// The caller sizes it from extent_count; no transport/polling occurs here.
     pub fn copy_extents(&self, out: &mut [SourceExtent]) -> Result<()> {
-        if out.len() != self.extent_count() as usize { return Err(Error::Invalid); }
         for (i, e) in out.iter_mut().enumerate() {
             *e = self.extent(i as u32)?;
         }

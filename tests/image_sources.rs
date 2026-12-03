@@ -118,13 +118,6 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
         2
     ];
     sources.copy_extents(&mut extents).unwrap();
-    let mut untouched = [SourceExtent {
-        logical: 71,
-        physical: 19,
-        bytes: 3,
-    }; 1];
-    assert!(sources.copy_extents(&mut untouched).is_err());
-    assert_eq!(untouched[0].logical, 71);
     let reads = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let queue = Queue {
         reads: reads.clone(),

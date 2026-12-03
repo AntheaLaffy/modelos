@@ -328,9 +328,8 @@ impl Filler {
                 let p = entry.get();
                 let replace = |expert, slot: i32| unsafe {
                     let previous = view.replace(p.layer, expert, slot);
-                    let present = |slot: i32| view.filled(slot);
-                    self.resident.set(self.resident.get() - u32::from(present(previous)) + u32::from(present(slot)));
-                    modelos_core::engine::policy::abi::Join::set_fact(&mut *self.resident_sources.get(), p.layer, expert, present(slot));
+                    self.resident.set(self.resident.get() - u32::from(previous >= 0) + u32::from(slot >= 0));
+                    modelos_core::engine::policy::abi::Join::set_fact(&mut *self.resident_sources.get(), p.layer, expert, slot >= 0);
                 };
                 replace(p.outgoing, -1);
                 replace(p.incoming, p.slot as i32);

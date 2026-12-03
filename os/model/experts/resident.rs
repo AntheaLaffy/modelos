@@ -32,7 +32,7 @@ impl<'a> ResidentSources<'a> {
     pub fn slot(&self, layer: u32, expert: u32) -> Option<u32> {
         let cell = &self.table[layer as usize * self.experts as usize + expert as usize];
         let slot = unsafe { cell.get().read_volatile() };
-        self.filled(slot).then_some(slot as u32)
+        (slot >= 0).then_some(slot as u32)
     }
     /// # Safety
     /// Exclude replacement and relocation until every accepted blob reader drains.
@@ -48,9 +48,6 @@ impl<'a> ResidentSources<'a> {
     }
     pub fn offsets(&self) -> &'a [u64] {
         &self.offsets[..self.filled as usize]
-    }
-    pub fn filled(&self, slot: i32) -> bool {
-        slot >= 0
     }
     pub fn address(&self, slot: u32) -> u64 {
         self.base + self.offsets[slot as usize]
