@@ -11,6 +11,9 @@ borrows charged descriptors, commands and coherent release. Neither selects
 models or placement, allocates Objects, submits work, or polls devices.
 Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
+Worker ports resolve once by Mapping address and flag value, including rebuilt
+flags. Recipe launch frames retain parameter storage bounds without rechecking
+entry/frame constant counts or rejecting the selected shape through requires.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
 Recorder construction and storage, relocation, timing and descriptor-upload

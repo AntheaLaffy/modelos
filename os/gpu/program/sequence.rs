@@ -524,9 +524,8 @@ impl<'a> Sequence<'a> {
         }
         self.workers
             .iter()
-            .position(|declared| core::ptr::eq(*declared, flag))
-            .or_else(|| self.workers.iter().position(|declared|
-                declared.range().address() == flag.range().address() && declared.value() == flag.value()))
+            .position(|declared|
+                declared.range().address() == flag.range().address() && declared.value() == flag.value())
             .map(Some)
             .ok_or(Error::Invalid)
     }
@@ -836,7 +835,7 @@ struct Invocation {
     }
 
     #[test]
-    fn worker_binding_preserves_declared_identity_and_resolves_reconstructed_flags() {
+    fn worker_binding_uses_address_and_value_for_declared_and_reconstructed_flags() {
         use crate::{gpu::program::{ProgramTemplate, Storage, TemplateStorage},
             memory::{state::transfer::MappedRange, Tier}};
         use core::cell::UnsafeCell;
@@ -871,7 +870,7 @@ struct Invocation {
             push_words: &mut push, signal: MappedRange::new(&commands, 512, 4), signal_cpu: &signal_cpu,
             value: 91, windows: op.windows, local: op.local, initialize_context: false };
         template.prepare(&mut storage, (&[], &|port| [][port]), false, false, false, &workers, None).unwrap();
-        assert_eq!(&storage.push_words[..6], &launch::acquire_words(new_second.range().address(), 7, true));
+        assert_eq!(&storage.push_words[..6], &launch::acquire_words(new_first.range().address(), 5, true));
         assert_eq!(&storage.push_words[6..12], &launch::acquire_words(new_first.range().address(), 5, true));
     }
 

@@ -4,26 +4,6 @@
 use modelos_core::gpu::{program::{Recipe, Step}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
-/// Compile-time dimensions of the selected original Triton entries. They are
-/// read from producer metadata, never inferred from a checkpoint's name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Specialization {
-    pub key_heads: u32,
-    pub value_heads: u32,
-    pub key_dim: u32,
-    pub value_dim: u32,
-    pub conv_width: u32,
-    pub state_slots: u32,
-    pub conv_tile: u32,
-    pub recurrent_value_tile: u32,
-    pub conv_threads: u32,
-    pub recurrent_threads: u32,
-    pub norm_threads: u32,
-    pub recurrent_shared: u32,
-    pub scale_bits: u32,
-    pub epsilon_bits: u32,
-}
-
 /// Borrowed operands of the original SGLang convolution alone. Separating
 /// this entry lets verification retain each temporal prefix before recurrence.
 #[derive(Clone, Copy)]

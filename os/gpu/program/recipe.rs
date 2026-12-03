@@ -166,7 +166,7 @@ impl<'a> Recipe<'a> {
             (self.word(f + 1)? as usize, self.word(f + 2)? as usize, self.word(f + 4)?, self.word(f + 5)?);
         let (fields, slots, requires) = (self.word(f + 6)?, self.word(f + 7)?, self.word(f + 8)?);
         let own = self.word(e + 3)?;
-        if args.len() != arguments || bytes > N || self.word(f + 3)? != own {
+        if args.len() != arguments || bytes > N {
             return Err(Error::Invalid);
         }
         let mut regs = [0i128; REGISTERS];
@@ -218,11 +218,6 @@ impl<'a> Recipe<'a> {
             let address = addresses.get(operand).ok_or(Error::Invalid)?;
             launch.parameters.get_mut(offset..offset + 8).ok_or(Error::Invalid)?.copy_from_slice(&address.to_le_bytes());
             at += 2;
-        }
-        for i in 0..requires as usize {
-            if register(&regs, self.word(at + i)?)? == 0 {
-                return Err(Error::Bounds);
-            }
         }
         let value = |index: u32| -> Result<u32> { u32::try_from(register(&regs, index)?).map_err(|_| Error::Bounds) };
         for i in 0..3 {

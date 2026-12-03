@@ -4,7 +4,7 @@ use modelos_core::gpu::program::Step;
 use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::Recipe;
-use modelos_models::qwen3_5::{gdn::Specialization, Op};
+use modelos_models::qwen3_5::Op;
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -14,7 +14,15 @@ mod hybrid_input;
 mod support;
 
 struct Fixture {
-    spec: Specialization,
+    key_heads: u32,
+    value_heads: u32,
+    key_dim: u32,
+    value_dim: u32,
+    conv_width: u32,
+    state_slots: u32,
+    conv_tile: u32,
+    scale_bits: u32,
+    epsilon_bits: u32,
     rows: u32,
     views: Vec<(u64, u64)>,
     launches: Vec<([u32; 3], [u32; 3], u32, Vec<u8>)>,
@@ -33,22 +41,7 @@ fn fixture() -> Fixture {
         *raw = &raw[8..];
         x
     }
-    let spec = Specialization {
-        key_heads: word(&mut raw),
-        value_heads: word(&mut raw),
-        key_dim: word(&mut raw),
-        value_dim: word(&mut raw),
-        conv_width: word(&mut raw),
-        state_slots: word(&mut raw),
-        conv_tile: word(&mut raw),
-        recurrent_value_tile: word(&mut raw),
-        conv_threads: word(&mut raw),
-        recurrent_threads: word(&mut raw),
-        norm_threads: word(&mut raw),
-        recurrent_shared: word(&mut raw),
-        scale_bits: word(&mut raw),
-        epsilon_bits: word(&mut raw),
-    };
+    let metadata: [u32; 14] = core::array::from_fn(|_| word(&mut raw));
     let rows = word(&mut raw);
     let views = (0..17).map(|_| (wide(&mut raw), wide(&mut raw))).collect();
     let launches = (0..3)
@@ -64,7 +57,15 @@ fn fixture() -> Fixture {
         .collect();
     assert!(raw.is_empty());
     Fixture {
-        spec,
+        key_heads: metadata[0],
+        value_heads: metadata[1],
+        key_dim: metadata[2],
+        value_dim: metadata[3],
+        conv_width: metadata[4],
+        state_slots: metadata[5],
+        conv_tile: metadata[6],
+        scale_bits: metadata[12],
+        epsilon_bits: metadata[13],
         rows,
         views,
         launches,
@@ -81,8 +82,8 @@ fn original_operand_views_reconstruct_all_three_parameter_banks() {
     let maps = captured_maps(&mut owner, &f.views);
     let views = capture_views(&maps, &f.views);
     let r = Recipe::parse(&bytes).unwrap();
-    let scale = [i64::from(f.spec.scale_bits)];
-    let norm = [f.spec.value_dim.into(), (f.rows * f.spec.value_heads).into(), f.spec.epsilon_bits.into()];
+    let scale = [i64::from(f.scale_bits)];
+    let norm = [f.value_dim.into(), (f.rows * f.value_heads).into(), f.epsilon_bits.into()];
     for ((entry, args, slots), (grid, block, shared, parameters)) in [
         (&b"gdn_convolution"[..], &[][..], & [10, 11, 12, 13, 0, 1, 2, 6, 5][..]),
         (b"gdn_recurrence", &scale, &[10, 13, 12, 7, 8, 14, 3, 4, 5]),
@@ -127,8 +128,8 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     }).unwrap();
     assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), [Op::Convolution as u32, Op::Recurrence as u32, Op::GatedNorm as u32]);
     assert_eq!(calls[0].1[0], 16);
-    assert_eq!(calls[1].1[1], 16 * f.spec.value_heads);
-    assert_eq!(calls[2].1[0], 16 * f.spec.value_heads);
+    assert_eq!(calls[1].1[1], 16 * f.value_heads);
+    assert_eq!(calls[2].1[0], 16 * f.value_heads);
     let p = &calls[1].2;
     let pointer = |at| u64::from_le_bytes(p[at..at + 8].try_into().unwrap());
     assert_eq!(pointer(48), views[3].address());
@@ -235,8 +236,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let mtp_program = schema.mtp().gdn(&schema).unwrap().0;
     let recipe_bytes = recipe::hybrid(header.bind(&directory).unwrap());
     let recipe = Recipe::parse(&recipe_bytes).unwrap();
-    let s = f.spec;
-    assert_eq!((s.key_dim, s.value_dim), (128, 128));
+    assert_eq!((f.key_dim, f.value_dim), (128, 128));
     let mut owner = support::Owner::new();
     let map = owner.map(0x900000000, 256 << 20);
     let mut at = 0;
@@ -245,21 +245,21 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         at = (at + bytes + 255) & !255;
         v
     };
-    let (kh, vh) = (s.key_heads as u64, s.value_heads as u64);
+    let (kh, vh) = (f.key_heads as u64, f.value_heads as u64);
     let value = vh * 128;
     let channels = 2 * kh * 128 + value;
     let rows = 5;
-    let cell = channels * (s.conv_width as u64 - 1) * 2;
+    let cell = channels * (f.conv_width as u64 - 1) * 2;
     let packed = alloc(rows * (channels + value) * 2);
     let ba = alloc(rows * 2 * vh * 2);
-    let state = alloc(s.state_slots as u64 * cell);
-    let weight = alloc(channels * s.conv_width as u64 * 2);
+    let state = alloc(f.state_slots as u64 * cell);
+    let weight = alloc(channels * f.conv_width as u64 * 2);
     let indices = alloc(2 * 4);
     let qkv = alloc(rows * channels * 2);
     let z = alloc(rows * value * 2);
     let b = alloc(rows * vh * 2);
     let a = alloc(rows * vh * 2);
-    let histories = alloc(s.state_slots as u64 * 3 * cell);
+    let histories = alloc(f.state_slots as u64 * 3 * cell);
     let a_log = alloc(vh * 4);
     let dt = alloc(vh * 2);
     let temporal = alloc(2 * 3 * 4);
@@ -344,7 +344,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
                 Event::Kernel(program, grid, p) => {
                     assert_eq!(
                         (*program, *grid),
-                        (conv_program, [1, channels.div_ceil(s.conv_tile as u64) as u32, 1])
+                        (conv_program, [1, channels.div_ceil(f.conv_tile as u64) as u32, 1])
                     );
                     assert_eq!(
                         pointer(p, 32),
@@ -375,7 +375,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     }
     match events.last().unwrap() {
         Event::Kernel(program, grid, p) => {
-            assert_eq!((*program, *grid, p.len()), (mtp_program, [2, s.value_heads, 1], 168));
+            assert_eq!((*program, *grid, p.len()), (mtp_program, [2, f.value_heads, 1], 168));
             assert_eq!(
                 (pointer(p, 0), pointer(p, 8), pointer(p, 16), pointer(p, 72)),
                 (qkv.address(), a.address(), b.address(), z.address())

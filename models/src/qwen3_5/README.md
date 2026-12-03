@@ -11,7 +11,8 @@ to tensor ordinals, and `Places` binds those ordinals directly through the
 retained Mapping. Variable-length GDN
 verification visits the same data stages for every Request and candidate,
 restoring all prior selections before replacing histories. Original parameter
-banks are compared through the public `Recipe::launch_frame` evaluator.
+banks are compared through the public `Recipe::launch_frame` evaluator. The GDN
+fixture retains only consumed ABI values, without a production metadata type.
 
 Each wave binds its dynamic COPY operands once: fresh state clears, convolution
 history ports, saved target hidden rows and prompt head gathers. Recording
