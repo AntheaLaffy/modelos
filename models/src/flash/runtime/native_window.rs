@@ -13,8 +13,9 @@ use modelos_core::{
     model::graph::{Graph, Places, MAX_BUFFERS},
     Error, Result,
 };
-#[derive(Clone, Copy)]
-pub struct NativeWindowLayout {
+pub struct NativeWindowLayout<'a> {
+    layer_layouts: super::alloc::vec::Vec<NativeLayerLayout<'a>>,
+    graphs: [Graph<'a>; 3],
     pub capacity: u32,
     pub banks: u32,
     pub layers: u32,
@@ -29,30 +30,31 @@ pub struct NativeWindowLayout {
     target_host: Span,
     acceptance: Span,
 }
-impl NativeWindowLayout {
-    pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
+impl<'a> NativeWindowLayout<'a> {
+    pub fn new(model: &Model<'a>, capacity: u32) -> Result<Self> {
         let layers = model.experts().layers();
         let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut device = host;
         // These are the actual retained frame descriptors, in the same charged
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
-        let parsed = append(&mut host, Layout::new::<([Graph<'_>; 3], [[u64; MAX_BUFFERS]; 2])>())?;
-        for layer in 0..layers {
-            let layout = NativeLayerLayout::new(model, layer, capacity)?;
+        let parsed = append(&mut host, Layout::new::<[[u64; MAX_BUFFERS]; 2]>())?;
+        let layer_layouts = (0..layers).map(|layer| NativeLayerLayout::new(model, layer, capacity))
+            .collect::<Result<super::alloc::vec::Vec<_>>>()?;
+        for layout in &layer_layouts {
             append(&mut host, layout.host)?;
             append(&mut device, layout.device)?;
         }
-        let graph = Graph::parse(model.architecture(7 + layers * 2)?)?;
+        let graphs = [7 + layers * 2, 6, 8 + layers * 2].map(|record| model.architecture(record).and_then(Graph::parse));
+        let graphs = [graphs[0]?, graphs[1]?, graphs[2]?];
         let mut offsets = [0; MAX_BUFFERS];
         let ple_device = append(
             &mut device,
-            array::<u8>(graph.layout(capacity, &mut offsets)?)?,
+            array::<u8>(graphs[0].layout(capacity, &mut offsets)?)?,
         )?;
-        let graph = Graph::parse(model.architecture(6)?)?;
         let head_device = append(
             &mut device,
-            array::<u8>(graph.layout(capacity, &mut offsets)?)?,
+            array::<u8>(graphs[1].layout(capacity, &mut offsets)?)?,
         )?;
         let banks = model.live().slots.count;
         let records = u64::from(banks) * (u64::from(capacity) + 2);
@@ -65,6 +67,8 @@ impl NativeWindowLayout {
         )?).map_err(|_| Error::Capacity)?;
         let acceptance = append(&mut host, storage)?;
         Ok(Self {
+            layer_layouts,
+            graphs,
             capacity,
             banks,
             layers,
@@ -80,37 +84,28 @@ impl NativeWindowLayout {
             acceptance,
         })
     }
-    /// Retain Image graph views once in charged activation storage.
-    /// Windows borrow these declarations while staging inputs and binding layer variants.
+    /// Initialize charged frames with borrows of the measured layer layouts.
     /// # Safety
-    /// Exclusive charged storage, retained through all parsed graph/frame readers.
-    pub(crate) unsafe fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+    /// Exclusive charged storage; retain this layout through every frame reader.
+    pub(crate) unsafe fn initialize(&'a self, cpu: &mut [u8]) {
         cpu.fill(0);
-        // Graphs and the zero-row shape key precede MMU-fenced mapping binding.
+        // Layout references and the zero-row shape key precede MMU binding.
         let (prefix, mut layers) = cpu.split_at_mut((self.parsed.offset + self.parsed.bytes).next_multiple_of(256) as usize);
         let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
-        for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
-            let part = NativeLayerLayout::new(model, layer as u32, self.capacity)?;
+        for (part, bytes) in self.layer_layouts.iter().zip(frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>())) {
             let (layer_cpu, tail) = layers.split_at_mut(part.host.size());
-            let graphs = part.initialize_graphs(model, layer_cpu)?;
+            layer_cpu[part.keep.offset as usize..][..4].copy_from_slice(&1u32.to_ne_bytes());
             layers = tail;
             unsafe {
                 let frame = bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>();
                 core::ptr::addr_of_mut!((*frame).layout).write(part);
-                core::ptr::addr_of_mut!((*frame).graphs).write(graphs);
                 core::ptr::addr_of_mut!((*frame).rows).write(0);
             }
         }
-        let base = cpu.as_mut_ptr();
-        let parsed = base.add(self.parsed.offset as usize).cast::<([Graph<'_>; 3], [[u64; MAX_BUFFERS]; 2])>();
-        for (index, record) in [7 + self.layers * 2, 6, 8 + self.layers * 2].into_iter().enumerate() {
-            core::ptr::addr_of_mut!((*parsed).0[index]).write(Graph::parse(model.architecture(record)?)?);
-        }
-        Ok(())
     }
     /// # Safety
     /// Bind the initialized frames once to their retained, MMU-fenced mappings.
-    pub(crate) unsafe fn bind_mapping<'a>(&self, cpu: *mut u8, host: MappedRange<'a>, device: MappedRange<'a>) {
+    pub(crate) unsafe fn bind_mapping(&self, cpu: *mut u8, host: MappedRange<'a>, device: MappedRange<'a>) {
         let frames = cpu.add(self.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let mut h = (self.parsed.offset + self.parsed.bytes).next_multiple_of(256);
         let mut d = 0;
@@ -142,7 +137,7 @@ pub(crate) enum NativeCommitInputs<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct NativeWindowFrame<'a> {
-    layout: NativeWindowLayout,
+    layout: &'a NativeWindowLayout<'a>,
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
     head: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
@@ -175,10 +170,10 @@ impl<'a> NativeWindowFrame<'a> {
     /// mappings and CPU storage through every accepted consumer, including
     /// cancellation and error. Only CPU records are initialized here;
     /// no upload, source publication, state Commit or execution is implied.
-    /// initialize_graphs and bind_mapping must have initialized this layout.
+    /// initialize and bind_mapping must have initialized this layout.
     /// `self_commit` is selected only for a single input row.
     pub unsafe fn initialize_rows(
-        layout: NativeWindowLayout,
+        layout: &'a NativeWindowLayout<'a>,
         inputs: NativeInputFrame<'a>,
         self_commit: bool,
         cpu: &'a mut [u8],
@@ -187,7 +182,8 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<Self> {
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
-        let (graphs, offsets) = &mut *base.add(layout.parsed.offset as usize).cast::<([Graph<'a>; 3], [[u64; MAX_BUFFERS]; 2])>();
+        let graphs = &layout.graphs;
+        let offsets = &mut *base.add(layout.parsed.offset as usize).cast::<[[u64; MAX_BUFFERS]; 2]>();
         // The retained Program uses these same frames and head/PLE offsets until its shape changes.
         let last = frames.add(layout.layers as usize - 1);
         if (*last).rows != inputs.rows() || (*last).self_commit != self_commit {
@@ -197,7 +193,7 @@ impl<'a> NativeWindowFrame<'a> {
             }
             for layer in 0..layout.layers {
                 let frame = frames.add(layer as usize);
-                (*frame).graphs[usize::from(self_commit)].layout(inputs.rows(), &mut (*frame).offsets)?;
+                (*frame).layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut (*frame).offsets)?;
                 core::ptr::addr_of_mut!((*frame).self_commit).write(self_commit);
                 core::ptr::addr_of_mut!((*frame).rows).write(inputs.rows());
             }
@@ -362,7 +358,7 @@ impl<'a> NativeWindowFrame<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok((self.places(base, Stage::Commit { banked: true }), groups))
     }
-    pub fn layout(&self) -> NativeWindowLayout {
+    pub fn layout(&self) -> &'a NativeWindowLayout<'a> {
         self.layout
     }
     pub fn inputs(&self) -> &NativeInputFrame<'a> {

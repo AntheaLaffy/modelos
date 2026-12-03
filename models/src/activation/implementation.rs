@@ -85,7 +85,7 @@ pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
     state_contract: modelos_core::model::StateContract,
     architecture: modelos_core::model::graph::Graph<'a>,
-    composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
+    composition_layout: UnsafeCell<Option<flash::runtime::NativeExecutionLayout<'a>>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a>>>,
     // Shared views stay beside the mutable runtime, at the charged owner's
@@ -477,17 +477,18 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         bank: usize,
         units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
-        // The native execution geometry for `bank` and `units`, and the
-        // `ExecutionLayout` it alone describes.
-        let graph = self.architecture;
-        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
-        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
-        let execution = modelos_core::model::ExecutionLayout {
-            frame: native.frame,
-            workspace_bytes: native.workspace.size() as u64,
-        };
-        self.composition_layout.set(Some(native));
-        Ok(execution)
+        let layout = self.composition_layout.get();
+        unsafe {
+            if (*layout).is_none() {
+                let composition = flash::runtime::CompositionLayout::new(&self.model, &self.architecture, units, bank)?;
+                *layout = Some(flash::runtime::NativeExecutionLayout::new(&self.model, composition)?);
+            }
+            let native = (&*layout).as_ref().unwrap();
+            Ok(modelos_core::model::ExecutionLayout {
+                frame: native.frame,
+                workspace_bytes: native.workspace.size() as u64,
+            })
+        }
     }
     fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
         Some(flash::arch::EXECUTION_CLASS)
@@ -534,7 +535,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         _: MappedRange<'a>,
         _: u64,
     ) -> Result<()> {
-        let layout = self.composition_layout.get().ok_or(Error::State)?;
+        let layout = (&*self.composition_layout.get()).as_ref().ok_or(Error::State)?;
         *self.composition_frame.get() = Some(flash::runtime::NativeExecutionArguments::initialize(
             layout, &self.model, frame,
         )?);
@@ -740,7 +741,7 @@ impl modelos_core::model::Factory for Models {
             model,
             state_contract,
             architecture,
-            composition_layout: core::cell::Cell::new(None),
+            composition_layout: UnsafeCell::new(None),
             composition_frame: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
             execution: UnsafeCell::new(None),

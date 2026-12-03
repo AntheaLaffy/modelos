@@ -62,7 +62,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
-                unsafe { layout.initialize_graphs(&model, core::slice::from_raw_parts_mut(cpu, layout.host.size())) }.unwrap();
+                unsafe { layout.initialize(core::slice::from_raw_parts_mut(cpu, layout.host.size())) };
                 unsafe { inputs.initialize_graph(&model, core::slice::from_raw_parts_mut(cpu.add(input_host.offset as usize), input_host.bytes as usize)) }.unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
@@ -86,7 +86,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         let window = unsafe {
                             NativeWindowFrame::initialize_rows(
-                                layout,
+                                &layout,
                                 input.stage(&tokens, inputs.capacity, 4096..4096 + rows).unwrap(),
                                 self_commit,
                                 core::slice::from_raw_parts_mut(cpu, layout.host.size()),
@@ -276,7 +276,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 // the actual Mapping still retains the whole device frame.
                 let backed = unsafe {
                     NativeWindowFrame::initialize_rows(
-                        layout, input.stage(&[17], inputs.capacity, 0..1).unwrap(), false,
+                        &layout, input.stage(&[17], inputs.capacity, 0..1).unwrap(), false,
                         core::slice::from_raw_parts_mut(cpu, layout.host.size()),
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )

@@ -21,6 +21,8 @@ Each native layer record already connects HC, GDN/QSA and FFN, with its
 owner buffer ports in the graph facts. GDN declares both Commit variants;
 QSA shares one graph. The head includes its output copy. Activation retains
 borrowed Image graph views and the existing OS composer lowers them directly.
+Execution sizing retains the native layer layouts and parsed graph views;
+argument initialization and subsequent windows borrow that same layout.
 Matrix parameter encoding
 uses the supplied bound geometry and operand addresses in the original ABI.
 Expert catalogue parsing bounds each Image record array. Source slicing uses

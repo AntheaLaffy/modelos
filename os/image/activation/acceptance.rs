@@ -113,14 +113,10 @@ impl Acceptance {
     pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 1]> {
         Ok([(super::large(execution.workspace_bytes)?, 2 << 20)])
     }
-    fn execution(resources: &Resources<'static>) -> Result<ExecutionLayout> {
-        let bank = resources.registry()?.largest_constant_bank().ok_or(Error::Invalid)?;
-        resources.model().execution_layout(bank, resources.compute_units()?)
-    }
     pub(crate) fn room_requests(
-        resources: &Resources<'static>,
+        execution: ExecutionLayout,
     ) -> Result<impl Iterator<Item = (Tier, crate::memory::Ask)> + Clone> {
-        Ok(Self::device_bytes(Self::execution(resources)?)?
+        Ok(Self::device_bytes(execution)?
             .into_iter()
             .map(|a| (Tier::Vram, crate::memory::Ask::from(a))))
     }
@@ -130,12 +126,13 @@ impl Acceptance {
     /// alone may write its coherent command arenas until the accepted Step ends.
     pub unsafe fn new(
         resources: &Resources<'static>,
+        execution: Result<ExecutionLayout>,
         space: &mut Space<'_>,
         image_object: crate::memory::ObjectId,
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
-        let execution = Self::execution(resources).map_err(|e| (e, None))?;
+        let execution = execution.map_err(|e| (e, None))?;
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let prepare_mappings = resources.preparation_mapping_count();
         let mut this = Self {

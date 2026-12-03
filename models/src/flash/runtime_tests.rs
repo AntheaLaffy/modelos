@@ -249,7 +249,7 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
     let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
     let mut arguments = unsafe {
         NativeExecutionArguments::initialize(
-            layout,
+            &layout,
             model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
         )

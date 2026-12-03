@@ -15,9 +15,8 @@ use modelos_core::{
 };
 
 #[derive(Clone, Copy)]
-pub(crate) struct NativeLayerLayout {
-    pub layer: u32,
-    pub capacity: u32,
+pub(crate) struct NativeLayerLayout<'a> {
+    pub(super) graphs: [Graph<'a>; 2],
     pub device: Layout,
     pub host: Layout,
     pub ports: NativeLayerBuffers,
@@ -25,7 +24,7 @@ pub(crate) struct NativeLayerLayout {
     hidden: Span,
     /// The GDN self-commit keep word; the routing, the expert input and the
     /// routed rows live in the walk's ports.
-    keep: Span,
+    pub(super) keep: Span,
 }
 pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
     let part = part.align_to(256).map_err(|_| Error::Capacity)?;
@@ -40,8 +39,8 @@ pub(super) fn array<T>(n: u64) -> Result<Layout> {
     Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
         .map_err(|_| Error::Capacity)
 }
-impl NativeLayerLayout {
-    pub fn new(model: &Model<'_>, layer: u32, capacity: u32) -> Result<Self> {
+impl<'a> NativeLayerLayout<'a> {
+    pub fn new(model: &Model<'a>, layer: u32, capacity: u32) -> Result<Self> {
         crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
         let g = model
             .prompt()
@@ -65,8 +64,9 @@ impl NativeLayerLayout {
         let mut host = empty;
         let keep = append(&mut host, array::<i32>(1)?)?;
         Ok(Self {
-            layer,
-            capacity,
+            graphs: [graph, if ports.gdn_commit.is_some() {
+                Graph::parse(model.architecture(8 + layer * 2)?)?
+            } else { graph }],
             device: device.pad_to_align(),
             host: host.pad_to_align(),
             ports,
@@ -75,22 +75,13 @@ impl NativeLayerLayout {
             keep,
         })
     }
-    pub(super) fn initialize_graphs<'a>(&self, model: &Model<'a>, cpu: &mut [u8]) -> Result<[Graph<'a>; 2]> {
-        cpu[self.keep.offset as usize..][..4].copy_from_slice(&1u32.to_ne_bytes());
-        let first = Graph::parse(model.architecture(7 + self.layer * 2)?)?;
-        let second = if self.ports.gdn_commit.is_some() {
-            Graph::parse(model.architecture(8 + self.layer * 2)?)?
-        } else { first };
-        Ok([first, second])
-    }
 }
 
 /// Only these supplied Mappings/CPU bytes are borrowed. A zero group count
 /// is initialized metadata; it grants no Expert lease or transfer receipt.
 pub(crate) struct NativeLayerFrame<'a> {
-    pub(super) layout: NativeLayerLayout,
+    pub(super) layout: &'a NativeLayerLayout<'a>,
     pub(super) rows: u32,
-    pub(super) graphs: [Graph<'a>; 2],
     pub(super) self_commit: bool,
     pub(super) offsets: [u64; MAX_BUFFERS],
     pub(super) host: MappedRange<'a>,
@@ -98,7 +89,7 @@ pub(crate) struct NativeLayerFrame<'a> {
 }
 impl<'a> NativeLayerFrame<'a> {
     pub fn graph(&self) -> &Graph<'a> {
-        &self.graphs[usize::from(self.self_commit)]
+        &self.layout.graphs[usize::from(self.self_commit)]
     }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device.sub(self.layout.arena.offset, self.layout.arena.bytes)

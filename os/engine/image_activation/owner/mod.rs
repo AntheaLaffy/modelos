@@ -1322,9 +1322,14 @@ impl Owner {
                 (self.native_resources.as_ref(), self.gpu_space.as_mut())
             {
                 if resources.completed_step().is_ok() {
+                    let execution = (|| {
+                        let bank = resources.registry()?.largest_constant_bank().ok_or(crate::Error::Invalid)?;
+                        self.body.as_mut().and_then(|body| body.as_mut().ok()).ok_or(crate::Error::State)?
+                            .execution_layout(resources.model(), bank, resources.compute_units()?)
+                    })();
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                         Stage::AcceptanceStarted, if resources.preparation_mapping_count() == 0 { 3 } else { 1 },
-                        image::activation::acceptance::Acceptance::room_requests(resources), resources.instance(), None) {
+                        execution.and_then(image::activation::acceptance::Acceptance::room_requests), resources.instance(), None) {
                         return;
                     }
                     let image_object = match self.native_image.as_ref() {
@@ -1334,6 +1339,7 @@ impl Owner {
                     self.stages.set(Stage::AcceptanceStarted);
                     self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
                         resources,
+                        execution,
                         space,
                         image_object,
                         envelope::role_now_ns(),

@@ -29,6 +29,8 @@ RAM Objects. Upload retires each temporary GPU mapping after its Copy fence,
 then returns that Object before Body admits another piece.
 The native piece count, RAM asks, reservation and read selection share one
 ordered projection of the header's weight, rotary and program extents.
+The Program table retains execution sizing from device-demand measurement
+through room admission and Acceptance creation, including wake.
 
 A retained Body exposes its exact failed RAM layout admission to the Engine.
 While a parked body is being reclaimed, accepted reads continue to be polled;

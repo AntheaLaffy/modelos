@@ -24,10 +24,9 @@ use modelos_core::{
     Error, Result, Work,
 };
 
-#[derive(Clone, Copy)]
-pub struct NativeExecutionLayout {
+pub struct NativeExecutionLayout<'a> {
     pub composition: CompositionLayout,
-    pub window: NativeWindowLayout,
+    pub window: NativeWindowLayout<'a>,
     pub mtp: Option<NativeMtpLayout>,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
     pub frame: Layout,
@@ -45,7 +44,7 @@ pub struct NativeExecutionLayout {
     sequences: Span,
     pub(super) reset: Span,
 }
-impl NativeExecutionLayout {
+impl<'a> NativeExecutionLayout<'a> {
     pub(crate) fn preparation_layout(
         model: &Model<'_>, staging: gpu::program::StagingLayout,
     ) -> Result<modelos_core::model::PreparationLayout> {
@@ -70,7 +69,7 @@ impl NativeExecutionLayout {
         layout.slots[1] = None;
         Ok(layout)
     }
-    pub fn new(model: &Model<'_>, composition: CompositionLayout) -> Result<Self> {
+    pub fn new(model: &Model<'a>, composition: CompositionLayout) -> Result<Self> {
         let capacity = if model.image().graphs.captured() {
             model.live().max_tokens.min(MAX_WINDOW as u32)
         } else { MAX_WINDOW as u32 };
@@ -186,7 +185,7 @@ impl Model<'_> {
 
 #[derive(Clone, Copy)]
 pub struct NativeExecutionArguments<'a> {
-    layout: NativeExecutionLayout,
+    layout: &'a NativeExecutionLayout<'a>,
     composition: CompositionFrame<'a>,
     cpu: &'a [UnsafeCell<u8>],
     host: Option<MappedRange<'a>>,
@@ -196,7 +195,7 @@ impl<'a> NativeExecutionArguments<'a> {
     /// Exact exclusive charged argument allocation; retain through all users.
     /// This initializes metadata only, not native state.
     pub unsafe fn initialize(
-        layout: NativeExecutionLayout,
+        layout: &'a NativeExecutionLayout<'a>,
         model: &Model<'_>,
         cpu: &'a mut [u8],
     ) -> Result<Self> {
@@ -212,10 +211,9 @@ impl<'a> NativeExecutionArguments<'a> {
                 Ok(())
             })?;
         }
-        layout.window.initialize_graphs(
-            model,
+        layout.window.initialize(
             &mut cpu[layout.window_host.offset as usize..][..layout.window_host.bytes as usize],
-        )?;
+        );
         if let Some(mtp) = layout.mtp {
             mtp.initialize(
                 model,
@@ -291,7 +289,7 @@ impl<'a> NativeExecutionArguments<'a> {
 /// Model rows and a borrow of C7's retained Program preparation.
 pub struct NativeExecutionFrame<'a> {
     inputs: NativeInputFrame<'a>,
-    layout: NativeExecutionLayout,
+    layout: &'a NativeExecutionLayout<'a>,
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
     workspace: MappedRange<'a>,
@@ -446,7 +444,7 @@ impl<'a> NativeExecutionFrame<'a> {
             ).cast_mut()
         })
     }
-    pub fn layout(&self) -> NativeExecutionLayout {
+    pub fn layout(&self) -> &'a NativeExecutionLayout<'a> {
         self.layout
     }
     /// Empty initialization is ready for Commit but has no published prefix.
@@ -478,7 +476,7 @@ impl<'a> NativeExecutionFrame<'a> {
         self_commit: bool,
     ) -> Result<NativeWindowFrame<'a>> {
         NativeWindowFrame::initialize_rows(
-            self.layout.window,
+            &self.layout.window,
             self.inputs.stage(tokens, self.layout.window.capacity, positions.iter().copied())?,
             self_commit,
             self.cpu(self.layout.window_host),

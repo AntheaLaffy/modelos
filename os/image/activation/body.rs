@@ -535,6 +535,7 @@ impl Body {
             requests: core::slice::from_raw_parts_mut(requests, layout.request_count),
             code: None,
             remaining: None,
+            execution: None,
         });
         self.waiting_ram = None;
         Ok(())
@@ -552,6 +553,11 @@ impl Body {
         let (count, layout) = table.code.unwrap();
         Ok((layout, core::slice::from_raw_parts(table.requests.as_ptr(), count)))
     }
+    pub(crate) fn execution_layout(&mut self, model: &'static dyn crate::model::Model<'static>, bank: usize, units: u32) -> Result<crate::model::ExecutionLayout> {
+        let execution = &mut self.programs.as_mut().unwrap().execution;
+        if execution.is_none() { *execution = Some(model.execution_layout(bank, units)?); }
+        Ok(execution.unwrap())
+    }
     /// Cache the mandatory device demand once beside the same Program list.
     /// Placement retries reuse it while other Images release their allocations.
     pub(crate) unsafe fn remaining_device_requests(
@@ -562,23 +568,24 @@ impl Body {
         let model = self.model();
         let (layout, modules) = self.code_requests()?;
         let code = modules.len();
-        let table = self.programs.as_mut().ok_or(Error::State)?;
-        let out = &mut *table.requests;
-        if table.remaining.is_none() {
+        if self.programs.as_ref().unwrap().remaining.is_none() {
             let resources = super::resources::Resources::device_requests(model, layout, tokens)?;
+            let execution = compute_units.map(|units| self.execution_layout(model, layout.largest_constant, units)).transpose()?;
+            let table = self.programs.as_mut().unwrap();
+            let out = &mut *table.requests;
             let end = code + resources.len();
             out[code..end].copy_from_slice(&resources);
             let mut next = end;
-            if let Some(units) = compute_units {
-                let layout = model.execution_layout(layout.largest_constant, units)?;
-                for request in super::acceptance::Acceptance::device_bytes(layout)? {
+            if let Some(execution) = execution {
+                for request in super::acceptance::Acceptance::device_bytes(execution)? {
                     out[next] = crate::memory::Ask::from(request);
                     next += 1;
                 }
             }
             table.remaining = Some(next);
         }
-        Ok(core::slice::from_raw_parts(out.as_ptr(), table.remaining.unwrap()))
+        let table = self.programs.as_ref().unwrap();
+        Ok(core::slice::from_raw_parts(table.requests.as_ptr(), table.remaining.unwrap()))
     }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
     /// including reads not prepared yet. This grants no data readiness.
@@ -697,6 +704,7 @@ struct ProgramTable {
     requests: &'static mut [crate::memory::Ask],
     code: Option<(usize, crate::image::modules::upload::Layout)>,
     remaining: Option<usize>,
+    execution: Option<crate::model::ExecutionLayout>,
 }
 
 /// One retained graph body activation.

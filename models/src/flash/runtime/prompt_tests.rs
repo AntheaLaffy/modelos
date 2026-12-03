@@ -109,7 +109,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
         let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
-        let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
+        let mut arguments = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
         let (composition, native) = arguments.finish(graph,
@@ -425,7 +425,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
         let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
-        let mut frame = unsafe { NativeExecutionArguments::initialize(layout, &model,
+        let mut frame = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
         {

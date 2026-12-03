@@ -643,8 +643,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 host_layout.size().next_multiple_of(4096), 2 << 20).unwrap();
             let window_cpu = unsafe { alloc(window_allocation) };
             assert!(!window_cpu.is_null());
-            unsafe { window_layout.initialize_graphs(&model,
-                core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size())) }.unwrap();
+            unsafe { window_layout.initialize(
+                core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size())) };
             unsafe { input_layout.initialize_graph(&model,
                 core::slice::from_raw_parts_mut(window_cpu.add(input_host_at), input_layout.host.size())) }.unwrap();
             let physical = modelos_core::memory::Range { address: window_cpu as u64,
@@ -673,7 +673,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let mut original = None;
                 for position in [7, 30] {
                     let tokens: Vec<u32> = (0..rows).map(|row| 17 + row).collect();
-                    let window = unsafe { NativeWindowFrame::initialize_rows(window_layout,
+                    let window = unsafe { NativeWindowFrame::initialize_rows(&window_layout,
                         inputs.stage(&tokens, input_layout.capacity, position..position + rows).unwrap(), rows == 1,
                         core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size()),
                         MappedRange::new(&window_host, 0, window_host.bytes()),

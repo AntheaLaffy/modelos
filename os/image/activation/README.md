@@ -37,7 +37,8 @@ current fenced tensor views through one entry on first activation and wake.
 The charged frame retains those views without a second parts handoff.
 Read records, Program entries and cached device demand share Body's one charged
 metadata frame for both formats. Code and placement borrow that same Program list and cached module layout
-and allocation asks. The Body stage polls its bank placement before reading streamed banks;
+and allocation asks. Execution sizing is retained beside the device demand;
+room retries and Acceptance creation reuse it. The Body stage polls its bank placement before reading streamed banks;
 there is no separate graph placement stage. RAM admission
 includes the full shared metadata layout, with no extra Object record for the
 Program list, and retirement releases it after its Code users.
