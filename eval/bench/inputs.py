@@ -27,7 +27,8 @@ def provision(root, configs, out, fetch=False):
                   (('assets', 'modelos-assets'), ('references', 'references'),
                    ('toolchain', 'toolchain'), ('baselines', 'baselines'))})
     roots.update({'/workspaces/venvs': 'venvs', '/workspaces/models': 'models',
-                  '/workspaces/core/mtp-build': 'mtp-build'})
+                  '/workspaces/core/mtp-build': 'mtp-build',
+                  '/workspaces/core/vllm-8b-capture-tool-r7': 'modelos-assets/timeline-observer'})
     inventory, errors, parsed, attempted = {}, {}, set(), set()
     endpoint = os.environ.get('MODELOS_INPUT_XFER', 'http://10.42.10.49:18485').rstrip('/')
 

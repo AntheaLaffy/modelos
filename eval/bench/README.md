@@ -125,17 +125,37 @@ instead of preventing later N windows from running.
 
 RQ5 source controls retain their capability-only configuration: suite repeat and
 window fields belong to serving replays. This keeps Linux/CUDA Image inference
-independent of a ModelOS runtime build. Reusing the four existing baseline
-receipts leaves 840 seconds of the existing 900-second batch for the Linux
-control, including its library preparation and teardown. Baseline reuse reads summaries from both
-runners, retaining the original runner, commit, censoring and missing outputs;
-native comparison sources still come from the current runner. A missing observer
-on lab does not trigger another run of an M1 baseline already attempted on g485.
+independent of a ModelOS runtime build. Baseline reuse reads both runners' reports,
+retaining original commits, outcomes, censoring and missing files.
 
-The three `m1-*-stages-sample20.json` files in `evidence/` reference the original
-11:00 g485 run and its raw logs. They retain the completed weight-loading log
-measurements; the 180-second cap interrupted startup before any request. Missing
-driver, staging, graph and first-token measurements stay missing. These partial
-observations do not complete M1 or turn its original receipt into a passing run.
+M1 reuses each measured stage, including the original loader components and
+recorded AgentX first-request TTFT. Loader components stay separate: their sum is
+not substituted for a wall interval. `evidence/m1-*-stages-sample20.json` records
+these values and their original files, lines and commits. `baseline_stages` in
+the suite report links every selected field to its receipt; original incomplete
+attempts and their outcomes remain alongside it.
+
+The missing stage attempt runs once per baseline, across both runners' history.
+Each scheduled RQ5-M1 batch gives its first remaining M1 baseline 840 seconds,
+with the existing 60-second margin. The next scheduled batch advances to the
+next baseline even if the attempt is censored. After those three attempts, the
+Linux control again gets 840 seconds. Engine argv, readiness timeout, request
+lengths and request timeout stay frozen. No manual device job is required.
+
+The supplementary runtime observer in `observer/` is loaded beside the existing
+CUPTI observer. It forwards original initialization, host allocation/registration,
+stream capture and graph-instantiation calls. Memory queries run outside capture
+and CUPTI callbacks. Per-graph records retain both free-memory samples; aggregate
+memory uses the first/last samples rather than summing overlapping deltas. This
+observes capture-time reservation including shared pools and driver storage,
+not graph metadata alone. Strata retains its logged pinned-cache complement phase; other pinned staging
+observations measure allocation/registration API wall time, excluding CPU memcpy. CUPTI's graph inventory keeps any unobserved
+entry points explicit. `stages.py` publishes fields into `perf-done.json` and the
+suite summary, including after interruption; unobserved fields remain missing.
+
+Build the supplementary observer with `cargo build --release --manifest-path
+eval/bench/observer/Cargo.toml` and publish its cdylib as `stages.so` beside the
+selected `capture.so`. The input provisioner transfers this sole published
+observer directory through the read-only `modelos-assets/timeline-observer/` xfer entry.
 M2/M3 use the retained CPU trace-analysis receipts in `evidence/`, with their
 original commit and paths, so lab does not need another copy of the input traces.

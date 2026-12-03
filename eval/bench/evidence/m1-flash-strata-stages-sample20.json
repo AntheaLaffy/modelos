@@ -17,5 +17,166 @@
   "observations": {
     "weight_load_components_s": []
   },
-  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured."
+  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured.",
+  "stages": {
+    "driver_init_s": null,
+    "weight_load_components_s": [
+      {
+        "seconds": 0.9,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 7
+        }
+      },
+      {
+        "seconds": 1.1,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 9
+        }
+      },
+      {
+        "seconds": 0.53,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 15
+        }
+      },
+      {
+        "seconds": 0.3,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 16
+        }
+      },
+      {
+        "seconds": 21.4,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 30
+        }
+      }
+    ],
+    "pinned_staging_s": 10.0,
+    "graph_capture_s": null,
+    "first_token_s": 1.647833957,
+    "graph_count": null,
+    "graph_memory_bytes": null,
+    "graphs": [],
+    "sources": {
+      "pinned_staging_s": [
+        {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 47
+        }
+      ]
+    },
+    "requests": [
+      {
+        "case_id": "ax-25-2208",
+        "shape": "448/24",
+        "first_token_s": 1.647833957,
+        "complete": true,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+          "line": 1
+        }
+      },
+      {
+        "case_id": "ax-11-897",
+        "shape": "27648/94",
+        "first_token_s": 13.639483998,
+        "complete": true,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+          "line": 2
+        }
+      },
+      {
+        "case_id": "ax-11-1084",
+        "shape": "48064/119",
+        "first_token_s": 19.05206768,
+        "complete": true,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+          "line": 3
+        }
+      },
+      {
+        "case_id": "ax-1-3195",
+        "shape": "75520/110",
+        "first_token_s": 24.534194495,
+        "complete": true,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+          "line": 4
+        }
+      },
+      {
+        "case_id": "ax-38-2229",
+        "shape": "156224/104",
+        "first_token_s": 35.308583173,
+        "complete": true,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+          "line": 5
+        }
+      }
+    ],
+    "boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null.",
+    "pinned_staging_boundary": "Engine-logged mapped pinned cache complement allocation, pinning and population; engine seconds precision, not the API-only interval sum."
+  },
+  "existing_stage_receipts": [
+    {
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068",
+      "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+      "fields": [
+        "first_token_s",
+        "weight_load_components_s",
+        "pinned_staging_s"
+      ],
+      "boundary": "Original uninstrumented AgentX sample20 baseline; first original request HTTP TTFT, completed loader components and the engine-logged pinned cache complement stage only. No new run or substitution of graph/driver measurements; the pinned cache phase uses its own engine-log boundary.",
+      "stages": {
+        "first_token_s": 1.647833957,
+        "weight_load_components_s": [
+          {
+            "seconds": 0.9,
+            "source": {
+              "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+              "line": 7
+            }
+          },
+          {
+            "seconds": 1.1,
+            "source": {
+              "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+              "line": 9
+            }
+          },
+          {
+            "seconds": 0.53,
+            "source": {
+              "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+              "line": 15
+            }
+          },
+          {
+            "seconds": 0.3,
+            "source": {
+              "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+              "line": 16
+            }
+          },
+          {
+            "seconds": 21.4,
+            "source": {
+              "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+              "line": 30
+            }
+          }
+        ],
+        "pinned_staging_s": 10.0
+      }
+    }
+  ]
 }

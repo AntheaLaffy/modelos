@@ -1,0 +1,9 @@
+[package]
+name = "modelos-startup-observer"
+version = "0.1.0"
+edition = "2021"
+[lib]
+path = "stages.rs"
+crate-type = ["cdylib"]
+[profile.release]
+panic = "abort"

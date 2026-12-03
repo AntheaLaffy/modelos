@@ -978,6 +978,9 @@ def guest(job):
         result["vendor_after"] = hex(vendor())
         if result["vendor_after"] == "0xffff":
             STOP.write_text("ModelOS real vendor ffff; last guest " + str(job) + "\n")
+        if cfg.get('timeline_capture', {}).get('stages'):
+            from eval.bench.stages import collect
+            result['stages'] = collect(job)
         save(job / "perf-done.json", result)
     return 0 if result["pass_"] else 1
 

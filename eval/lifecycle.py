@@ -49,7 +49,9 @@ class Backend:
         self.base='http://127.0.0.1:'+str(model['port'])
         self.root.mkdir(parents=True,exist_ok=True)
         inputs=json.loads((job/'inputs.json').read_text()) if (job/'inputs.json').exists() else {}
-        mount=(inputs.get('perf') or inputs.get('lifecycle',{})).get('lifecycle',{}).get('disk_mount')
+        cfg = inputs.get('perf') or inputs.get('lifecycle',{})
+        self.timeline = cfg.get('timeline_capture')
+        mount=cfg.get('lifecycle',{}).get('disk_mount')
         self.disk_mount=mount if isinstance(mount,str) else str(job/'lifecycle/model')
 
     def expand(self,value):
@@ -90,6 +92,9 @@ class Backend:
             # sees the RAM a fresh boot would give it.
             os.sync()
             Path('/proc/sys/vm/drop_caches').write_text('3\n')
+        if self.timeline and self.timeline.get('stages'):
+            env['LD_PRELOAD']=self.timeline['stages']['library']+':'+env.get('LD_PRELOAD', '')
+            env['MODELOS_STAGE_CAPTURE']=str(self.root)
         if self.model['engine']=='strata':
             hooks=self.root/'hooks';hooks.mkdir(exist_ok=True)
             shutil.copyfile(ROOT/'eval/strata/observe.py',hooks/'sitecustomize.py')

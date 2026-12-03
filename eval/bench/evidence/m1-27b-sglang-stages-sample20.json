@@ -20,5 +20,97 @@
       1.55
     ]
   },
-  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured."
+  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured.",
+  "stages": {
+    "driver_init_s": null,
+    "weight_load_components_s": [
+      {
+        "seconds": 33.06,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+          "line": 77
+        }
+      },
+      {
+        "seconds": 1.55,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+          "line": 89
+        }
+      }
+    ],
+    "pinned_staging_s": null,
+    "graph_capture_s": null,
+    "first_token_s": 0.9253695719999999,
+    "graph_count": null,
+    "graph_memory_bytes": null,
+    "graphs": [],
+    "sources": {},
+    "requests": [
+      {
+        "case_id": "ax-25-2208",
+        "shape": "448/24",
+        "first_token_s": 0.9253695719999999,
+        "complete": true,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+          "line": 1
+        }
+      },
+      {
+        "case_id": "ax-11-897",
+        "shape": "27648/94",
+        "first_token_s": 2.7840829869999997,
+        "complete": false,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+          "line": 2
+        }
+      },
+      {
+        "case_id": "ax-11-1084",
+        "shape": "48064/119",
+        "first_token_s": 0.11729540799999999,
+        "complete": false,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+          "line": 3
+        }
+      },
+      {
+        "case_id": "ax-1-3195",
+        "shape": "75520/110",
+        "first_token_s": 0.153629782,
+        "complete": false,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+          "line": 4
+        }
+      },
+      {
+        "case_id": "ax-38-2229",
+        "shape": "156224/104",
+        "first_token_s": 0.265820763,
+        "complete": false,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+          "line": 5
+        }
+      }
+    ],
+    "boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null."
+  },
+  "existing_stage_receipts": [
+    {
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+      "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+      "fields": [
+        "first_token_s"
+      ],
+      "boundary": "Original uninstrumented AgentX sample20 baseline; first original request HTTP TTFT, completed loader components and the engine-logged pinned cache complement stage only. No new run or substitution of graph/driver measurements; the pinned cache phase uses its own engine-log boundary.",
+      "stages": {
+        "first_token_s": 0.9253695719999999
+      }
+    }
+  ]
 }

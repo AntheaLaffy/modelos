@@ -21,5 +21,42 @@
     ],
     "model_loading_s": 51.82199
   },
-  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured."
+  "boundary": "Read from the completed engine log messages in the original 2026-12-03 11:00 run; no device rerun. Component intervals are reported separately, not summed. The 180-second suite cap interrupted startup before any original request; driver initialization, pinned staging, graph capture/memory/count and first-token stages remain unmeasured.",
+  "stages": {
+    "driver_init_s": null,
+    "weight_load_components_s": [
+      {
+        "seconds": 34.78,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+          "line": 54
+        }
+      },
+      {
+        "seconds": 2.38,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+          "line": 65
+        }
+      }
+    ],
+    "pinned_staging_s": null,
+    "graph_capture_s": null,
+    "first_token_s": null,
+    "graph_count": null,
+    "graph_memory_bytes": null,
+    "graphs": [],
+    "sources": {
+      "model_loading_s": [
+        {
+          "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+          "line": 66
+        }
+      ]
+    },
+    "requests": [],
+    "model_loading_s": 51.82199,
+    "boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null."
+  },
+  "existing_stage_receipts": []
 }

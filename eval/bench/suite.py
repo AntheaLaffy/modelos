@@ -22,6 +22,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from eval.result import save
+from eval.bench.stages import FIELDS as STAGE_FIELDS, SCENES as M1_SCENES, collect as collect_stages
 from tools.paths import paths
 
 spec = importlib.util.spec_from_file_location("paper_bench", ROOT / "eval/bench/bench.py")
@@ -53,12 +54,19 @@ def receipts(prior=()):
                             raw_data=job.get('raw_data'), commit=report.get('commit'),
                             runner=report.get('runner'), run_url=report.get('run_url'),
                             censored=job.get('censored'), missing_outputs=job.get('missing_outputs'),
+                            stages=job.get('stages'), stage_fields=job.get('stage_fields'),
+                            stages_attempted=job.get('stages_attempted'),
                             values={'pass': job.get('exitcode') == 0}))
     return found
 
 
 def scene(name):
-    return bench.substitute(json.loads(bench.scene_path(name).read_text()), bench.data())
+    cfg = bench.substitute(json.loads(bench.scene_path(name).read_text()), bench.data())
+    if name in M1_SCENES:
+        library = str(Path(cfg['timeline_capture']['library']).with_name('stages.so'))
+        cfg['timeline_capture']['stages'] = dict(library=library)
+        cfg['artifacts'].append(dict(path=library, immutable=True))
+    return cfg
 
 
 def absolute(value):
@@ -102,7 +110,7 @@ def plan(history):
             r = history[canonical(names[0])][-1]
             reused.append(dict(part=part, scene=names[0], receipt=r["id"],
                                raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
-                               **{k: r[k] for k in ('runner', 'run_url', 'censored', 'missing_outputs') if k in r}))
+                               **{k: r[k] for k in ('runner', 'run_url', 'censored', 'missing_outputs', 'stages', 'stage_fields', 'stages_attempted') if k in r}))
             return
         jobs[part].append(dict(names=names, limit_s=seconds, window_s=window,
                                timing=timing(names, history)))
@@ -153,11 +161,26 @@ def plan(history):
         receipt=failure['job'], raw_data=[str(evidence.relative_to(ROOT)), failure['job']],
         kind="recorded_native_function_failure", performance_measurement=False,
         pass_=False, boundary=failure['scope']))
-    for name in ("rq5-27b-linux-image-sample20", "rq5-flash-strata-sample20",
-                 "m1-27b-vllm-stages-sample20", "m1-27b-sglang-stages-sample20",
-                 "m1-flash-strata-stages-sample20"):
+    for name in ("rq5-27b-linux-image-sample20", "rq5-flash-strata-sample20", *M1_SCENES):
         add("RQ5-M1", name, 180, window=None, vendor=not name.endswith("linux-image-sample20"))
-    jobs['RQ5-M1'][0]['limit_s'] += max(0, PARTS['RQ5-M1']-60-sum(j['limit_s'] for j in jobs['RQ5-M1']))
+    pending = []
+    for name in M1_SCENES:
+        rows = history.get(name, [])
+        evidence = json.loads((ROOT/'eval/bench/evidence'/(name+'.json')).read_text())
+        observations = [evidence.get('stages', {}), *(r.get('stages') or {} for r in rows)]
+        missing = [key for key in STAGE_FIELDS
+                   if not any(row.get(key) is not None and row[key] != [] for row in observations)]
+        # Quotes 565: one scheduled attempt for stages never measured. A
+        # censored attempt stays recorded and does not silently run again.
+        if missing and not any(r.get('stages_attempted') for r in rows):
+            pending.append(dict(names=[name], limit_s=PARTS['RQ5-M1']-60, window_s=None,
+                                timing=timing([name], history), stage_fields=missing))
+    if pending:
+        # One startup gets the unchanged batch budget, rather than repeating
+        # the 180-second outer cap that interrupted all three original jobs.
+        jobs['RQ5-M1'] = pending[:1]
+    else:
+        jobs['RQ5-M1'][0]['limit_s'] += max(0, PARTS['RQ5-M1']-60-sum(j['limit_s'] for j in jobs['RQ5-M1']))
     return jobs, reused
 
 
@@ -165,6 +188,8 @@ def prepare(item, out, real_traffic=False):
     """Only parameter changes to existing scenes and original request prefixes."""
     names = item["names"]
     cfg = scene(names[0])
+    if item.get('stage_fields'):
+        cfg['timeline_capture']['stage_fields'] = item['stage_fields']
     if 'source_control' in cfg:
         return cfg
     cfg.update(closed_repeats=1, open_repeats=1)
@@ -408,8 +433,8 @@ def outputs(cfg, job):
     if cfg.get('timeline_capture'):
         # M1 requires stage/graph measurements, not just a directory of raw events.
         stages = perf.get('stages') or {}
-        fields(stages, ('driver_init_s', 'weight_load_s', 'pinned_staging_s', 'graph_capture_s',
-                        'first_token_s', 'graph_count', 'graph_memory_bytes'), 'M1.stages')
+        fields(dict(stages, weight_load_components_s=stages.get('weight_load_components_s') or None),
+               cfg['timeline_capture'].get('stage_fields', STAGE_FIELDS), 'M1.stages')
         graphs = stages.get('graphs') or []
         if stages.get('graph_count') != len(graphs):
             missing.append('M1: every captured graph')
@@ -474,6 +499,24 @@ def figure_inputs(report):
                 for stage in ('submit', 'copy', 'map', 'fence', 'ready')
                 if stages.get(f'{action}_{stage}_ns') is None)
     rq5 = report['parts'].get('RQ5-M1', dict(native_counter_sources=[]))
+    if 'RQ5-M1' in report['parts']:
+        rq5['baseline_stages'] = []
+        for name in M1_SCENES:
+            path = ROOT/'eval/bench/evidence'/(name+'.json')
+            evidence = json.loads(path.read_text())
+            observations = [dict(source=str(path.relative_to(ROOT)), commit=evidence['commit'],
+                                 stages=evidence['stages'])]
+            observations.extend(dict(source=r.get('job') or r.get('receipt'), commit=r.get('commit', report['commit']),
+                                     stages=r['stages']) for r in
+                [*report['reused'], *rq5.get('jobs', [])] if r.get('stages')
+                and (r.get('scene') == name or name in r.get('points', [])))
+            selected = {}
+            for field in STAGE_FIELDS:
+                selected[field] = next((dict(source=r['source'], commit=r['commit'], value=r['stages'][field])
+                    for r in observations if r['stages'].get(field) is not None and r['stages'][field] != []), None)
+                if selected[field] is None:
+                    report['missing_outputs'].append(f'M1.{name}.{field}')
+            rq5['baseline_stages'].append(dict(scene=name, fields=selected, observations=observations))
     rq5['native_counters'] = []
     native_images = []
     for source in rq5['native_counter_sources']:
@@ -588,7 +631,9 @@ def run_job(item, cfg, out, deadline, build):
     return dict(build_options=cfg.get("build_options", []), cargo_features=runtime.get("cargo_features"),
                 points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
                 missing_outputs=outputs(cfg, job),
-                elapsed_s=round(time.monotonic()-start, 3), raw_data=files)
+                elapsed_s=round(time.monotonic()-start, 3), raw_data=files,
+                **(dict(stage_fields=item['stage_fields'], stages=collect_stages(job),
+                        stages_attempted=(job/'guest/eval-boot.log').is_file()) if item.get('stage_fields') else {}))
 
 
 def main():
@@ -757,9 +802,12 @@ def main():
             evidence = ROOT/'eval/bench/evidence'/(reused['scene']+'.json')
             if evidence.is_file():
                 reused['observation'] = json.loads(evidence.read_text())
+            if reused['scene'] in M1_SCENES and not reused.get('stages'):
+                reused['stages'] = reused.get('observation', {}).get('stages', {})
             if reused.get('missing_outputs') is None:
                 reused['missing_outputs'] = outputs(scene(reused['scene']), paths['jobs']/reused['receipt'])
-            report['missing_outputs'].extend(f"{reused['scene']}: {m}" for m in reused['missing_outputs'])
+            if reused['scene'] not in M1_SCENES:
+                report['missing_outputs'].extend(f"{reused['scene']}: {m}" for m in reused['missing_outputs'])
     if args.dry_run:
         report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')
     figure_inputs(report)
