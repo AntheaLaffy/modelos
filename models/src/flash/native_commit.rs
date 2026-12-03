@@ -208,8 +208,8 @@ impl Model<'_> {
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
-        for group in groups.groups() {
-            let records = records(groups.commit_record(group, p.records)?, group.rows);
+        for group in groups.commit_rows() {
+            let records = records(groups.commit_record(&group, p.records)?, group.rows);
             let w = self.prompt().weights();
             let (canonical, bytes) = self.state().map_err(|_| Error::Invalid)?.gdn_layer(p.layer - p.layer / g.attention_interval);
             let state = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
@@ -223,26 +223,26 @@ impl Model<'_> {
             let gate = group.slice(p.gate, u64::from(g.hv) * 4);
             let beta = group.slice(p.beta, u64::from(g.hv) * 4);
 
-            // One actual retained layer per launch. A stride never asserts that
-            // other independently charged layer arenas are contiguous with this one.
+            // One retained layer per launch: unused layer strides are zero,
+            // independent of the Request partition and other layer arenas.
             let conv = ConvLayers {
                 history: history.address(),
-                history_stride: bytes / 4,
+                history_stride: 0,
                 qkv: qkv.address(),
-                qkv_stride: qkv.bytes() / 4,
+                qkv_stride: 0,
                 channels,
                 keep: records.address(),
             }
             .parameters();
             let step = StepLayers {
                 state: recurrence.address(),
-                state_stride: bytes / 4,
+                state_stride: 0,
                 convolved: h.address(),
-                convolved_stride: h.bytes() / 4,
+                convolved_stride: 0,
                 channels,
                 gate: gate.address(),
                 beta: beta.address(),
-                gate_beta_stride: gate.bytes() / 4,
+                gate_beta_stride: 0,
                 key_heads: g.hk,
                 value_heads: g.hv,
                 keep: records.address(),
@@ -250,9 +250,9 @@ impl Model<'_> {
             .parameters();
             sink(
                 conv
-                    .call_with(roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(group.bank, &[0]),
+                    .call_with(roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(group.bank, &[0]).row(group.first),
             )?;
-            sink(step.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(group.bank, &[0]))?;
+            sink(step.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(group.bank, &[0]).row(group.first))?;
         }
         Ok(())
     }
@@ -265,8 +265,8 @@ impl Model<'_> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
-        for group in groups.groups() {
-            let records = records(groups.commit_record(group, p.records)?, group.rows);
+        for group in groups.commit_rows() {
+            let records = records(groups.commit_record(&group, p.records)?, group.rows);
             let w = self.prompt().weights();
             let s = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
             let width = u64::from(g.idx_dim);
@@ -287,14 +287,14 @@ impl Model<'_> {
 
             let mut layers = IndexLayers::default();
             layers.gamma[0] = gamma.address();
-            layers.tail_source[0] = snapshot.address();
+            layers.tail_source[0] = if group.rows != 0 { snapshot.address() } else { 0 };
             layers.tail[0] = tail.address();
             layers.dead[0] = dead.address();
             layers.pooled[0] = pooled.address();
             layers.block_positions[0] = block_positions.address();
             let args = IndexAppendLayers {
                 input: key.address(),
-                input_stride: key.bytes() / 4,
+                input_stride: 0,
                 positions: records.address() + 8,
                 position_stride: 1,
                 steps: group.rows,
@@ -318,7 +318,13 @@ impl Model<'_> {
                 },
             }
             .parameters();
-            sink(args.call_with(role, [1, 1, 1], [256, 1, 1], 0).state(group.bank, &[296, 424, 552, 680]))?;
+            use super::program::{RowPatch, RowValue};
+            let patches = [
+                RowPatch { offset: 28, row: group.first, value: RowValue::ActiveRows, scale: 1 },
+                RowPatch { offset: 168, row: group.first, value: RowValue::Active, scale: snapshot.address() },
+            ];
+            sink(args.call_with(role, [1, 1, 1], [256, 1, 1], 0)
+                .state(group.bank, &[296, 424, 552, 680]).row(group.first).patch(&patches))?;
         }
         Ok(())
     }
@@ -329,8 +335,8 @@ impl Model<'_> {
         role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        for group in groups.groups() {
-            let records = records(groups.commit_record(group, p.records)?, group.rows);
+        for group in groups.commit_rows() {
+            let records = records(groups.commit_record(&group, p.records)?, group.rows);
             let (canonical, bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
             let history = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let snapshots = group.slice(p.snapshots, bytes);
@@ -348,7 +354,7 @@ impl Model<'_> {
                 [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],
                 0,
-            ).state(group.bank, &[0]))?;
+            ).state(group.bank, &[0]).row(group.first))?;
         }
         Ok(())
     }

@@ -167,7 +167,7 @@ pub fn step_key(all_output: bool, q8_output: bool) -> &'static str {
     }
 }
 
-/// One sequence's original GDN suffix, after its actual QKV and Z projections.
+/// Original GDN suffix over the shared QKV/Z rows and their state-bank groups.
 /// `keep`, when present, is a retained device word initialized to one before
 /// the solo self-commit launch. Verification supplies no keep word.
 #[derive(Clone, Copy)]
@@ -200,44 +200,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let geometry = self.prompt().weights().geometry();
-        let channels = geometry
-            .hk
-            .checked_mul(geometry.s)
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(geometry.zv))
-            .ok_or(Error::Bounds)?;
-        // Same per-slot slices as Verifier::record_window's batch_rec_ path.
-        // Gates share the whole row matrix; state/history never crosses slots.
-        if phase == Phase::Gates {
-            return self.native_gdn_phase_calls(p, roles, phase, operands, sink);
-        }
-        for group in groups.groups() {
-            let input = Read {
-                layer: p.layer,
-                rows: group.rows,
-                bank: group.bank,
-                mixed: group.slice(p.mixed, u64::from(geometry.n) * 4),
-                qkv: group.slice(p.qkv, u64::from(channels) * 4),
-                z: group.slice(p.z, u64::from(geometry.zv) * 4),
-                keep: p.keep,
-                convolved: group.slice(p.convolved, u64::from(channels) * 4),
-                gate: group.slice(p.gate, u64::from(geometry.hv) * 4),
-                beta: group.slice(p.beta, u64::from(geometry.hv) * 4),
-                output: group.slice(p.output, u64::from(geometry.zv) * 4),
-            };
-            self.native_gdn_phase_calls(&input, roles, phase, operands, sink)?;
-        }
-        Ok(())
-    }
-    pub(in crate::flash) fn native_gdn_phase_calls(
-        &self,
-        p: &Read<'_, '_>,
-        roles: [&crate::flash::program::Entry<'_>; 3],
-        phase: Phase,
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
         ab_key(p.rows)?;
         let weights = self.prompt().weights();
         let g = self.prompt().weights().geometry();
@@ -261,24 +223,14 @@ impl super::Model<'_> {
         let (address, n) = raw.gdn_layer(ordinal);
         let state = p.bank.range(address, n).map_err(|_| Error::Invalid)?;
         let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
-        let rows = u64::from(p.rows);
-        let mixed = p.mixed.head(rows * u64::from(g.n) * 4);
-        let qkv = p.qkv.head(rows * u64::from(channels) * 4);
-        let z = p.z.head(rows * u64::from(g.zv) * 4);
-        let keep = p.keep.map(|r| r.head(4));
-        let h = p.convolved.head(rows * u64::from(channels) * 4);
-        let gate = p.gate.head(rows * u64::from(g.hv) * 4);
-        let beta = p.beta.head(rows * u64::from(g.hv) * 4);
-        let output = p.output.head(rows * u64::from(g.zv) * 4);
-
         let ab = Ab {
-            mixed: mixed.address(),
+            mixed: p.mixed.address(),
             alpha_weight: alpha.address(),
             beta_weight: beta_weight.address(),
             dt: dt.address(),
             ssm_a: ssm_a.address(),
-            gate: gate.address(),
-            beta: beta.address(),
+            gate: p.gate.address(),
+            beta: p.beta.address(),
             hidden: g.n,
             heads: g.hv,
             rows: p.rows,
@@ -287,43 +239,55 @@ impl super::Model<'_> {
         if phase == Phase::Gates {
             sink(ab.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
         }
-        let conv = Conv {
-            history: state.address() + at,
-            qkv: qkv.address(),
-            weight: conv_weight.address(),
-            output: h.address(),
-            channels,
-            qk_heads: 2 * g.hk,
-            eps: g.eps.to_bits(),
-            first: 0,
-            commit: keep.is_some(),
-        }
-        .parameters();
+        use super::program::{RowPatch, RowValue::*};
         if phase == Phase::Convolution {
-            sink(
-                conv
-                    .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0).state(p.bank, &[0]),
-            )?;
+            // A fixed launch per global row. The original ABI indexes both
+            // QKV and output by the request-local first scalar.
+            for row in 0..p.rows {
+                let group = groups.row(row);
+                let state = group.bank.range(address, n).map_err(|_| Error::Invalid)?;
+                let patches = [
+                    RowPatch { offset: 8, row, value: First, scale: u64::from(channels) * 4 },
+                    RowPatch { offset: 24, row, value: First, scale: u64::from(channels) * 4 },
+                    RowPatch { offset: 40, row, value: Local, scale: 1 << 32 },
+                ];
+                let conv = Conv {
+                    history: state.address() + at,
+                    qkv: p.qkv.address() + u64::from(group.first) * u64::from(channels) * 4,
+                    weight: conv_weight.address(),
+                    output: p.convolved.address() + u64::from(group.first) * u64::from(channels) * 4,
+                    channels, qk_heads: 2 * g.hk, eps: g.eps.to_bits(),
+                    first: row - group.first, commit: p.keep.is_some(),
+                }.parameters();
+                sink(conv.call_with(roles[1], [channels / 128, 1, 1], [128, 1, 1], 0)
+                    .state(group.bank, &[0]).row(row).patch(&patches))?;
+            }
         }
-        let step = Step {
-            state: state.address(),
-            convolved: h.address(),
-            channels,
-            gate: gate.address(),
-            beta: beta.address(),
-            z: z.address(),
-            gamma: norm.address(),
-            eps: g.eps.to_bits(),
-            output: output.address(),
-            key_heads: g.hk,
-            value_heads: g.hv,
-            rows: p.rows,
-            keep: keep.map_or(0, |r| r.address()),
-            ..Step::default()
-        }
-        .parameters();
         if phase == Phase::Recurrence {
-            sink(step.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0).state(p.bank, &[0]))?;
+            // GdnGroups has no count guard. Supply a valid bank at every fixed
+            // grid.y entry; zero-width entries perform no recurrence or store.
+            let mut table = Groups { count: p.rows as i32, ..Groups::default() };
+            let mut patches = [RowPatch { offset: 0, row: 0, value: State, scale: 1 }; MAX_ROWS + MAX_ROWS / 2];
+            for row in 0..p.rows {
+                let group = groups.row(row);
+                table.state[row as usize] = group.bank.range(address, n).map_err(|_| Error::Invalid)?.address();
+                table.keep[row as usize] = p.keep.map_or(0, |r| r.address());
+                table.first[row as usize] = row as i32;
+                table.rows[row as usize] = groups.row_value(row, ActiveRows) as i32;
+                patches[row as usize] = RowPatch { offset: 112 + row as usize * 8, row, value: State, scale: 1 };
+                if row % 2 == 0 {
+                    patches[p.rows as usize + row as usize / 2] = RowPatch { offset: 272 + row as usize * 4, row, value: PairRows, scale: 1 };
+                }
+            }
+            let step = Step {
+                state: state.address(), convolved: p.convolved.address(), channels,
+                gate: p.gate.address(), beta: p.beta.address(), z: p.z.address(),
+                gamma: norm.address(), eps: g.eps.to_bits(), output: p.output.address(),
+                key_heads: g.hk, value_heads: g.hv, rows: p.rows,
+                keep: p.keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
+            }.parameters();
+            sink(step.call_with(roles[2], [g.hv, p.rows, 1], [128, 4, 1], 0)
+                .state(p.bank, &[0]).patch(&patches[..(p.rows + p.rows.div_ceil(2)) as usize]))?;
         }
         Ok(())
     }

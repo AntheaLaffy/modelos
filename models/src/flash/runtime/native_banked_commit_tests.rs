@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual retained bank/frame mappings and original ABIs, without device math.
 use super::*;
-use crate::flash::runtime::NativeCommitInputs;
+use crate::flash::runtime::{NativeCommitInputs, Stage};
 use crate::flash::{
     arch, native_commit as c, native_ple as ple, native_qsa as qsa,
     vocabulary::{self as v, BankGroup, BankGroups},
@@ -28,6 +28,33 @@ fn args<T: Copy>(raw: &[u8]) -> T {
     let mut padded = [0; 1024];
     padded[..raw.len()].copy_from_slice(raw);
     unsafe { modelos_core::image::record(&padded, 0) }.unwrap()
+}
+
+fn record_rows(
+    model: &Model<'_>, window: &NativeWindowFrame<'_>, banks: BankGroups<'_, '_>, part: u32,
+    registry: crate::flash::program::Registry<'_>, sequence: &mut modelos_core::gpu::program::Sequence<'_>,
+    mappings: &[&Mapping],
+) -> modelos_core::gpu::Result<()> {
+    use modelos_core::model::graph::compose;
+    let layer = if part == 3 { model.prompt().weights().geometry().attention_interval - 1 } else { 0 };
+    let (graph, arena, stage, layers, segments) = match part {
+        0 => (window.ple(), window.ple_arena().address(), Stage::Inputs, 0..2, 1 << arch::segment::ATTENTION),
+        1 => (window.commit(), window.inputs().arena().address(), Stage::Commit { banked: true },
+            0..model.experts().layers(), 1 << arch::segment::COMMIT),
+        _ => (window.layer(layer).unwrap().graph(), window.layer(layer).unwrap().arena().address(),
+            Stage::Body { ids: (window.inputs().arena().address(), 4096) }, layer..layer + 1, 1 << arch::segment::ATTENTION),
+    };
+    let banks = if part == 1 { banks.for_commit(window.layout().capacity) } else { banks };
+    let mut copies = Vec::new();
+    compose(graph, &window.places(&Base, stage), layers, segments, window.inputs().rows(), arena,
+        modelos_core::gpu::Error::from, |op, layer, rows, operands| {
+            if part < 2 || matches!(op, "native_gdn_phase" | "native_qsa_index" | "native_qsa_kv" | "native_qsa_attention") {
+                v::Vocabulary { model, banks, operands: mappings, registry, plans: &[], positions: None }
+                    .emit(sequence, op, layer, rows, operands, &mut copies)?;
+            }
+            Ok(())
+        })?;
+    Ok(())
 }
 
 pub(super) fn exercise(
@@ -72,7 +99,7 @@ pub(super) fn exercise(
     assert_eq!(stride, 10);
     let read = |places: &dyn Places| {
         let (address, bytes) = places.live(0, v::NATIVE_COMMIT_HOST).unwrap();
-        assert_eq!(bytes, 2 * stride as u64 * 4);
+        assert_eq!(bytes, u64::from(window.layout().capacity) * stride as u64 * 4);
         unsafe {
             core::slice::from_raw_parts(
                 native
@@ -92,8 +119,8 @@ pub(super) fn exercise(
         let before = read(&places);
         assert_eq!(&before[..3], &[1, 0, 30]);
         assert!(before[3..stride].iter().all(|&n| n == -1));
-        assert_eq!(&before[stride..stride + 3], &[1, 0, 7]);
-        assert!(before[stride + 3..].iter().all(|&n| n == -1));
+        assert_eq!(&before[stride..stride + 2], &[0, -1]);
+        assert_eq!(&before[2 * stride..2 * stride + 3], &[1, 0, 7]);
         assert_eq!(read(&places), before);
     }
     unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
@@ -102,7 +129,7 @@ pub(super) fn exercise(
     let records = read(&commit_places);
     assert_eq!(&records[..4], &[2, 1, 30, 31]);
     assert!(records[4..stride].iter().all(|&n| n == -1));
-    assert_eq!(&records[stride..stride + 3], &[1, 0, 7]);
+    assert_eq!(&records[2 * stride..2 * stride + 3], &[1, 0, 7]);
     let record_device = commit_places.live(0, v::NATIVE_COMMIT_RECORDS).unwrap().0;
     let g = model.prompt().weights().geometry();
     let n = u64::from(g.n) * 4;
@@ -117,10 +144,11 @@ pub(super) fn exercise(
         ));
     }
     spans.push((model.prompt().weights().state().unwrap().ple_conv, d * 2));
-    for layer in (g.attention_interval - 1..g.layers).step_by(g.attention_interval as usize) {
-        for role in [21, 22, 25, 26] {
+    for layer in 0..g.layers {
+        let roles: &[u32] = if (layer + 1) % g.attention_interval == 0 { &[21, 22, 25, 26] } else { &[11, 12, 13, 14, 15, 16] };
+        for &role in roles {
             let w = model.prompt().weights().tensor(layer, role).unwrap();
-            spans.push((w.data, u64::from(w.ne0) * 4));
+            spans.push((w.data, u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if w.kind == 0 { 4 } else { 2 }));
         }
     }
     let rotary = model.rotary().unwrap();
@@ -152,10 +180,16 @@ pub(super) fn exercise(
         qsa::SNAPSHOT_KEY,
         crate::flash::native_mmvf::key(1).unwrap(),
         crate::flash::native_mmvf::key(2).unwrap(),
+        crate::flash::native_mmvf::key(3).unwrap(),
         c::CONV_KEY,
         c::STEP_KEY,
         c::index_key(true),
         c::COPY_KEY,
+        crate::flash::native_gdn::ab_key(3).unwrap(),
+        crate::flash::native_gdn::ab_key(2).unwrap(),
+        crate::flash::native_gdn::CONV_KEY,
+        crate::flash::native_gdn::step_key(true, false),
+        qsa::SCORES_KEY, qsa::TOPK_KEY, qsa::chunks_key(1).unwrap(), qsa::MERGE_KEY, qsa::GATE_KEY,
         "_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj",
     ]
     .map(|name| model.prompt().kernel_role(name).unwrap().unwrap());
@@ -183,7 +217,6 @@ pub(super) fn exercise(
         &windows,
     );
     let registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
-    let roles = roles.map(|index| model.entry(registry, index).unwrap());
     let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
     let local = owner.map(0x6000000000, local_bytes);
     {
@@ -225,12 +258,7 @@ pub(super) fn exercise(
                 if let Some(first) = &first { assert_eq!(&calls, first); } else { first = Some(calls); }
             }
         }
-        let arguments = |groups: v::BankGroups<'_, '_>, port: usize| {
-            let schema = model.slot_schema(0);
-            let ranges = schema.ranges() as usize;
-            let group = groups.groups().iter().find(|g| g.first as usize == port / ranges).unwrap();
-            schema.select(group.bank.selected()).range((port % ranges) as u32).1
-        };
+        let arguments = |groups: v::BankGroups<'_, '_>, port| groups.argument(model, port);
         let mut calls = Vec::new();
         let role = |name| model.entry_role(registry, name).unwrap();
         let mut sink = |call: crate::flash::program::Call<'_>| {
@@ -241,7 +269,6 @@ pub(super) fn exercise(
         model
             .native_ple_banked_calls(registry, &ple::Buffers {
                     rows: 3,
-                    bank: &banks[0],
                     input: window.ple_buffer(p::INPUT).unwrap(),
                     residual: window.inputs().residual().unwrap(),
                     key: window.ple_buffer(p::KEY).unwrap(),
@@ -254,13 +281,13 @@ pub(super) fn exercise(
                     snapshots: window.ple_buffer(ple::decode_ple_buffer::SNAPSHOTS).unwrap(),
                 }, groups, &maps, &mut sink)
             .unwrap();
-        assert_eq!(calls.len(), 28);
+        assert_eq!(calls.len(), 26);
         let (canonical, bytes) = model.state().unwrap().ple_history();
         assert_eq!(bytes, history);
-        for (group, start) in groups.groups().iter().zip([0, 18]) {
+        for group in groups.groups() {
             let bank = group.bank.range(canonical, bytes).unwrap();
             for row in 0..group.rows as usize {
-                let at = start + 2 + row * 8;
+                let at = 2 + (group.first as usize + row) * 8;
                 let conv = args::<ple::ConvResidual>(&calls[at + 5]);
                 let advance = args::<ple::Advance>(&calls[at + 6]);
                 let snapshot = args::<qsa::Snapshot>(&calls[at + 7]);
@@ -294,7 +321,7 @@ pub(super) fn exercise(
                     ..
                 } => {
                     let records =
-                        modelos_core::image::retained_range(&maps, record_device, 2 * stride as u64 * 4)
+                        modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
                             .unwrap();
                     assert!(model
                         .native_gdn_banked_commit_calls(&c::GdnInput {
@@ -316,9 +343,10 @@ pub(super) fn exercise(
                                 beta,
                             }, commit_groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
                         .unwrap();
-                    assert_eq!(calls.len(), 4);
+                    assert_eq!(calls.len(), 6);
                     let (a, bytes) = model.state().unwrap().gdn_layer(layer - layer / g.attention_interval);
-                    for (i, group) in groups.groups().iter().enumerate() {
+                    for group in groups.groups() {
+                        let i = group.first as usize;
                         let conv = args::<c::ConvLayers>(&calls[i * 2]);
                         let step = args::<c::StepLayers>(&calls[i * 2 + 1]);
                         let selected = group.bank.range(a, bytes).unwrap().address();
@@ -347,7 +375,7 @@ pub(super) fn exercise(
                     snapshot,
                 } => {
                     let records =
-                        modelos_core::image::retained_range(&maps, record_device, 2 * stride as u64 * 4)
+                        modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
                             .unwrap();
                     model
                         .native_qsa_banked_commit_calls(&c::IndexInput {
@@ -357,10 +385,11 @@ pub(super) fn exercise(
                                 snapshot,
                             }, commit_groups, role(c::index_key(true)), &maps, &mut sink)
                         .unwrap();
-                    assert_eq!(calls.len(), 2);
+                    assert_eq!(calls.len(), 3);
                     let state = model.state().unwrap().qsa_layer(layer / g.attention_interval);
                     let tail = u64::from(state.index_block - 1) * u64::from(state.index_width) * 4;
-                    for (i, group) in groups.groups().iter().enumerate() {
+                    for group in groups.groups() {
+                        let i = group.first as usize;
                         let p = args::<c::IndexAppendLayers>(&calls[i]);
                         assert_eq!(
                             p.positions,
@@ -393,7 +422,7 @@ pub(super) fn exercise(
                     records: modelos_core::image::retained_range(
                         &maps,
                         record_device,
-                        2 * stride as u64 * 4,
+                        3 * stride as u64 * 4,
                     )
                     .unwrap(),
                     snapshots: window.ple_buffer(ple::decode_ple_buffer::SNAPSHOTS).unwrap(),
@@ -402,7 +431,8 @@ pub(super) fn exercise(
                     Ok(())
                 })
             .unwrap();
-        for (i, group) in groups.groups().iter().enumerate() {
+        for group in groups.groups() {
+                        let i = group.first as usize;
             let p = args::<c::CopyIndexed>(&calls[i]);
             assert_eq!(
                 p.index,
@@ -419,86 +449,83 @@ pub(super) fn exercise(
                     .address()
             );
         }
-        let works = [
-            Work {
-                handle: modelos_core::Handle {
-                    slot: 1,
-                },
-                request: 1,
-                position: 30,
-                token: 17,
-                count: 2,
-            },
-            Work {
-                handle: modelos_core::Handle {
-                    slot: 2,
-                },
-                request: 2,
-                position: 7,
-                token: 23,
-                count: 1,
-            },
-        ];
-        for commit in [false, true] {
-            let places = window.places(&Base, crate::flash::runtime::Stage::Inputs);
-            let (graph, places, arena, segments, groups): (_, &dyn Places, _, _, _) = if commit {
-                (
-                    window.commit(),
-                    &commit_places,
-                    window.inputs().arena().address(),
-                    1 << arch::segment::COMMIT,
-                    commit_groups,
-                )
-            } else {
-                (
-                    window.ple(),
-                    &places,
-                    window.ple_arena().address(),
-                    1 << arch::segment::ATTENTION,
-                    groups,
-                )
-            };
+        for part in 0..4 {
+            let window = unsafe { native.window_rows(&[17, 19, 23], &[30, 31, 7], false) }.unwrap();
+            unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
             let mut stage = vec![0; 1 << 20];
             let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
-            let mut template = Storage {
-                        descriptors: MappedRange::new(&command, 0, 1 << 20),
-                        descriptor_source: None,
-                        descriptor_bytes: &mut stage,
-                        push: MappedRange::new(&command, 1 << 20, 4096),
-                        push_words: &mut push,
-                        signal: MappedRange::new(&command, (1 << 20) + 4096, 4),
-                        signal_cpu: &signal,
-                        value: 91,
-                        windows: DriverWindows {
-                            shared: windows.shared,
-                            local: windows.local,
-                        },
-                        local: LocalStorage {
-                            address: local.virtual_address(),
-                            bytes: local.bytes(),
-                            bytes_per_thread: max_local,
-                            tpc_slots: 512,
-                        },
-                        timing: None,
-                        initialize_context: true,
-                    };
+            let template = Storage {
+                descriptors: MappedRange::new(&command, 0, 1 << 20), descriptor_source: None,
+                descriptor_bytes: &mut stage, push: MappedRange::new(&command, 1 << 20, 4096), push_words: &mut push,
+                signal: MappedRange::new(&command, (1 << 20) + 4096, 4), signal_cpu: &signal, value: 91,
+                windows, local: LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
+                    bytes_per_thread: max_local, tpc_slots: 512 }, timing: None, initialize_context: true,
+            };
             let preparation = native.preparation();
+            let key = modelos_core::model::graph::TemplateKey {
+                image: preparation.image, shape: arch::EXECUTION_CLASS, mask: u32::MAX,
+                dimensions: core::array::from_fn(|i| match i { 0 => 3, 1 => u64::from(part), _ => 0 }),
+            };
             let frame_slot = preparation.slots().reserve().unwrap();
-            let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) };
+            frame_slot.begin_recording();
+            let (mut commands, sites) = unsafe { preparation.slot_recording_storage(&frame_slot, windows, template.local) };
             commands.value = template.value;
-            commands.initialize_context = template.initialize_context;
-            let mut sequence = commands.record(relocations, &[]);
-            crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
-                graph: Some(*graph), places: crate::flash::vocabulary::PlanPlaces::new(places), context: groups,
-                rows: 3, arena: arena,
-            })], &[], None, crate::flash::program::Registry {
-                        entries: &entries,
-                        functions: &functions,
-                    }, &mut sequence, &maps, None).unwrap();
+            commands.initialize_context = true;
+            let mut sequence = commands.record(sites, &[]);
+            record_rows(model, &window, groups, part, registry, &mut sequence, &maps).unwrap();
             let program = sequence.finish_template().unwrap();
-            assert_eq!(program.recording.kernels, if commit { 171 } else { 29 });
-            if commit {
+            assert_eq!(program.recording.kernels, [27, 256, 5, 27][part as usize]);
+            let original = (program.descriptors.to_vec(), program.push_words.to_vec());
+            let installed = unsafe { preparation.retain_and_install(&program, &[], key) }.unwrap();
+            drop(frame_slot);
+            let variants = [
+                vec![BankGroup { bank: &banks[0], first: 0, rows: 1 }, BankGroup { bank: &banks[1], first: 1, rows: 2 }],
+                vec![BankGroup { bank: &banks[1], first: 0, rows: 3 }],
+                groups.groups().to_vec(),
+                vec![BankGroup { bank: &banks[0], first: 0, rows: 1 }, BankGroup { bank: &banks[1], first: 1, rows: 1 }],
+            ];
+            for variant in &variants {
+                let rows = variant.iter().map(|g| g.rows).sum::<u32>();
+                let banks = BankGroups::new(variant, rows);
+                let next = unsafe { native.window_rows(&[29, 31, 37][..rows as usize], &[50, 51, 11][..rows as usize], false) }.unwrap();
+                unsafe { next.prepare_banked_commit(banks, &variant.iter().map(|g| g.rows).collect::<Vec<_>>()) }.unwrap();
+                let slot = preparation.slots().reserve().unwrap();
+                slot.begin_recording();
+                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, windows, template.local) };
+                fresh.value = template.value;
+                fresh.initialize_context = true;
+                let mut sequence = fresh.record(sites, &[]);
+                record_rows(model, &next, banks, part, registry, &mut sequence, &maps).unwrap();
+                let reference = sequence.finish_template().unwrap();
+                let expected = (reference.descriptors.to_vec(), reference.push_words.to_vec());
+                let mut short_key = key;
+                short_key.dimensions[0] = u64::from(rows);
+                let current = if rows == 3 { installed } else {
+                    assert_ne!(expected, original);
+                    unsafe { preparation.retain_and_install(&reference, &[], short_key) }.unwrap()
+                };
+                drop(slot);
+                // Reuse one retained Program across 2+1, 1+2, and one Request,
+                // then switch row shape. Compare every descriptor and push word.
+                for _ in 0..2 {
+                    let slot = preparation.slots().reserve().unwrap();
+                    let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, windows, template.local) };
+                    replay.value = template.value;
+                    replay.initialize_context = true;
+                    let bound = unsafe { modelos_core::model::program::bind(current, slot, replay,
+                        (&[], &|port| arguments(banks, port)), &[]) }.unwrap();
+                    unsafe { bound.submission(&maps) };
+                    drop(bound);
+                    let slot = preparation.slots().reserve().unwrap();
+                    let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, windows, template.local) };
+                    let actual = &replay.descriptor_bytes[..current.commands.0.len()];
+                    assert_eq!(actual.len(), expected.0.len());
+                    assert_eq!(actual.iter().zip(&expected.0).position(|(a, b)| a != b), None, "part={part} rows={rows}");
+                    assert_eq!(&replay.push_words[..current.commands.1.len()], expected.1);
+                }
+            }
+            if part == 1 {
                 // The original head's final mapped readback and the real Commit
                 // suffix share one recording with GPU acceptance.
                 let mut raw = [0; 1024];
@@ -544,150 +571,8 @@ pub(super) fn exercise(
                     if let Some(original) = &original { assert_eq!(original, &bytes); }
                     else { original = Some(bytes); }
                     // Head, GPU acceptance, seed selection and Commit stay in one Program.
-                    assert_eq!(compiled.0.kernels, if banked { 173 } else { 90 });
+                    assert_eq!(compiled.0.kernels, if banked { 258 } else { 90 });
                   }
-                }
-            }
-            if commit {
-                let descriptors = program.descriptors.to_vec();
-                let push = program.push_words.to_vec();
-                let slot = frame_slot;
-                let mut key = modelos_core::model::graph::TemplateKey {
-                    image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
-                    mask: u32::MAX, dimensions: [0; 20],
-                };
-                key.dimensions[0] = 3;
-                let installed = unsafe { preparation.retain_and_install(&program, &[], key) }.unwrap();
-                let mut spare = Some(commands);
-                let next = unsafe { native.window_rows(&[29, 31, 37], &[50, 51, 11], false) }.unwrap();
-                unsafe { next.prepare_banked_commit(groups, &[1, 1]) }.unwrap();
-                let places = next.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
-                let records = read(&places);
-                assert_eq!(&records[..3], &[1, 0, 50]);
-                assert_eq!(&records[stride..stride + 3], &[1, 0, 11]);
-                let second = support::record(&mut spare, &None.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
-                    graph: Some(*graph), places: places, context: groups,
-                    rows: 3, arena: arena,
-                })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None)).unwrap();
-                assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
-                let bound = unsafe { modelos_core::model::program::bind(
-                    installed, slot, second.1, (&[], &|port| arguments(groups, port)), &[],
-                ) }.unwrap();
-                assert!(preparation.slots().reserve().is_none());
-                unsafe { bound.submission(&maps) };
-                drop(bound);
-                for _ in 0..32 {
-                    let slot = preparation.slots().reserve().unwrap();
-                    let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                    assert_eq!(&replay.descriptor_bytes[..descriptors.len()], descriptors);
-                    assert_eq!(&replay.push_words[..push.len()], push);
-                    replay.value = template.value;
-                    replay.initialize_context = template.initialize_context;
-                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &|port| arguments(groups, port)), &[]) }.unwrap();
-                    unsafe { bound.submission(&maps) };
-                    drop(bound);
-                }
-                // Rebind the same retained Commit to the opposite state banks.
-                // Compare all command bytes with an independent original-kernel recording.
-                let swapped = [
-                    v::BankGroup { bank: &banks[0], first: 0, rows: 2 },
-                    v::BankGroup { bank: &banks[1], first: 2, rows: 1 },
-                ];
-                let swapped = v::BankGroups::new(&swapped, 3);
-                unsafe { next.prepare_banked_commit(swapped, &[2, 1]) }.unwrap();
-                let places = next.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
-                let swapped = swapped.for_commit(next.layout().capacity);
-                let installed = unsafe { preparation.cached(&key) }.unwrap();
-                let slot = preparation.slots().reserve().unwrap();
-                slot.begin_recording();
-                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                fresh.value = template.value;
-                fresh.initialize_context = template.initialize_context;
-                let mut sequence = fresh.record(sites, &[]);
-                crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
-                    graph: Some(*graph), places: places, context: swapped,
-                    rows: 3, arena: arena,
-                })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut sequence, &maps, None).unwrap();
-                let reference = sequence.finish_template().unwrap();
-                let expected = (reference.descriptors.to_vec(), reference.push_words.to_vec());
-                drop(slot);
-                let slot = preparation.slots().reserve().unwrap();
-                let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                replay.value = template.value;
-                replay.initialize_context = template.initialize_context;
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay,
-                    (&[], &|port| arguments(swapped, port)), &[]) }.unwrap();
-                drop(bound);
-                let slot = preparation.slots().reserve().unwrap();
-                let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                assert_eq!(&replay.descriptor_bytes[..installed.commands.0.len()], expected.0);
-                assert_eq!(&replay.push_words[..installed.commands.1.len()], expected.1);
-                drop(slot);
-                // Record a genuinely different width, then alternate both
-                // original CUBIN command images through the same public slot.
-                let short_groups = [
-                    v::BankGroup { bank: groups.groups()[0].bank, first: 0, rows: 1 },
-                    v::BankGroup { bank: groups.groups()[1].bank, first: 1, rows: 1 },
-                ];
-                let short_groups = v::BankGroups::new(&short_groups, 2);
-                let next = unsafe { native.window_rows(&[29, 31], &[50, 11], false) }.unwrap();
-                unsafe { next.prepare_banked_commit(short_groups, &[1, 1]) }.unwrap();
-                let places = next.places(&Base, crate::flash::runtime::Stage::Commit { banked: true });
-                let short_groups = short_groups.for_commit(next.layout().capacity);
-                let slot = preparation.slots().reserve().unwrap();
-                slot.begin_recording();
-                let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                commands.value = template.value;
-                commands.initialize_context = template.initialize_context;
-                let mut sequence = commands.record(relocations, &[]);
-            crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
-                graph: Some(*graph), places: places, context: short_groups,
-                rows: 2, arena: arena,
-            })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, &mut sequence, &maps, None).unwrap();
-            let short = sequence.finish_template().unwrap();
-                let short_descriptors = short.descriptors.to_vec();
-                let short_push = short.push_words.to_vec();
-                assert_ne!(short_descriptors, descriptors);
-                let mut short_key = key;
-                short_key.dimensions[0] = 2;
-                let installed = unsafe { preparation.retain_and_install(&short, &[], short_key) }.unwrap();
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &|port| arguments(short_groups, port)), &[]) }.unwrap();
-                drop(bound);
-                // Independently record the original kernels at the binding
-                // slot origin, then compare every descriptor and push word.
-                let slot = preparation.slots().reserve().unwrap();
-                slot.begin_recording();
-                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                fresh.value = template.value;
-                fresh.initialize_context = template.initialize_context;
-                let mut sequence = fresh.record(sites, &[]);
-                crate::flash::vocabulary::tests::record_graph(&model, &[(0..g.layers, segments, modelos_core::model::graph::Fragment {
-                    graph: Some(*graph), places: places, context: short_groups,
-                    rows: 2, arena: arena,
-                })], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut sequence, &maps, None).unwrap();
-                let reference = sequence.finish_template().unwrap();
-                let short_descriptors = reference.descriptors.to_vec();
-                let short_push = reference.push_words.to_vec();
-                drop(slot);
-                for step in 0..32 {
-                    let (key, descriptors, push) = if step % 2 == 0 {
-                        (key, &descriptors, &push)
-                    } else { (short_key, &short_descriptors, &short_push) };
-                    let installed = unsafe { preparation.cached(&key) }.unwrap();
-                    let slot = preparation.slots().reserve().unwrap();
-                    let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                    commands.value = template.value;
-                    commands.initialize_context = template.initialize_context;
-                    let ports = |port| arguments(if step % 2 == 0 { groups } else { short_groups }, port);
-                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &ports), &[]) }.unwrap();
-                    unsafe { bound.submission(&maps) };
-                    drop(bound);
-                    let slot = preparation.slots().reserve().unwrap();
-                    let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };
-                    assert_eq!(&commands.descriptor_bytes[..installed.commands.0.len()], descriptors);
-                    assert_eq!(&commands.push_words[..installed.commands.1.len()], push);
                 }
             }
         }

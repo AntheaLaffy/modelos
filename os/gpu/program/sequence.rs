@@ -377,9 +377,14 @@ impl<'a> Sequence<'a> {
     /// Bind a pointer in the preceding native kernel. Port zero names the
     /// slot readback; later ports name the caller's Step address table.
     pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64) {
+        self.argument_scaled(parameter_offset, port, base, 1);
+    }
+    /// Bind a row-table value scaled into an existing eight-byte ABI field.
+    /// `base` is the recorded value times `scale`; the remaining bits stay fixed.
+    pub fn argument_scaled(&mut self, parameter_offset: usize, port: u16, base: u64, scale: u64) {
         let parameter = self.relocations.parameter(parameter_offset);
         let offset = crate::gpu::gsp::wide(&self.stage, parameter) - base;
-        self.relocations.note(RelocationSite::Argument { parameter, port, offset });
+        self.relocations.note(RelocationSite::Argument { parameter, port, offset, scale });
     }
     /// Record an Image's QMD, retaining its original code and constant banks.
     fn captured(&mut self, words: &[u32; 96], input: Option<(usize, &[u8], u64, usize)>) -> Result<()> {

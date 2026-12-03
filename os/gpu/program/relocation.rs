@@ -21,7 +21,7 @@ pub(super) struct KernelSite {
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
     Captured { qmd: usize, next: Option<NonZeroUsize> },
-    Argument { parameter: usize, port: u16, offset: u64 },
+    Argument { parameter: usize, port: u16, offset: u64, scale: u64 },
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy {
         slot: CopySlot,
@@ -290,8 +290,8 @@ pub(super) fn apply(
                 slot.bind(new.signal, worker.map(|port| workers[port]))
                     .write(patch.map_or(slot.operands, |port| copies[port]), target.push_words);
             }
-            RelocationSite::Argument { parameter, port, offset } => {
-                let address = if port == 0 { readback.unwrap() } else { arguments(port as usize - 1) } + offset;
+            RelocationSite::Argument { parameter, port, offset, scale } => {
+                let address = if port == 0 { readback.unwrap() } else { arguments(port as usize - 1) } * scale + offset;
                 let bytes = &mut target.descriptor_bytes[parameter..parameter + 8];
                 bytes.copy_from_slice(&address.to_le_bytes());
                 first = first.min(parameter);

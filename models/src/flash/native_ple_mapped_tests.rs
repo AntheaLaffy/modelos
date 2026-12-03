@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::flash;
-use modelos_core::image::Part;
+use modelos_core::image::{BankBinding, Part};
 const COPY_KEY: &str = crate::flash::native_qsa::SNAPSHOT_KEY;
 // The retained reader labels this loaded vector-copy head as scalar copy.
 // Original copy_from_mapped defines its actual 16-byte unit.
@@ -57,7 +57,7 @@ fn weights(model: &Model<'_>, owner: &mut support::Owner, states: &[Mapping]) ->
         .map(|(a, b)| owner.map(a, b - a))
         .collect()
 }
-fn buffers<'a, 'b>(rows: u32, bank: &'b BankBinding<'a>, arena: &'a Mapping) -> Buffers<'a, 'b> {
+fn buffers(rows: u32, arena: &Mapping) -> Buffers<'_> {
     let n = 2560 * 4;
     let d = 4 * n;
     let mut offset = 0;
@@ -68,7 +68,6 @@ fn buffers<'a, 'b>(rows: u32, bank: &'b BankBinding<'a>, arena: &'a Mapping) -> 
     };
     Buffers {
         rows,
-        bank,
         input: take(u64::from(rows) * n),
         residual: take(u64::from(rows) * d),
         key: take(u64::from(rows) * d),
@@ -130,10 +129,10 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                 )
                 .unwrap();
                 for rows in 1..=8 {
-                    let p = buffers(rows, &bank, &arena);
+                    let p = buffers(rows, &arena);
                     let mut calls = Vec::new();
                     model
-                        .native_ple_calls(registry, &p, &maps, &mut |c| {
+                        .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup { bank: &bank, first: 0, rows }], rows), &maps, &mut |c| {
                             assert!(c.cluster.is_none());
                             assert_eq!(c.shared, 0);
                             calls.push(observe(&model, c));
@@ -264,7 +263,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                         }
                     }
                 }
-                let p = buffers(8, &bank, &arena);
+                let p = buffers(8, &arena);
                 let missing: Vec<_> = maps
                     .iter()
                     .copied()
@@ -272,7 +271,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     .collect();
                 let mut emitted = 0;
                 assert!(model
-                    .native_ple_calls(registry, &p, &missing, &mut |_| {
+                    .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 8 }], 8), &missing, &mut |_| {
                         emitted += 1;
                         Ok(())
                     })

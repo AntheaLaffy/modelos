@@ -239,14 +239,47 @@ pub struct BankGroups<'plan, 'a> {
 impl<'plan, 'a> BankGroups<'plan, 'a> {
     /// Each slot owns exactly one contiguous group; together they cover the
     /// active device rows. Held engine Works need no group of device rows.
-    /// The row table is borrowed only for recording; its bank leases remain
-    /// retained for the Program lifetime, like the existing GroupPlan inputs.
+    /// The row table is read during recording and binding; its bank leases
+    /// remain retained for the Program lifetime, like the GroupPlan inputs.
     pub fn new(groups: &'plan [BankGroup<'a>], rows: u32) -> Self {
         Self {
             groups,
             rows,
             commit_stride: None,
         }
+    }
+    pub(super) fn row(self, row: u32) -> &'plan BankGroup<'a> {
+        self.groups.iter().find(|g| row >= g.first && row < g.first + g.rows).unwrap()
+    }
+    pub(super) fn iter_rows(self) -> impl Iterator<Item = BankGroup<'a>> + 'plan {
+        (0..self.rows).map(move |first| BankGroup { bank: self.row(first).bank, first, rows: 1 })
+    }
+    pub(super) fn commit_rows(self) -> impl Iterator<Item = BankGroup<'a>> + 'plan {
+        (0..if self.commit_stride.is_some() { self.rows } else { 1 }).map(move |first| {
+            let group = self.row(first);
+            BankGroup { bank: group.bank, first, rows: if first == group.first { group.rows } else { 0 } }
+        })
+    }
+    pub(super) fn row_value(self, row: u32, value: super::program::RowValue) -> u64 {
+        use super::program::RowValue::*;
+        let active = |row| if row < self.rows { let g = self.row(row); if g.first == row { g.rows } else { 0 } } else { 0 };
+        match value {
+            First => u64::from(self.row(row).first),
+            Local => u64::from(row - self.row(row).first),
+            ActiveRows => u64::from(active(row)),
+            PairRows => u64::from(active(row)) | (u64::from(active(row + 1)) << 32),
+            Active => u64::from(self.row(row).first == row),
+            State => unreachable!(),
+        }
+    }
+    pub(super) fn argument(self, model: &Model<'_>, port: usize) -> u64 {
+        if port & 0x8000 != 0 {
+            use super::program::RowValue::*;
+            return self.row_value(((port & 0x7fff) / 8) as u32, [First, Local, ActiveRows, PairRows, Active][port % 8]);
+        }
+        let schema = model.slot_schema(0);
+        let ranges = schema.ranges() as usize;
+        schema.select(self.row((port / ranges) as u32).bank.selected()).range((port % ranges) as u32).1
     }
     fn primary(self) -> &'a BankBinding<'a> {
         self.groups[0].bank
@@ -277,9 +310,7 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             return Ok(records);
         };
         let stride = u64::from(stride) * 4;
-        let offset = (self.groups.iter().position(|g| g.first == group.first).unwrap() as u64)
-            .checked_mul(stride)
-            .ok_or(gpu::Error::Bounds)?;
+        let offset = u64::from(group.first) * stride;
         let bytes = (u64::from(group.rows) + 2) * 4;
         Ok(records.sub(offset, bytes))
     }
@@ -337,10 +368,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let mut sink = |call: Call<'_>| {
             let state = call.state;
             let parameters = call.parameters;
+            let row = call.row;
+            let patches = call.patches;
             call.record(&mut *sequence)?;
-            if let Some((bank, offsets)) = state {
+            let mut bind_state = |bank: &BankBinding<'_>, first: u32, offsets: &[usize]| {
                 let schema = self.model.slot_schema(bank.selected());
-                let first = self.banks.groups.iter().find(|g| g.bank.selected() == bank.selected()).unwrap().first;
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
                     let address = u64::from_le_bytes(parameters[offset..offset + 8].try_into().unwrap());
                     let (i, base) = (0..schema.ranges()).find_map(|i| {
@@ -349,6 +381,17 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     }).expect("declared state pointer belongs to its bank");
                     sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base);
                 }
+            };
+            if let Some((bank, offsets)) = state {
+                bind_state(bank, row.unwrap_or_else(|| self.banks.groups.iter()
+                    .find(|g| g.bank.selected() == bank.selected()).unwrap().first), offsets);
+            }
+            for p in patches.iter().filter(|p| matches!(p.value, super::program::RowValue::State)) {
+                bind_state(self.banks.row(p.row).bank, p.row, &[p.offset]);
+            }
+            for p in patches.iter().filter(|p| !matches!(p.value, super::program::RowValue::State)) {
+                sequence.argument_scaled(p.offset, 1 + (0x8000 | p.row as u16 * 8 | p.value as u16),
+                    self.banks.row_value(p.row, p.value) * p.scale, p.scale);
             }
             Ok(())
         };
@@ -718,7 +761,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let input = qsa::KvInput {
                     layer,
                     rows,
-                    bank: self.banks.primary(),
                     key: range(0)?,
                     value: range(1)?,
                     steps: range(2)?,
@@ -729,8 +771,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     role(qsa::FWHT_KEY)?,
                     role(qsa::kv_append_key(true))?,
                 ];
-                self.model.native_qsa_banked_kv_calls(&input,
-                    self.banks,
+                self.model.native_qsa_kv_calls(&input,
+                    &self.banks.iter_rows().collect::<heapless::Vec<_, 8>>(),
                     roles,
                     self.operands,
                     &mut sink,
@@ -755,7 +797,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let input = qsa::IndexInput {
                     layer,
                     rows,
-                    bank: self.banks.primary(),
                     key: range(0)?,
                     query: range(1)?,
                     steps: range(2)?,
@@ -985,7 +1026,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 let input = super::native_ple::Buffers {
                     rows,
-                    bank: self.banks.primary(),
                     input: range(0)?,
                     residual: range(1)?,
                     key: range(2)?,

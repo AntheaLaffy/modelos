@@ -19,8 +19,10 @@ reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
 Recorder construction requires relocation storage and worker ports together;
-`Storage::record` also installs timing and descriptor-upload setup. `Sequence::argument` records relocation directly;
-trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.
+`Storage::record` also installs timing and descriptor-upload setup. `Sequence::argument` records relocation directly.
+Scaled argument ports multiply a bound row-table value before adding the retained
+offset, so existing pointer and packed-scalar ABIs share the same relocation path.
+Trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.
 

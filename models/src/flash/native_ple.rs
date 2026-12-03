@@ -16,8 +16,7 @@ use crate::flash::{
 };
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
-    image::BankBinding,
-    memory::state::transfer::MappedRange,
+        memory::state::transfer::MappedRange,
 };
 
 #[repr(C)]
@@ -118,9 +117,8 @@ impl Advance {
 }
 
 #[derive(Clone, Copy)]
-pub struct Buffers<'a, 'b> {
+pub struct Buffers<'a> {
     pub rows: u32,
-    pub bank: &'b BankBinding<'a>,
     /// Lookup and its input copy must precede the original projections.
     pub input: MappedRange<'a>,
     /// Layer 0's residual write precedes this chain; exact in-place result.
@@ -141,40 +139,8 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_ple_banked_calls(
         &self,
         registry: crate::flash::program::Registry<'_>,
-        p: &Buffers<'_, '_>,
+        p: &Buffers<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
-        operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let n = u64::from(g.n) * 4;
-        let d = n * u64::from(g.hc);
-        let (_, history) =
-            self.state().map_err(|_| Error::Invalid)?.ple_history();
-        // Original PLE history is per slot; its one-row scratch is reused only
-        // after the preceding group's ordered consumers have completed.
-        for group in groups.groups() {
-            self.native_ple_calls(registry,
-                &Buffers {
-                    rows: group.rows,
-                    bank: group.bank,
-                    input: group.slice(p.input, n),
-                    residual: group.slice(p.residual, d),
-                    key: group.slice(p.key, d),
-                    value: group.slice(p.value, n),
-                    snapshots: group.slice(p.snapshots, history),
-                    ..*p
-                },
-                operands,
-                sink,
-            )?;
-        }
-        Ok(())
-    }
-    pub(in crate::flash) fn native_ple_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &Buffers<'_, '_>,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -195,18 +161,6 @@ impl<'image> Model<'image> {
             d * 4 * 2,
         )?;
         let (canonical, history_bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
-        let history = p.bank.range(canonical, history_bytes).map_err(|_| Error::Invalid)?;
-        let input = p.input.sub(0, rows * n * 4);
-        let residual = p.residual.sub(0, rows * d * 4);
-        let key = p.key.sub(0, rows * d * 4);
-        let value = p.value.sub(0, rows * n * 4);
-        let key_norm = p.key_norm.sub(0, d * 4);
-        let normalized = p.normalized.sub(0, d * 4);
-        let gate = p.gate.sub(0, u64::from(g.hc) * 4);
-        let gated = p.gated.sub(0, d * 4);
-        let conv = p.conv.sub(0, d * 4);
-        let snapshots = p.snapshots.sub(0, rows * history_bytes);
-
         let role = |key| {
             self.entry_role(registry, key)
         };
@@ -220,7 +174,7 @@ impl<'image> Model<'image> {
         ];
         // Resolve the shared projection entry before any descriptor is emitted.
         role(projection_key)?;
-        for (weight, output) in [(32, key), (33, value)] {
+        for (weight, output) in [(32, p.key), (33, p.value)] {
             self.native_mmvf_calls(registry,
                 &native_mmvf::Read {
                     weight: WeightId::Layer {
@@ -228,7 +182,7 @@ impl<'image> Model<'image> {
                         role: weight,
                     },
                     rows: p.rows,
-                    input,
+                    input: p.input,
                     output,
                 },
                 operands,
@@ -248,54 +202,56 @@ impl<'image> Model<'image> {
                 sink(a.call_with(roles[0], [g.hc, 1, 1], [1024, 1, 1], 0))
             };
         for row in 0..rows {
-            let hidden = residual.address() + row * d * 4;
+            let bank = groups.row(row as u32).bank;
+            let history = bank.range(canonical, history_bytes).map_err(|_| Error::Invalid)?;
+            let hidden = p.residual.address() + row * d * 4;
             emit_norm(
-                key.address() + row * d * 4,
+                p.key.address() + row * d * 4,
                 norms[0].address(),
-                key_norm.address(),
+                p.key_norm.address(),
                 sink,
             )?;
-            emit_norm(hidden, norms[1].address(), normalized.address(), sink)?;
+            emit_norm(hidden, norms[1].address(), p.normalized.address(), sink)?;
             let a = Gate {
-                key: key_norm.address(),
-                query: normalized.address(),
-                output: gate.address(),
+                key: p.key_norm.address(),
+                query: p.normalized.address(),
+                output: p.gate.address(),
                 scale: g.ple_scale,
             }
             .parameters();
             sink(a.call_with(roles[1], [g.hc, 1, 1], [512, 1, 1], 0))?;
             let a = Broadcast {
-                value: value.address() + row * n * 4,
-                gate: gate.address(),
-                output: gated.address(),
+                value: p.value.address() + row * n * 4,
+                gate: p.gate.address(),
+                output: p.gated.address(),
             }
             .parameters();
             sink(a.call_with(roles[2], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
             emit_norm(
-                gated.address(),
+                p.gated.address(),
                 norms[2].address(),
-                normalized.address(),
+                p.normalized.address(),
                 sink,
             )?;
             let a = ConvResidual {
                 history: history.address(),
-                normalized: normalized.address(),
+                normalized: p.normalized.address(),
                 weights: conv_weight.address(),
                 hidden,
-                gated: gated.address(),
-                conv: conv.address(),
+                gated: p.gated.address(),
+                conv: p.conv.address(),
                 result: hidden,
             }
             .parameters();
-            sink(a.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(p.bank, &[0]))?;
+            sink(a.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(bank, &[0]).row(row as u32))?;
             let a = Advance {
                 history: history.address(),
-                normalized: normalized.address(),
+                normalized: p.normalized.address(),
             }
             .parameters();
-            sink(a.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(p.bank, &[0]))?;
+            sink(a.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(bank, &[0]).row(row as u32))?;
             let a = crate::flash::native_qsa::Snapshot {
-                output: snapshots.address() + row * history_bytes,
+                output: p.snapshots.address() + row * history_bytes,
                 input: history.address(),
                 vectors: history_bytes / 16,
             }
@@ -305,7 +261,7 @@ impl<'image> Model<'image> {
                 [(history_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],
                 0,
-            ).state(p.bank, &[8]))?;
+            ).state(bank, &[8]).row(row as u32))?;
         }
         Ok(())
     }

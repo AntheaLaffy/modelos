@@ -347,9 +347,16 @@ and preparation views before C7 releases their backing Objects.
 
 Flash and Qwen use the same `TemplateKey` cache in the shared preparation frame.
 Original kernel widths, MTP parts and captured graphs distinguish recordings.
-Selected state banks use explicit kernel argument ports; Commit records use group
-order, so bank reassignment reuses the same template. Group widths still select
-original kernel specializations; their prefix offsets are derived, not key fields.
+Native Request partitions and banks are binding data. PLE projects the whole row
+matrix once; its history chain, GDN convolution, QSA appends/attention and banked
+Commit use fixed row launches. Convolution patches the group base and local index.
+One GDN recurrence reads fixed Groups entries, with zero widths between group starts.
+QSA norm/FWHT and TopK cover the whole row matrix; one ScoreRows table selects
+per-row state after all appends. The first row retains each group's initial tail.
+Banked Commit records live at group-start rows; other rows have zero keep and
+no QSA tail restore. Solo acceptance still selects its one GPU-produced record.
+Original convolution and Commit ABIs cannot read a row table within one launch;
+the fixed row schedule binds their existing scalar and pointer fields instead.
 COPY source offsets, tokens, positions and worker flags stay in binding data.
 Retaining another shape preserves each slot's existing materialized commands;
 only selecting a different source or recording into that slot replaces them.

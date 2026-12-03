@@ -202,15 +202,17 @@ impl<'image> Model<'image> {
         let norm = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = role(native_qsa::FWHT_KEY)?;
         self.native_qsa_kv_calls(&native_qsa::KvInput {
-            layer: p.layer, rows: p.rows, bank: p.bank, key: kc, value: vc, positions: key_positions, steps,
-        }, [norm, fwht_role, role(native_qsa::kv_append_key(true))?], operands, sink)?;
+            layer: p.layer, rows: p.rows, key: kc, value: vc, positions: key_positions, steps,
+        }, &[super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: p.rows }],
+            [norm, fwht_role, role(native_qsa::kv_append_key(true))?], operands, sink)?;
         self.native_qsa_query_calls(&native_qsa::QueryInput {
             layer: p.layer, rows: p.rows, query_gate: qf, positions: query_positions, output: q,
         }, [norm, fwht_role], operands, sink)?;
         self.native_qsa_index_prefix(&native_qsa::IndexInput {
-            layer: p.layer, rows: p.rows, bank: p.bank, key: idx, query: qi, steps,
+            layer: p.layer, rows: p.rows, key: idx, query: qi, steps,
             positions: index_positions, snapshot: b.scratch, scores, ids,
-        }, [role(native_qsa::SNAPSHOT_KEY)?, role(native_qsa::index_append_key(true))?, norm], operands, sink)?;
+        }, &[super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: p.rows }],
+            [role(native_qsa::SNAPSHOT_KEY)?, role(native_qsa::index_append_key(true))?, norm], operands, sink)?;
         for t0 in (0..p.rows).step_by(256) {
             let nq = (p.rows - t0).min(256);
             let query = qi.address() + u64::from(t0) * u64::from(iq) * 4;

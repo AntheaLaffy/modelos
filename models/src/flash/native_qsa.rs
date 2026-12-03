@@ -427,13 +427,12 @@ impl Fwht {
 #[path = "native_qsa_tests.rs"]
 mod tests;
 
-/// Retained index products for one sequence. Raw keys and the pre-append tail
+/// Retained index products for the Step's rows. Raw keys and pre-append tail
 /// snapshot stay owned until Commit restores/re-appends the accepted prefix.
 /// Query normalization is in place, as in the original verifier.
-pub(in crate::flash) struct IndexInput<'a, 'b> {
+pub(in crate::flash) struct IndexInput<'a> {
     pub layer: u32,
     pub rows: u32,
-    pub bank: &'b modelos_core::image::BankBinding<'a>,
     pub key: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub query: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub steps: modelos_core::memory::state::transfer::MappedRange<'a>,
@@ -447,75 +446,50 @@ impl super::Model<'_> {
     /// snapshot separately until that bank's accepted-prefix Commit.
     pub(in crate::flash) fn native_qsa_banked_index_calls(
         &self,
-        p: &IndexInput<'_, '_>,
+        p: &IndexInput<'_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [&crate::flash::program::Entry<'_>; 5],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
-        let ordinal = p
-            .layer
-            .checked_div(g.attention_interval)
-            .ok_or(Error::Invalid)?;
-        let (block, width, pooled) = self.state()?.index_shape(ordinal);
-        let tail = u64::from(block.checked_sub(1).ok_or(Error::Bounds)?) * u64::from(width) * 4;
-        for group in groups.groups() {
-            let p = IndexInput {
-                layer: p.layer,
-                rows: group.rows,
-                bank: group.bank,
-                key: group.slice(p.key, u64::from(g.idx_dim) * 4),
-                query: group
-                    .slice(p.query, u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4),
-                steps: group.slice(p.steps, 16),
-                positions: group.slice(p.positions, u64::from(g.idx_heads) * 4),
-                snapshot: group.slice(p.snapshot, tail),
-                scores: group.slice(p.scores, u64::from(pooled) * 4),
-                ids: group.slice(
-                    p.ids,
-                    u64::from(g.index_capacity().ok_or(Error::Bounds)?) * 4,
-                ),
-            };
-            self.native_qsa_index_prefix(&p, [roles[0], roles[1], roles[2]], operands, sink)?;
-            let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
-            let blocks = u64::from(state.running.pooled_rows);
-            let pooled = p.bank.range(state.running.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?;
-            let dead = p.bank.range(state.running.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?;
-            let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
-            let score = Scores {
-                pooled: pooled.address(),
-                dead: dead.address(),
-                query: p.query.address(),
-                steps: p.steps.address(),
-                rows: p.rows,
-                max_blocks: blocks,
-                output: p.scores.address(),
-                early_exit: true,
-                slots: ScoreRows::default(),
+        let ordinal = p.layer / g.attention_interval;
+        let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
+        self.native_qsa_index_prefix(p, &groups.iter_rows().collect::<heapless::Vec<_, 8>>(),
+            [roles[0], roles[1], roles[2]], operands, sink)?;
+        // Every bank's complete append precedes every row's score. The original
+        // ScoreRows ABI selects that row's pooled/dead state in one fixed grid.
+        use super::program::{RowPatch, RowValue::State};
+        let state = self.state()?.qsa_layer(ordinal).running;
+        let blocks = u64::from(state.pooled_rows);
+        let mut slots = ScoreRows { count: p.rows as i32, ..ScoreRows::default() };
+        let mut patches = [RowPatch { offset: 0, row: 0, value: State, scale: 1 }; 16];
+        for row in 0..p.rows as usize {
+            let bank = groups.row(row as u32).bank;
+            slots.pooled[row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
+            slots.dead[row] = bank.range(state.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
+            for (i, offset) in [64 + row * 8, 128 + row * 8].into_iter().enumerate() {
+                patches[2 * row + i] = RowPatch { offset, row: row as u32, value: State, scale: 1 };
             }
-            .parameters();
-            sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0).state(p.bank, &[0, 8]))?;
-            let top = TopK {
-                scores: p.scores.address(),
-                steps: p.steps.address(),
-                max_blocks: blocks,
-                capacity,
-                output: p.ids.address(),
-            }
-            .parameters();
-            let mut call = top.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
-            call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
-            call.cluster = Some(modelos_core::gpu::launch::Cluster {
-                dimensions: [8, 1, 1],
-            });
-            sink(call)?;
         }
+        let score = Scores {
+            query: p.query.address(), steps: p.steps.address(), rows: p.rows,
+            max_blocks: blocks, output: p.scores.address(), early_exit: true, slots,
+            ..Scores::default()
+        }.parameters();
+        sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0).patch(&patches[..2 * p.rows as usize]))?;
+        let top = TopK { scores: p.scores.address(), steps: p.steps.address(), max_blocks: blocks,
+            capacity, output: p.ids.address() }.parameters();
+        let mut call = top.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
+        call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
+        call.cluster = Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] });
+        sink(call)?;
         Ok(())
     }
     pub(in crate::flash) fn native_qsa_index_prefix(
         &self,
-        p: &IndexInput<'_, '_>,
+        p: &IndexInput<'_>,
+        groups: &[super::vocabulary::BankGroup<'_>],
         roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
@@ -528,10 +502,6 @@ impl super::Model<'_> {
         let width = u64::from(g.idx_dim);
         let blocks = u64::from(r.pooled_rows);
         let tail_bytes = u64::from(state.index_block - 1) * width * 4;
-        let tail = p.bank.range(r.tail, tail_bytes).map_err(|_| Error::Invalid)?;
-        let dead = p.bank.range(r.dead, width * 4).map_err(|_| Error::Invalid)?;
-        let pooled = p.bank.range(r.pooled, blocks * width * 4).map_err(|_| Error::Invalid)?;
-        let block_positions = p.bank.range(r.block_position, 4).map_err(|_| Error::Invalid)?;
         let gamma = |role| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
             modelos_core::image::retained_range(operands, w.data, width * 4)
@@ -560,37 +530,64 @@ impl super::Model<'_> {
             sin: sin.address(),
             max_pos: rot.max_pos,
         };
-        let copy = Snapshot {
-            output: p.snapshot.address(),
-            input: tail.address(),
-            vectors: tail_bytes / 16,
+        for group in groups {
+            let tail = group
+                .bank
+                .range(r.tail, tail_bytes)
+                .map_err(|_| Error::Invalid)?;
+            let dead = group
+                .bank
+                .range(r.dead, width * 4)
+                .map_err(|_| Error::Invalid)?;
+            let pooled = group
+                .bank
+                .range(r.pooled, blocks * width * 4)
+                .map_err(|_| Error::Invalid)?;
+            let block_positions = group
+                .bank
+                .range(r.block_position, 4)
+                .map_err(|_| Error::Invalid)?;
+            let copy = Snapshot {
+                output: group.slice(p.snapshot, tail_bytes).address(),
+                input: tail.address(),
+                vectors: tail_bytes / 16,
+            }
+            .parameters();
+            sink(
+                copy.call_with(
+                    roles[0],
+                    [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
+                    [256, 1, 1],
+                    0,
+                )
+                .state(group.bank, &[8])
+                .row(group.first),
+            )?;
+            let append = IndexAppend {
+                input: group.slice(p.key, width * 4).address(),
+                positions: group.slice(p.steps, 16).address(),
+                position_stride: 4,
+                steps: group.rows,
+                first: 0,
+                gamma: key_gamma.address(),
+                epsilon: g.eps.to_bits(),
+                tail: tail.address(),
+                dead: dead.address(),
+                pooled: pooled.address(),
+                block_positions: block_positions.address(),
+                max_cells: r.max_cells,
+                scaling,
+                mrope: 0,
+                table,
+            }
+            .parameters();
+            sink(
+                append
+                    .call_with(roles[1], [1, 1, 1], [256, 1, 1], 0)
+                    .state(group.bank, &[48, 56, 64, 72])
+                    .row(group.first),
+            )?;
         }
-        .parameters();
-        sink(copy.call_with(
-            roles[0],
-            [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-        ).state(p.bank, &[8]))?;
-        let append = IndexAppend {
-            input: p.key.address(),
-            positions: p.steps.address(),
-            position_stride: 4,
-            steps: p.rows,
-            first: 0,
-            gamma: key_gamma.address(),
-            epsilon: g.eps.to_bits(),
-            tail: tail.address(),
-            dead: dead.address(),
-            pooled: pooled.address(),
-            block_positions: block_positions.address(),
-            max_cells: r.max_cells,
-            scaling,
-            mrope: 0,
-            table,
-        }
-        .parameters();
-        sink(append.call_with(roles[1], [1, 1, 1], [256, 1, 1], 0).state(p.bank, &[48, 56, 64, 72]))?;
         let norm = NormRope {
             input: p.query.address(),
             input_stride: g.idx_dim,
@@ -614,10 +611,9 @@ impl super::Model<'_> {
 
 }
 
-pub(in crate::flash) struct KvInput<'a, 'b> {
+pub(in crate::flash) struct KvInput<'a> {
     pub layer: u32,
     pub rows: u32,
-    pub bank: &'b modelos_core::image::BankBinding<'a>,
     pub key: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub value: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub steps: modelos_core::memory::state::transfer::MappedRange<'a>,
@@ -631,33 +627,6 @@ pub(in crate::flash) struct QueryInput<'a> {
     pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
 }
 impl super::Model<'_> {
-    pub(in crate::flash) fn native_qsa_banked_kv_calls(
-        &self,
-        p: &KvInput<'_, '_>,
-        groups: super::vocabulary::BankGroups<'_, '_>,
-        roles: [&crate::flash::program::Entry<'_>; 3],
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let width = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
-        for group in groups.groups() {
-            self.native_qsa_kv_calls(&KvInput {
-                    layer: p.layer,
-                    rows: group.rows,
-                    bank: group.bank,
-                    key: group.slice(p.key, width),
-                    value: group.slice(p.value, width),
-                    steps: group.slice(p.steps, 16),
-                    positions: group.slice(p.positions, u64::from(g.kv_heads) * 4),
-                },
-                roles,
-                operands,
-                sink,
-            )?;
-        }
-        Ok(())
-    }
     /// Retained typed gamma and rotary inputs for the original text RoPE ABI.
     fn native_qsa_norm<'a>(
         &self,
@@ -694,7 +663,8 @@ impl super::Model<'_> {
     }
     pub(in crate::flash) fn native_qsa_kv_calls(
         &self,
-        p: &KvInput<'_, '_>,
+        p: &KvInput<'_>,
+        groups: &[super::vocabulary::BankGroup<'_>],
         roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
@@ -705,13 +675,6 @@ impl super::Model<'_> {
         let pool = state.pool;
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
         let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
-        let key_pool = p.bank.range(pool.key, bytes).map_err(|_| Error::Invalid)?;
-        let value_pool = p.bank.range(pool.value, bytes).map_err(|_| Error::Invalid)?;
-        let key_scale = p.bank.range(pool.key_scale, bytes / 32).map_err(|_| Error::Invalid)?;
-        let value_scale = p.bank.range(pool.value_scale, bytes / 32).map_err(|_| Error::Invalid)?;
-        let pages = p.bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4)
-            .map_err(|_| Error::Invalid)?;
-
         let norm = NormRope {
             input: p.key.address(),
             input_stride: g.head_dim,
@@ -745,29 +708,58 @@ impl super::Model<'_> {
                 0,
             ))?;
         }
-        let append = KvAppend {
-            key: key_pool.address(),
-            value: value_pool.address(),
-            key_scale: key_scale.address(),
-            value_scale: value_scale.address(),
-            page_table: pages.address(),
-            steps: p.steps.address(),
-            current_key: p.key.address(),
-            current_value: p.value.address(),
-            heads: g.kv_heads,
-            dimension: g.head_dim,
-            page_size: pool.page_size,
-            host: HostPools::default(),
-            step_stride: 4,
-            current_stride: width,
+        for group in groups {
+            let key_pool = group
+                .bank
+                .range(pool.key, bytes)
+                .map_err(|_| Error::Invalid)?;
+            let value_pool = group
+                .bank
+                .range(pool.value, bytes)
+                .map_err(|_| Error::Invalid)?;
+            let key_scale = group
+                .bank
+                .range(pool.key_scale, bytes / 32)
+                .map_err(|_| Error::Invalid)?;
+            let value_scale = group
+                .bank
+                .range(pool.value_scale, bytes / 32)
+                .map_err(|_| Error::Invalid)?;
+            let pages = group
+                .bank
+                .range(pool.page_table_va, u64::from(pool.logical_pages) * 4)
+                .map_err(|_| Error::Invalid)?;
+
+            let append = KvAppend {
+                key: key_pool.address(),
+                value: value_pool.address(),
+                key_scale: key_scale.address(),
+                value_scale: value_scale.address(),
+                page_table: pages.address(),
+                steps: group.slice(p.steps, 16).address(),
+                current_key: group.slice(p.key, u64::from(width) * 4).address(),
+                current_value: group.slice(p.value, u64::from(width) * 4).address(),
+                heads: g.kv_heads,
+                dimension: g.head_dim,
+                page_size: pool.page_size,
+                host: HostPools::default(),
+                step_stride: 4,
+                current_stride: width,
+            }
+            .parameters();
+            sink(
+                append
+                    .call_with(
+                        roles[2],
+                        [g.kv_heads, g.head_dim / 64, 2 * group.rows],
+                        [64, 1, 1],
+                        0,
+                    )
+                    .state(group.bank, &[0, 8, 16, 24, 32])
+                    .row(group.first),
+            )?;
         }
-        .parameters();
-        sink(append.call_with(
-            roles[2],
-            [g.kv_heads, g.head_dim / 64, 2 * p.rows],
-            [64, 1, 1],
-            0,
-        ).state(p.bank, &[0, 8, 16, 24, 32]))
+        Ok(())
     }
     pub(in crate::flash) fn native_qsa_query_calls(
         &self,
@@ -852,7 +844,7 @@ impl super::Model<'_> {
         let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?
             .checked_mul(4)
             .ok_or(Error::Bounds)?;
-        for group in groups.groups() {
+        for group in groups.iter_rows() {
             let p = AttentionInput {
                 layer: p.layer,
                 rows: group.rows,
@@ -912,7 +904,7 @@ impl super::Model<'_> {
             .parameters();
             sink(
                 part
-                    .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]),
+                    .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]).row(group.first),
             )?;
             let merge = Merge {
                 accumulators,

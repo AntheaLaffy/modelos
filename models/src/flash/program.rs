@@ -24,11 +24,25 @@ pub(super) struct Call<'a> {
     pub cluster: Option<gpu::launch::Cluster>,
     /// Explicit state-pointer parameters in the original kernel ABI.
     pub state: Option<(&'a modelos_core::image::BankBinding<'a>, &'a [usize])>,
+    pub row: Option<u32>,
+    pub patches: &'a [RowPatch],
+}
+/// Values read from the owner's current contiguous row groups at binding.
+#[derive(Clone, Copy)]
+pub(super) enum RowValue { First, Local, ActiveRows, PairRows, Active, State }
+#[derive(Clone, Copy)]
+pub(super) struct RowPatch {
+    pub offset: usize,
+    pub row: u32,
+    pub value: RowValue,
+    pub scale: u64,
 }
 impl<'a> Call<'a> {
     pub(super) fn record(self, sequence: &mut Sequence<'_>) -> Result<()> {
         self.entry.launch(sequence, self.parameters, self.grid, self.block, self.shared, self.cluster)
     }
+    pub(super) fn row(mut self, row: u32) -> Self { self.row = Some(row); self }
+    pub(super) fn patch(mut self, patches: &'a [RowPatch]) -> Self { self.patches = patches; self }
     pub(super) fn state(mut self, bank: &'a modelos_core::image::BankBinding<'a>, parameters: &'a [usize]) -> Self {
         self.state = Some((bank, parameters));
         self
@@ -77,7 +91,7 @@ impl<const N: usize> ArgumentBytes<N> {
         Call {
             entry,
             grid, block, shared,
-            cluster: None, state: None,
+            cluster: None, state: None, row: None, patches: &[],
             parameters: self.bytes(),
         }
     }

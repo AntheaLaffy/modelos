@@ -57,7 +57,7 @@ impl<'a> NativeWindowLayout<'a> {
             array::<u8>(graphs[1].layout(capacity, &mut offsets)?)?,
         )?;
         let banks = model.live().slots.count;
-        let records = u64::from(banks) * (u64::from(capacity) + 2);
+        let records = u64::from(capacity) * (u64::from(capacity) + 2);
         let commit_host = append(&mut host, array::<i32>(records)?)?;
         let commit_device = append(&mut device, array::<i32>(records)?)?;
         let target_host = append(&mut host, array::<i32>(2 * u64::from(capacity))?)?;
@@ -322,8 +322,8 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn commit(&self) -> &Graph<'a> {
         &self.commit
     }
-    /// Source commit_slot_prefixes: independent keep/keep-1/positions at each
-    /// selected slot's CB=2+capacity record. The mapped copy still runs in Step.
+    /// Source commit_slot_prefixes: keep/keep-1/positions at each group-start
+    /// row's CB=2+capacity record. The mapped copy still runs in Step.
     /// # Safety
     /// Same drained-producer, exclusive records and retained-bank contract as
     /// this frame. Versions publish only after the actual Commit fence.
@@ -334,16 +334,16 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<()> {
         let positions = self.inputs.positions()?;
         let stride = self.layout.capacity as usize + 2;
-        for (index, (group, &keep)) in groups.groups().iter().zip(keeps).enumerate() {
-            let record = &self.commit_cpu[index * stride..][..stride];
+        for row in 0..self.inputs.rows() {
+            let group = groups.row(row);
+            let keep = if row == group.first {
+                keeps[groups.groups().iter().position(|g| g.first == row).unwrap()]
+            } else { 0 };
+            let record = &self.commit_cpu[row as usize * stride..][..stride];
             record[0].get().write(keep as i32);
             record[1].get().write(keep as i32 - 1);
-            for (row, value) in record[2..].iter().enumerate() {
-                value.get().write(if row < keep as usize {
-                    positions.words()[(group.first as usize + row) * 4]
-                } else {
-                    -1
-                });
+            for (i, value) in record[2..].iter().enumerate() {
+                value.get().write(if i < keep as usize { positions.words()[(row as usize + i) * 4] } else { -1 });
             }
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);

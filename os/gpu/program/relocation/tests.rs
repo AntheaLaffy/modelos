@@ -80,7 +80,7 @@ fn only_the_launch_and_semaphore_commands_are_pushed_directly() {
     let (at, words) = got.unwrap();
     assert_eq!(at, 7);
     assert_eq!(words, dma::semaphore(SLOT.signal, 9, false));
-    let patched = RelocationSite::Argument { parameter: 0, port: 0, offset: 0 };
+    let patched = RelocationSite::Argument { parameter: 0, port: 0, offset: 0, scale: 1 };
     assert!(patched.push_command(SLOT, windows, &flags, |_, _| {}).is_err());
     let missing = RelocationSite::WorkerAcquire { words: 0, port: 3 };
     assert!(missing.push_command(SLOT, windows, &flags, |_, _| {}).is_err());

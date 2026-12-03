@@ -126,7 +126,7 @@ impl<'image> Model<'image> {
                 grid,
                 block: [256, 1, 1],
                 shared,
-                cluster: None, state: None,
+                cluster: None, state: None, row: None, patches: &[],
             })?;
         }
         Ok(())
@@ -158,7 +158,7 @@ impl<'image> Model<'image> {
             grid: [8, p.rows, 1],
             block: [1024, 1, 1],
             shared: 0,
-            state: None, cluster: Some(modelos_core::gpu::launch::Cluster {
+            state: None, row: None, patches: &[], cluster: Some(modelos_core::gpu::launch::Cluster {
                 dimensions: [8, 1, 1],
             }),
         })
