@@ -15,7 +15,6 @@ mod registry;
 #[path = "../../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
 fn full(mapping: &Mapping) -> MappedRange<'_> { MappedRange::new(mapping, 0, mapping.bytes()) }
-
 #[test]
 fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
@@ -54,9 +53,7 @@ with tempfile.TemporaryDirectory() as d:
         let total = (data.len()+32).next_multiple_of(512); data.resize(total-32, 0);
         data.extend_from_slice(b"MOSFLEND"); data.extend_from_slice(&(origin as u64).to_le_bytes());
         data.extend_from_slice(&(directory_bytes as u64).to_le_bytes()); data.extend_from_slice(&[1,0,0,0,0,0,0,0]);
-        let parsed = Model::parse(&data).unwrap();
-        assert!(!parsed.image().graphs.captured());
-        drop(parsed);
+        assert!(!Model::parse(&data).unwrap().image().graphs.captured());
         data[origin+graphs+12..origin+graphs+16].copy_from_slice(&1u32.to_le_bytes());
         let model = Model::parse(&data).unwrap();
         assert!(model.image().graphs.captured());
@@ -102,7 +99,7 @@ with tempfile.TemporaryDirectory() as d:
             for i in 0..tensors.maps() {
                 let alias = tensors.alias(i).unwrap();
                 let bank = tensors.bank(alias.bank).unwrap();
-                aliases.push(owner.map(alias.va, bank.bytes));
+                aliases.push(owner.map_in(if bank.tier == 0 { Tier::Ram } else { Tier::Vram }, alias.va, bank.bytes));
             }
         }
         let context = model.image().graphs.context().unwrap();
@@ -119,14 +116,27 @@ with tempfile.TemporaryDirectory() as d:
             let alias = model.image().alias(i).unwrap();
             aliases.push(owner.map(alias.va, model.image().bank(alias.bank).unwrap().bytes));
         }
+        owner.memory.add_range(Tier::Ram, Range { address: 1 << 44, bytes: 1 << 40 }).unwrap();
+        let staging: Vec<_> = modelos_core::image::staged_banks(model.image()).enumerate().map(|(i, (control, bank))| {
+            let tensors = if control { model.image().controls() } else { &model.image().tensors };
+            owner.map_in(Tier::Ram, 0xd000000000 + (i as u64) * (1 << 32),
+                modelos_core::image::BANK_ALIGN + tensors.bank(bank).unwrap().bytes)
+        }).collect();
         let mut mappings = vec![&host, &workspace];
         mappings.extend(aliases.iter());
         mappings.extend(modules.code.iter());
+        mappings.extend(staging.iter());
         unsafe { composition.publish_mappings(&mappings, &[]) };
         let plan = model.live().plan;
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
-        unsafe { frame.bind_window_ports(&model, &composition,
+        let (control, bank) = modelos_core::image::staged_banks(model.image()).next().unwrap();
+        let tensors = if control { model.image().controls() } else { &model.image().tensors };
+        let alias = tensors.alias(tensors.bank(bank).unwrap().alias).unwrap();
+        let expected = unsafe { modelos_core::platform::objects::ram_cpu_address(staging[0].object(), staging[0].bytes()) };
+        assert_eq!(model.bind_host(&mappings, crate::flash::Role { va: alias.va + 8, bytes: 4 }).unwrap(),
+            unsafe { expected.add(modelos_core::image::BANK_ALIGN as usize + 8) });
+        unsafe { frame.bind_window_ports(&model, &composition, &mappings,
             modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 }, 0, &[]) }.unwrap();
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
@@ -205,7 +215,7 @@ with tempfile.TemporaryDirectory() as d:
         assert_eq!(model.image().graphs.get(index).unwrap().qmd(0).unwrap().words, original);
         drop(frame);
         drop(mappings);
-        for mapping in aliases { owner.retire(mapping); }
+        for mapping in aliases.into_iter().chain(staging) { owner.retire(mapping); }
         for mapping in modules.code { owner.retire(mapping); }
         owner.retire(workspace); owner.retire(host);
         unsafe { dealloc(cpu, allocation) };

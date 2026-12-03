@@ -286,6 +286,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 workspace,
                 preparation,
                 flags: core::cell::Cell::new([core::ptr::null_mut(); 4]),
+                readbacks: core::cell::Cell::new([core::ptr::null_mut(); 3]),
                 captured: UnsafeCell::new([None; MAX_WINDOW]),
             },
         ))
@@ -301,7 +302,9 @@ pub struct NativeExecutionFrame<'a> {
     workspace: MappedRange<'a>,
     preparation: &'a Preparation<'a>,
     /// Actual coherent CPU aliases, bound once with the retained Live ports.
-    pub(super) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
+    pub(crate) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
+    /// PLE output, device error and residency in their retained CPU backing.
+    pub(crate) readbacks: core::cell::Cell<[*mut u8; 3]>,
     /// Row-selected Image templates and their immutable flags in this frame.
     pub(super) captured: UnsafeCell<[Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>; MAX_WINDOW]>,
 }
@@ -353,6 +356,7 @@ impl<'a> NativeExecutionFrame<'a> {
         &self,
         model: &Model<'a>,
         composition: &Composition<'a>,
+        mappings: &[&gpu::page_tables::Mapping],
         cache: modelos_core::model::Cache,
         filled: u32,
         entries: &[u32],
@@ -391,11 +395,14 @@ impl<'a> NativeExecutionFrame<'a> {
         };
         model.bind_native_live(live);
         let roles = model.live().roles;
-        let mut flags = [core::ptr::null_mut(); 4];
-        for (flag, role) in flags.iter_mut().zip([roles.seq, roles.flag, roles.flag_a, roles.flag_b]) {
-            *flag = super::host_view(model, composition.operand_mappings(), role.va, 4)?.cast();
+        let residency = model.live().residency;
+        let mut hosts = [core::ptr::null_mut(); 7];
+        for (host, role) in hosts.iter_mut().zip([roles.seq, roles.flag, roles.flag_a, roles.flag_b,
+            roles.ple, roles.plan_err, crate::flash::Role { va: residency.va, bytes: residency.bytes }]) {
+            *host = self.port_host(role.va).map_or_else(|| model.bind_host(mappings, role), Ok)?;
         }
-        self.flags.set(flags);
+        self.flags.set(core::array::from_fn(|i| hosts[i].cast()));
+        self.readbacks.set([hosts[4], hosts[5], hosts[6]]);
         self.program_workers(0, (0..model.experts().layers()).flat_map(|layer|
             [roles.seq.va, roles.flag_a.va, roles.flag.va].map(move |va|
                 modelos_core::image::retained_range(composition.operand_mappings(), va, 4)

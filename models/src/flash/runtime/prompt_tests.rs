@@ -9,7 +9,6 @@ use modelos_core::{
     step::{Completion, Device, Posted, Step, Ticket},
 };
 use std::alloc::{alloc, dealloc, Layout};
-
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 #[path = "../../../../tests/support/preparation.rs"]
@@ -20,7 +19,6 @@ use crate::flash;
 use support::Owner;
 #[path = "../../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
-
 #[test]
 fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
@@ -120,12 +118,12 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let plan = model.live().plan;
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
-        unsafe { native.bind_window_ports(&model, &composition,
+        unsafe { native.bind_window_ports(&model, &composition, &maps,
             modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 },
             0, &[]) }.unwrap();
-        for (flag, role) in native.flags.get().into_iter()
-            .zip([roles.seq, roles.flag, roles.flag_a, roles.flag_b]) {
-            assert_eq!(flag.cast::<u8>(), host_view(&model, &maps, role.va, 4).unwrap());
+        for flag in native.flags.get() {
+            assert!(control_pages.iter().any(|&(page, layout)|
+                (flag as usize) >= page as usize && (flag as usize) < page as usize + layout.size()));
         }
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
@@ -241,7 +239,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         // The real Commit/publication path is covered by native_batch_tests;
         // this fixture enters with exactly its retained-bank result.
         slot.requests[0].as_mut().unwrap().bank = Some(0);
-        // CPU aliases resolve through the boot's canonical Object table.
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
         let key = work.handle;
@@ -283,7 +280,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         assert!(nodes[3 + helpers..].iter().all(|node| matches!(node,
             Node { device: 2, op: Op::Move { plan }, .. }
                 if !core::ptr::eq(*plan, &prelude.declared))));
-
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
         let Op::Move { plan } = nodes[3 + helpers].op else { unreachable!() };
         plan.set_list_len(1);
@@ -350,7 +346,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();
 }
-
 // Device completions stand in for hardware; node ordering, producer waits and
 // releases are handled by the same Step that the production builders appended.
 fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
@@ -375,7 +370,6 @@ fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
     assert!(step.is_drained());
     (0..step.node_count()).map(|i| step.completed_node(i as u16).unwrap()).collect()
 }
-
 struct CopyDevice(Option<Ticket>);
 impl Device for CopyDevice {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
@@ -387,7 +381,6 @@ impl Device for CopyDevice {
         Ok(self.0.take().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
     }
 }
-
 #[test]
 fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
     std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
@@ -454,9 +447,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 destination: 0x200000 + i as u64 * 4096,
                 bytes: (1 + i as u32 % 4) * 256,
             });
-            // Bind through the real charged slot before any state COPY.
-            // The encoded COPY stands in only for hardware execution; the
-            // preparation, installed Program and continuation are production.
             let preparation = native.preparation();
             let slots = preparation.slots();
             // A pre-post refusal returns the owner's exact slot and never

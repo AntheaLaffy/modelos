@@ -87,6 +87,26 @@ pub struct Model<'a> {
     native_live: core::cell::Cell<*const Live>,
 }
 impl<'a> Model<'a> {
+    /// Bind an Image port to its retained RAM backing during activation.
+    pub(crate) fn bind_host(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping], role: Role) -> Result<*mut u8> {
+        for (control, tensors) in [(false, &self.image.tensors), (true, self.image.controls())] {
+            for a in 0..tensors.maps() {
+                let alias = tensors.alias(a)?;
+                let bank = tensors.bank(alias.bank)?;
+                if role.va < alias.va || role.va - alias.va >= bank.bytes { continue; }
+                let (mapping, offset) = if bank.tier == 1 {
+                    let staging = modelos_core::image::staging(&self.image, mappings, control, alias.bank).ok_or(Error::Invalid)?;
+                    (staging, modelos_core::image::BANK_ALIGN + role.va - alias.va)
+                } else {
+                    let range = modelos_core::image::retained_range(mappings, role.va, role.bytes).map_err(|_| Error::Invalid)?;
+                    (range.mapping(), role.va - range.mapping().virtual_address())
+                };
+                let offset = mapping.object_offset() + offset;
+                return Ok(unsafe { modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + role.bytes).add(offset as usize) });
+            }
+        }
+        Err(Error::Invalid)
+    }
     /// Immutable architecture data from this Image's directory.
     pub fn architecture(&self, index: u32) -> Result<&'a [u8]> {
         self.image.architecture(index).map_err(|_| Error::Invalid)

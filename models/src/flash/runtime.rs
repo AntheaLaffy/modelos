@@ -209,40 +209,6 @@ impl modelos_core::engine::Device for CpuRings<'_> {
 /// Minimum COPY command capacity; reset geometry can require more.
 pub const MAX_COPIES: usize = 512;
 
-/// A RAM bank's CPU view, or its retained initialization staging when the
-/// actual bank is in VRAM. Activation writes residency before uploading it.
-pub(crate) fn host_view(
-    model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64,
-) -> Result<*mut u8> {
-    let range = modelos_core::image::retained_range(mappings, va, bytes)
-        .map_err(|_| Error::Invalid).or_else(|_| {
-        let image = model.image();
-        for (control, tensors) in [(false, &image.tensors), (true, image.controls())] {
-            for b in 0..tensors.banks() {
-                let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-                if bank.tier != 1 { continue; }
-                for a in 0..bank.aliases {
-                    let alias = tensors.alias(bank.alias + a).map_err(|_| Error::Invalid)?;
-                    if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
-                        let staged = modelos_core::image::staging(image, mappings, control, b)
-                            .ok_or(Error::Invalid)?;
-                        return modelos_core::image::retained_range(mappings, staged.virtual_address()
-                            + modelos_core::image::BANK_ALIGN + va - alias.va, bytes)
-                            .map_err(|_| Error::Invalid);
-                    }
-                }
-            }
-        }
-        Err(Error::Invalid)
-    })?;
-    let mapping = range.mapping();
-    let offset = mapping.object_offset() + range.address() - mapping.virtual_address();
-    let base = unsafe {
-        modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
-    };
-    Ok(unsafe { base.add(offset as usize) })
-}
-
 pub(super) use modelos_core::platform::envelope::now_ns;
 
 // One rare-event line to the serial log at once: the OS's one `note`, with its

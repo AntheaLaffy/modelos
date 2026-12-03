@@ -263,8 +263,7 @@ impl<'a> FlashSlot<'a> {
         filler.open_round(solo && !prompt, decode);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         let ple_output = if captured.is_some() {
-            let role = self.model.live().roles.ple;
-            host_view(self.model, operands, role.va, role.bytes)?.cast()
+            self.native_execution.readbacks.get()[0].cast()
         } else { ple.ple_output };
         unsafe { filler.start_prompt_inputs(ple.ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
@@ -587,8 +586,7 @@ impl<'a> FlashSlot<'a> {
         }
         unsafe { self.filler.finish_prompt_inputs() }?;
         if r.device_plan {
-            let model = self.model;
-            let error = host_view(model, self.mappings, model.live().roles.plan_err.va, 4)?;
+            let error = self.native_execution.readbacks.get()[1];
             if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
                 return Err(Error::Engine);
             }

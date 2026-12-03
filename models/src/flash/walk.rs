@@ -576,7 +576,7 @@ pub(crate) fn mark_misses(
     let residency = &model.live().residency;
     let entries = u64::from(residency.layers) * u64::from(residency.experts);
     let table =
-        super::runtime::host_view(model, mappings, residency.va, residency.bytes)?.cast::<i32>();
+        model.bind_host(mappings, super::Role { va: residency.va, bytes: residency.bytes })?.cast::<i32>();
     for entry in 0..entries as usize {
         unsafe {
             if table.add(entry).read_volatile() >= filled as i32 {
@@ -623,6 +623,7 @@ impl<'a> Walk<'a> {
         filler: &Filler,
         scratch: *mut Scratch,
         composition: &'a Composition<'a>,
+        native: &super::runtime::NativeExecutionFrame<'_>,
     ) -> Result<Self> {
         let live = model.live();
         let roles = &live.roles;
@@ -663,7 +664,8 @@ impl<'a> Walk<'a> {
         // The residency table is a VRAM-tier bank: the walk reads its RAM
         // copy, whose misses `mark_misses` wrote before the activation
         // copied it up.
-        let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
+        let view = |va: u64, bytes: u64| native.port_host(va)
+            .map_or_else(|| model.bind_host(mappings, super::Role { va, bytes }), Ok);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
         let mut walk = Self {
             composition,
@@ -677,10 +679,10 @@ impl<'a> Walk<'a> {
             ptr2: array(5)?.cast(),
             start2: array(6)?.cast(),
             dst2: array(7)?.cast(),
-            seq: view(roles.seq.va, 4)?.cast(),
-            flag: view(roles.flag.va, 4)?.cast(),
-            flag_a: view(roles.flag_a.va, 4)?.cast(),
-            flag_b: view(roles.flag_b.va, 4)?.cast(),
+            seq: native.flags.get()[0],
+            flag: native.flags.get()[1],
+            flag_a: native.flags.get()[2],
+            flag_b: native.flags.get()[3],
             x: view(roles.x.va, roles.x.bytes)?.cast(),
             ymiss: view(roles.ymiss.va, roles.ymiss.bytes)?.cast(),
             top_k: live.top_k,

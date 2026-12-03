@@ -138,6 +138,7 @@ impl<'a> FlashContext<'a> {
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
         composition: &'a flash::runtime::Composition<'a>,
+        native: &flash::runtime::NativeExecutionFrame<'a>,
         resident: modelos_core::model::experts::resident::ResidentSources<'a>,
     ) -> Result<flash::runtime::CpuRings<'a>> {
         let core = modelos_core::engine::cpu::dispatch::online_workers() as u32;
@@ -151,6 +152,7 @@ impl<'a> FlashContext<'a> {
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
             composition,
+            native,
         )?);
         // The walk runs on AP 1, the first core after the owner (a P-core in
         // both guest profiles of docs/osdi/plan.md), and every other AP takes
@@ -593,6 +595,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             native.bind_window_ports(
                 &self.model,
                 &composition,
+                mappings,
                 modelos_core::model::Cache {
                     va: self.cache_va.get(),
                     blob: original.cache_blob,
@@ -602,10 +605,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 &(&*self.cache_index.get())[..self.cache_named.get() as usize],
             )?;
             let role = self.model.live().residency;
-            let pointer = match native.port_host(role.va) {
-                Some(pointer) => pointer,
-                None => flash::runtime::host_view(&self.model, mappings, role.va, role.bytes)?,
-            };
+            let pointer = native.readbacks.get()[2];
             let table = core::slice::from_raw_parts(
                 pointer.cast::<UnsafeCell<i32>>(),
                 usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
@@ -645,7 +645,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             flash::runtime::NativeExecutionFrame<'a>,
         )> = &mut *self.execution.get();
         let (composition, native) = &*execution.insert((composition, native));
-        let (cpu, refused) = match self.start_walks(mappings, composition, resident) {
+        let (cpu, refused) = match self.start_walks(mappings, composition, native, resident) {
             Ok(cpu) => (Some(cpu), None),
             Err(error) => (None, Some(error)),
         };
