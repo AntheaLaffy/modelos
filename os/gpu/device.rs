@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Claim the Program's actual PCI function, size its BARs with decoding off,
-//! and obtain UC windows through the one retained CPU MMIO mapper. This does
-//! not execute bootstrap, initialize model memory, or grant GPU/Model Ready.
+//! and map registers UC and BAR1 WC through the retained CPU MMIO mapper.
 use crate::pci;
 use crate::platform::mmio::{self, Cache, Mapping};
 use crate::{
@@ -22,7 +21,7 @@ use core::{
 // One physical GPU/reset owner in this boot. Intentionally never released by
 // Drop or an error: only a future actual reset/drain handoff can retire it.
 static CLAIMED: AtomicBool = AtomicBool::new(false);
-/// Retained original failure owner, including every successful UC mapping.
+/// Retained original failure owner, including every successful MMIO mapping.
 /// No destructor reenables decode, clears the global claim or frees resources.
 #[must_use = "Retain failure ownership until actual GPU reset or reboot"]
 pub struct Failure {
@@ -45,7 +44,7 @@ pub struct Claim {
 }
 impl Claim {
     /// Read back the exact actual identity BEFORE selecting the claim, then
-    /// disable decode/master, probe BARs, admit required windows and map UC.
+    /// disable decode/master, probe BARs and map required register/BAR1 windows.
     /// # Safety
     /// BSP/owner only after original firmware/previous DMA has actually been
     /// quiesced. PCI configuration cycles are exclusive across the machine;
@@ -119,7 +118,8 @@ impl Claim {
         let plan = Plan::for_program(program, self.resources).map_err(|e| (e, None))?;
         for i in 0..6 {
             if let Some(r) = plan.window(i) {
-                let mapping = mmio::map_resource(r.address, r.bytes, Cache::Uncached)
+                let cache = if i == 1 { Cache::WriteCombining } else { Cache::Uncached };
+                let mapping = mmio::map_resource(r.address, r.bytes, cache)
                     .map_err(|e| (Error::Busy, Some(e)))?;
                 self.mappings[i] = Some(mapping);
             }

@@ -423,11 +423,11 @@ mod tests {
     #[test]
     fn a_leaf_with_another_cache_mode_is_busy_and_the_same_mode_is_accepted() {
         let mut tables = Tables::huge(&[1]);
-        tables.pud.insert(1, GIGA | 0x81 | Cache::Uncached.bits());
-        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::WriteCombining) };
+        tables.pud.insert(1, GIGA | 0x81 | Cache::WriteCombining.bits());
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
         assert_eq!(result.err(), Some(Error::Busy));
         assert!(tables.reserved.is_empty());
-        assert!(unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) }.is_ok());
+        assert!(unsafe { map_range(&mut tables, GIGA, LARGE, Cache::WriteCombining) }.is_ok());
     }
 
     #[test]

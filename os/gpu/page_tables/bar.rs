@@ -37,8 +37,7 @@ impl Window {
         self.segments.iter().find(|s| physical >= s.physical && physical - s.physical < s.bar.bytes)
             .map_or(0, |s| bytes.min(s.bar.bytes - (physical - s.physical)))
     }
-    /// Eight-byte-aligned code stores precede the fresh Object's first GPU use.
-    /// The owner retains the UC mapping and serializes this access through Space.
+    /// Aligned code stores through Space's retained WC mapping; drain before GPU use.
     pub(crate) unsafe fn write(&self, cpu: *mut u8, mut physical: u64, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             let segment = self

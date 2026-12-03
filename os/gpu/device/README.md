@@ -10,7 +10,10 @@ require model activation.
 
 Resources come from `Claim::for_program`: actual PCI identity/header, decode
 and master off during BAR sizing, high halves skipped, only required windows
-mapped through shared UC MMIO and the all-core fence. Exact-width config writes
+mapped through shared MMIO (BAR1 write-combining, registers uncached) and the
+all-core fence. Space keeps the same BAR1 cache mode for later code writes,
+avoiding a conflicting remap when bootstrap already accessed the aperture.
+Exact-width config writes
 preserve W1C status. Actual FADT-described RTC, original arena pins and one
 charged exact metadata/TX/RX/copy frame survive partial/unknown failure. No
 Drop releases a claim, resets, frees or grants completion. Immutable Program

@@ -744,7 +744,7 @@ impl<'a> Space<'a> {
             address: descriptor & 0x000f_ffff_ffff_f000,
         };
         let aperture = restore.claim.unwrap().resource(1).ok_or(memory::Error::Missing)?;
-        s.bar_cpu = Some(mmio::map_resource(aperture.address, aperture.bytes, mmio::Cache::Uncached)?);
+        s.bar_cpu = Some(mmio::map_resource(aperture.address, aperture.bytes, mmio::Cache::WriteCombining)?);
         s.bar_tables = Some(PageTables::new(root, Range { address: 0, bytes: aperture.bytes }));
         s.bar_pending = Some(s.bar_tables.as_ref().unwrap().prepare_bar(hw, s.owner.vram())?);
         Ok(())

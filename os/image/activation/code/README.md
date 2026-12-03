@@ -4,7 +4,8 @@
 relocation scratch while tensor DMA runs. `poll` maps those modules, advances
 the GPU owner's BAR1 map/readback, and binds fenced tensor views. The shared
 CUBIN loader relocates one distinct module at a time, then CPU stores write
-its fresh VRAM Object through BAR1 using aligned 64-bit stores, followed by
+its fresh VRAM Object through the write-combining BAR1 mapping using aligned
+64-bit stores, followed by
 byte stores for a partial tail. The existing fence/readback drains the writes
 before Uploaded is published.
 Scratch retires immediately. The old retained RAM DMA source, command buffer,
