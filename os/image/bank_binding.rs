@@ -4,8 +4,85 @@
 use super::{Error, Result};
 use crate::{
     gpu::page_tables::Mapping,
-    memory::state::{transfer::MappedRange, Bank, Region},
+    memory::state::{transfer::MappedRange, Region},
 };
+/// Borrowed Image bank rows; selection projects addresses without mapping ownership.
+#[derive(Clone, Copy)]
+pub struct Bank<'a> {
+    rows: &'a [u8],
+    slots: u32,
+    selected: u32,
+    ranges: u32,
+}
+impl<'a> Bank<'a> {
+    pub const fn identity() -> Self {
+        Self {
+            rows: &[],
+            slots: 1,
+            selected: 0,
+            ranges: 0,
+        }
+    }
+    pub fn new(rows: &'a [u8], slots: u32, selected: u32) -> Result<Self> {
+        let stride = (slots as usize)
+            .checked_add(1)
+            .and_then(|n| n.checked_mul(8))
+            .ok_or(Error::Invalid)?;
+        if slots == 0
+            || selected >= slots
+            || rows.len() % stride != 0
+            || rows.is_empty() && (slots != 1 || selected != 0)
+        {
+            return Err(Error::Invalid);
+        }
+        let ranges = u32::try_from(rows.len() / stride).map_err(|_| Error::Invalid)?;
+        Ok(Self {
+            rows,
+            slots,
+            selected,
+            ranges,
+        })
+    }
+    fn word(&self, row: u32, column: u32) -> u64 {
+        let at = (row as usize * (self.slots as usize + 1) + column as usize) * 8;
+        u64::from_le_bytes(self.rows[at..at + 8].try_into().unwrap())
+    }
+    pub fn ranges(&self) -> u32 {
+        self.ranges
+    }
+    pub fn selected(&self) -> u32 {
+        self.selected
+    }
+    /// Select an owner-assigned slot from the admitted row layout.
+    pub fn select(&self, slot: u32) -> Self {
+        Self {
+            selected: slot,
+            ..*self
+        }
+    }
+    /// Project a recorded range index to its canonical/selected addresses and byte count.
+    pub fn range(&self, index: u32) -> (u64, u64, u64) {
+        (
+            self.word(index, 1),
+            self.word(index, self.selected + 1),
+            self.word(index, 0),
+        )
+    }
+    pub fn address(&self, address: u64) -> Result<u64> {
+        if self.ranges == 0 {
+            return Ok(address);
+        }
+        for i in 0..self.ranges {
+            if let Some(offset) = address.checked_sub(self.word(i, 1)) {
+                if offset < self.word(i, 0) {
+                    return Ok(self.word(i, self.selected + 1) + offset);
+                }
+            }
+        }
+        Err(Error::Missing)
+    }
+}
+
 pub struct BankBinding<'a> {
     bank: Bank<'a>,
     mappings: &'a [&'a Mapping],
@@ -32,7 +109,7 @@ impl<'a> BankBinding<'a> {
         self.bank.selected()
     }
     pub fn range(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
-        let address = self.bank.address(address).map_err(bank_error)?;
+        let address = self.bank.address(address)?;
         if let Some(state) = self.state {
             if address >= state.address() && address - state.address() < state.bytes() {
                 return Ok(state.sub(address - state.address(), bytes));
@@ -48,19 +125,12 @@ impl<'a> BankBinding<'a> {
     /// same retained bank identity.
     pub fn project(&self, regions: &mut [Region]) -> Result<()> {
         for r in regions {
-            r.address = self.bank.address(r.address).map_err(bank_error)?;
+            r.address = self.bank.address(r.address)?;
             if r.mirror != 0 {
-                r.mirror = self.bank.address(r.mirror).map_err(bank_error)?;
+                r.mirror = self.bank.address(r.mirror)?;
             }
         }
         Ok(())
-    }
-}
-
-fn bank_error(error: crate::memory::BankError) -> Error {
-    match error {
-        crate::memory::BankError::Invalid => Error::Invalid,
-        crate::memory::BankError::Missing => Error::Missing,
     }
 }
 
@@ -102,6 +172,31 @@ mod tests {
     use super::*;
     use crate::{gpu::simulated::World, memory::Tier};
     use std::vec::Vec;
+
+    fn rows() -> std::vec::Vec<u8> {
+        [
+            0x10000u64, 0x10000, 0x50000, 0xb0000, 0x20000, 0x20000, 0x80000, 0x100000,
+        ]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect()
+    }
+    #[test]
+    fn parsed_rows_project_canonical_addresses_into_the_selected_bank() {
+        let rows = rows();
+        assert!(Bank::new(&rows, 3, 3).is_err());
+        assert!(Bank::new(&rows[..63], 3, 0).is_err());
+        let b = Bank::new(&rows, 3, 0).unwrap();
+        assert_eq!(b.address(0x40000), Err(Error::Missing));
+        assert_eq!(b.address(0x1fffc), Ok(0x1fffc));
+        assert_eq!(b.select(1).address(0x1fffc), Ok(0x5fffc));
+        assert_eq!(b.select(2).address(0x20010), Ok(0x100010));
+        assert_eq!(Bank::identity().address(0x10000), Ok(0x10000));
+        // Borrowed wire data need not be naturally aligned.
+        let mut unaligned = std::vec![0];
+        unaligned.extend_from_slice(&rows);
+        assert!(Bank::new(&unaligned[1..], 3, 2).is_ok());
+    }
 
     const BASE: u64 = 4 << 30;
 

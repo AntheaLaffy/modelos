@@ -460,9 +460,9 @@ impl StateLayout {
             }),
             resets: core::slice::from_raw_parts(p.add(self.resets.offset as usize).cast(), self.reset_count() * self.banks as usize),
             banks: self.banks,
-            bank: modelos_core::memory::Bank::new(
+            bank: modelos_core::image::bank_binding::Bank::new(
                 core::slice::from_raw_parts(rows.cast::<u8>(), self.rows.bytes as usize), self.banks, 0,
-            ).map_err(|_| Error::Invalid)?,
+            )?,
         };
         p.add(self.record.offset as usize).cast::<StateFrame<'a>>().write(frame);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
@@ -472,7 +472,7 @@ impl StateLayout {
 #[derive(Clone, Copy)]
 pub struct StateFrame<'a> {
     pub(crate) shape: Shape<'a>,
-    pub(crate) bank: modelos_core::memory::Bank<'a>,
+    pub(crate) bank: modelos_core::image::bank_binding::Bank<'a>,
     pub(crate) resets: &'a [CopyOperands],
     pub(crate) banks: u32,
     pub(crate) record: *const (),

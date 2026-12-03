@@ -5,9 +5,9 @@ state publication interface. Initialization directly publishes the fenced empty 
 Commit publishes the owner's approved successful append without rechecking position or Step outcome.
 `Commit(n_keep)` tracks consumed input history,
 never generated output. The owner validates device-returned counts and tokens
-at readback; Commit directly publishes its constructed records. `Region`, `SchemaWorkspace` and
-`Bank` describe model-declared extents without interpreting them. The model
-owns schema decoding; the prefix Store writes COPY operands from those Regions and
+at readback; Commit directly publishes its constructed records.
+`Region` and `SchemaWorkspace` describe model-declared extents without interpreting
+them. The model owns schema decoding; the prefix Store writes COPY operands from those Regions and
 the prefix snapshot retains the declared frame and its exact Object pin.
 
 `kv::KvPool` owns one ObjectMemory KV allocation. Its private Request spans

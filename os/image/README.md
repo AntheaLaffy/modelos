@@ -59,8 +59,10 @@ opaque part extents for the original reader/upload owners. Both are pure views;
 actual runtime ownership, DMA and publication remain in activation.
 
 Metadata, graph templates and retained bank bindings return `image::Result`
-with named `image::Error` classes. Invalid, missing and no-device
-remain distinct. `TensorBinding::range` projects a caller's subrange through
+with named `image::Error` classes. `bank_binding::Bank::new` admits bank rows
+and selection geometry; address projection reports `Missing` for an uncovered
+canonical address, while `BankBinding` resolves retained mappings.
+Invalid, missing and no-device remain distinct. `TensorBinding::range` projects a caller's subrange through
 the retained alias Mapping without rereading directory aliases or bank bounds.
 Only the existing numeric boot/control boundaries convert the stable error
 representation to their status value. Rust consumers do not use errno aliases.

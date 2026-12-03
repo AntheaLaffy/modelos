@@ -1331,8 +1331,8 @@ mod tests {
 pub mod state;
 pub use state::kv::{KvBacking, KvPool, KvReservation};
 /// The state layer's names, at the root a model reads them by: a model
-/// speaks of Banks, Regions and Versions, not of the module that holds them.
+/// speaks of Regions and Versions, not of the module that holds them.
 pub use state::{
-    commit_batch, copy_version, initialize, Bank, BankError, Commit, Region,
+    commit_batch, copy_version, initialize, Commit, Region,
     SchemaWorkspace, Version,
 };

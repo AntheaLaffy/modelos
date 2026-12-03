@@ -551,7 +551,7 @@ pub use payload::{NativePart, ProgramPayload};
 mod binding;
 pub use binding::{BoundTensor, MappedPart, NativeBinding, TensorBinding};
 
-mod bank_binding;
+pub mod bank_binding;
 pub use bank_binding::{retained_range, BankBinding};
 
 mod boot;

@@ -54,11 +54,6 @@ Memory retains the allocator, pins, pending versions and commit/cancel checks.
 Snapshot consumes shared exact Tickets/Completions without importing Engine.
 A Move description grants no copy, MMU fence or publication by itself.
 
-`Bank::new` reports `state::BankError::Invalid` for malformed row layouts;
-address lookup reports `Missing` for an uncovered canonical address. Image binding
-translates these named classes at its own boundary without introducing a device
-dependency into Memory.
-
 The existing role GlobalAlloc (bound in `server::text_binding`) is also the
 backing for Rust IO Vec storage and smoltcp's owned TCP buffers. It obtains
 regions through original ObjectMemory and retains their RamBuffer pins; there

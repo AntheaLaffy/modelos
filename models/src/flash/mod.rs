@@ -399,7 +399,7 @@ impl<'a> Model<'a> {
         })
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
-    pub fn slot_schema(&self, slot: u32) -> modelos_core::memory::Bank<'_> {
+    pub fn slot_schema(&self, slot: u32) -> modelos_core::image::bank_binding::Bank<'_> {
         self.state_frame().expect("state declarations or activation binding").bank.select(slot)
     }
     /// Parsed declarations and activation bindings share one state view.
