@@ -56,10 +56,9 @@ impl<'a> NativeExecutionLayout<'a> {
             + (3 + 3 * MAX_WINDOW) * super::super::walk::MAX_LAYERS + 5 * staging.kernels;
         let mut layout = crate::activation::preparation::preparation_layout(staging, 0, 0, Timing::BYTES)?;
         layout.template_relocations = array::<RelocationSlot>(sites as u64)?;
-        let slot = layout.slots[0].as_mut().unwrap();
-        slot.relocations = array::<RelocationSlot>(sites as u64)?;
-        slot.extra = Layout::from_size_align(Timing::BYTES as usize, 16).map_err(|_| Error::Capacity)?;
-        layout.slots[1] = None;
+        for slot in layout.slots.iter_mut().flatten() {
+            slot.relocations = layout.template_relocations;
+        }
         Ok(layout)
     }
     pub fn new(model: &Model<'a>, composition: CompositionLayout) -> Result<Self> {

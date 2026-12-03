@@ -228,8 +228,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
-        // Exercise initial prefill and retained-bank windows through production
-        // preparation. CPU aliases use the host map, not the kernel direct map.
+        // Exercise production preparation with host aliases for prefill and retained-bank windows.
         #[cfg(not(feature = "kernel"))]
         {
         let mut rings = [const { None }; 1 + crate::flash::walk::MAX_HELPERS];
@@ -332,7 +331,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert_eq!(slot.copy_lease.is_some(), drafts != 0, "only declared Moves retain COPY");
-            assert!(native.preparation().slots().reserve().is_none(), "the Step ticket owns the binding slot");
+            let _successor = native.preparation().slots().reserve().unwrap();
+            assert!(native.preparation().slots().reserve().is_none(), "the Step and its successor own both binding slots");
             drop(prepared);
             slot.device.as_mut().unwrap().clear_prepared().unwrap();
             assert!(native.preparation().slots().reserve().is_some(), "an unposted ticket returns its slot");
@@ -456,8 +456,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             });
             let preparation = native.preparation();
             let slots = preparation.slots();
-            // A pre-post refusal returns the owner's exact slot and never
-            // checks out COPY; this fixture has no running CPU/device port.
+            // A pre-post refusal returns the owner's slot without borrowing COPY or a CPU/device port.
             use modelos_core::engine::policy::{batch::*, StepRound};
             let mut planner = Planner::new(1, 1).unwrap();
             let intent = planner.plan_next(&ReadySnapshot {
@@ -470,7 +469,8 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 &mut || panic!("a refusal must not borrow COPY"));
             assert_eq!(refused.err(), Some(Error::State));
             let lease = slots.reserve().unwrap();
-            assert!(slots.reserve().is_none(), "the owner holds the recorder's charged slot");
+            let _successor = slots.reserve().unwrap();
+            assert!(slots.reserve().is_none(), "the owner and successor hold both charged slots");
             let (mut storage, relocations) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };

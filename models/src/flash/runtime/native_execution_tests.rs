@@ -90,15 +90,14 @@ with patch.object(flash_image,'directory',configured):
         let (composition,frame)=arguments.finish(graph,full(&device), &preparation).unwrap();
         let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
         let frame = unsafe { &*frame_owner };
-        // The sole command slot retains timing in C7 preparation storage.
-        // Reports remain disjoint from commands/signal and survive slot reuse.
-        for replay in 0..2 {
-            let lease = frame.preparation().slots().reserve().unwrap();
-            let (storage, _) = unsafe { frame.preparation().slot_recording_storage(&lease,
+        let leases = core::array::from_fn::<_, 2, _>(|_| frame.preparation().slots().reserve().unwrap());
+        assert!(frame.preparation().slots().reserve().is_none());
+        for lease in &leases {
+            let (storage, _) = unsafe { frame.preparation().slot_recording_storage(lease,
                 gpu::entry::DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
             let timing = storage.timing.unwrap();
-            if replay == 0 { assert_eq!(unsafe { timing.elapsed_ns_after_fence() }, None); }
+            assert_eq!(unsafe { timing.elapsed_ns_after_fence() }, None);
             let range = timing.range();
             assert_eq!(range.mapping().object(), preparation_map.object());
             assert_eq!(range.address() % 16, 0);
@@ -121,6 +120,7 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(timing.elapsed_ns_after_fence(), Some(75));
             }
         }
+        drop(leases);
         assert!(frame.version(0).is_none() && frame.version(1).is_none());
         let filler = crate::flash::walk::Filler::new();
         let mut slot=super::super::FlashSlot::device_less(&model, &composition, frame, &filler);
