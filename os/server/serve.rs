@@ -411,8 +411,8 @@ fn send_owed(index: usize, connection: &mut Connection) -> usize {
     while taken < owed.len() {
         match unsafe { stack::write(index as u32, &owed[taken..]) } {
             Ok(0) => break,
-            Ok(n) => taken += n.min(owed.len() - taken),
-            Err(_) => {
+            Ok(n) if n <= owed.len() - taken => taken += n,
+            _ => {
                 connection.gone = true;
                 owed.clear();
                 return taken;
