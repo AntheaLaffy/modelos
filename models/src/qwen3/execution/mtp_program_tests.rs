@@ -32,6 +32,27 @@ fn current_image() -> (modelos_core::image::NativeHeader, Vec<u8>, Vec<u8>) {
     (header, directory, payload)
 }
 
+fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Program<'_>], payload: ProgramPayload<'_>)
+    -> (Vec<gpu::page_tables::Mapping>, Vec<Vec<u8>>, gpu::page_tables::Mapping, gpu::page_tables::Mapping, LocalStorage) {
+    let mut code = Vec::new();
+    let mut templates = Vec::new();
+    let mut max_local = 16;
+    let mut address = 0x8000000000;
+    for source in sources {
+        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
+        let resources = gpu::entry::requirements(module, core::str::from_utf8(source.entry).unwrap()).unwrap();
+        max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
+        templates.push(vec![0; resources.constant0_bytes]);
+        let map = owner.map(address, module.image_bytes().unwrap() as u64);
+        address += map.bytes().next_multiple_of(2 << 20);
+        code.push(map);
+    }
+    let frame = owner.map_in(Tier::Ram, 0x4000000000, 4 << 20);
+    let local_map = owner.map(0x6000000000, LocalStorage::requirements(max_local, 512).unwrap().1);
+    let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
+    (code, templates, frame, local_map, local)
+}
+
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map, 0, map.bytes()) }
 
 fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) -> Vec<&'b [u8]> {
@@ -74,26 +95,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
-    let mut code = Vec::new();
-    let mut templates = Vec::new();
-    let mut max_local = 16;
-    let mut address = 0x8000000000;
-    for source in &sources {
-        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
-        let resources = gpu::entry::requirements(module, core::str::from_utf8(source.entry).unwrap()).unwrap();
-        max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
-        templates.push(vec![0; resources.constant0_bytes]);
-        let map = owner.map(address, module.image_bytes().unwrap() as u64);
-        address += map.bytes().next_multiple_of(2 << 20);
-        code.push(map);
-    }
-    let frame = owner.map_in(Tier::Ram, 0x4000000000, 4 << 20);
+    let (code, mut templates, frame, local_map, local) = module_storage(&mut owner, &sources, payload);
     let entries: Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source, code), template)| unsafe {
         Entry::after_module_upload(source, payload, code, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
     let registry = Registry { entries: &entries, functions: &[] };
-    let local_map = owner.map(0x6000000000, LocalStorage::requirements(max_local, 512).unwrap().1);
-    let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
     let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 64).unwrap();
     let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 64, 1).unwrap();
     let mut pool = KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(backing).unwrap();
@@ -325,9 +331,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
 
     for w in fresh { native.compiler.inputs.release(w).unwrap(); }
     native.compiler.inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
-    native.compiler.inputs.set_speculation(work, Speculation {
-        drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY
-    });
     let mut runtime = native;
     assert_eq!(runtime.program_capacity(), (9, 3));
     let chunk = rounds.metadata.layout.gdn_chunk;
@@ -345,8 +348,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1, proposals: 2 }];
     let mut planner = Planner::new(16, 16 * runtime.program_capacity().1).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
-        let mut state = runtime.compiler.inputs.speculation(work);
-        state.draft_count = suggestion;
+        let state = Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: suggestion, ..Speculation::EMPTY };
         runtime.compiler.inputs.set_speculation(work, state);
         let draft = runtime.drafts(work);
         assert_eq!(draft.mtp_len, suggestion);
@@ -461,12 +463,8 @@ fn verification_row_distributions_share_the_original_recording() {
         assert!(replayed.iter().all(|r| r.0 == replayed[0].0), "{phase:?}, {a:?}/{b:?}");
         for (case, replay) in cases.into_iter().zip(replayed) {
             let fresh = row_distributions(&[case], phase, prompt).pop().unwrap();
-            let differences = replay.1.chunks_exact(4).zip(fresh.1.chunks_exact(4)).enumerate()
-                .filter(|(_, (a,b))| a != b).map(|(i,(a,b))| (i*4, u32::from_le_bytes(a.try_into().unwrap()), u32::from_le_bytes(b.try_into().unwrap())))
-                .take(32).collect::<Vec<_>>();
-            assert!(differences.is_empty(), "descriptor differences for {phase:?} {case:?}: {differences:?}");
-            let differences = replay.2.iter().zip(&fresh.2).enumerate().filter(|(_, (a,b))| a != b).take(32).collect::<Vec<_>>();
-            assert!(differences.is_empty(), "COPY/release differences for {phase:?} {case:?}: {differences:?}");
+            assert!(replay.1 == fresh.1, "descriptor differences for {phase:?} {case:?}");
+            assert!(replay.2 == fresh.2, "COPY/release differences for {phase:?} {case:?}");
         }
     }
 }
@@ -483,26 +481,11 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
-    let mut code = Vec::new();
-    let mut templates = Vec::new();
-    let mut max_local = 16;
-    let mut address = 0x8000000000;
-    for source in &sources {
-        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
-        let resources = gpu::entry::requirements(module, core::str::from_utf8(source.entry).unwrap()).unwrap();
-        max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
-        templates.push(vec![0; resources.constant0_bytes]);
-        let map = owner.map(address, module.image_bytes().unwrap() as u64);
-        address += map.bytes().next_multiple_of(2 << 20);
-        code.push(map);
-    }
-    let frame = owner.map_in(Tier::Ram, 0x4000000000, 4 << 20);
+    let (code, mut templates, frame, local_map, local) = module_storage(&mut owner, &sources, payload);
     let entries: Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source, code), template)| unsafe {
         Entry::after_module_upload(source, payload, code, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
     let registry = Registry { entries: &entries, functions: &[] };
-    let local_map = owner.map(0x6000000000, LocalStorage::requirements(max_local, 512).unwrap().1);
-    let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
     let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 256).unwrap();
     let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
     let mut pool = KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(backing).unwrap();
