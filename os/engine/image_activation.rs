@@ -133,19 +133,8 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         }
     }
     if let Some((instance, request)) = next.and_then(|w| Some((w.instance, request(images, w.instance)?))) {
-        // The RAM its wake needs back (its hold) is admitted first: past the
-        // free RAM, lower-value RAM is reclaimed for it while it waits, and
-        // only when nothing is reclaimable is it refused, the Instance
-        // staying Retained and wakeable (`policy::budget::admit_ram`).
-        use crate::engine::policy::budget::{admit_ram, RamAdmission};
-        let need = images.retained_activations.as_ref().unwrap().parked().find(|r| r.instance == instance).unwrap().wake_ram;
-        let free = crate::platform::objects::free_bytes();
-        let result = match admit_ram(need, free, || images.retained_activations.as_mut().unwrap().request_room(crate::memory::Tier::Ram, instance)) {
-            RamAdmission::Start => images.wake(instance, request),
-            RamAdmission::Wait => Ok(()),
-            RamAdmission::Refuse => images.retained_activations.as_mut().unwrap().refuse_wake(instance, need, free),
-        };
-        if let Err(error) = result {
+        // The selected head or fitting replacement already has RAM this turn.
+        if let Err(error) = images.wake(instance, request) {
             fail_placement(instance, error);
         }
         return true;
