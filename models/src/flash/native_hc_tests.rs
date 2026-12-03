@@ -33,7 +33,7 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
     );
     let image = model.image();
     let controls = image.controls();
-    let parameters = |address: u64| -> &[u8] {
+    let captured_parameters = |address: u64| -> &[u8] {
         for i in 0..controls.maps() {
             let a = controls.alias(i).unwrap();
             let b = controls.bank(a.bank).unwrap();
@@ -91,7 +91,7 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
             })
             .expect("original v4 down ABI");
         let cb0 = (u64::from(q[42]) << 6) | (u64::from(q[43] & 0x7ffff) << 38);
-        let raw = parameters(cb0 + 0x380);
+        let raw = captured_parameters(cb0 + 0x380);
         let mut rows = Vec::new();
         for i in 0..t.rows() as usize {
             assert!(raw[i * ROW_BYTES + 16] <= 1);
@@ -104,7 +104,7 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
         );
         let part = unsafe { modelos_core::image::record::<u64>(raw, MULTI_BYTES as u64) }.unwrap();
         let squares = unsafe { modelos_core::image::record::<u64>(raw, (MULTI_BYTES + 8) as u64) }.unwrap();
-        let args = Parameters::new(&rows, normalized, part, squares).unwrap();
+        let args = parameters(&rows, normalized, part, squares).unwrap();
         assert_eq!(args.bytes().len(), PARAMETERS);
         for i in 0..rows.len() {
             let base = i * ROW_BYTES;
@@ -124,7 +124,7 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
         found += 1;
     }
     assert_eq!(found, 5, "all retained window widths1/2/4/5/6");
-    assert!(Parameters::new(&[], 0, 0, 0).is_err());
+    assert!(parameters(&[], 0, 0, 0).is_err());
 }
 
 fn word_at(bytes: &[u8], at: usize) -> u32 {
@@ -144,7 +144,7 @@ fn parameters_pad_unused_rows_and_put_the_row_count_before_the_tail_pointers() {
         up_scale: 0x99,
         ..Row::default()
     };
-    let parameters = Parameters::new(&[row, Row::default()], 0xaa, 0xbb, 0xcc).unwrap();
+    let parameters = parameters(&[row, Row::default()], 0xaa, 0xbb, 0xcc).unwrap();
     let bytes = parameters.bytes();
     assert_eq!(bytes.len(), PARAMETERS);
     assert_eq!(wide_at(bytes, 0), 0x11);
@@ -163,13 +163,13 @@ fn parameters_pad_unused_rows_and_put_the_row_count_before_the_tail_pointers() {
 #[test]
 fn parameters_accept_one_to_eight_rows_only() {
     assert!(matches!(
-        Parameters::new(&[], 0, 0, 0),
+        parameters(&[], 0, 0, 0),
         Err(Error::Invalid)
     ));
     let rows = [Row::default(); MAX_ROWS + 1];
-    assert!(Parameters::new(&rows[..MAX_ROWS], 0, 0, 0).is_ok());
+    assert!(parameters(&rows[..MAX_ROWS], 0, 0, 0).is_ok());
     assert!(matches!(
-        Parameters::new(&rows, 0, 0, 0),
+        parameters(&rows, 0, 0, 0),
         Err(Error::Invalid)
     ));
 }

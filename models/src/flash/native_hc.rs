@@ -3,7 +3,6 @@
 //! admitted launch: the graph recorder still requires retained operand and
 //! entry bindings. No GPU arithmetic or variant selector lives here.
 use super::{
-    hc::Half,
     program::{ArgumentBytes, Call},
     weights::Weight,
     Model,
@@ -78,40 +77,27 @@ impl Row {
 }
 
 /// v3/v4 down/up receive GrMulti by value, then partials and sums of squares.
-pub struct Parameters(ArgumentBytes<PARAMETERS>);
-impl Parameters {
-    pub fn new(rows: &[Row], normalized: u64, partials: u64, squares: u64) -> Result<Self> {
-        if rows.is_empty() || rows.len() > MAX_ROWS {
-            return Err(Error::Invalid);
-        }
-        let mut bytes = ArgumentBytes::new();
-        for i in 0..MAX_ROWS {
-            rows.get(i).copied().unwrap_or_default().write(&mut bytes);
-        }
-        bytes.wide(normalized);
-        bytes.word(rows.len() as u32);
-        // The following pointers align GrMulti's tail to its original size.
-        bytes.wide(partials);
-        bytes.wide(squares);
-        Ok(Self(bytes))
+pub fn parameters(
+    rows: &[Row],
+    normalized: u64,
+    partials: u64,
+    squares: u64,
+) -> Result<ArgumentBytes<PARAMETERS>> {
+    if rows.is_empty() || rows.len() > MAX_ROWS {
+        return Err(Error::Invalid);
     }
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
+    let mut bytes = ArgumentBytes::new();
+    for i in 0..MAX_ROWS {
+        rows.get(i).copied().unwrap_or_default().write(&mut bytes);
     }
+    bytes.wide(normalized);
+    bytes.word(rows.len() as u32);
+    // The following pointers align GrMulti's tail to its original size.
+    bytes.wide(partials);
+    bytes.wide(squares);
+    Ok(bytes)
 }
 
-pub(in crate::flash) struct Read<'a> {
-    pub layer: u32,
-    pub half: Half,
-    pub rows: u32,
-    pub residual: MappedRange<'a>,
-    pub low: MappedRange<'a>,
-    pub scales: MappedRange<'a>,
-    pub injection: MappedRange<'a>,
-    pub mixed: MappedRange<'a>,
-    pub scratch: MappedRange<'a>,
-    pub previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
-}
 /// Original HC operands, independent of the main layer/drafter tensor
 /// namespace. A pending output/injection pair folds its residual write into
 /// this read. With no pair, the residual remains read-only.
@@ -161,47 +147,6 @@ pub fn up_key(rows: u32) -> Result<&'static str> {
     })
 }
 impl Model<'_> {
-    pub(in crate::flash) fn native_hc_calls(
-        &self,
-        p: &Read<'_>,
-        roles: [u32; 2],
-        operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        down_key(p.rows)?;
-        let weights = self.prompt().weights();
-        let base: u32 = match p.half {
-            Half::Attention => 0,
-            Half::Ffn => 4,
-        };
-        let tensor = |role| {
-            weights
-                .tensor(p.layer, base + role)
-                .map_err(|_| Error::Invalid)
-        };
-        self.native_hc_bound_calls(
-            &ReadBuffers {
-                rows: p.rows,
-                residual: p.residual,
-                low: p.low,
-                scales: p.scales,
-                injection: Some(p.injection),
-                mixed: p.mixed,
-                scratch: p.scratch,
-                previous: p.previous,
-            },
-            Tensors {
-                norm: tensor(0)?,
-                down: tensor(1)?,
-                up: tensor(2)?,
-                inject: Some(tensor(3)?),
-            },
-            roles,
-            operands,
-            sink,
-        )
-    }
-
     pub(in crate::flash) fn native_hc_bound_calls(
         &self,
         p: &ReadBuffers<'_>,
@@ -264,7 +209,7 @@ impl Model<'_> {
                 ..Row::default()
             };
         }
-        let args = Parameters::new(
+        let args = parameters(
             &args[..p.rows as usize],
             scratch.address(),
             scratch.address(),

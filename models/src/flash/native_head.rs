@@ -112,7 +112,7 @@ impl<'image> Model<'image> {
                 ..Row::default()
             };
         }
-        let args = native_hc::Parameters::new(
+        let args = native_hc::parameters(
             &args[..p.rows as usize],
             scratch.address(),
             scratch.address(),

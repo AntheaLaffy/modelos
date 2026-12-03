@@ -557,18 +557,32 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     1 => Some((range(8)?, range(9)?)),
                     _ => return Err(gpu::Error::Invalid),
                 };
-                self.model.native_hc_calls(
-                    &super::native_hc::Read {
-                        layer,
-                        half: half(value(0)?)?,
+                let base: u32 = match half(value(0)?)? {
+                    Half::Attention => 0,
+                    Half::Ffn => 4,
+                };
+                let weights = self.model.prompt().weights();
+                let tensor = |role| {
+                    weights
+                        .tensor(layer, base + role)
+                        .map_err(|_| gpu::Error::Invalid)
+                };
+                self.model.native_hc_bound_calls(
+                    &super::native_hc::ReadBuffers {
                         rows,
                         residual: range(2)?,
                         low: range(3)?,
                         scales: range(4)?,
-                        injection: range(5)?,
+                        injection: Some(range(5)?),
                         mixed: range(6)?,
                         scratch: range(7)?,
                         previous,
+                    },
+                    super::native_hc::Tensors {
+                        norm: tensor(0)?,
+                        down: tensor(1)?,
+                        up: tensor(2)?,
+                        inject: Some(tensor(3)?),
                     },
                     [
                         role(super::native_hc::down_key(rows)?)?,
