@@ -90,7 +90,7 @@ new measurements.
 | Direct channels, GPFIFO, semaphores | `os/gpu/channel.rs`, execution/device ports and Step tickets are in all successful model runs. | Current sealed Steps still need per-shape device submission counts; the historical staged counts are recorded below. A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live `flag`, `flag_a`, `flag_b`) are device semaphore acquires (`Sequence::wait_external`) imported by `runtime/captured.rs::Model::record_captured` through `Sequence::import_captured`, using the captured launch declarations; the unused `gpu/waits.rs` cut-list patcher is deleted. Gaps: a window with a host rendezvous keeps its waits, and a prefill publication's own waits are still the captured ones. Device check requested in `test-requests.md`. |
 | Multiple copy engines | `gpu/device/channels.rs::take_copy`, activation `owner/copies.rs`, prefix movement and Flash copy pool retain original COPY4/COPY5 contexts; `Pass::free_copy` now feeds `copy_table.preferred`. | A CPU worker holds a lent COPY context for its Step (`gpu::copy::Lease`: Qwen's MTP worker, Flash's prompt worker for its PCIe share) and posts beside compute; the Device's separate prepared-COPY slot and its `ROLE_COPY_OVERLAP` receipt are gone. Earlier receipts showed submission overlap only, not whole-round fill/compute overlap. |
 | Runlist priority and CTA preemption | `policy/schedule.rs`, `owner_loop::schedule_plan`, bootstrap execution/preemption and acknowledged schedules are connected. Cargo ablations select their recorded tables. | RQ3 default/off receipts below do not establish two concurrent business contenders; no hardware scheduling gain can be attributed from those points. |
-| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | Missing: exclusive BAR1 instance/PDB handoff, its matching walk format, an NVMe-domain peer route and GPU cache visibility. Read-only pod inventories on 2026-12-02 see only in-use host-storage NVMe: one controller on g485 (23:28 UTC), two on lab (23:39 UTC); no unused passthrough candidate is visible. The recorded guest uses file-backed disks and its GPU BAR DMA mapping returns `-22`. Commands, ownership limits and evidence are recorded below. |
+| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | Missing: a full-VRAM BAR1 range coordinated with retained CPU-RM/GSP mappings (or the exclusive instance/PDB required by the current mapper), an NVMe-domain peer route and GPU cache visibility. NVIDIA 615.78.08 `kern_bus_tu102.c:550–585` creates the static window on CPU; `vaspace_api.c:265–322` exposes a BAR1 VAS reference, not the CPU allocation ledger; `kern_bus.c:797–814` shares root backing, not that ledger. See the retained-GSP route below. Read-only pod inventories on 2026-12-02 see only in-use host-storage NVMe: one controller on g485 (23:28 UTC), two on lab (23:39 UTC); no unused passthrough candidate is visible. The recorded guest uses file-backed disks and its GPU BAR DMA mapping returns `-22`. Commands, ownership limits and evidence are recorded below. |
 | Replayable GPU faults | `gpu/device/events.rs` drains the ring; `image/activation/resources.rs` lays out an optional declared tail; owner/lifecycle route and replay it on every run (the `demand-faults` feature is gone). | Hybrid recurrent-prefix layouts fall back to fully backed state (`Layout::within`); the existence of a tail test is not full-context hybrid first-touch qualification. |
 | Access counters / KV heat | GPU event drain feeds `memory/access.rs` and `policy/kv.rs`; cold-idle park selection reads the heat table. | Heat currently ranks whole idle Instances rather than producing a per-KV-block tier migration table. No selected receipt here establishes a real nonzero notification-to-useful-eviction benefit. Do not label that absence “the ring is unwired”; item 7 needs a bounded batch checkpoint if still material. |
 | CPU workers and waits | Implementation: bounded `UMONITOR`/`UMWAIT`, with a pause fallback when WAITPKG is absent. Production: `dispatch::poll` visits all shared AP registrations, then waits on a descriptor state word only when all rings are idle; unassigned APs wait on the cache/TLB request word. Shared AP registrations were fixed in `75186fe94`. | Host tests cover descriptor dispatch, idle/pending decisions, shared rings, stop acknowledgement and the wait's monitor/recheck race. Device coverage for this address-wait wiring is requested for 0.6B short requests and 27B; no hardware benefit is recorded yet. The prior count-4 bindings crossed the second-Instance State refusal, without proving all long-request deadlines. |
@@ -295,15 +295,53 @@ uses GSP's `bar1PdeBase` and the BAR VAS's root format. Reading those
 registers identifies an instance block; it does not transfer GSP's BAR VAS
 ownership or establish the 57-bit walk assumed by `page_tables.rs::slot`.
 The current bootstrap handoff has no BAR1 ownership/format record or
-acknowledged relinquishment of its existing mappings. Consequently no
-production PDB handoff or full-VRAM BAR mapping was added in this follow-up:
-substituting the private root, or rebinding BAR1 without resolving those
-existing owners, would not implement the required handoff. This prerequisite
-remains at `bar.rs::Resource::inherit` and the bootstrap producer, before
-`Space::prepare` can safely call `map_bar`. The separate 42-bit launcher,
-named-bootstrap and replacement-Image change described in `disk/README.md`
-has not been made. A 27B weight-loading device request records these remaining
-prerequisites; no peer-DMA hardware benefit is reported.
+acknowledged relinquishment of its existing mappings. That remains a
+prerequisite of the current **exclusive** `bar.rs::Resource::inherit` /
+`PageTables::map_bar` path. Retaining GSP and obtaining a coordinated mapping
+is a separate route; it does not inherently require GSP to relinquish BAR1.
+
+**Retained-GSP route, 2026-12-03 (`e53ffac9a`).** Examined and downloaded
+[NVIDIA 615.78.08](https://github.com/NVIDIA/open-gpu-kernel-modules/tree/615.78.08).
+Its actual static-window sequence is `kbusInitBar1_GM107` (console/mailbox
+reservations and offset selection, `kern_bus_gm107.c:1099–1198`),
+`kbusEnableStaticBar1Mapping_TU102` (describe client-visible FB from zero,
+map at the selected offset, `kern_bus_tu102.c:550–585`), then
+`_kbusMapAperture_GM107` → `dmaAllocMapping_GM107` → CPU MMU walk and
+TLB invalidate (`kern_bus_gm107.c:3432–3436`,
+`virt_mem_allocator_gm107.c:2540–2577`). This is CPU-RM mapping, not a
+whole-VRAM mapping RPC. Static coverage is client-visible FB rounded down
+to 2 MiB, not all installed/reserved VRAM. The query
+`FB_GET_STATIC_BAR1_INFO` (`0x20801354`) reads CPU-RM's `KernelBus`
+(`kern_mem_sys_ctrl.c:1224–1241`); it does not ask firmware to create a window.
+
+There is a generic RPC candidate, so absence of a dedicated BAR1-map command
+alone is not a blocker: `GSP_RM_ALLOC` (103) can acquire `FERMI_VASPACE_A`
+with `index=GPU_HOST` (`nvos.h:3179`, `vaspace_api.c:265–322`), and allocate
+an `NV01_MEMORY_VIRTUAL` range naming that VAS (`virt_mem_range.c:101–143`).
+`memRegisterWithGsp` registers FB descriptors with `ALLOC_MEMORY` (4),
+class `NV01_MEMORY_LIST_FBMEM` (`mem.c:551–575`, `rpc.c:3498–3526`).
+`MAP_MEMORY_DMA` (14) takes the virtual and physical memory handles and
+returns `dmaOffset` (`virtual_mem.c:1518–1541`, `rpc.c:4350–4376`).
+These interfaces do not by themselves synchronize the two BAR1 allocators.
+
+The specific missing input is a BAR1 range reservation/accounting contract
+covering the producer's retained CPU-RM allocations before asking GSP to
+allocate/map the full VRAM range. `kbusPatchBar1Pdb_GSPCLIENT`
+(`kern_bus.c:797–814`) replaces root backing; it does not copy the VA heap or
+mapping records. CPU-RM uses its own BAR1 VAS heap and mapping database
+(`kern_bus_gm107.c:1033–1058,3055–3056,3131–3138`), while generic
+`gvaspaceMap` expects a block in its own heap (`gpu_vaspace.c:2024–2047`).
+No synchronization/retained-range import was found in these paths, and the
+ModelOS producer emits only the private VAS domain (`replay.py:480–482`).
+A successful generic reply cannot be treated as proof that existing
+CPU-created doorbell/USERD/console/mailbox translations were preserved.
+This is a source/producer gap, not evidence that firmware has no other
+facility. A producer-supplied existing static window or a documented shared
+range reservation would resolve this particular gap without suspending GSP;
+the current exclusive mapper would then need to use that established mapping
+contract. Full-VRAM production wiring remains unimplemented. A 27B observation
+request records the missing inputs; no new device result or hardware benefit
+is claimed. NVMe routing and cache visibility remain separate prerequisites.
 
 ## 2. Execution structure and avoidable complexity
 
