@@ -1290,7 +1290,8 @@ impl<'a> Instance<'a> {
             sequence: 0,
             deadline: a.first_deadline,
         };
-        self.engine.reserve(r.work(), prompt, a.output)?;
+        self.engine.native.as_mut().ok_or(Error::State)?
+            .reserve(r.work(), prompt, a.output)?;
         self.engine.planned_slot = None;
         self.requests[slot] = Some(r);
         self.admission_cursor = (slot + 1) % limit;
@@ -1352,15 +1353,11 @@ impl<'a> Instance<'a> {
         Ok(())
     }
     fn request(&self, session: u64, h: Handle) -> Result<&Request> {
-        let r = self
-            .requests
+        self.requests
             .get(h.slot as usize)
             .and_then(Option::as_ref)
-            .ok_or(Error::Invalid)?;
-        if r.handle != h || r.admission.session != session {
-            return Err(Error::Invalid);
-        }
-        Ok(r)
+            .filter(|r| r.admission.session == session)
+            .ok_or(Error::Invalid)
     }
     /// Ask for cancellation. `Done` and `Cancelled` are settled and return `Ok`;
     /// anything else publishes `Cancelling` and keeps the reservation until the
@@ -1431,7 +1428,9 @@ impl<'a> Instance<'a> {
             return Ok(());
         }
         self.engine.planned_slot = None;
-        if self.engine.release(r.work()).is_err() {
+        if self.engine.native.as_mut().ok_or(Error::State)
+            .and_then(|native| native.release(r.work())).is_err()
+        {
             return Err(self.reset(
                 b"ROLE_INSTANCE_FAILED step=acknowledge image_layout=",
                 Error::Engine,

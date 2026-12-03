@@ -4,12 +4,6 @@ use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu;
 impl Gpu<'_> {
-    pub fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        self.native
-            .as_mut()
-            .ok_or(Error::State)?
-            .reserve(w, prompt, budget)
-    }
     pub fn set_placement(&mut self, table: crate::engine::policy::abi::Placement) {
         self.table = table;
         if let Some(native) = self.native.as_mut() {
@@ -26,20 +20,18 @@ impl Gpu<'_> {
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
     ) -> Result<Option<(Phase, usize, usize)>> {
-        self.native.as_ref().ok_or(Error::Engine)?;
-        if !self.prepare_step()? { return Err(Error::State); }
+        let prepared = self.prepare_step()?;
+        let native = self.native.as_mut().ok_or(Error::Engine)?;
+        if !prepared { return Err(Error::State); }
         let planner = self.program_planner.as_mut().unwrap();
         let Some((phase, count, first)) = planner.order(work, ready, order, info) else { return Ok(None) };
         let (work, ready) = (&mut work[..count], &mut ready[..count]);
-        policy.draft(&mut **self.native.as_mut().unwrap(), work, ready, inputs);
-        let (demand_count, budget) = self
-            .native
-            .as_ref()
-            .ok_or(Error::State)?
+        policy.draft(&mut **native, work, ready, inputs);
+        let (demand_count, budget) = native
             .program_facts(phase, work, ready, &mut self.program_demands, &mut self.program_limits)?;
         let snapshot = ReadySnapshot {
             ready_requests: ready,
-            pass_demands: self.program_demands.get(..demand_count).ok_or(Error::Capacity)?,
+            pass_demands: &self.program_demands[..demand_count],
         };
         self.program_planner.as_mut().unwrap().plan_next(&snapshot, budget)?;
         let selected = self.program_planner.as_ref().unwrap().intent().select(work, ready);
@@ -48,9 +40,6 @@ impl Gpu<'_> {
             first
         } else { work[0].handle.slot as usize };
         self.post_gpu(phase, &work[..selected], policy, inputs).map(|()| Some((phase, selected, first)))
-    }
-    pub fn release(&mut self, w: Work) -> Result<()> {
-        self.native.as_mut().ok_or(Error::State)?.release(w)
     }
     pub fn channel(&self) -> i32 {
         self.native

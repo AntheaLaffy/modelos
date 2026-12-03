@@ -336,7 +336,7 @@ fn with_round_devices<'a, R>(
 /// One Instance's model binding and the Step each round compiles through the
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
-    pub(crate) native: Option<Binding<'a>>,
+    pub native: Option<Binding<'a>>,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
     placement: Option<Placement>,

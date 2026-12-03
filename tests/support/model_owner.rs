@@ -110,7 +110,7 @@ fn drive_observe<'a>(
         // The owner admits these inputs before the model receives them.
         assert_eq!(prompt.len(), admission.count as usize);
         assert!(prompt.iter().all(|&token| token < image.bounds().vocab));
-        gpu.reserve(admission, &prompt, 1).unwrap();
+        gpu.native.as_mut().unwrap().reserve(admission, &prompt, 1).unwrap();
         let owned = prompt.clone();
         prompt.fill(0);
         assert_eq!(gpu.model().unwrap().prompt(*w).unwrap(), &owned);
@@ -127,7 +127,7 @@ fn drive_observe<'a>(
         token: 0,
     });
     if let Some(w) = unrelated {
-        gpu.reserve(w, &[7], 1).unwrap();
+        gpu.native.as_mut().unwrap().reserve(w, &[7], 1).unwrap();
     }
     let mut out = vec![u32::MAX; round.work.len()];
     let initial: Vec<_> = round
@@ -166,7 +166,7 @@ fn drive_observe<'a>(
             // A transport can retire an unrelated finished Request while the
             // next batch is running. The retained Step keeps its own Request pins borrowed.
             if let Some(w) = unrelated {
-                gpu.release(w).unwrap();
+                gpu.native.as_mut().unwrap().release(w).unwrap();
             }
         }
         assert_eq!(gpu.poll_batch(&mut out), Ok(false));
@@ -316,7 +316,7 @@ fn drive_observe<'a>(
         println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key,round.work.len());
     }
     for w in round.work {
-        gpu.release(*w).unwrap();
+        gpu.native.as_mut().unwrap().release(*w).unwrap();
         assert!(gpu.model().unwrap().prompt(*w).unwrap().is_empty());
     }
     Gpu::unload(&mut gpu).unwrap();
@@ -960,7 +960,7 @@ pub fn drive_prefill_replays<'a>(
         let prompt: Vec<u32> = (0..count)
             .map(|n| (n + index as u32 + 7) % image.bounds().vocab)
             .collect();
-        gpu.reserve(work, &prompt, 1)
+        gpu.native.as_mut().unwrap().reserve(work, &prompt, 1)
             .unwrap_or_else(|e| panic!("replay {index}, {count} prompt tokens: {e:?}"));
         assert_eq!(gpu.model().unwrap().prompt(work).unwrap(), prompt.as_slice());
         let before = gpu.model().unwrap().version(work).unwrap();
@@ -1008,7 +1008,7 @@ pub fn drive_prefill_replays<'a>(
                 prompt[count as usize - 1] as i32
             ]
         );
-        gpu.release(work).unwrap();
+        gpu.native.as_mut().unwrap().release(work).unwrap();
         assert!(gpu.model().unwrap().prompt(work).unwrap().is_empty());
     }
     Gpu::unload(&mut gpu).unwrap();

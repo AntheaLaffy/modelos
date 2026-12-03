@@ -438,7 +438,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         batch[0].position += 1;
         batch[0].token = answer;
     }
-    gpu.release(batch[0]).unwrap();
+    gpu.native.as_mut().unwrap().release(batch[0]).unwrap();
 
 }
 
