@@ -27,8 +27,10 @@ blobs readable and returning partial blobs empty.
 
 The Engine prefix hooks retain one pending SAVE or RESTORE and drive it from
 the existing Image owner, using the same GPU Space, model Device and Step.
-The public contract is `Engine`'s prefix methods; this module adds no owner
-loop, kernel, allocator namespace, cache index or runtime test export.
+Its StepTicket owns the Snapshot and copy pin until the original work drains;
+one CompletedStep supplies the SAVE/RESTORE outcome. The public contract is
+`Engine`'s prefix methods; this module adds no owner loop, kernel, allocator
+namespace, cache index or runtime test export.
 
 Qwen selects an immutable append prefix from known inputs and available host
 headroom. Memory retains the sole radix, counted reader leases and Snapshot pins.

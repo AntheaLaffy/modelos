@@ -15,16 +15,16 @@ use crate::{
         state::{
             prefix::{
                 self as index,
-                snapshot::{Snapshot, Transfer},
+                snapshot::Snapshot,
                 PrefixPublish, PrefixReceipt, PrefixRestore,
             },
             transfer::MappedRange,
         },
         ObjectId, Tier, TIERS,
     },
-    model::{runtime::Runtime, CheckpointLayout, StateCopy},
+    model::{program::StepTicket, runtime::Runtime, CheckpointLayout, StateCopy},
     platform::objects,
-    resources::{Completion, Device, Op, SlotBatch, Status, Ticket},
+    resources::{Op, SlotBatch, Status},
     step::{Node, Step},
     Error, Result, Work,
 };
@@ -42,7 +42,6 @@ use crate::{
     image::activation::retirement::Allocation,
 };
 
-use crate::memory::state::prefix::snapshot::RetiredTransfer;
 struct Frame {
     scope: usize,
     key: Vec<u32>,
@@ -107,29 +106,6 @@ impl Frame {
             return Ok(false);
         }
         self.mapping.retire(space)
-    }
-    /// Settle the original copy, keeping the Snapshot on a failed restore.
-    unsafe fn finish_transfer(
-        &mut self,
-        transfer: &mut Option<Transfer>,
-        completion: Completion,
-    ) -> Result<bool> {
-        let copy = transfer.take().ok_or(Error::State)?;
-        match objects::with_memory(|m| copy.finish(m, completion)) {
-            Ok(RetiredTransfer::Copied(snapshot)) => {
-                self.snapshot = Some(snapshot);
-                Ok(true)
-            }
-            Ok(RetiredTransfer::SaveFailed(_, _)) => Err(Error::Engine),
-            Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
-                self.snapshot = Some(snapshot);
-                Err(Error::Engine)
-            }
-            Err((_, copy)) => {
-                *transfer = Some(copy);
-                Err(Error::Engine)
-            }
-        }
     }
     // Admission may fail before PageTables publishes any hardware reference.
     /// The frame's RAM backing, allocated once.
@@ -199,9 +175,7 @@ struct Pending {
     published: bool,
     source: Tier,
     lease: Option<index::PrefixLease>,
-    transfer: Option<Transfer>,
-    step: Option<Step<'static>>,
-    completion: Option<Completion>,
+    step: Option<StepTicket<'static, (Snapshot, memory::Lease)>>,
 }
 impl Pending {
     fn new(kind: Kind, slot: usize, work: Work, ticket: u64) -> Self {
@@ -216,9 +190,7 @@ impl Pending {
             published: false,
             source: Tier::Ram,
             lease: None,
-            transfer: None,
             step: None,
-            completion: None,
         }
     }
 
@@ -231,32 +203,6 @@ impl Pending {
 
     unsafe fn release_prefix(&mut self) -> Result<()> {
         self.lease.take().ok_or(Error::State)?.release_after_fence();
-        Ok(())
-    }
-
-    unsafe fn cancel_copy<const O: usize, const R: usize>(
-        &mut self,
-        frame: &mut Frame,
-        memory: &mut memory::ObjectMemory<O, R>,
-    ) -> Result<()> {
-        let transfer = self.transfer.take().ok_or(Error::State)?;
-        match transfer.cancel(memory) {
-            Ok(Some(snapshot)) => {
-                frame.snapshot = Some(snapshot);
-                self.finish_restore(frame, Ok(()))?;
-            }
-            Ok(None) => {
-                index::finish_save(frame.entry(), false);
-                frame.valid = false;
-                frame.planned = false;
-                self.done = true;
-            }
-            Err((_, transfer)) => {
-                self.transfer = Some(transfer);
-                return Err(Error::State);
-            }
-        }
-        self.step = None;
         Ok(())
     }
 
@@ -728,9 +674,7 @@ impl Store {
             Err(Error::Capacity)
                 if f.mapping.pending.is_none()
                     && f.mapping.mapped.is_none()
-                    && op.step.is_none()
-                    && op.transfer.is_none()
-                    && op.completion.is_none() =>
+                    && op.step.is_none() =>
             {
                 f.planned = false;
                 f.map = SlotStep::default();
@@ -873,11 +817,9 @@ impl Store {
                     };
                     restore
                 };
-                Ok((step, transfer))
+                Ok(StepTicket::new(step, transfer, None))
             })();
-            let (step, transfer) = prepared?;
-            op.transfer = Some(transfer);
-            op.step = Some(step);
+            op.step = Some(prepared?);
         }
         let step = op.step.as_mut().unwrap();
         let cmd_map = &*(f.mapping.mapped.as_ref().unwrap().mapping() as *const Mapping);
@@ -889,55 +831,32 @@ impl Store {
             (MappedRange::new(cmd_map, f.frame.release, 4),
              &*cpu.add(f.frame.release as usize).cast::<UnsafeCell<u32>>()),
         );
-        if let Some(completion) = device.poll()? {
-            step.complete(0, completion)?;
-            op.completion = Some(completion);
-        }
-        if !step.is_drained() {
-            step.post_ready(&mut [&mut device])?;
+        step.poll(&mut [&mut device])?;
+        let Some(done) = step.retirement() else {
             return Ok(false);
-        }
-        let Some(completion) = op.completion else {
-            objects::with_memory(|m| op.cancel_copy(f, m))?;
-            return Ok(true);
         };
-        let complete = step.status() == Status::Complete;
-        if op.kind == Kind::Save {
-            Self::finish_save(f, op, completion, complete)?;
-        } else {
-            let saved = f.layout.version;
-            let restored = f.finish_transfer(&mut op.transfer, completion)?;
-            // The retained Store owns the exact copy and its collected fence.
-            let adoption = match (restored, op.cancelled, step.retirement()) {
-                (false, _, _) => Err(Error::Engine),
-                (true, true, _) => Ok(()),
-                (true, false, Some(done)) if done.succeeded() => {
-                    native.restore(op.work, &saved, &done).map(|()| {
-                        Self::record(
-                            b"restored",
-                            op.work,
-                            saved.position,
-                            f.frame.space.payload_bytes,
-                        );
-                    })
-                }
-                _ => Err(Error::State),
-            };
+        let succeeded = done.succeeded();
+        let adoption = match done.status() {
+            Status::Failed(_) => Err(Error::Engine),
+            Status::Complete if op.kind == Kind::Restore && !op.cancelled => {
+                native.restore(op.work, &f.layout.version, &done).map(|()| {
+                    Self::record(b"restored", op.work, f.layout.version.position, f.frame.space.payload_bytes);
+                })
+            }
+            _ => Ok(()),
+        };
+        let (snapshot, lease) = op.step.take().unwrap().retire().ok().unwrap();
+        if op.kind == Kind::Restore || succeeded {
+            f.snapshot = Some(snapshot);
+        }
+        objects::with_memory(|m| m.unpin(lease))?;
+        if op.kind == Kind::Restore {
             return op.finish_restore(f, adoption);
         }
-        Ok(true)
-    }
-    /// Publish the single RAM copy at its original Step's fence.
-    unsafe fn finish_save(
-        f: &mut Frame,
-        op: &mut Pending,
-        completion: Completion,
-        complete: bool,
-    ) -> Result<()> {
-        let copied = f.finish_transfer(&mut op.transfer, completion)?;
-        let published = copied && complete && !op.cancelled;
+        let published = succeeded && !op.cancelled;
         index::finish_save(f.entry(), published);
         f.valid = published;
+        f.planned = false;
         op.published = published;
         Self::record(
             if published { b"saved" } else { b"save_cancelled" },
@@ -946,10 +865,7 @@ impl Store {
             f.frame.space.payload_bytes,
         );
         op.done = true;
-        if !copied {
-            return Err(Error::Engine);
-        }
-        Ok(())
+        adoption.map(|()| true)
     }
     fn record(what: &[u8], work: Work, tokens: u64, bytes: u64) {
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -978,6 +894,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resources::{Completion, Device, Ticket};
 
     impl Store {
         /// A Store holding one saved prefix, key `[9, 10]` in scope 7, with the
@@ -1241,20 +1158,9 @@ mod tests {
                 .unwrap();
             let schema = alloc::vec![5;32];
             let mut prefix = [0; 32];
-            let ticket = Ticket { step: 9, op: 0 };
-            let save = Snapshot::prepare_save(memory, object, version, &schema, frame, &mut prefix)
-            .unwrap();
-            let RetiredTransfer::Copied(snapshot) = save
-                .finish(memory, Completion {
-                        ticket,
-                        result: Ok(()),
-                        busy_ns: 0,
-                    })
-                .ok()
-                .unwrap()
-            else {
-                panic!("the original copy must retire successfully");
-            };
+            let (snapshot, lease) = Snapshot::prepare_save(memory, object, version, &schema, frame, &mut prefix)
+                .unwrap();
+            memory.unpin(lease).unwrap();
             let mut f = Box::new(Frame {
                 scope,
                 key: key.to_vec(),
@@ -1366,16 +1272,19 @@ mod tests {
             ).unwrap();
             assert_eq!(step.post_ready(&mut [&mut BusyCopy]), Ok(0));
             let p = gpu.prefix.pending.as_mut().unwrap();
-            p.step = Some(step);
-            p.transfer = Some(transfer);
+            p.step = Some(StepTicket::new(step, transfer, None));
             assert_eq!(m.free(object), Err(memory::Error::Busy));
             gpu.prefix.cancel(21).unwrap();
             assert_eq!((*entry).readers, 1);
             assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Pending(21)));
             assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
-            gpu.prefix.pending.as_mut().unwrap()
-                .cancel_copy(&mut gpu.prefix.frames[slot], &mut m)
-                .unwrap();
+            let p = gpu.prefix.pending.as_mut().unwrap();
+            let ticket = p.step.take().unwrap();
+            assert_eq!(ticket.retirement().unwrap().status(), Status::Cancelled);
+            let (snapshot, lease) = ticket.retire().ok().unwrap();
+            m.unpin(lease).unwrap();
+            gpu.prefix.frames[slot].snapshot = Some(snapshot);
+            p.finish_restore(&mut gpu.prefix.frames[slot], Ok(())).unwrap();
             assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
             assert!(
@@ -1506,9 +1415,7 @@ mod mapping_lifetime_tests {
                         published: true,
                         source: Tier::Ram,
                         lease: None,
-                        transfer: None,
                         step: None,
-                        completion: None,
                     });
                     assert_eq!(store.poll_save(41), Ok(PrefixPublish::Pending(41)));
                 }

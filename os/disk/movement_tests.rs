@@ -311,9 +311,9 @@ fn the_handed_off_frame_pin_covers_flush_and_readback_into_a_different_ram_exten
 // The same original BlockQueue fixture above drives Memory's joined
 // radix/ObjectMove owner. Payload/flush completion remain CPU emulation.
 use crate::{
-    memory::state::prefix::{self as radix, snapshot::{RetiredTransfer, Snapshot}},
+    memory::state::prefix::{self as radix, snapshot::Snapshot},
     memory::tier::Migration,
-    resources::{Completion, Ticket},
+    resources::Ticket,
 };
 struct Cached {
     memory: ObjectMemory<16, 16>,
@@ -368,7 +368,6 @@ impl Cached {
             valid: 1,
             reserved: 0,
         };
-        let ticket = Ticket { step: 9, op: 0 };
         let schema = [19; 32];
         let mut prefix = [0; 32];
         let save = Snapshot::prepare_save(
@@ -381,20 +380,8 @@ impl Cached {
         )
         .unwrap();
         queue.0.borrow_mut().ram[..32].copy_from_slice(&prefix);
-        let RetiredTransfer::Copied(snapshot) = save
-            .finish(
-                &mut memory,
-                Completion {
-                    ticket,
-                    result: Ok(()),
-                    busy_ns: 0,
-                },
-            )
-            .ok()
-            .unwrap()
-        else {
-            panic!("the original copy must retire successfully");
-        };
+        let (snapshot, lease) = save;
+        memory.unpin(lease).unwrap();
         let mut cache = Box::new(core::mem::zeroed());
         let mut entry = Box::new(core::mem::zeroed());
         let mut nodes: Box<[radix::Node; 2]> = Box::new(core::mem::zeroed());

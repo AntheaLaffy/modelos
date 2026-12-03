@@ -7,12 +7,12 @@ use modelos_core::{
     image::NativeHeader,
     memory::{
         self,
-        state::prefix::snapshot::{RetiredTransfer, Snapshot},
+        state::prefix::snapshot::Snapshot,
         state::{kv::KvPool, Region},
         Tier,
     },
-    model::StateCopy,
-    resources::{Completion, Handle, Ticket},
+    model::{program::StepTicket, StateCopy},
+    resources::{Handle, Ticket},
 };
 use modelos_models::{
     qwen::checkpoint::Checkpoint, qwen3_5::{image::Schema, state},
@@ -233,17 +233,8 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             let at = (frame.payload + r.offset) as usize;
             saved[at..at + r.bytes as usize].copy_from_slice(&source_bytes[&r.address]);
         }
-        let RetiredTransfer::Copied(snapshot) = save
-            .finish(&mut owner.memory, Completion {
-                    ticket,
-                    result: Ok(()),
-                    busy_ns: 0,
-                })
-            .ok()
-            .unwrap()
-        else {
-            panic!("the original copy must retire successfully");
-        };
+        let (snapshot, lease) = save;
+        owner.memory.unpin(lease).unwrap();
         saved[..prefix.len()].copy_from_slice(&prefix);
         let (snapshot, frame_map, saved) = if disk {
             snapshot_disk::roundtrip(&mut owner, snapshot, frame_map, saved)
@@ -273,16 +264,13 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         }
         println!("snapshot_payload_bytes={} CPU_EMULATED_byte_mismatches={mismatches}; actual original Snapshot/Region, no GPU transfer",l.space.payload_bytes);
         assert_eq!(target.version().position, 0);
-        let (step, completion) = support::snapshot_copy_step(ticket);
-        let RetiredTransfer::Copied(snapshot) = transfer
-            .finish(&mut owner.memory, completion)
-            .ok()
-            .unwrap()
-        else {
-            panic!("the original copy must retire successfully");
-        };
-        let done = unsafe { step.retirement() }.unwrap();
-        unsafe { target.restore_after_fence(&done, &snapshot.version()) };
+        let (step, _) = support::snapshot_copy_step(ticket);
+        let saved_version = transfer.0.version();
+        let copy = StepTicket::new(step, transfer, None);
+        let done = unsafe { copy.retirement() }.unwrap();
+        unsafe { target.restore_after_fence(&done, &saved_version) };
+        let (snapshot, lease) = copy.retire().ok().unwrap();
+        owner.memory.unpin(lease).unwrap();
         assert_eq!(target.version(), version);
         assert_eq!(snapshot.object(), frame_map.object());
         owner.retire(frame_map);

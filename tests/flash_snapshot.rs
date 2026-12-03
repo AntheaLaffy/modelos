@@ -5,8 +5,10 @@ mod paths;
 use modelos_core::memory::state::prefix::snapshot::*;
 use modelos_core::memory::{Kind, Range, Tier};
 use modelos_core::{
-    memory::{state::Version, Error as MemoryError, ObjectId, ObjectMemory},
-    step::{Completion, Ticket},
+    memory::{state::Version, Error as MemoryError, Lease, ObjectId, ObjectMemory},
+    model::program::StepTicket,
+    step::{Completion, Node, Op, Posted, Step, Ticket},
+    Device, Work,
 };
 use modelos_models::flash;
 use std::{
@@ -106,12 +108,23 @@ fn setup() -> (
         Ticket { step: 7, op: 0 },
     )
 }
-fn completion(ticket: Ticket) -> Completion {
-    Completion {
-        ticket,
-        result: Ok(()),
-        busy_ns: 0,
+fn completed(m: &mut ObjectMemory<8, 8>, resources: (Snapshot, Lease), ticket: Ticket,
+    result: modelos_core::Result<()>) -> Snapshot {
+    struct CopyDevice(modelos_core::Result<()>, Option<Completion>);
+    impl Device for CopyDevice {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> modelos_core::Result<Posted> {
+            self.1 = Some(Completion { ticket, result: self.0, busy_ns: 0 });
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> modelos_core::Result<Option<Completion>> { Ok(self.1.take()) }
     }
+    let step = Step::new(ticket.step, &[Node { device: 0, op: Op::Gpu, after: 0 }], &[]).unwrap();
+    let mut copy = StepTicket::new(step, resources, None);
+    unsafe { copy.poll(&mut [&mut CopyDevice(result, None)]) }.unwrap();
+    assert_eq!(unsafe { copy.retirement() }.unwrap().succeeded(), result.is_ok());
+    let (snapshot, lease) = copy.retire().ok().unwrap();
+    m.unpin(lease).unwrap();
+    snapshot
 }
 #[test]
 fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
@@ -121,25 +134,13 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
         .unwrap();
         assert_eq!(m.free(id), Err(MemoryError::Busy));
         assert_eq!(prefix, raw(&schema));
-        let RetiredTransfer::Copied(snapshot) = save
-            .finish(&mut m, completion(ticket))
-            .ok()
-            .unwrap()
-        else {
-            panic!("the original copy must retire successfully");
-        };
+        let snapshot = completed(&mut m, save, ticket, Ok(()));
         let restore = snapshot
             .prepare_restore(&mut m)
             .ok()
             .unwrap();
         assert_eq!(m.free(id), Err(MemoryError::Busy));
-        let RetiredTransfer::Copied(snapshot) = restore
-            .finish(&mut m, completion(ticket))
-            .ok()
-            .unwrap()
-        else {
-            panic!("the original copy must retire successfully");
-        };
+        let snapshot = completed(&mut m, restore, ticket, Ok(()));
         assert_eq!(snapshot.version(), v);
         assert_eq!(snapshot.payload_bytes(), frame(&schema, v.position).space.payload_bytes);
         m.free(snapshot.object()).unwrap();
@@ -151,26 +152,12 @@ fn device_failure_preserves_the_snapshot_through_disk_placement() {
         let (mut m, id, owner, v, schema, mut prefix, ticket) = setup();
         let save = Snapshot::prepare_save(&mut m, id, v, raw(&schema), frame(&schema, v.position), &mut prefix)
         .unwrap();
-        let RetiredTransfer::Copied(snapshot) = save
-            .finish(&mut m, completion(ticket))
-            .ok()
-            .unwrap()
-        else {
-            panic!("the original copy must retire successfully");
-        };
+        let snapshot = completed(&mut m, save, ticket, Ok(()));
         let restore = snapshot
             .prepare_restore(&mut m)
             .ok()
             .unwrap();
-        let failed = Completion {
-            result: Err(modelos_core::Error::Engine),
-            ..completion(ticket)
-        };
-        let RetiredTransfer::RestoreFailed(snapshot, Error::Device(modelos_core::Error::Engine)) =
-            restore.finish(&mut m, failed).ok().unwrap()
-        else {
-            panic!("a failed restore must return its original source");
-        };
+        let snapshot = completed(&mut m, restore, ticket, Err(modelos_core::Error::Engine));
         assert_eq!(snapshot.version(), v);
         assert_eq!(snapshot.payload_bytes(), frame(&schema, v.position).space.payload_bytes);
         m.add_range(

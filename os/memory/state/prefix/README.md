@@ -13,11 +13,12 @@ Step ticket, successful device completion and unchanged frozen Commit. RESTORE
 requires the same logical Instance identity and exact retained schema. Neither
 operation posts or polls a device or publishes a model Version itself.
 
-Mismatched tickets, stale versions and failed copies retain ownership. Known
-terminal errors can be discarded after drainage; cancellation before posting
-has an explicit unsafe no-accepted-work contract. ObjectMemory::try_unpin
-returns the exact lease on failure. A ready Snapshot still owns its Object;
-its original radix entry/readers and every mapping retire before Memory frees it.
+The Store's StepTicket holds the Snapshot and its pin from preparation through
+accepted-work drainage. One CompletedStep controls publication or restoration;
+Snapshot neither caches completions nor converts device outcomes. SAVE failure
+leaves no ready entry; RESTORE failure returns the same saved Snapshot. Cancellation
+retains accepted readers until that ticket drains. A ready Snapshot still owns its
+Object; radix readers and every mapping retire before Memory frees it.
 
 Disk/RAM Moves use the existing Move and post/poll devices. The frame must be
 back in RAM with its mapping and data fences complete before restoration.

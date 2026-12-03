@@ -6,12 +6,12 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     memory::{
         self,
-        state::prefix::snapshot::{RetiredTransfer, Snapshot},
+        state::prefix::snapshot::Snapshot,
         state::{kv::{KvBacking, KvPool}, Region},
         Tier,
     },
-    model::{CheckpointLayout, StateCopy},
-    resources::{Completion, Handle, Ticket},
+    model::{program::StepTicket, CheckpointLayout, StateCopy},
+    resources::{Handle, Ticket},
 };
 use modelos_models::{qwen::checkpoint::Checkpoint, qwen3::native::model::Layer};
 #[path = "support/gpu_program.rs"]
@@ -104,17 +104,8 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
         owner.memory.free(frame_map.object()),
         Err(memory::Error::Busy)
     );
-    let RetiredTransfer::Copied(snapshot) = save
-        .finish(&mut owner.memory, Completion {
-                ticket,
-                result: Ok(()),
-                busy_ns: 0,
-            })
-        .ok()
-        .unwrap()
-    else {
-        panic!("the original copy must retire successfully");
-    };
+    let (snapshot, lease) = save;
+    owner.memory.unpin(lease).unwrap();
     let target_view = Checkpoint::dense(
         range,
         &layers,
@@ -152,18 +143,16 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
         0,
         "bytes alone publish no consumed-input Version"
     );
-    let (step, completion) = support::snapshot_copy_step(ticket);
-    let RetiredTransfer::Copied(snapshot) = restore
-        .finish(&mut owner.memory, completion)
-        .ok()
-        .unwrap()
-    else {
-        panic!("the original copy must retire successfully");
-    };
-    let done = unsafe { step.retirement() }.unwrap();
-    unsafe { target.restore_after_fence(&done, &snapshot.version()) };
+    let (step, _) = support::snapshot_copy_step(ticket);
+    let saved = restore.0.version();
+    let copy = StepTicket::new(step, restore, None);
+    let done = unsafe { copy.retirement() }.unwrap();
+    unsafe { target.restore_after_fence(&done, &saved) };
+    let (snapshot, lease) = copy.retire().ok().unwrap();
+    owner.memory.unpin(lease).unwrap();
     assert_eq!(target.version().position, 128);
     assert_eq!(target.version().history, [7, 7]);
+    assert_eq!(snapshot.version(), saved);
     drop(target_view);
     drop(view);
     owner.retire(frame_map);
@@ -242,22 +231,12 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
         .allocate(memory::Kind::Program, Tier::Ram, frame.bytes, 4096)
         .unwrap();
     let mut prefix = [0; 32];
-    let ticket = Ticket { step: 71, op: 0 };
     let save = unsafe {
         Snapshot::prepare_save(&mut owner.memory, object, layout.version, &schema, frame, &mut prefix)
     }
     .unwrap();
-    let RetiredTransfer::Copied(snapshot) = save
-        .finish(&mut owner.memory, Completion {
-                ticket,
-                result: Ok(()),
-                busy_ns: 0,
-            })
-        .ok()
-        .unwrap()
-    else {
-        panic!("the original copy must retire successfully");
-    };
+    let (snapshot, lease) = save;
+    owner.memory.unpin(lease).unwrap();
     assert_eq!(snapshot.version().position, 127);
     owner.memory.free(snapshot.object()).unwrap();
     drop(view);
