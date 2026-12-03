@@ -1,0 +1,86 @@
+{
+  "date_utc": "2026-12-03",
+  "subject": "First host compile-only logs overwritten during final verification of 8b485d6a0",
+  "original_records": [
+    "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/log-history.txt:1",
+    "coordinator/pod-agents/t-2324-os-small-cleanup/out.md:7",
+    "design-1129/test-requests.md: original 2026-12-03T00:22:47.194539+00:00 entry"
+  ],
+  "first_verification": {
+    "source_base": "e8c9642f5",
+    "source_condition": "Base plus the uncommitted small-cleanup changes, subsequently committed as 3957071d6 before rebasing.",
+    "completed_utc": "2026-12-03T00:19:37.334Z",
+    "compile_only_commands": [
+      "cargo test --manifest-path os/Cargo.toml --no-run --lib --tests",
+      "cargo test --manifest-path models/Cargo.toml --no-run --lib --tests"
+    ],
+    "overwritten_logs": [
+      "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/final-build-os-host.log",
+      "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/final-build-models-host.log"
+    ],
+    "recorded_exit_codes": {
+      "os_host": 0,
+      "models_host": 0
+    },
+    "full_log_copies_found": false,
+    "surviving_excerpts": [
+      {
+        "path": "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/first-os-host-tail.txt",
+        "bytes": 705,
+        "contents": "Six executable-list lines from the first OS-host log."
+      },
+      {
+        "path": "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/first-build-statuses.txt",
+        "bytes": 839,
+        "contents": "First four host compile statuses, role build status, and focused-test summaries."
+      }
+    ],
+    "excerpt_limit": "The excerpts are surviving output, not complete recovered compile logs."
+  },
+  "later_verification": {
+    "commit": "8b485d6a0",
+    "parent": "8f8948be6",
+    "completed_utc": "2026-12-03T00:21:20.655Z",
+    "condition": "After rebasing onto 8f8948be6, final-builds.py opened the same filenames with write mode. OS-host and models-host were replaced before the other earlier logs were moved into before-final-rebase/.",
+    "current_host_logs": [
+      {
+        "path": "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/final-build-os-host.log",
+        "bytes": 28034
+      },
+      {
+        "path": "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/final-build-models-host.log",
+        "bytes": 69620
+      }
+    ],
+    "recorded_exit_codes": {
+      "os_host": 0,
+      "models_host": 0
+    },
+    "status_excerpt": "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/later-build-statuses.txt"
+  },
+  "other_retained_evidence": [
+    "coordinator/pod-agents/t-2324-os-small-cleanup/err.log:7227-7617 (commands, first and later statuses, archive timing)",
+    "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/before-final-rebase/ (first kernel compile logs, role log and six focused-test logs)",
+    "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/final-builds.json (later five build exit codes)",
+    "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/final-focused.json (later focused-test results)",
+    "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/published-comparison.json",
+    "coordinator/pod-agents/t-2324-os-small-cleanup/evidence/production-exact-commits-after-push.log"
+  ],
+  "search_scope": [
+    "Original task directory and before-final-rebase archive, plus its full recorded session output and available session records.",
+    "Filename search under /workspaces, /local-nvme and /tmp for the two final-build host filenames and task-specific names.",
+    "167 nearby coordinator log/text/JSON files modified 00:15-00:25 UTC, plus task-specific log content under shared build targets and temporary directories.",
+    "730 existing shared-target output-* diagnostic files smaller than 2 MB; none contained the original task path."
+  ],
+  "search_evidence": [
+    "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/excerpt-provenance.json",
+    "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/nearby-log-search.json",
+    "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/target-output-search.json",
+    "coordinator/pod-agents/t-0146-log-overwrite-record/evidence/search-summary.json"
+  ],
+  "actions": "Archived existing excerpts and recorded the missing full logs. No historical build, test, measurement or device scenario was rerun to reconstruct them. Original records and raw data were retained.",
+  "source_line_delta": {
+    "production": 0,
+    "tests": 0
+  }
+}
