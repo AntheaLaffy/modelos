@@ -248,12 +248,7 @@ impl<'a> Recipe<'a> {
         let seed = f.0[seed_at..].as_flattened();
         launch.parameters[..seed.len()].copy_from_slice(seed);
         for _ in 0..fields {
-            let (offset, kind, source) = (f.word(at) as usize, f.word(at + 1), regs[f.word(at + 2) as usize]);
-            let width = (kind & 0xff) as usize;
-            let shift = i128::from(kind >> 8 != 0) << (8 * width - 1);
-            if !(0..(1i128 << (8 * width))).contains(&(source + shift)) {
-                return Err(Error::Bounds);
-            }
+            let (offset, width, source) = (f.word(at) as usize, (f.word(at + 1) & 0xff) as usize, regs[f.word(at + 2) as usize]);
             launch.field(offset, width, source);
             at += 3;
         }
