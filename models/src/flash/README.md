@@ -334,6 +334,8 @@ shared workspace and counter port together with the graph.
 Captured and composed windows consume the same NativeInputFrame token, step
 and position records. Window position planes use the declared window capacity;
 prompt planes use prompt capacity in the same charged storage after drainage.
+The prelude borrows the Image graph with separate input/window capacity facts
+in charged storage; it retains no writable serialized graph.
 The Image declares the three original mapped-input QMDs and their CB0 pointer
 parameters. Import binds those pointers directly, using ordinary descriptor
 relocation, without intermediate copies into captured Live input ports. Native Live work

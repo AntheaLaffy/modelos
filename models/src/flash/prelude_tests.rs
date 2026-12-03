@@ -133,10 +133,9 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                     continue;
                 }
                 let rows = reference.rows();
-                let mut bytes = vec![0; arch::GRAPH_BYTES];
-                let used =
-                    arch::decode_prelude(&model, model.live().max_tokens, &mut bytes).unwrap();
-                let graph = Graph::parse(&bytes[..used]).unwrap();
+                let graph = Graph::parse(model.architecture(5).unwrap()).unwrap();
+                let facts = [model.live().max_tokens, graph.fact(1).unwrap(), graph.fact(2).unwrap(), graph.fact(3).unwrap()].map(u32::to_le_bytes);
+                let graph = graph.with_facts(&facts);
                 let mut offsets = [0; MAX_BUFFERS];
                 let extent = graph.layout(rows, &mut offsets).unwrap();
                 let arena = owner.map(0x9000000000, extent.next_multiple_of(2 << 20));

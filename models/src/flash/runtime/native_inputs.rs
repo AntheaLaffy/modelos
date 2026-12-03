@@ -14,9 +14,8 @@ pub(crate) struct NativeInputLayout {
     pub capacity: u32,
     pub host: Layout,
     pub device: Layout,
-    graph: Span,
     parsed: Span,
-    window_facts: Span,
+    facts: Span,
     offsets: Span,
     tokens: Span,
     steps: Span,
@@ -49,9 +48,8 @@ impl NativeInputLayout {
             positions = next;
         }
         let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
-        let window_facts = append(&mut host, Layout::new::<[[u8; 4]; 4]>())?;
+        let facts = append(&mut host, Layout::new::<[[[u8; 4]; 4]; 2]>())?;
         let row_offsets = append(&mut host, Layout::new::<[u64; MAX_BUFFERS]>())?;
         let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         let steps = append(&mut host, array::<i32>(u64::from(capacity) * 4)?)?;
@@ -68,9 +66,9 @@ impl NativeInputLayout {
                     * crate::flash::ple::HEAD_DIM as u64,
             )?,
         )?;
-        let mut raw = [0; arch::GRAPH_BYTES];
-        let n = arch::decode_prelude(model, capacity, &mut raw)?;
-        let graph_data = Graph::parse(&raw[..n])?;
+        let graph = Graph::parse(model.architecture(5)?)?;
+        let values = [capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes);
+        let graph_data = graph.with_facts(&values);
         let mut offsets = [0; MAX_BUFFERS];
         let device = Layout::from_size_align(
             usize::try_from(graph_data.layout(capacity, &mut offsets)?)
@@ -82,9 +80,8 @@ impl NativeInputLayout {
             capacity,
             host: host.pad_to_align(),
             device: device.pad_to_align(),
-            graph,
             parsed,
-            window_facts,
+            facts,
             offsets: row_offsets,
             tokens,
             steps,
@@ -98,18 +95,17 @@ impl NativeInputLayout {
         })
     }
     /// # Safety
-    /// Exclusive, aligned charged storage, retained through every frame reader.
+    /// Exclusive, aligned charged storage and the Image are retained through every frame reader.
     pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         cpu.fill(0);
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
-        let facts = cpu.as_mut_ptr().add(self.window_facts.offset as usize).cast::<[u32; 4]>();
-        let graph = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
-        let used = arch::decode_prelude(model, self.capacity, graph)?;
-        let graph = Graph::parse(&graph[..used])?;
+        let facts = cpu.as_mut_ptr().add(self.facts.offset as usize).cast::<[[u8; 4]; 4]>();
+        let graph = Graph::parse(model.architecture(5)?)?;
         let capacity = if model.image().graphs.captured() { model.live().max_tokens.min(super::MAX_WINDOW as u32) }
             else { super::MAX_WINDOW as u32 };
-        facts.write([capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le));
-        parsed.write(graph);
+        facts.write([self.capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes));
+        facts.add(1).write([capacity.to_le_bytes(), (*facts)[1], (*facts)[2], (*facts)[3]]);
+        parsed.write(graph.with_facts(&*facts));
         Ok(())
     }
 }
@@ -131,7 +127,7 @@ pub(crate) struct NativeInputFrame<'a> {
 impl<'a> NativeInputFrame<'a> {
     /// # Safety
     /// The fixed graph is initialized and all charged mappings and CPU aliases
-    /// belong to this layout. Retain them through every frame reader.
+    /// belong to this layout. Retain them and the Image through every frame reader.
     pub(crate) unsafe fn bind(
         layout: NativeInputLayout,
         cpu: &'a [UnsafeCell<u8>],
@@ -166,7 +162,7 @@ impl<'a> NativeInputFrame<'a> {
         layout.positions.bytes = offset;
         let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
         let graph = if capacity == self.layout.capacity { self.graph } else {
-            self.graph.with_facts(&*cpu.add(layout.window_facts.offset as usize).cast::<[[u8; 4]; 4]>())
+            self.graph.with_facts(&*cpu.add(layout.facts.offset as usize).cast::<[[u8; 4]; 4]>().add(1))
         };
         let rows = tokens.len() as u32;
         let words = core::slice::from_raw_parts_mut(

@@ -11,8 +11,6 @@ use super::Model;
 use modelos_core::model::graph::{Operand, ShapeClassId};
 use modelos_core::{Error, Result};
 
-/// Charged scratch for the prelude's capacity-bound declaration.
-pub const GRAPH_BYTES: usize = 16 << 10;
 /// The Image's complete Flash execution graph at its declared row capacity.
 pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
 
@@ -103,16 +101,6 @@ pub mod window_input {
     pub const POSITIONS: u32 = 2;
     pub const EMBEDDINGS: u32 = 3;
     pub const RESIDUAL: u32 = 4;
-}
-
-/// Decode's input copies, native embedding and stream broadcast. The two
-/// compute stages name original kernels in the registered Image vocabulary.
-pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
-    let graph = model.architecture(5)?;
-    let destination = out.get_mut(..graph.len()).ok_or(Error::Capacity)?;
-    destination.copy_from_slice(graph);
-    destination[32..36].copy_from_slice(&max_rows.to_le_bytes());
-    Ok(graph.len())
 }
 
 /// A native GDN layer's frame. QKV and convolved rows remain owned until
