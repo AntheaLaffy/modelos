@@ -98,5 +98,13 @@
   "test_line_delta": 0,
   "operational_script_line_delta": 5,
   "historical_receipts_modified": false,
-  "publication_base_commit": "34d079534ff6ffc1eaa568586959c5495a423231"
+  "publication_base_commit": "34d079534ff6ffc1eaa568586959c5495a423231",
+  "test_runs_correction": {
+    "path": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+    "source_commit": "4b2f0171a",
+    "text": "更正（原行保留）：job bench-cold-start-27b-modelos-sample20-1796256751753688449，commit 095e1e7eb；整体 exit 1、job_pass=false；cold-0 至 cold-3 共 4/5 完成，四个已完成样本的 QEMU→首 token 中位 10.859817270 s、resume→首 token 中位 6.846016263 s；第五个 cold-4 在 QEMU 初始化、guest resume 前收到 SIGTERM。记录见 [4b2f0171a](https://github.com/yunwei37/modelos/commit/4b2f0171a) 的 `results/coldstart-27b-check53.json` 及 `test-requests.md:1079`。检查 54 的 5/5 和其数字单独保留；未重跑场景。",
+    "original_check53_row_retained": true,
+    "check54_row_unchanged": true,
+    "device_rerun": false
+  }
 }
