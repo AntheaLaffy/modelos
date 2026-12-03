@@ -20,6 +20,12 @@ retains its mechanism error, original tape offset/op/part and any live reply
 length/first differing byte before the Device error conversion; observation
 neither retries nor releases the original scratch or hardware ownership.
 
+`identity::Allocation` retains the acknowledged channel's INST extent.
+During the idle handoff, `Space` uses `enable_replay` on compute channels:
+only PDBs matching the private root acquire TEX/GCC replay bits, with actual
+write/flush/readback before fault attribution. This includes both priority
+channels and matching subcontexts; it preserves the existing root and format.
+
 Depends on the original Memory Object pins and coherent RAM aliases, actual
 PCI/BAR claims, wall-clock and exact-width PCI ports, the sole GSP Queue, the
 shared MMU PRAMIN aperture mechanism and Engine Step. Private VAS scope comes

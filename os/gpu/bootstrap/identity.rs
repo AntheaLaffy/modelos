@@ -10,7 +10,6 @@ use crate::memory::{Error, Location, Result, Tier};
 /// g_mem_desc_nvoc.h; it is not the hardware aperture encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Allocation {
-    client: u32,
     channel: u32,
     flags: u32,
     instance: u64,
@@ -20,12 +19,6 @@ pub struct Allocation {
 impl Allocation {
     pub fn channel(self) -> u32 {
         self.channel
-    }
-    pub fn client(self) -> u32 {
-        self.client
-    }
-    pub fn flags(self) -> u32 {
-        self.flags
     }
     /// No SYS aperture/coherence is guessed from a CPU cache attribute.
     pub fn framebuffer_instance(self) -> Option<Location> {
@@ -60,27 +53,31 @@ impl Allocation {
             .pdb(hw)?
             .is_some_and(|pdb| Self::matches_root(pdb, root)))
     }
-    /// Observe the acknowledged INST's actual primary PDB over the retained
-    /// MMU port. Identity does not imply replay/root ownership: return a rooted
-    /// Binding only when the observed address, aperture and replay flags agree.
-    /// A refusal is optional observation failure, not a new bootstrap gate.
-    pub fn binding(self, hw: &mut impl Hardware, root: Location) -> Result<Option<Binding>> {
-        let Some(pdb) = self.pdb(hw)? else {
-            return Ok(None);
-        };
-        crate::log::trace::positions(b"ROLE_GPU_PDB channel=", &[(b"", self.channel as u64),
-            (b" instance=", self.instance), (b" pdb=", pdb),
-            (b" root=", root.address), (b" tier=", root.tier as u64)]);
-        Ok((Self::matches_root(pdb, root) && pdb & 0x30 == 0x30).then_some(Binding {
-            version: 1,
-            channel: self.channel as u64,
-            instance: self.instance,
-            bytes: self.bytes,
-            aperture: 0,
-            roots: 1,
-            owned: 1,
-            reserved: 0,
-        }))
+    /// Enable TEX/GCC fault replay before an idle compute channel is inherited.
+    /// Primary and subcontext PDBs keep their actual root, aperture and format.
+    /// # Safety
+    /// Bootstrap has fenced; this acknowledged channel has no submitter yet.
+    pub unsafe fn enable_replay(self, hw: &mut impl Hardware, root: Location) -> Result<Option<Binding>> {
+        let Some(instance) = self.framebuffer_instance() else { return Ok(None) };
+        let Some(pdb) = self.pdb(hw)? else { return Ok(None) };
+        if !Self::matches_root(pdb, root) { return Ok(None); }
+        let mut roots = 0;
+        for offset in core::iter::once(0x200).chain((0..64).map(|i| 0x2a0 + 16 * i)) {
+            if offset + 8 > self.bytes { break; }
+            let at = Location { address: instance.address + offset, ..instance };
+            let original = hw.read(at)?;
+            if !Self::matches_root(original, root) { continue; }
+            hw.write(at, original | 0x30)?;
+            hw.flush()?;
+            let observed = hw.read(at)?;
+            crate::log::trace::positions(b"ROLE_GPU_PDB channel=", &[(b"", self.channel as u64),
+                (b" instance=", self.instance), (b" offset=", offset), (b" before=", original),
+                (b" pdb=", observed), (b" root=", root.address), (b" tier=", root.tier as u64)]);
+            if observed != (original | 0x30) { return Err(Error::Uncertain); }
+            roots += 1;
+        }
+        Ok(Some(Binding { version: 1, channel: self.channel as u64, instance: self.instance,
+            bytes: self.bytes, aperture: 0, roots, owned: 1, reserved: 0 }))
     }
 }
 #[derive(Clone, Copy)]
@@ -131,7 +128,6 @@ impl Trace {
             index,
             sequence: word(p, 24),
             allocation: Allocation {
-                client,
                 channel,
                 flags: word(params, 20),
                 instance,
@@ -166,6 +162,7 @@ mod tests {
     struct Mmu {
         words: BTreeMap<(u32, u64), u64>,
         fail: bool,
+        refuse_write: bool,
     }
     impl Hardware for Mmu {
         type Fence = ();
@@ -175,12 +172,11 @@ mod tests {
             }
             Ok(*self.words.get(&(at.tier as u32, at.address)).unwrap_or(&0))
         }
-        fn write(&mut self, _: Location, _: u64) -> Result<()> {
-            unreachable!()
+        fn write(&mut self, at: Location, value: u64) -> Result<()> {
+            if !self.refuse_write { self.words.insert((at.tier as u32, at.address), value); }
+            Ok(())
         }
-        fn flush(&mut self) -> Result<()> {
-            unreachable!()
-        }
+        fn flush(&mut self) -> Result<()> { Ok(()) }
         fn invalidate(&mut self, _: Location) -> Result<()> {
             unreachable!()
         }
@@ -190,7 +186,6 @@ mod tests {
     }
     fn allocation() -> Allocation {
         Allocation {
-            client: 11,
             channel: 12,
             flags: 1 << 5,
             instance: 0x4b0000,
@@ -199,62 +194,40 @@ mod tests {
         }
     }
     #[test]
-    fn instantiated_channel_still_needs_actual_matching_replayable_pdb_readback() {
+    fn idle_compute_replay_preserves_roots_and_enables_matching_subcontexts() {
         let allocation = allocation();
         assert!(allocation.privileged_methods());
-        assert!(!Allocation {
-            flags: (1 << 5) | (1 << 22),
-            ..allocation
-        }
-        .privileged_methods());
-        let root = Location {
-            tier: Tier::Vram,
-            address: 0x40000,
-        };
+        assert!(!Allocation { flags: (1 << 5) | (1 << 22), ..allocation }.privileged_methods());
+        let root = Location { tier: Tier::Vram, address: 0x40000 };
         let mut hw = Mmu::default();
-        for (pdb, same_root) in [
-            (0, false),
-            (root.address, true),
-            (root.address | 0x30 | 2, false),
-            ((root.address + 4096) | 0x30, false),
-        ] {
+        for pdb in [0, root.address | 2, root.address + 4096] {
             hw.words.insert((Tier::Vram as u32, 0x4b0200), pdb);
-            assert_eq!(allocation.binding(&mut hw, root), Ok(None));
-            assert_eq!(allocation.shares_root(&mut hw, root), Ok(same_root));
+            assert_eq!(unsafe { allocation.enable_replay(&mut hw, root) }, Ok(None));
+            assert_eq!(hw.words[&(Tier::Vram as u32, 0x4b0200)], pdb);
         }
-        let ram_root = Location {
-            tier: Tier::Ram,
-            ..root
-        };
-        for aperture in [2, 3] {
-            hw.words
-                .insert((Tier::Vram as u32, 0x4b0200), root.address | aperture);
-            assert_eq!(allocation.shares_root(&mut hw, ram_root), Ok(true));
-            assert_eq!(allocation.binding(&mut hw, ram_root), Ok(None));
-            assert_eq!(allocation.shares_root(&mut hw, root), Ok(false));
-        }
-        hw.words
-            .insert((Tier::Vram as u32, 0x4b0200), root.address | 0x30);
-        let binding = allocation.binding(&mut hw, root).unwrap().unwrap();
-        assert_eq!(
-            (
-                binding.channel,
-                binding.instance,
-                binding.aperture,
-                binding.roots
-            ),
-            (12, 0x4b0000, 0, 1)
-        );
-        hw.fail = true;
-        assert_eq!(allocation.binding(&mut hw, root), Err(Error::Uncertain));
-        assert_eq!(allocation.shares_root(&mut hw, root), Err(Error::Uncertain));
-        assert_eq!(
-            Allocation {
-                address_space: 1,
-                ..allocation
+        for (tier, aperture) in [(Tier::Vram, 0), (Tier::Ram, 2), (Tier::Ram, 3)] {
+            let root = Location { tier, ..root };
+            for flags in [0, 0x30] {
+                let pdb = root.address | 0x800 | aperture | flags;
+                hw.words.insert((Tier::Vram as u32, 0x4b0200), pdb);
+                hw.words.insert((Tier::Vram as u32, 0x4b02a0), pdb);
+                hw.words.insert((Tier::Vram as u32, 0x4b02b0), 0x1234000);
+                let binding = unsafe { allocation.enable_replay(&mut hw, root) }.unwrap().unwrap();
+                assert_eq!((binding.channel, binding.instance, binding.roots), (12, 0x4b0000, 2));
+                assert!(allocation.shares_root(&mut hw, root).unwrap());
+                assert_eq!(hw.words[&(Tier::Vram as u32, 0x4b0200)], pdb | 0x30);
+                assert_eq!(hw.words[&(Tier::Vram as u32, 0x4b02a0)], pdb | 0x30);
+                assert_eq!(hw.words[&(Tier::Vram as u32, 0x4b02b0)], 0x1234000);
+                let fault = crate::gpu::fault::Fault { instance: binding.instance,
+                    info: 0xc0000082, ..Default::default() };
+                assert_eq!(binding.accepts(&fault), Ok(()));
             }
-            .binding(&mut hw, root),
-            Ok(None)
-        );
+        }
+        hw.words.insert((Tier::Vram as u32, 0x4b0200), root.address);
+        hw.refuse_write = true;
+        assert_eq!(unsafe { allocation.enable_replay(&mut hw, root) }, Err(Error::Uncertain));
+        hw.fail = true;
+        assert_eq!(unsafe { allocation.enable_replay(&mut hw, root) }, Err(Error::Uncertain));
+        assert_eq!(unsafe { Allocation { address_space: 1, ..allocation }.enable_replay(&mut hw, root) }, Ok(None));
     }
 }

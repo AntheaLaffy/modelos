@@ -702,16 +702,16 @@ impl<'a> Space<'a> {
             tier: if root.1 == 0 { Tier::Ram } else { Tier::Vram },
             address: root.0,
         };
-        // Optional counter/fault attribution facts. Observe the same actual
-        // INST/PDB through the original retained MMU; failed observations do
-        // not introduce a new boot gate or grant a rooted Binding.
-        for (channel, binding) in s.channels.iter().zip(s.bindings.iter_mut()) {
-            *binding = channel.and_then(|channel| {
-                channel
-                    .binding(s.mmu.as_mut().unwrap(), root)
-                    .ok()
-                    .flatten()
-            });
+        // All inherited compute contexts are idle after bootstrap. Both priority
+        // channels need replay before a Step can touch its unbacked KV tail.
+        for ((channel, binding), context) in s.channels.iter().zip(s.bindings.iter_mut())
+            .zip(restore.booted().unwrap().contexts()) {
+            if context.role() == crate::gpu::channel::Engine::Compute {
+                *binding = match channel {
+                    Some(channel) => channel.enable_replay(s.mmu.as_mut().unwrap(), root)?,
+                    None => None,
+                };
+            }
         }
         s.tables = Some(PageTables::new(root, s.domain.extent()));
         let mut addresses = AddressReservations::new(s.domain.extent())?;

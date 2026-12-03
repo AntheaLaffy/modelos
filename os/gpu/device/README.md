@@ -25,6 +25,12 @@ of inventing a mutable BAR slice. Original arenas resolve RAM table words;
 immutable payloads never do. MMU port/coherence uncertainty retains ownership
 and refuses ticket completion until actual reset.
 
+Before model work, `Space` enables TEX/GCC fault replay on every inherited
+compute channel's matching private-root PDB and subcontext PDBs. It flushes
+and reads back the fields before publishing their fault Bindings; COPY
+channels and foreign roots retain their settings. Both priority channels
+therefore use the same first-touch KV mapping/replay path.
+
 `Mover` encodes exactly the operand count retained in its Move. Dynamic
 producers set the count before their dependency flag and retain the list until
 COPY completion, including an empty list's Step completion.
