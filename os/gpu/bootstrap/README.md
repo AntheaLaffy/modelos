@@ -60,13 +60,44 @@ address, not an ownership transfer. No relinquishment command was found in
 the retained control headers or the current tape producer. This source
 search does not establish that no such firmware facility exists elsewhere.
 
-The missing implementation is producer-side retirement and transfer of
-that BAR1 VAS, or a takeover that establishes which old BAR1 users have
-stopped and which firmware actions may still modify it.
-Its acknowledged instance/PDB and walk format must reach the completed
-Booted owner before Space changes BAR1 PTEs. Merely recording register
-values, substituting the private PDB, or supplying a fabricated peer route
-to `bar::Resource::inherit` cannot provide the missing handoff.
+The GSP path does not supply the non-GSP driver's BAR1 exit sequence.
+In nouveau's [GSP BAR implementation](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/bar.c),
+`r535_bar_bar1_fini` and `r535_bar_bar1_wait` are empty;
+`r535_bar_bar1_init` replaces its root backing with `gsp->bar.rm_bar1_pdb`.
+The older [gf100 implementation](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/nouveau/nvkm/subdev/bar/gf100.c)
+creates its own instance/VMM and clears the bind enable at fini. Those are
+different ownership paths, not a GSP relinquishment procedure.
+
+There are also continuing host BAR1 users to account for. Retained NVIDIA
+`gpu/fifo/arch/hopper/kernel_fifo_gh100.c:121–144` maps the VF register page
+through BAR1; `gpu/bus/arch/turing/kern_bus_tu102.c:448–493` reserves BAR1
+space for doorbells, USERD, console and mailboxes alongside static VRAM.
+ModelOS keeps the producer's doorbell in `device/channels.rs`, and
+`channel.rs` writes it on every submission. The producer must establish
+whether that actual doorbell lies in BAR1 and preserve or replace its mapping
+before an identity VRAM window replaces the old layout.
+
+The documented Hopper bind uses VF-relative LOW `0xf60`, HIGH `0xf64`
+(BAR0 VF base `0xb80000`); LOW holds mode bit 9, target bits 11:10 and
+instance address bits 31:12. HIGH holds address bits 63:32. Prepare the
+instance's VAS state, flush its writes and send a sysmembar, write LOW then
+HIGH, then wait for LOW bits 0 (pending) and 1 (outstanding) to clear before
+any BAR1 access. `kern_bus_gm107.c:5054–5124` and
+`kern_bus_gh100.c:2812–2907` describe this sequence; the generated VF HAL routes
+Blackwell's bind to that GH100 implementation. The wait completes the bind,
+not old-client retirement or firmware ownership transfer.
+
+`UPDATE_BAR_PDE` (RPC 70) includes a BAR1 enum, but the retained host and
+nouveau callers demonstrate BAR2 updates only, not BAR1 release.
+`gpu/gsp/kernel_gsp.c:5853–5944` instead suspends and tears down GSP-RM;
+that cannot be inserted as a local BAR1 exit while `Booted::replace_schedule`
+still posts runtime controls to the same GSP queue.
+
+The remaining producer input is an acknowledged BAR1 retirement/transfer,
+or a takeover with the retained users accounted for and firmware management
+settled. Its actual instance/PDB and walk format must reach Booted before
+Space changes BAR1 PTEs. The current op31 private domain and schedule replies
+do not provide it; full-VRAM BAR mapping is still not connected in production.
 
 `gpu::device::Claim` supplies actual identity-checked UC BAR and exact-width
 PCI ports to this interface. It retains partial ownership on failure and does
