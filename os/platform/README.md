@@ -16,7 +16,11 @@ and runs the existing engine boot and serving owners. `boot::Boot` records
 stage state; `system::System::poll` advances metadata reads through the same
 DiskDevice and Step completion path as payload initialization.
 The other platform ports supply serial/clock, core rendezvous, RAM Objects,
-firmware tables and MMIO mappings to those owners.
+firmware tables and MMIO mappings to those owners. `acpi::nvme_bar` parses the
+platform's installed `NVDM` requester-domain handoff for the original NVMe
+queue and retained GPU BAR1 owner; the wire contract and physical deployment
+conditions are in `os/disk/README.md`. The platform retains the actual IOMMU
+mappings; a firmware record never installs them.
 `objects::RamBuffer::into_lease` consumes the old CPU owner without freeing its
 Object. `from_lease` recovers a refused RAM transfer using that same pin; it
 neither allocates nor pins twice. Old mappings and users must fence first.

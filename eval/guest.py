@@ -290,7 +290,7 @@ class Guest:
         for index,option in enumerate(self.payload[:-1]):
             if option in ("-kernel","-initrd"):
                 self.payload[index+1]=str(local_timing_copy(self.payload[index+1]))
-        selected_disk = None if no_disk else timing_disk or old_disk or DEFAULT_DISK
+        selected_disk = None if no_disk or isinstance(nvme, str) else timing_disk or old_disk or DEFAULT_DISK
         self.disk = Path(selected_disk).resolve() if selected_disk else None
         if self.cpu_only and self.disk and not self.disk.is_file():
             raise SetupError("CPU Image disk must exist")
@@ -303,7 +303,7 @@ class Guest:
         # right for a model and wrong for a cache; `local_timing_copy` already mirrors into local NVMe, so
         # the copy this exports is the writable one and the original inode is untouched.
         self.writable_disks=[local_timing_copy(path, writable=True) for path in writable_disks]
-        self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
+        self.firmware_disk = (Path(firmware_disk).resolve() if firmware_disk else None) if not isinstance(nvme, str) else None
         if self.disk:
             same_device = self.firmware_disk == self.disk
             self.disk = local_timing_copy(self.disk)
@@ -592,6 +592,11 @@ class Guest:
                     while not self.command[at + 1].startswith("iothread,id=eval-disk"):
                         at = self.command.index("-object", at + 1)
                     del self.command[at:at + 2]
+            if isinstance(self.nvme, str):
+                # An already assigned controller replaces the emulated System
+                # disk in the same PCI order. Its namespace 1 holds that Image.
+                self.command += ["-device", "vfio-pci,host=" + self.nvme + ",bootindex=1"]
+                self.record["physical_nvme"] = self.nvme
             if self.firmware_disk:
                 self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
             if not self.cpu_only:

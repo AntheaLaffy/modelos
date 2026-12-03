@@ -90,12 +90,12 @@ pub unsafe fn command(bdf: u32, set: u16, clear: u16) {
         .issue();
 }
 
-/// The first `vendor:device` on any numbered bus, as a BDF, or `None`.
+/// The first matching function on any numbered bus, as a BDF, or `None`.
 ///
 /// The bridge walk matters: firmware is free to put the NIC behind one, and a
 /// search of bus 0 alone then finds nothing. Each configuration cycle is a VM
 /// exit, so an absent function is skipped by its vendor word.
-pub unsafe fn find(vendor: u16, device_id: u16) -> Option<u32> {
+pub unsafe fn find(mut matches: impl FnMut(u32, u32) -> bool) -> Option<u32> {
     let mut pending = [0u8; 256];
     let mut queued = [false; 256];
     let mut head = 0;
@@ -126,7 +126,7 @@ pub unsafe fn find(vendor: u16, device_id: u16) -> Option<u32> {
                 if found as u16 == 0xffff {
                     continue;
                 }
-                if found as u16 == vendor && (found >> 16) as u16 == device_id {
+                if matches(bdf, found) {
                     return Some(bdf);
                 }
                 let header = (config_read(bdf, 12) >> 16) & 0x7f;

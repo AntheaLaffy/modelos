@@ -209,6 +209,24 @@ pub unsafe fn find(signature: [u8; 4]) -> Option<Table> {
     }
     found
 }
+/// Parse the platform's NVDM v1 payload for this exact NVMe/GPU BAR1 pair.
+/// Flags=1 hands over identity RAM DMA plus an already installed peer route.
+/// The platform retains all guest/host IOMMU mappings until reset/drain;
+/// this record never installs mappings or derives DMA addresses from CPU BARs.
+pub fn nvme_bar(bytes: &[u8], requester: (u32, u32), target: (u32, u32), bar: crate::resources::Range) -> Option<u64> {
+    if bytes.len() != 56 { return None; }
+    let word = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let wide = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let bus = wide(40);
+    let limit = wide(48);
+    (word(0) == 1 && word(4) == 1
+        && (word(8), word(12)) == requester
+        && (word(16), word(20)) == target
+        && wide(24) == bar.address && wide(32) == bar.bytes
+        && bar.bytes != 0 && bus & 4095 == 0 && bar.bytes & 4095 == 0
+        && bus.checked_add(bar.bytes).is_some_and(|end| end <= limit))
+        .then_some(bus)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

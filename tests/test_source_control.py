@@ -17,8 +17,9 @@ class SourceControl(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             model = root/'model.raw'; model.write_bytes(b'MOSNAT01')
-            for no_disk in (True, False):
-                with self.subTest(no_disk=no_disk), \
+            for no_disk, nvme in ((True, False), (False, False), (False, True), (False, '0000:01:00.0')):
+                physical = isinstance(nvme, str)
+                with self.subTest(no_disk=no_disk, nvme=nvme), \
                      patch.object(guest, 'local_timing_copy', side_effect=Path), \
                      patch.object(guest.os, 'access', return_value=True), \
                      patch.object(guest.os, 'sched_getaffinity', return_value=set(range(24))), \
@@ -31,7 +32,7 @@ class SourceControl(unittest.TestCase):
                         record={}, fds=(), release=lambda: None)
                     vm = guest.Guest(['qemu-system-x86_64'], root/str(no_disk),
                         profile='cpu-only', gpu=False, timing_disk=model,
-                        no_disk=no_disk, data_disks=[model])
+                        no_disk=no_disk, nvme=nvme, data_disks=[model], firmware_disk=model if physical else None)
                     with self.assertRaises(BeforeQemu): vm.start()
                     argv = popen.call_args.args[0]
                 argv = argv[argv.index('qemu-system-x86_64')+1:]
@@ -46,10 +47,12 @@ class SourceControl(unittest.TestCase):
                 devices = [json.loads(value) for key,value in options
                            if key=='-device' and value.startswith('{')]
                 self.assertEqual([x['drive'] for x in devices],
-                    ['eval-data-0'] if no_disk else ['eval-disk','eval-data-0'])
+                    ['eval-data-0'] if no_disk or nvme else ['eval-disk','eval-data-0'])
                 drives = [value for key,value in options if key=='-drive' and 'if=pflash' not in value]
-                self.assertEqual(len(drives), 1 if no_disk else 2)
+                self.assertEqual(len(drives), 1 if no_disk or physical else 2)
                 self.assertTrue(all('readonly=on' in value and 'format=raw' in value for value in drives))
+                assigned = [value for key,value in options if key=='-device' and value.startswith('vfio-pci,')]
+                self.assertEqual(assigned, ['vfio-pci,host='+nvme+',bootindex=1'] if physical else [])
 
     def test_component_only_does_not_require_modelos_build(self):
         self.assertFalse(needs_modelos('gpu', {'source_control': {}}))

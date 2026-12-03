@@ -94,12 +94,54 @@ records are visited without blocking a different record's pending fence.
 The control ABI is NVIDIA's `ctrl2080fb.h` and
 [`kmemsysFlushGpuCache_IMPL`](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/nvidia/src/kernel/gpu/mem_sys/kern_mem_sys_ctrl.c).
 
-Physical NVMe keeps peer DMA unavailable: its requester-domain route is not
-part of the current platform handoff. It requires an available controller and
-a retained route to the claimed GPU BAR1, including host IOMMU mapping when
-passed through. CPU UC mapping and `ROLE_NVME_PEER_BOUND` report software binding, not a physical routing result.
-The existing g485 launcher passes GPU functions with file-backed emulated
-NVMe/virtio disks; it passes no physical NVMe. The original VFIO logs also record
+Physical NVMe uses the same mapper after the platform supplies its installed
+requester-domain route in a checksum-checked ACPI `NVDM` table. The payload is
+56 little-endian bytes: `u32 version=1`, `u32 flags=1`, NVMe `u32 bdf, identity`,
+GPU `u32 bdf, identity`, then `u64 cpu_bar1, bar1_bytes, dma_bar1, dma_limit`.
+BDF is segment-zero `bus<<8 | device<<3 | function`; identity is PCI config word
+0 (`device<<16 | vendor`); `dma_limit` is the exclusive IOMMU aperture end.
+Flags=1 transfers an already active identity RAM DMA domain and a retained
+BAR1 peer mapping, including every intervening guest/host IOMMU. The platform
+keeps those translations and the PCI topology alive through all accepted DMA
+and GPU visibility fences, until actual reset/drain. The table is a firmware
+handoff of that ownership; it does not program or prove the mapping itself.
+
+The parser checks the exact current requester and GPU identities, claimed CPU
+BAR1 resource and full DMA range against the supplied aperture before binding.
+An absent/mismatched physical route leaves peer DMA unavailable. NVMe discovery
+uses the existing PCI bridge/multifunction walk, including passed-through
+controllers behind bridges. The QEMU emulated controller without a guest IOMMU
+keeps its existing guest PCI address-domain binding. CPU UC mapping and
+`ROLE_NVME_PEER_BOUND` report software binding, not a physical routing result.
+
+For a platform with an available controller, `eval.guest.launch(...,
+nvme="0000:bb:dd.f")` assigns the already VFIO-bound controller in place of the
+emulated System disk, before the existing GPU functions. Namespace 1 must hold
+the System Image; file-backed `timing_disk`/`firmware_disk` controllers are
+replaced by that assignment. Model-disk
+virtio devices and the existing NVMe/Move entry remain unchanged. The launch
+command accepts the platform's payload as `-acpitable
+sig=NVDM,rev=1,data=/path/to/qualified-domain.bin` through its existing boot
+payload handling. Generate those 56 payload bytes with Python's
+`struct.pack("<6I4Q", 1, 1, nvme_bdf, nvme_identity, gpu_bdf, gpu_identity,
+cpu_bar1, bar1_bytes, dma_bar1, dma_limit)` from the actual assigned domain.
+This is an explicit platform handoff, never an inferred CPU BAR alias.
+
+Required deployment work on g485/lab: provide a separate guest-assignable
+controller containing the System Image, assign its complete IOMMU group, and
+install/retain identity RAM plus GPU BAR1 mappings in that requester's domain.
+If VFIO uses guest addresses as IOVAs, place BAR1 inside the host aperture and
+regenerate the single bootstrap Image's matching BAR facts before publishing
+that route. Do not publish a record for the currently rejected high BAR range.
+Guest firmware must preserve those exact BDFs/BAR assignments and expose NVDM
+only for that installed mapping. No running host storage is detached here.
+The pod's 2026-12-03 inventory still has only `0000:01:00.0`, driven by `nvme`;
+its `nvme0n1p3` backs `/local-nvme`. The retained lab inventory likewise has no
+available controller. Physical first use therefore needs that platform/device
+provisioning; check GPU consumer bytes, BAR gaps, before/CQ/after ordering,
+Busy/error ownership and Move-fence drainage in the unified device batch.
+Existing g485 scenes pass GPU functions with file-backed emulated
+NVMe/virtio disks; none currently selects a physical NVMe. The original VFIO logs also record
 BAR DMA map errors (`-22`): `gpu-bootstrap-r1/guest/eval-boot.log` and
 `native-channels-r1/guest/eval-boot.log` under `/workspaces/modelos/jobs/`.
 The emulated controller's guest-domain mechanism follows
@@ -137,10 +179,10 @@ with rebuilding the named bootstrap's `bar2` parameter and publishing its
 single replacement Image. `eval/guest.py` currently exposes the host's
 46 physical bits; `kernels/capture/program.py::DEFAULTS` and the retained
 named bundle record `bar2=0x380000000000`. Changing only the launcher would
-violate `gpu/bootstrap/hardware.rs::Plan`'s actual-BAR/facts match. No launcher
-or Image change is included here. The current production RAM DMA mapper now
-rejects VRAM and disk locations, rather than posting their numeric offsets as
-RAM bus addresses. It does not grant a peer route.
+violate `gpu/bootstrap/hardware.rs::Plan`'s actual-BAR/facts match. No BAR placement or
+Image address change is included here. Without a qualified peer binding,
+the production mapper accepts only RAM; VRAM and disk offsets are never
+posted as RAM bus addresses.
 
 The live BAR1 instance block is
 named by `NV_VIRTUAL_FUNCTION_PRIV_FUNC_BAR1_BLOCK_LOW_ADDR/HIGH_ADDR`

@@ -722,8 +722,20 @@ impl Space<'static> {
         match result {
             Ok(()) => {
                 let disk = &restore.initialized.owner.parts.disk.queue.queue;
-                if disk.emulated_dma {
-                    let bus = restore.claim.unwrap().resource(1).unwrap().address;
+                let claim = restore.claim.as_ref().unwrap();
+                let bar = claim.resource(1).unwrap();
+                let target = (claim.facts().bdf(), claim.facts().identity());
+                // Firmware hands over an installed, retained requester domain.
+                // Only emulated PCI DMA without a guest IOMMU needs no handoff.
+                let route = if let Some(table) = crate::platform::acpi::find(*b"NVDM") {
+                    crate::platform::acpi::nvme_bar(&table.bytes()[36..], disk.requester, target, bar)
+                } else if disk.requester.1 == 0x0010_1b36
+                    && crate::platform::acpi::find(*b"DMAR").is_none()
+                    && crate::platform::acpi::find(*b"IVRS").is_none()
+                {
+                    Some(bar.address)
+                } else { None };
+                if let Some(bus) = route {
                     (*state).peer = Some((disk.queue.address.clone(), bus,
                         super::PeerVisibility(&mut **restore.booted.as_mut().unwrap())));
                 } else {

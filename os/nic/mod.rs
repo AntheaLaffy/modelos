@@ -109,8 +109,8 @@ unsafe fn device() -> &'static mut Device {
 /// is formed.
 pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     let device = device();
-    let Some(bdf) = pci::find(VIRTIO_VENDOR as u16, NET_MODERN as u16)
-        .or_else(|| pci::find(VIRTIO_VENDOR as u16, NET_TRANSITIONAL as u16))
+    let Some(bdf) = pci::find(|_, id| id == (NET_MODERN << 16 | VIRTIO_VENDOR))
+        .or_else(|| pci::find(|_, id| id == (NET_TRANSITIONAL << 16 | VIRTIO_VENDOR)))
     else {
         return Err(Error::Invalid);
     };

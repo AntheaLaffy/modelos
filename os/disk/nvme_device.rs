@@ -86,7 +86,7 @@ pub struct Disk {
     _held: [MemoryRegion<CoherentRam>; 3],
     namespace_bytes: u64,
     block_bytes: u32,
-    pub(crate) emulated_dma: bool,
+    pub(crate) requester: (u32, u32),
 }
 
 /// The SAME controller and all its original buffers while Identify/queue
@@ -97,7 +97,7 @@ pub struct Startup {
     prps: Option<MemoryRegion<CoherentRam>>,
     started: u64,
     failed: bool,
-    emulated_dma: bool,
+    requester: (u32, u32),
 }
 
 impl Startup {
@@ -147,7 +147,7 @@ impl Startup {
             _held: self.held.take().unwrap(),
             namespace_bytes,
             block_bytes,
-            emulated_dma: self.emulated_dma,
+            requester: self.requester,
         }))
     }
 }
@@ -164,27 +164,9 @@ impl Disk {
     /// Once, on the boot core, before any other device is claimed. The
     /// platform owns PCIe configuration space and the RAM pool.
     pub unsafe fn begin(now: u64) -> core::result::Result<Startup, Refusal> {
-        let mut bdf = None;
-        for function in 0..32u32 {
-            let candidate = function << 3;
-            if pci::config_read(candidate, 0) as u16 == 0xffff {
-                continue;
-            }
-            // Class code: register 0x08's high half is the base class and its
-            // low half the subclass; 0x01/0x08 is non-volatile memory.
-            let class = (pci::config_read(candidate, 0x08) >> 16) as u16;
-            if class == CLASS {
-                bdf = Some(candidate);
-                break;
-            }
-        }
-        let bdf = bdf.ok_or(Refusal::Missing)?;
-        // QEMU's NVMe uses pci_dma_* in the guest PCI address space. With no
-        // guest IOMMU, its BAR domain is the PC bus domain. A physical NVMe
-        // needs a separate host/requester route; its CPU BAR is insufficient.
-        let emulated_dma = pci::config_read(bdf, 0) == 0x0010_1b36
-            && crate::platform::acpi::find(*b"DMAR").is_none()
-            && crate::platform::acpi::find(*b"IVRS").is_none();
+        let bdf = pci::find(|bdf, _| (pci::config_read(bdf, 0x08) >> 16) as u16 == CLASS)
+            .ok_or(Refusal::Missing)?;
+        let requester = (bdf, pci::config_read(bdf, 0));
         // The existing firmware owner has drained before bring-up. Keep
         // memory/I/O decode and bus mastering OFF while sizing actual BARs.
         pci::command(bdf, 0, 7);
@@ -305,7 +287,7 @@ impl Disk {
             prps: Some(prps),
             started: now,
             failed: false,
-            emulated_dma,
+            requester,
         })
     }
 

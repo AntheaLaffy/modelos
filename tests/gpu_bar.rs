@@ -186,45 +186,41 @@ impl Visibility for Port {
 fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
     let mut memory = memory();
     let mut tables = tables(4 << 20);
-    let mut hw = Mmu {
-        ready: true,
-        ..Mmu::default()
-    };
-    let pending = unsafe {
-        tables.prepare_bar(
-            &mut hw,
-            Range {
-                address: 0,
-                bytes: 4 << 20,
-            },
-        )
-    }
-    .unwrap();
+    let mut hw = Mmu { ready: true, ..Mmu::default() };
+    let pending = unsafe { tables.prepare_bar(&mut hw, Range { address: 0, bytes: 4 << 20 }) }.unwrap();
     let window = finish(pending, &mut memory, &mut tables, &mut hw);
+    let requester = (0x18, 0x5428_c0a9);
+    let target = (0x20, 0x2b85_10de);
+    let bar = Range { address: 0x380000000000, bytes: 4 << 20 };
+    let mut payload: Vec<u8> = [1u32, 1, requester.0, requester.1, target.0, target.1]
+        .into_iter().flat_map(u32::to_le_bytes)
+        .chain([bar.address, bar.bytes, 0xc000000000, 1 << 42].into_iter().flat_map(u64::to_le_bytes))
+        .collect();
+    let route = |bytes: &[u8]| modelos_core::platform::acpi::nvme_bar(bytes, requester, target, bar);
+    let bus = route(&payload).unwrap();
+    assert_eq!(route(&payload[..55]), None);
+    for at in [0, 4, 8, 12, 16, 20, 24, 32, 40] {
+        payload[at] ^= 1;
+        assert_eq!(route(&payload), None, "mismatched/unaligned/out-of-aperture field {at}");
+        payload[at] ^= 1;
+    }
+    payload[48..56].fill(0);
+    assert_eq!(route(&payload), None);
+    payload[48..56].copy_from_slice(&(1u64 << 42).to_le_bytes());
+    payload[40..48].copy_from_slice(&0xffff_ffff_ffff_f000u64.to_le_bytes());
+    assert_eq!(route(&payload), None);
     let coherence = Rc::new(RefCell::new(Coherence::default()));
-    let mut peer = unsafe { PeerDma::bind(&window, 0x380000000000, Port(coherence.clone())) };
-    let vram = Location {
-        tier: Tier::Vram,
-        address: 0x3000,
-    };
-    let ram = Location {
-        tier: Tier::Ram,
-        address: 0x3000,
-    };
+    let mut peer = unsafe { PeerDma::bind(&window, bus, Port(coherence.clone())) };
+    let vram = Location { tier: Tier::Vram, address: 0x3000 };
+    let ram = Location { tier: Tier::Ram, address: 0x3000 };
     assert_eq!(peer.bus(ram, 4096, true), Ok(0x3000));
-    assert_eq!(peer.bus(vram, 4096, true), Ok(0x380000003000));
+    assert_eq!(peer.bus(vram, 4096, true), Ok(0xc000003000));
     assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
     assert_eq!(peer.finish(vram, 4096, true), Ok(false));
     coherence.borrow_mut().ready = true;
     assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
     assert_eq!(peer.finish(vram, 4096, true), Ok(true));
-    assert_eq!(
-        (coherence.borrow().before, coherence.borrow().after),
-        (2, 2)
-    );
+    assert_eq!((coherence.borrow().before, coherence.borrow().after), (2, 2));
     assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
-    assert_eq!(
-        (coherence.borrow().before, coherence.borrow().after),
-        (2, 2)
-    );
+    assert_eq!((coherence.borrow().before, coherence.borrow().after), (2, 2));
 }
