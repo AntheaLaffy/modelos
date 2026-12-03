@@ -66,6 +66,7 @@ records directly and emit Memory Regions plus opaque workspace sizes. Access
 counter slices use the charged row count and execution bank count as their stride.
 Composition finish borrows the host Mapping retained by activation; its
 initialization frame holds only the CPU bytes and layout.
+Composition clears that host frame once; input graph initialization reuses its zeroed slice.
 State descriptors supply no Commit or copy fence.
 Memory retains Versions, Objects and Step tickets;
 the GPU copy planner consumes the declared Regions. Run the `flash_program`

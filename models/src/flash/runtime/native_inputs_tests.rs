@@ -8,7 +8,7 @@ use modelos_core::{
     model::graph::{self, Resolved},
 };
 use std::{
-    alloc::{alloc, dealloc},
+    alloc::{alloc_zeroed, dealloc},
     cell::RefCell,
     vec::Vec,
 };
@@ -72,7 +72,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 let allocation =
                     Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
                         .unwrap();
-                let cpu = unsafe { alloc(allocation) };
+                let cpu = unsafe { alloc_zeroed(allocation) };
                 assert!(!cpu.is_null());
                 unsafe { layout.initialize_graph(&model, core::slice::from_raw_parts_mut(cpu, layout.host.size())) }.unwrap();
                 let mut owner = support::Owner::new();

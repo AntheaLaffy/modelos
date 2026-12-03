@@ -7,7 +7,7 @@ use modelos_core::{
     memory::{Kind, Range, Tier},
 };
 use std::{
-    alloc::{alloc, dealloc},
+    alloc::{alloc_zeroed, dealloc},
     vec,
     vec::Vec,
 };
@@ -60,7 +60,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 let allocation =
                     Layout::from_size_align(host_layout.size().next_multiple_of(4096), 2 << 20)
                         .unwrap();
-                let cpu = unsafe { alloc(allocation) };
+                let cpu = unsafe { alloc_zeroed(allocation) };
                 assert!(!cpu.is_null());
                 unsafe { layout.initialize(core::slice::from_raw_parts_mut(cpu, layout.host.size())) };
                 unsafe { inputs.initialize_graph(&model, core::slice::from_raw_parts_mut(cpu.add(input_host.offset as usize), input_host.bytes as usize)) }.unwrap();

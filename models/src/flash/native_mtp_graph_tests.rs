@@ -641,7 +641,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let (device_layout, input_device_at) = window_layout.device.extend(input_layout.device).unwrap();
             let window_allocation = core::alloc::Layout::from_size_align(
                 host_layout.size().next_multiple_of(4096), 2 << 20).unwrap();
-            let window_cpu = unsafe { alloc(window_allocation) };
+            let window_cpu = unsafe { std::alloc::alloc_zeroed(window_allocation) };
             assert!(!window_cpu.is_null());
             unsafe { window_layout.initialize(
                 core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size())) };

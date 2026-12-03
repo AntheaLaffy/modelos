@@ -91,9 +91,8 @@ impl NativeInputLayout {
         })
     }
     /// # Safety
-    /// Exclusive, aligned charged storage and the Image are retained through every frame reader.
+    /// Exclusive, aligned, zeroed storage and the Image are retained through every frame reader.
     pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
-        cpu.fill(0);
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<NativeInputShape<'_>>();
         let facts = cpu.as_mut_ptr().add(self.facts.offset as usize).cast::<[[u8; 4]; 4]>();
         let graph = Graph::parse(model.architecture(5)?)?;
