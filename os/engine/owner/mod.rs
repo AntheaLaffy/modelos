@@ -54,26 +54,16 @@ impl Gpu<'_> {
             );
         }
         self.resize_program_facts(demands_per_request, passes)?;
-        // Planning borrows both slices only while it copies the selected
-        // facts to the owner's Planner. Return their storage on every path.
-        let mut demands = core::mem::take(&mut self.program_demands);
-        let mut limits = core::mem::take(&mut self.program_limits);
-        let planned: Result<_> = (|| {
-            let (demand_count, budget) = self
-                .native
-                .as_ref()
-                .ok_or(Error::State)?
-                .program_facts(phase, work, ready, &mut demands, &mut limits)?;
-            let snapshot = ReadySnapshot {
-                ready_requests: ready,
-                pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
-            };
-            self.program_planner.as_mut().unwrap().plan_next(&snapshot, budget)?;
-            Ok(())
-        })();
-        self.program_demands = demands;
-        self.program_limits = limits;
-        planned?;
+        let (demand_count, budget) = self
+            .native
+            .as_ref()
+            .ok_or(Error::State)?
+            .program_facts(phase, work, ready, &mut self.program_demands, &mut self.program_limits)?;
+        let snapshot = ReadySnapshot {
+            ready_requests: ready,
+            pass_demands: self.program_demands.get(..demand_count).ok_or(Error::Capacity)?,
+        };
+        self.program_planner.as_mut().unwrap().plan_next(&snapshot, budget)?;
         let selected = self.program_planner.as_ref().unwrap().intent().select(work, ready);
         if selected == 0 { return Ok(None); }
         let first = if work[..selected].iter().any(|w| w.handle.slot as usize == first) {
