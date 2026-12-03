@@ -382,8 +382,7 @@ impl<'a> NativeDirectory<'a> {
             }
         }
         for i in 0..h.program_count {
-            let p = d.program_record(i)?;
-            d.program(i)?;
+            let p = d.program(i)?;
             if !extent(p.offset, p.bytes, disk_bytes) {
                 return Err(INVALID);
             }

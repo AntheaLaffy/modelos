@@ -107,16 +107,12 @@ impl<'a> Rounds<'a> {
             ))
         };
         let b = self.metadata.prepare(cpu, common, chunk, verification, draft)?;
-        let (rows, prompt) = if let Some((_, rows)) = draft {
-            if rows > 16 {
-                (workspace::prompt_rows(rows)?, Some((1, 1)))
-            } else {
-                (workspace::padded_rows(rows)?, None)
-            }
+        let prompt = if draft.is_some() {
+            (b.written.physical_rows > 16).then_some((1, 1))
         } else {
-            (b.written.physical_rows, b.prompt.as_ref().map(|(p, _)| (p.shape().sequences, p.shape().chunks)))
+            b.prompt.as_ref().map(|(p, _)| (p.shape().sequences, p.shape().chunks))
         };
-        let scratch = Scratch::bind(scratch_layout(rows, prompt)?, self.workspace, self.metadata.zeros, output);
+        let scratch = Scratch::bind(scratch_layout(b.written.physical_rows, prompt)?, self.workspace, self.metadata.zeros, output);
         let round = match (draft, b.prompt) {
             (Some(_), _) => Round::Draft { ids: b.draft_ids, hidden: scratch.get(workspace::Buffer::Hidden) },
             (_, Some((plan, tables))) => Round::Prompt(plan, tables),

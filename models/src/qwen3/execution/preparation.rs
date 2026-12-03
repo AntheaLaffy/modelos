@@ -73,15 +73,7 @@ impl<'a> Preparation<'a> {
         sequence.append(|sequence| compose(&graph, plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
             plan.lower(&model.family, last_rows, sampled, op, layer, o, &mut |command| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
-                    let entry = registry.find(|s| s.role == role)?;
-                    // A model-shaped original kernel declares its launch
-                    // resource requirement in the Image; older records omit
-                    // the hint (0) and keep the recipe's shared bytes.
-                    let shared = match entry.source().dynamic_shared {
-                        0 => shared,
-                        shared => shared,
-                    };
-                    entry.launch(sequence, parameters, grid, block, shared, None)?;
+                    registry.find(|s| s.role == role)?.launch(sequence, parameters, grid, block, shared, None)?;
                     if role == b"argmax" {
                         sequence.argument(model::ARGMAX_OUTPUT_OFFSET, 0, readback.address());
                     }

@@ -97,7 +97,7 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
     for b in Buffer::ALL {
         w.buffer(b as u32, b.name(), 1, [Term::fact(b as u32), Term::constant(1), Term::constant(1)]).unwrap();
     }
-    let ports = super::recipe::record(Some(model.schema())).1;
+    let ports = super::recipe::record(Some(model.schema()), None).1;
     let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32, l: &Layer<'_>| {
         let (_, names) = ports.iter().find(|(name, _)| &name[..name.len()-4] == recipe.as_bytes()).unwrap();
         let mut operands: Vec<_> = names.iter().map(|&name| {

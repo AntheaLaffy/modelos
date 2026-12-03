@@ -486,6 +486,7 @@ schema is accepted; earlier metadata-preview versions are no longer runtime inpu
 Image-time specialization selection reads the table records directly instead
 of constructing unused runtime query objects.
 
+Metadata supplies physical rows for every target/draft scratch layout.
 Hybrid preparation retains each used scratch layout beside its installed
 Program. Target and draft passes reuse those layouts before binding the
 current Mapping and output cells. Clearing the existing Program cache releases

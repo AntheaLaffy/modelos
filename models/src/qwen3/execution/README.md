@@ -9,7 +9,9 @@ Channel and restores it on refusal.
 
 `Source` carries either dense `NativeRounds` or hybrid `Rounds`, including
 its model reference; the compiler holds one backend choice. It builds the
-forward from original operator factories.
+forward from original operator factories. Dense launches take shared storage
+from the Image recipe; publication resolves model-shaped compiler resources
+before recording.
 Its last drained decode encoding stays beside the same storage; exact config
 and resource identities permit reuse. It retains no old Work or Version.
 Changing shape/phase discards the encoding. Each Step validates current Work,

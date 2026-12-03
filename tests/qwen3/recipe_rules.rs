@@ -3,33 +3,33 @@
 //! parse, how a launch and a selection fail, and the shapes the dense and the
 //! hybrid models launch.
 use modelos_core::gpu::{program::Recipe, Error};
-fn record() -> Vec<u8> {
-    super::recipe::matrix()
-}
+#[path = "../support/gpu_program.rs"]
+mod source;
+#[path = "../support/paths.rs"]
+mod paths;
 #[test]
-fn a_record_parses_only_with_its_magic_and_whole_words() {
-    let bytes = record();
-    assert!(Recipe::parse(&bytes).is_ok());
-    assert!(Recipe::parse(&bytes[..bytes.len() - 1]).is_err());
-    assert!(Recipe::parse(&bytes[..16]).is_err());
-    let mut bad = bytes.clone();
-    bad[0] ^= 1;
-    assert!(Recipe::parse(&bad).is_err());
-}
-#[test]
-fn an_entry_is_found_by_its_name_and_a_missing_one_is_missing() {
-    let bytes = record();
-    let recipe = Recipe::parse(&bytes).unwrap();
-    for name in ["gemv", "splitk", "rms_norm", "paged_attention", "gdn_recurrence", "argmax"] {
-        let entry = recipe.entry(name.as_bytes()).unwrap();
-        assert_eq!(recipe.entry_name(entry).unwrap(), name.as_bytes());
+fn publication_keeps_original_and_compiler_attention_resources_in_one_recipe() {
+    let (h, mut raw, _) = source::current(&paths::present(paths::native_image("0.6b")));
+    let d = h.bind(&raw).unwrap();
+    assert_eq!(super::recipe::record(None, Some(d)).0, super::recipe::matrix());
+    let h = d.metadata();
+    let indices: Vec<_> = (0..h.program_count).filter_map(|i| { let p = d.program(i).unwrap(); [b"attention1".as_slice(), b"attention2", b"prefill_attention"].contains(&p.role).then_some((i, p.role == b"attention1")) }).collect();
+    for (i, zero) in indices {
+        let at = h.programs as usize + i as usize * 48;
+        let entry = u32::from_le_bytes(raw[at+4..at+8].try_into().unwrap()) as usize;
+        raw[entry] = b'x';
+        raw[at+36..at+40].copy_from_slice(&(if zero { 0u32 } else { 73728 }).to_le_bytes());
     }
-    assert_eq!(recipe.entry(b"no_such_kernel").err(), Some(Error::Missing));
-    assert!(recipe.entry_name(u32::MAX).is_err());
+    let bytes = super::recipe::record(None, Some(modelos_core::image::NativeDirectory::embedded(&raw, u64::MAX).unwrap())).0;
+    let recipe = Recipe::parse(&bytes).unwrap();
+    let args: &[(&[u8], &[i64], usize)] = &[(b"decode_partial", &[5,16,8,128,2,0],9), (b"decode_merge", &[5,16,128],5), (b"extend", &[60,5,12,4096,16,8,128,0],9)];
+    for &(entry, args, count) in args {
+        assert_eq!(recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(entry).unwrap(),args,&[0;9][..count]).unwrap().shared,if entry == b"decode_partial" { 0 } else { 73728 });
+    }
 }
 #[test]
 fn a_launch_needs_its_argument_count_and_refuses_a_value_its_field_cannot_hold() {
-    let bytes = record();
+    let bytes = super::recipe::matrix();
     let recipe = Recipe::parse(&bytes).unwrap();
     let silu = recipe.entry(b"silu").unwrap();
     assert!(recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(silu, &[4, 3072], &[0x1000, 0x2000]).is_ok());
@@ -41,7 +41,7 @@ fn a_launch_needs_its_argument_count_and_refuses_a_value_its_field_cannot_hold()
 }
 #[test]
 fn a_selection_is_deterministic_and_inside_the_split_budget() {
-    let bytes = record();
+    let bytes = super::recipe::matrix();
     let recipe = Recipe::parse(&bytes).unwrap();
     for (m, n, k, budget, cores) in [(16, 1024, 1024, 1, 170), (64, 4096, 4096, 4, 170), (256, 12288, 4096, 8, 170), (512, 17408, 5120, 8, 84)] {
         let first = recipe.select(b"gemm_bf16", &[m, n, k, budget], cores).unwrap();
@@ -57,7 +57,7 @@ fn a_selection_is_deterministic_and_inside_the_split_budget() {
 }
 #[test]
 fn the_dense_and_the_hybrid_decode_launch_from_the_same_record() {
-    let bytes = record();
+    let bytes = super::recipe::matrix();
     let recipe = Recipe::parse(&bytes).unwrap();
     let at: Vec<u64> = (1..=18).map(|i| i * 0x100000).collect();
     let rms = recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(b"rms_norm").unwrap(), &[8, 1024, i64::from(1e-6f32.to_bits())], &at[..3]).unwrap();

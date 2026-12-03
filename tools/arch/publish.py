@@ -79,7 +79,7 @@ def with_records(source, output):
     intermediate `source`."""
     root = Path(__file__).resolve().parents[2]
     records = {}
-    for name, command, args in [("modelos.arch", "dense-graph", [str(Path(source) / "image.bin")]), ("modelos.recipe", "dense-recipe", [])]:
+    for name, command, args in [("modelos.arch", "dense-graph", [str(Path(source) / "image.bin")]), ("modelos.recipe", "dense-recipe", [str(Path(source) / "image.bin")])]:
         path = Path(str(output) + "." + command)
         subprocess.run(
             ["cargo", "run", "--release", "-q", "--manifest-path", str(root / "tools/arch/Cargo.toml"),

@@ -115,7 +115,7 @@ fn main() {
             Path::new(&a[3]),
             a.get(4).map(|s| s.parse().unwrap()).unwrap_or(1),
         ),
-        Some("dense-recipe") => fs::write(&a[2], recipe::matrix()).unwrap(),
+        Some("dense-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| recipe::record(None, Some(d)).0),
         Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| {
             let f = d.metadata(); graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim)
         }),

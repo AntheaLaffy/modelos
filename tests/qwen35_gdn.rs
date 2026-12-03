@@ -114,7 +114,7 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     }).collect();
     let names: &[&[u8]] = &[b"Packed", b"GateBa", b"conv_state", b"recurrent_state", b"", b"gdn_indices", b"conv_weight", b"a_log", b"dt_bias", b"gdn_norm", b"Qkv", b"Z", b"B", b"A", b"Value", b"Normalized", b"Rstd"];
     let stage = [b"gated_delta".as_slice(), &16u32.to_le_bytes()].concat();
-    let ports = recipe::record(Some(&schema)).1.into_iter().find(|(name, _)| *name == stage).unwrap().1;
+    let ports = recipe::record(Some(&schema), None).1.into_iter().find(|(name, _)| *name == stage).unwrap().1;
     let operands: Vec<_> = ports.iter().map(|name| names.iter().position(|n| *n == name.as_bytes()).map_or(0, |i| views[i].address())).collect();
     let mut calls = Vec::new();
     r.stage(&stage, 0, |_| Ok(0), &operands, &mut |c| {

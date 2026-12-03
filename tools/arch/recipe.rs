@@ -1352,15 +1352,15 @@ fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
 }
 
 /// The record for the BF16 matrix family.
-pub fn matrix() -> Vec<u8> { record(None).0 }
+pub fn matrix() -> Vec<u8> { record(None, None).0 }
 #[path = "hybrid.rs"]
 pub mod hybrid;
 pub fn hybrid(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
     let bytes = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(bytes, directory).unwrap();
-    record(Some(&schema)).0
+    record(Some(&schema), None).0
 }
-pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> (Vec<u8>, Vec<(Vec<u8>, Vec<&'static str>)>) {
+pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>, dense: Option<modelos_core::image::NativeDirectory<'_>>) -> (Vec<u8>, Vec<(Vec<u8>, Vec<&'static str>)>) {
     let mut frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
@@ -1371,6 +1371,18 @@ pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>
     .into_iter()
     .chain((0..PREFILL.len()).map(|i| shaped(prefill(i))))
     .collect::<Vec<_>>();
+    if let Some(directory) = dense {
+        for (frame, role, original) in [
+            (12, b"attention1".as_slice(), b"_fwd_grouped_kernel_stage1".as_slice()),
+            (13, b"attention2".as_slice(), b"_fwd_kernel_stage2".as_slice()),
+            (15, b"prefill_attention".as_slice(), b"_fwd_kernel".as_slice()),
+        ] {
+            let source = directory.program_named(role).unwrap();
+            if source.entry != original {
+                frames[frame].shared = frames[frame].prog.k(source.dynamic_shared.into());
+            }
+        }
+    }
     let mut entries: Vec<Entry> = vec![];
     for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
         let mut consts = vec![tm, tn, tk, delta, steps];
