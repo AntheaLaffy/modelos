@@ -29,7 +29,3 @@ pub(crate) mod speculation;
 pub mod workspace;
 
 pub mod mtp;
-
-pub(crate) fn invalid(_: modelos_core::gpu::Error) -> modelos_core::Error {
-    modelos_core::Error::Invalid
-}

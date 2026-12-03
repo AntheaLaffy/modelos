@@ -4,7 +4,7 @@
 use crate::qwen3::native::model::Layer as DenseLayer;
 use crate::qwen3_5::{
     image::{Layer, Schema},
-    invalid, state,
+    state,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -140,7 +140,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             Source::Hybrid {
                 schema, geometry, ..
             } => {
-                let layers = schema.layers().map_err(invalid)?;
+                let layers = schema.layers()?;
                 let mtp = geometry.has_mtp();
                 let regions = layers * 2
                     + if mtp {
@@ -213,7 +213,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 first,
                 slot,
             } => {
-                let layers = schema.layers().map_err(invalid)?;
+                let layers = schema.layers()?;
                 let main = layers as usize * 2;
                 if index >= main {
                     let head = if self.layout.version.position > 1 {
@@ -224,7 +224,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     let bytes = (self.layout.version.position - 1) * geometry.kv_row_bytes();
                     let (range, size, skip, role) = match head {
                         0 | 1 => {
-                            let (k, v) = geometry.mtp_kv(self.range).map_err(invalid)?;
+                            let (k, v) = geometry.mtp_kv(self.range)?;
                             (
                                 if head == 0 { k } else { v },
                                 bytes,
@@ -234,8 +234,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                         }
                         2 => (
                             geometry
-                                .mtp_hidden(self.range, self.reservation.handle().slot, 0)
-                                .map_err(invalid)?,
+                                .mtp_hidden(self.range, self.reservation.handle().slot, 0)?,
                             geometry.hidden_row_bytes(),
                             0,
                             6,
@@ -253,7 +252,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 }
                 let layer = (index / 2) as u32;
                 let part = index % 2;
-                let kind = schema.layer(layer).map_err(invalid)?;
+                let kind = schema.layer(layer)?;
                 let pair = match kind {
                     Layer::GatedDelta => geometry.cell_bytes(),
                     Layer::Attention => [self.layout.version.position * geometry.kv_row_bytes(); 2],
@@ -311,7 +310,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 ..
             } => {
                 let f = model.facts();
-                let [kh, vh, kd, vd, width] = model.linear_geometry().map_err(invalid)?;
+                let [kh, vh, kd, vd, width] = model.linear_geometry()?;
                 let [conv, recurrent] = geometry.cell_bytes();
                 let header_bytes = if geometry.has_mtp() {
                     MTP_HEADER
@@ -360,7 +359,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         if let Source::Hybrid { schema: model, .. } = self.source {
             for i in 0..model.facts().layers {
                 let at = header_bytes + i as usize * 4;
-                let kind = match model.layer(i).map_err(invalid)? {
+                let kind = match model.layer(i)? {
                     Layer::GatedDelta => 0u32,
                     Layer::Attention => 1u32,
                 };

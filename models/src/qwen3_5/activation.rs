@@ -17,7 +17,6 @@ use modelos_core::{
     model::{self as port, graph::ShapeClass},
     Error, Result,
 };
-use super::invalid;
 
 fn frame_layout(m: &Model<'_, Hybrid<'_>>) -> Result<(Layout, usize)> {
     let end = m.schema().facts().layers as usize * size_of::<Layer<'_>>();
@@ -42,9 +41,8 @@ impl<'a> Model<'a, Hybrid<'a>> {
     pub(crate) fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
         let f = self.schema().facts();
         let tokens = tokens.min(f.kv_slots.saturating_sub(1));
-        let s = state::Layout::for_tokens(self.schema(), tokens).map_err(invalid)?;
-        let metadata_bytes = metadata::Layout::for_model(self.schema(), tokens)
-            .map_err(invalid)?
+        let s = state::Layout::for_tokens(self.schema(), tokens)?;
+        let metadata_bytes = metadata::Layout::for_model(self.schema(), tokens)?
             .bytes();
         Ok(port::StateLayout {
             kv_tokens: s.kv_tokens(),
@@ -60,8 +58,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
     pub(crate) fn execution_layout(&self) -> Result<port::ExecutionLayout> {
         Ok(port::ExecutionLayout {
             frame: frame_layout(self)?.0,
-            workspace_bytes: workspace::Layout::maximum(self.schema())
-                .map_err(invalid)?
+            workspace_bytes: workspace::Layout::maximum(self.schema())?
                 .bytes(),
         })
     }
@@ -74,7 +71,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         bank: usize,
     ) -> Result<port::PreparationLayout> {
         let batch = self.schema().facts().batch;
-        let geometry = state::Layout::for_tokens(self.schema(), state.kv_tokens).map_err(invalid)?;
+        let geometry = state::Layout::for_tokens(self.schema(), state.kv_tokens)?;
         let ports = crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, batch as usize);
         let extra = crate::qwen3::execution::mtp::Flight::layout(true).bytes
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
@@ -82,7 +79,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let layout = crate::activation::preparation::preparation_layout(
             shape.staging_layout(bank),
             state.metadata_bytes,
-            crate::qwen3::execution::mtp::Flight::readback_cells(metadata::Layout::for_model(self.schema(), state.kv_tokens).map_err(invalid)?.draft_bytes())?,
+            crate::qwen3::execution::mtp::Flight::readback_cells(metadata::Layout::for_model(self.schema(), state.kv_tokens)?.draft_bytes())?,
             extra as u64,
         )?;
         Ok(layout)
@@ -97,17 +94,15 @@ impl<'a> Model<'a, Hybrid<'a>> {
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<(Arguments<'a>, u32)> {
-        let row = state::Layout::for_tokens(self.schema(), 1)
-            .map_err(invalid)?
+        let row = state::Layout::for_tokens(self.schema(), 1)?
             .kv_row_bytes();
-        let tokens = state::Layout::for_tokens(self.schema(), (stride / row - 1) as u32)
-            .map_err(invalid)?
+        let tokens = state::Layout::for_tokens(self.schema(), (stride / row - 1) as u32)?
             .kv_tokens();
         let (_, runtime) = frame_layout(self)?;
         let count = self.schema().facts().layers as usize;
         let layers = frame.as_mut_ptr().cast::<Layer<'a>>();
         for (i, layer) in self.layers().enumerate() {
-            layers.add(i).write(layer.map_err(invalid)?);
+            layers.add(i).write(layer?);
         }
         let runtime = frame
             .as_mut_ptr()
