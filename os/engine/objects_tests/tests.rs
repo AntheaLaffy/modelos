@@ -42,7 +42,7 @@ pub(crate) fn wake(c: &mut TestInstance) {
 }
 fn load_instance(
     image: Image,
-    (binding, knobs): (crate::model::runtime::Binding<'static>, &'static Knobs),
+    (binding, knobs): (&'static mut dyn crate::model::Runtime<'static>, &'static Knobs),
     policy: Policy,
 ) -> Result<TestInstance> {
     let layout = InstanceWorkspaceLayout::for_image(&image)?;

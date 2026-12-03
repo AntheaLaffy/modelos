@@ -158,7 +158,7 @@ impl<'a> Binding<'a> {
     #[allow(clippy::too_many_arguments)]
     fn bind_target_step(
         &mut self,
-        program: &'a modelos_core::model::program::InstalledProgram<'a>,
+        program: &'a modelos_core::gpu::program::ProgramTemplate<'a>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         copies: &[modelos_core::gpu::program::CopyOperands],
         mut step: modelos_core::step::Step<'a>,

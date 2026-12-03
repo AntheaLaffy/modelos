@@ -11,14 +11,14 @@ use modelos_core::{
         entry::DriverWindows,
         launch::LocalStorage,
         program::{
-            CopySlot, RecordedProgram, RelocationSlot, StagingLayout, Storage,
+            CopySlot, ProgramTemplate, RecordedProgram, RelocationSlot, StagingLayout, Storage,
             Timing,
         },
     },
     memory::state::transfer::MappedRange,
     model::{
         graph::TemplateKey,
-        program::{install, BindingSlots, InstalledProgram, SlotLease},
+        program::{BindingSlots, SlotLease},
         PreparationHandoff, PreparationLayout, PreparationSlotLayout,
     },
     Error, Result,
@@ -82,7 +82,7 @@ pub struct Preparation<'a> {
 /// The same shape cache retains the hardware's command image. CUDA owns its
 /// executable graph; native command bytes stay in the charged source Object.
 pub(crate) enum ProgramImage<'a> {
-    Native(alloc::boxed::Box<InstalledProgram<'a>>),
+    Native(alloc::boxed::Box<ProgramTemplate<'a>>),
     Vendor { key: u64, copies: Vec<CopySlot> },
 }
 
@@ -125,7 +125,7 @@ impl<'a> Preparation<'a> {
 
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
-    pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
+    pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&ProgramTemplate<'a>> {
         let cache = &*self.cache.get();
         cache.iter().find_map(|(shape, program)| match program {
             ProgramImage::Native(program) if shape == key => Some(&**program),
@@ -192,10 +192,10 @@ impl<'a> Preparation<'a> {
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         key: TemplateKey,
-    ) -> Result<&InstalledProgram<'a>> {
+    ) -> Result<&ProgramTemplate<'a>> {
         let cache = &mut *self.cache.get();
         let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
-        let installed = install(recorded, copy_slots, storage);
+        let installed = ProgramTemplate::retain(recorded, copy_slots, storage);
         cache.push((key, ProgramImage::Native(alloc::boxed::Box::new(installed))));
         let ProgramImage::Native(program) = &cache.last().unwrap().1 else { unreachable!() };
         Ok(program)

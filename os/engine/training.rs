@@ -3,9 +3,10 @@
 //! A Job leases weights, Adam moments and a private gradient scratch object
 //! through forward, backward and optimizer fences. Image retains the mapped
 //! backing between updates; gradient contents have only update lifetime.
-use crate::gpu::execution::GpuDevice;
-use crate::memory::{Lease, ObjectId, ObjectMemory};
-use crate::model::program::{bind, CompletedStep, InstalledProgram, ProgramStep, SlotLease};
+use crate::gpu::{execution::GpuDevice, page_tables::Mapping};
+use core::cell::UnsafeCell;
+use crate::memory::{Lease, MemoryRegion, ObjectId, ObjectMemory};
+use crate::model::program::{BoundProgram, CompletedStep, ProgramStep, SlotLease};
 use crate::step::{Node, Op, Status, Step};
 use crate::Result;
 
@@ -27,11 +28,11 @@ impl Parameter {
 pub struct Job<'a, const P: usize> {
     parameters: [Parameter; P],
     leases: [[Option<Lease>; 4]; P],
-    programs: core::array::IntoIter<InstalledProgram<'a>, 3>,
+    programs: core::array::IntoIter<(MemoryRegion<&'a Mapping>, &'a UnsafeCell<u32>, u32), 3>,
 }
 impl<'a, const P: usize> Job<'a, P> {
     pub fn begin<const O: usize, const R: usize>(
-        parameters: [Parameter; P], programs: [InstalledProgram<'a>; 3],
+        parameters: [Parameter; P], programs: [(MemoryRegion<&'a Mapping>, &'a UnsafeCell<u32>, u32); 3],
         memory: &mut ObjectMemory<O, R>,
     ) -> Result<Self> {
         let mut job = Self { parameters,
@@ -57,13 +58,14 @@ impl<'a, const P: usize> Job<'a, P> {
     }
     /// Bind the next Image Program to the owner's reused Step and charged slot.
     /// # Safety
-    /// This is the original exclusive Device and the Image retains all mappings.
+    /// This is the original exclusive Device; Image commands, operands and release
+    /// meet `Submission::new` and their mappings stay retained through drainage.
     pub unsafe fn bind_step(
         &mut self, mut step: Step<'a>, slot: SlotLease<'a, 'a>,
         device: &mut GpuDevice<'a, 'a>, mappings: &'a [&'a crate::gpu::page_tables::Mapping],
     ) -> Result<ProgramStep<'a>> {
-        let program = self.programs.next().unwrap();
-        let bound = bind(&program, slot, None, (&[], &|port| [][port]), &[])?;
+        let (push, release, value) = self.programs.next().unwrap();
+        let bound = BoundProgram::image(slot, push, release, value);
         step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
         device.prepare(bound.submission(mappings))?;
         Ok(bound.prepare_step(step, None))
@@ -159,7 +161,7 @@ pub(crate) unsafe fn submit(instance: u64, body: &[u8]) -> crate::Result<()> {
         }
         let physical = object.location.address + offset;
         let release = &*((crate::platform::objects::map_base() + physical) as *const core::cell::UnsafeCell<u32>);
-        *slot = Some(InstalledProgram::image(push, release, value));
+        *slot = Some((push, release, value));
     }
     instance.flush_prefix()?;
     let job = crate::platform::objects::with_memory(|memory| Job::begin([Parameter {

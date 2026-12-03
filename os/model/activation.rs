@@ -2,7 +2,7 @@
 //! Architecture-independent activation ports over the Image owner's charged
 //! storage. A factory is supplied by the executable's composition root; the OS
 //! neither selects an architecture by name nor allocates model-private views.
-use super::{graph::{Graph, ShapeClass, ShapeClassId}, runtime::Binding};
+use super::{graph::{Graph, ShapeClass, ShapeClassId}, runtime::Runtime};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::{
@@ -132,13 +132,13 @@ impl Cache {
         }))
     }
 }
-/// A refusal retains the same actual Channel or already constructed Binding.
+/// A refusal retains the same actual Channel or already constructed runtime.
 /// Neither variant grants completion, retirement or permission to free backing.
 pub enum BindFailure<'a> {
     /// Compiler construction refused; retain its original channel.
     Channel(Error, Channel<'a>),
-    /// Live data attachment refused; retain the original constructed binding.
-    Binding(Error, Binding<'a>),
+    /// Live data attachment refused; retain the original constructed runtime.
+    Runtime(Error, &'a mut dyn Runtime<'a>),
 }
 
 /// Models implement this port using their original checked Image schema.
@@ -450,7 +450,7 @@ pub trait Model<'a> {
     }
     /// Transfer the execution binding after retaining fixed Program preparation.
     /// # Safety
-    /// This activation owns the actual backings through the returned Binding.
+    /// This activation owns the actual backings through the returned runtime.
     #[allow(clippy::too_many_arguments)]
     unsafe fn bind_execution(
         &'a self,
@@ -463,7 +463,7 @@ pub trait Model<'a> {
         scratch: MappedRange<'a>,
         kv_slots: u32,
         compute_units: u32,
-    ) -> core::result::Result<Binding<'a>, BindFailure<'a>>;
+    ) -> core::result::Result<&'a mut dyn Runtime<'a>, BindFailure<'a>>;
 }
 
 #[cfg(test)]

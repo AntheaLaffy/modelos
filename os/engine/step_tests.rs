@@ -447,14 +447,14 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         worker_stopped: worker_stopped.clone(),
     }));
     let mut gpu = Gpu::new();
-    gpu.bind_model(crate::model::runtime::Binding::after_retention(port)).ok().unwrap();
+    gpu.bind_model(port).ok().unwrap();
+    gpu.seen.heat.observe(7, 0);
     assert!(gpu.detach_model().unwrap().is_none());
     assert_eq!(gpu.release_model(), Err(Error::State));
-    assert_eq!(gpu.native.as_ref().map(|runtime| runtime.queue_id()), Some(3));
-    assert!(gpu.released.is_none());
+    assert_eq!(gpu.native.as_ref().map(|runtime| (runtime.queue_id(), gpu.seen.heat.at(0), gpu.released.is_none())), Some((3, 7, true)));
     worker_stopped.set(true);
     gpu.release_model().unwrap();
-    assert!(gpu.native.is_none(), "unload drops the model");
+    assert!(gpu.native.is_none() && gpu.seen.heat.at(0) == 0, "unload drops the model and observations");
     assert_eq!(
         gpu.released.as_ref().map(|c| c.depth()),
         Some(7),

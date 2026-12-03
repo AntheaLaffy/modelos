@@ -519,10 +519,10 @@ pub(super) fn exercise(
                     drop(bound);
                     let slot = preparation.slots().reserve().unwrap();
                     let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, windows, template.local) };
-                    let actual = &replay.descriptor_bytes[..current.commands.0.len()];
+                    let actual = &replay.descriptor_bytes[..current.commands.descriptors.len()];
                     assert_eq!(actual.len(), expected.0.len());
                     assert_eq!(actual.iter().zip(&expected.0).position(|(a, b)| a != b), None, "part={part} rows={rows}");
-                    assert_eq!(&replay.push_words[..current.commands.1.len()], expected.1);
+                    assert_eq!(&replay.push_words[..current.commands.push_words.len()], expected.1);
                 }
             }
             if part == 1 {

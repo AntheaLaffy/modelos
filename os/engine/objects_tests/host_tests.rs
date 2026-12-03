@@ -7,7 +7,7 @@ use super::*;
 use crate::gpu::channel::{Aliases, Pending};
 use crate::gpu::execution::GpuDevice;
 use crate::memory::state::{SchemaWorkspace, Version};
-use crate::model::runtime::{Binding, Runtime};
+use crate::model::runtime::Runtime;
 use crate::model::{CheckpointLayout, StateCopy};
 use crate::resources::{
     table::Table, Completion, Device, Op, Posted, Producer, Release, Rows, Ticket,
@@ -151,7 +151,7 @@ pub(crate) fn bound(slot: SlotLease<'static, 'static>) -> BoundProgram<'static, 
     let mut sequence = storage.record(RelocationSlot::initialize(&mut sites), &[]);
     sequence.copy(areas.rows.address(), areas.readback.address(), 4, None).unwrap();
     let recorded = sequence.finish_template().unwrap();
-    let program = Box::leak(Box::new(program::install(&recorded, &[], TemplateStorage {
+    let program = Box::leak(Box::new(crate::gpu::program::ProgramTemplate::retain(&recorded, &[], TemplateStorage {
         descriptors: Box::leak(Box::new([0; 8192])), push_words: Box::leak(Box::new([0; 256])),
         relocations: RelocationSlot::initialize(Box::leak(Box::new([core::mem::MaybeUninit::uninit(); 8]))),
     })));
@@ -340,7 +340,7 @@ impl Runtime<'static> for Host {
 pub(crate) fn gpu(
     mixed: bool,
     join: Option<(u32, u32, &[(u32, u32)])>,
-) -> (Binding<'static>, &'static Knobs) {
+) -> (&'static mut dyn Runtime<'static>, &'static Knobs) {
     let knobs: &'static Knobs = Box::leak(Box::default());
     (binding(knobs, mixed, join), knobs)
 }
@@ -350,7 +350,7 @@ pub(crate) fn binding(
     knobs: &'static Knobs,
     mixed: bool,
     join: Option<(u32, u32, &[(u32, u32)])>,
-) -> Binding<'static> {
+) -> &'static mut dyn Runtime<'static> {
     let join = join.map(|(layers, entries, resident)| {
         let cells = (layers * entries) as usize;
         let mut facts = Box::new([0; crate::engine::policy::abi::JOIN_BITS]);
@@ -378,5 +378,5 @@ pub(crate) fn binding(
         join,
         slots: slots(),
     }));
-    Binding::after_retention(host)
+    host
 }

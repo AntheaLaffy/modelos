@@ -174,7 +174,7 @@ worker context and recording storage directly from activation. Device and
 COPY channel ownership move out after their real readers drain. A Step borrows
 COPY only when appending a nonempty prelude or a prompt PCIe Move.
 The slot takes its request capacity from the retained execution layout at construction.
-Activation borrows the runtime through `modelos_core::model::Binding::after_retention`.
+Activation lends the original runtime directly as `&mut dyn Runtime`.
 
 Every Request uses its owner's `Work.handle.slot` for the request table and a
 disjoint context-sized slice of the activation's charged token bank. Releasing

@@ -13,7 +13,7 @@ use crate::engine::policy::batch::{
 };
 use crate::model::{
     program::{next_id, ProgramStep, SlotLease},
-    runtime::Binding,
+    runtime::Runtime,
 };
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, SlotBatch, Status, Ticket,
@@ -322,7 +322,7 @@ fn worker_copy<'a>(
 /// The GPU is device 0. A runtime with a CPU ring uses it as device 1 and its
 /// COPY channel, if it holds one, as device 2.
 fn with_round_devices<'a, R>(
-    native: &mut Binding<'a>,
+    native: &mut dyn Runtime<'a>,
     run: impl FnOnce(&mut [&mut dyn Device]) -> R,
 ) -> R {
     let (gpu, cpu, copy) = native.devices_mut();
@@ -333,10 +333,23 @@ fn with_round_devices<'a, R>(
     }
 }
 
+/// What the access counters last read from the model's own KV and state
+/// Objects; binding or detaching the runtime clears these observations.
+#[derive(Default)]
+pub(crate) struct Observed {
+    pub(crate) kv_pending: Option<crate::memory::access::Usage>,
+    pub(crate) kv_accesses: u64,
+    pub(crate) kv: Option<crate::memory::access::Usage>,
+    pub(crate) state_pending: Option<crate::memory::access::StateUsage>,
+    pub(crate) state: Option<crate::memory::access::StateUsage>,
+    pub(crate) heat: crate::memory::access::Heat,
+}
+
 /// One Instance's model binding and the Step each round compiles through the
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
-    pub native: Option<Binding<'a>>,
+    pub native: Option<&'a mut dyn Runtime<'a>>,
+    pub(crate) seen: Observed,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
     placement: Option<Placement>,
@@ -378,6 +391,11 @@ impl<'a> Gpu<'a> {
     pub const fn new() -> Self {
         Self {
             native: None,
+            seen: Observed {
+                kv_pending: None, kv_accesses: 0, kv: None,
+                state_pending: None, state: None,
+                heat: crate::memory::access::Heat::EMPTY,
+            },
             copy_pool: None,
             prefix: crate::memory::tier::Store::new(),
             placement: None,
@@ -411,8 +429,7 @@ impl<'a> Gpu<'a> {
         self.copy_pool = Some(pool);
     }
     /// Bind the runtime and allocate its immutable architecture's planning capacity.
-    pub fn bind_model(&mut self, native: impl Into<Binding<'a>>) -> core::result::Result<(), (Error, Binding<'a>)> {
-        let native = native.into();
+    pub fn bind_model(&mut self, native: &'a mut dyn Runtime<'a>) -> core::result::Result<(), (Error, &'a mut dyn Runtime<'a>)> {
         let setup: Result<Planner> = (|| {
             let (demands_per_request, passes) = native.program_capacity();
             let pass_capacity = self.capacity.checked_mul(passes).ok_or(Error::Capacity)?;
@@ -433,6 +450,7 @@ impl<'a> Gpu<'a> {
             Err(error) => return Err((error, native)),
         });
         self.planned_slot = None;
+        self.seen = Observed::default();
         self.mixed = native.mixed();
         self.native = Some(native);
         Ok(())
@@ -461,7 +479,7 @@ impl<'a> Gpu<'a> {
         }
         self.prefix.poll(
             space,
-            self.native.as_mut(),
+            self.native.as_deref_mut(),
             live,
             &mut self.serial,
             retired,
@@ -526,7 +544,7 @@ impl<'a> Gpu<'a> {
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
             (Busy::default(), 0, 0, native.fill());
         let task = self.task.insert(task);
-        with_round_devices(native, |devices| {
+        with_round_devices(&mut **native, |devices| {
             unsafe { task.post(devices) }
         }).map(|_| ())
     }
@@ -535,7 +553,7 @@ impl<'a> Gpu<'a> {
     pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         let native = self.native.as_mut().ok_or(Error::State)?;
         let task = self.task.as_mut().ok_or(Error::State)?;
-        with_round_devices(native, |devices| {
+        with_round_devices(&mut **native, |devices| {
             unsafe { task.poll(devices) }
         })?;
         self.busy = task.busy();
@@ -608,11 +626,12 @@ impl<'a> Gpu<'a> {
     }
     fn detach_model(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
         if self.training_active() { return Err(Error::State); }
-        let mut native = self.native.take().ok_or(Error::State)?;
+        let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {
                 self.planned_slot = None;
                 self.mixed = false;
+                self.seen = Observed::default();
                 Ok(Some(channel))
             }
             Err(error) => {
@@ -685,9 +704,9 @@ impl<'a> crate::Instance<'a> {
     /// completed resource Step must match its returned runtime binding.
     pub(crate) fn bind_model_reactivation(
         &mut self,
-        binding: Binding<'a>,
+        binding: &'a mut dyn Runtime<'a>,
         step: u64,
-    ) -> core::result::Result<(), (Error, Binding<'a>)> {
+    ) -> core::result::Result<(), (Error, &'a mut dyn Runtime<'a>)> {
         if let Err(error) = self.engine.complete_placement(step) {
             return Err((error, binding));
         }
@@ -707,9 +726,9 @@ impl<'a> crate::Instance<'a> {
     }
 
     /// Deliver actual fenced model resources to THIS registered Image Instance.
-    /// Readiness follows the exact same activation Step used to admit Binding;
+    /// Readiness follows the exact same activation Step used to admit the runtime;
     /// parsing/registering metadata alone cannot reach this boundary.
-    pub fn bind_model_activation(&mut self, binding: impl Into<Binding<'a>>) -> core::result::Result<(), (Error, Binding<'a>)> {
+    pub fn bind_model_activation(&mut self, binding: &'a mut dyn Runtime<'a>) -> core::result::Result<(), (Error, &'a mut dyn Runtime<'a>)> {
         self.engine.bind_model(binding)?;
         self.complete_activation();
         // A bound model installs its policy's table before its first Step

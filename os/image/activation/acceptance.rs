@@ -13,7 +13,7 @@ use crate::{
     },
     memory::{Kind, Tier},
     model::activation::{BindFailure, ExecutionLayout},
-    model::runtime::Binding,
+    model::runtime::Runtime,
     memory::{CoherentRam, MemoryRegion},
     Error, Result,
 };
@@ -55,7 +55,7 @@ fn metadata_alignment(bytes: usize) -> usize {
         4096
     }
 }
-/// Retains every command Object, mapping and refused Binding through recovery.
+/// Retains every command Object, mapping and refused runtime through recovery.
 /// A successful bind transfers the original Channel and compiler to Core only.
 #[must_use = "Keep command and Mapping owners through the last accepted reader or actual reset"]
 pub(crate) struct Acceptance {
@@ -70,7 +70,7 @@ pub(crate) struct Acceptance {
     preparation_initialized: bool,
     upstream: &'static [&'static Mapping],
     pub(crate) execution: ExecutionLayout,
-    binding: Option<Binding<'static>>,
+    binding: Option<&'static mut dyn Runtime<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
     instance: u64,
@@ -231,7 +231,7 @@ impl Acceptance {
             .ok_or(Error::State)
     }
     /// Progress the original MMU tickets, then prepare the original model binding.
-    /// Failure retains the exact pending mappings, Channel or returned Binding.
+    /// Failure retains the exact pending mappings, Channel or returned runtime.
     /// # Safety
     /// Same serialized pin/exclusion contract as new, through accepted drainage.
     pub unsafe fn poll(
@@ -382,7 +382,7 @@ impl Acceptance {
                 self.refused_channel = Some(resources.original_channel(channel));
                 Err(e)
             }
-            Err(BindFailure::Binding(e, binding)) => {
+            Err(BindFailure::Runtime(e, binding)) => {
                 self.binding = Some(binding);
                 Err(e)
             }
@@ -390,16 +390,16 @@ impl Acceptance {
     }
     /// Return the original model binding after every resource/MMU fence.
     /// The caller owns registry publication and must retain a refused binding.
-    pub fn take_binding(&mut self) -> Result<Binding<'static>> {
+    pub fn take_binding(&mut self) -> Result<&'static mut dyn Runtime<'static>> {
         self.binding.take().ok_or(Error::State)
     }
     /// Retain the same failed publication, including its channel/operand views.
-    pub(crate) fn refuse_binding(&mut self, error: Error, binding: Binding<'static>) {
+    pub(crate) fn refuse_binding(&mut self, error: Error, binding: &'static mut dyn Runtime<'static>) {
         self.binding = Some(binding);
         self.failed = Some(error);
     }
     /// A refused binding never enters Engine. Poll its own detach and retain
-    /// the original Binding and backing until the Runtime returns the Channel.
+    /// the original runtime and backing until the Runtime returns the Channel.
     pub(crate) fn detach_refused_binding(&mut self) -> Option<crate::Channel<'static>> {
         self.failed?;
         let channel = self.binding.as_mut()?.detach().ok()?;

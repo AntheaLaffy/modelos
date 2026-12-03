@@ -2,7 +2,7 @@
 //! Actual retained Engine/Step/Channel path; device fences/results are emulated.
 use modelos_core::{
     engine::{CpuKernels, CpuQueue, Gpu},
-    model::{runtime::Binding, Runtime},
+    model::Runtime,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error, Image, Work,
 };
@@ -49,7 +49,7 @@ pub fn prompt_length(w: Work, hidden: bool) -> u32 {
     }
 }
 pub fn drive<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],
@@ -60,7 +60,7 @@ pub fn drive<'a>(
 /// Exercise the same bound model/Step with state projection after Commit.
 /// This changes no production mode or export and emulates device bytes only.
 pub fn drive_checkpoint<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],
@@ -69,7 +69,7 @@ pub fn drive_checkpoint<'a>(
     drive_observe(binding, image, round, signal, tokens, true)
 }
 fn drive_observe<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     mut image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],
@@ -328,7 +328,7 @@ fn drive_observe<'a>(
 /// immutable posted Work, output events, two transport acknowledgements and
 /// retirement. Device math/activation remain CPU-emulated, as above.
 fn drive_instance<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     mut image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],
@@ -605,7 +605,7 @@ fn drive_instance<'a>(
 
 /// Same automatic owner, with the supplied functional completion budget.
 pub fn drive_automatic<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],
@@ -755,7 +755,7 @@ fn drive_late_cohort<'a>(
 
 /// Use the same native factory/Instance, with the same HTTP admission below.
 pub fn drive_automatic_pressure<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],
@@ -932,7 +932,7 @@ fn drive_waiting_cohort<'a>(
 /// GPU execution/results alone are emulated; input ownership, metadata,
 /// original commands, serials and Version commits use the production owner.
 pub fn drive_prefill_replays<'a>(
-    binding: impl Into<Binding<'a>>,
+    binding: &'a mut dyn Runtime<'a>,
     mut image: Image,
     round: Case<'a>,
     signal: &[&UnsafeCell<u32>],

@@ -20,7 +20,7 @@ pub struct TemplateStorage<'a> {
 /// A manifest records the embedded addresses that may move to another slot.
 /// The Step owner excludes live readers and retains the Mapping and producer leases.
 pub struct ProgramTemplate<'a> {
-    original: RecordedProgram<'a>,
+    pub commands: RecordedProgram<'a>,
     patch_end: usize,
 }
 
@@ -41,7 +41,7 @@ impl<'a> ProgramTemplate<'a> {
             relocations, recorded.relocations, recorded.worker_sites, copy_slots,
         );
         Self {
-            original: RecordedProgram {
+            commands: RecordedProgram {
                 descriptors, push_words, relocations,
                 ..*recorded
             },
@@ -65,22 +65,22 @@ impl<'a> ProgramTemplate<'a> {
         let readback = readback.map(|target| target.address());
         let addresses = relocation::SlotAddresses::for_storage(storage);
         if !materialized {
-            storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
-            storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
+            storage.descriptor_bytes[..self.commands.descriptors.len()].copy_from_slice(self.commands.descriptors);
+            storage.push_words[..self.commands.push_words.len()].copy_from_slice(self.commands.push_words);
             relocation::apply(
-                &self.original, storage, addresses, (&[], &|port| [][port]),
-                &self.original.relocations[self.patch_end..], &[],
-                addresses != self.original.addresses, false, readback,
+                &self.commands, storage, addresses, (&[], &|port| [][port]),
+                &self.commands.relocations[self.patch_end..], &[],
+                addresses != self.commands.addresses, false, readback,
             )?;
         }
-        let relocated = addresses != self.original.addresses;
+        let relocated = addresses != self.commands.addresses;
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         relocation::apply(
-            &self.original,
+            &self.commands,
             storage,
             addresses,
             patches,
-            &self.original.relocations[..self.patch_end],
+            &self.commands.relocations[..self.patch_end],
             workers,
             relocated,
             uploaded,

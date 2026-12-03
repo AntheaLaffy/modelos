@@ -863,14 +863,14 @@ impl<'a> Instance<'a> {
     /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
     /// pressure path reads: 0 is cold.
     pub fn kv_heat(&self, now: u64) -> u64 {
-        self.engine.native.as_ref().map_or(0, |native| native.seen.heat.at(now))
+        self.engine.seen.heat.at(now)
     }
     /// The mechanism accumulates observations beside accepted work. Publication
     /// remains at the existing between-Step observe hook below.
     pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage, accesses: u16) {
-        if let Some(native) = self.engine.native.as_mut() {
-            native.seen.kv_pending = Some(usage);
-            native.seen.kv_accesses = native.seen.kv_accesses.saturating_add(u64::from(accesses));
+        if self.engine.native.is_some() {
+            self.engine.seen.kv_pending = Some(usage);
+            self.engine.seen.kv_accesses = self.engine.seen.kv_accesses.saturating_add(u64::from(accesses));
         }
     }
     /// # Safety
@@ -890,7 +890,7 @@ impl<'a> Instance<'a> {
         let Ok(Some(view)) = native.access_view(address, granule) else {
             return;
         };
-        let mut usage = native.seen.state_pending.or(native.seen.state);
+        let mut usage = self.engine.seen.state_pending.or(self.engine.seen.state);
         if crate::platform::objects::with_memory(|memory| {
             crate::memory::access::observe_state(
                 memory, &mut usage, &view, event, binding, granule,
@@ -898,7 +898,7 @@ impl<'a> Instance<'a> {
         })
         .is_ok_and(|observation| observation.is_some())
         {
-            native.seen.state_pending = usage;
+            self.engine.seen.state_pending = usage;
         }
     }
     /// Set the policy a control request names. Legal between Steps only: the
@@ -951,7 +951,7 @@ impl<'a> Instance<'a> {
         let counters = native.and_then(|native| native.placement_counters()).unwrap_or_default();
         let inputs = &mut self.policy_inputs;
         inputs.refresh(
-            native.and_then(|native| native.seen.kv),
+            self.engine.seen.kv,
             native.and_then(|native| native.state_counts()),
         );
         if let Some(next) = self.loaded.place(
@@ -1063,7 +1063,8 @@ impl<'a> Instance<'a> {
     /// Record what the owner measured of this Instance's last Step, so
     /// `activate` can route by it.
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
-        if let Some(seen) = self.engine.native.as_mut().map(|native| &mut native.seen) {
+        {
+            let seen = &mut self.engine.seen;
             if let Some(usage) = seen.kv_pending.take() {
                 seen.kv = Some(usage);
                 // The same publication folds it into the KV hot/cold table.

@@ -4,8 +4,8 @@ mod binding;
 mod flight;
 
 pub use binding::{
-    bind, install, BindingSlots, BoundProgram,
-    InstalledProgram, SlotLease, SlotStorage,
+    bind, BindingSlots, BoundProgram,
+    SlotLease, SlotStorage,
 };
 pub use flight::{next_id, CompletedStep, ProgramBinding, ProgramStep, StepTicket};
 

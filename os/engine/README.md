@@ -20,7 +20,7 @@ Request lifecycle eligibility and circular slot traversal share the same helpers
 across admission, scheduling, deadlines and completion polling.
 Batch selection queries each Request's committed output once and records ready activity
 in that same traversal, using the owner's current time.
-Requests read committed outputs directly from the retained runtime Binding.
+Requests read committed outputs directly from the retained runtime.
 The pass polls original in-flight Instances, refreshes their actual channel
 ownership, then submits real ranked work, including the first idle Step.
 Policy choice and ranked posting borrow the same Candidate slice, with its
@@ -101,8 +101,8 @@ change only when backing retirement or re-activation has completed.
 Wake and suspended reclamation share one ordering: within the equal VRAM
 share first, then deadline, posted order and Instance id. RAM admission and
 yielding to a fitting wake still use their existing paths.
-Fenced activation receives the retained Binding directly; reactivation keeps
-placement and accounting refusal paths and returns the same Binding on failure.
+Fenced activation receives the retained runtime reference; reactivation keeps
+placement and accounting refusal paths and returns the same reference on failure.
 The same `Gpu` holds the policy's host placement table, read directly by
 Instance policy hooks and Join and published to the bound model between Steps.
 
@@ -148,7 +148,8 @@ An absent or refused plan leaves admission at the request's output budget.
 
 Training uses `POST /modelos/control/training/<instance>` on a Ready Instance
 holding no Request or Step. It admits one Job over one packed parameter group
-and three already linked GPU Programs: forward, backward and optimizer. The
+and three already linked GPU Programs: forward, backward and optimizer. Each
+phase binds the original command range and release directly into BoundProgram. The
 normal owner scheduler posts its first Op on the original channel; StepTicket
 polling advances the dependent Ops only at the actual predecessor fence.
 COPY dependencies remain inside those original Programs. No CPU rendezvous or

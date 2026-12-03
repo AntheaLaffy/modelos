@@ -80,7 +80,8 @@ and 15,250,336 ns. Teardown truncates the deferred serial records after the
 first fence; these qualify the physical report layout, not decode statistics.
 CPU fixtures separately exercise missing/regressing reports and exact fences.
 
-Each slot retains the selected source and its static relocations. Reserving
+Native cache entries retain ProgramTemplate; binding reads its descriptor and push
+slices to identify the source. Each slot retains that source and its static relocations. Reserving
 it for an unknown successor shape preserves those bytes. Recording discards
 its CPU relocations; separate device storage keeps its fenced commands. Dynamic descriptor
 ports are written and uploaded even after CPU staging was restored. Binding,

@@ -310,7 +310,7 @@ fn bound_e9_matches_fresh(
 ) {
     use modelos_core::{
         gpu::{entry::DriverWindows, launch::LocalStorage, program::{Storage, RelocationSlot, TemplateStorage}},
-        model::{program::{bind, install, BindingSlots, SlotStorage}},
+        model::{program::{bind, BindingSlots, SlotStorage}},
     };
     let (before, before_copies) = before;
     let (after, after_copies) = after;
@@ -365,7 +365,7 @@ fn bound_e9_matches_fresh(
         let recording = recorded.recording;
         assert_eq!(ports.len(), 2);
         let slot = slots.reserve().unwrap();
-        let installed = install(&recorded, &ports, TemplateStorage {
+        let installed = modelos_core::gpu::program::ProgramTemplate::retain(&recorded, &ports, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
             });

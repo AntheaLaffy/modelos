@@ -359,7 +359,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     let mut retained = Stage([0; 8192]);
     let mut retained_push = [0; 128];
     let mut retained_sites = [MaybeUninit::uninit(); 8];
-    let installed = program::install(
+    let installed = modelos_core::gpu::program::ProgramTemplate::retain(
         &recorded,
         &[slot],
         TemplateStorage {

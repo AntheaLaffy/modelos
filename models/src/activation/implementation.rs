@@ -604,7 +604,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         workspace: MappedRange<'a>,
         _: u32,
         _: u32,
-    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    ) -> core::result::Result<&'a mut dyn modelos_core::model::Runtime<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
         let admitted = (|| {
@@ -688,12 +688,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             resident,
             core::array::from_fn(|i| banks[i].as_ref()),
         ));
-        let binding = modelos_core::model::Binding::after_retention(
-            slot.as_mut().expect("a just-bound Flash slot"),
-        );
+        let binding = slot.as_mut().expect("a just-bound Flash slot");
         match refused {
             Some(error) => {
-                Err(BindFailure::Binding(error, binding))
+                Err(BindFailure::Runtime(error, binding))
             }
             None => Ok(binding),
         }
@@ -1044,7 +1042,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         scratch: MappedRange<'a>,
         kv_slots: u32,
         compute_units: u32,
-    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    ) -> core::result::Result<&'a mut dyn modelos_core::model::Runtime<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
         let prepared = (|| {
@@ -1094,7 +1092,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::Binding<'a>> = &mut *slot;
         let runtime = slot.insert(binding);
-        Ok(modelos_core::model::Binding::after_retention(runtime))
+        Ok(runtime)
     }
 }
 #[cfg(test)]

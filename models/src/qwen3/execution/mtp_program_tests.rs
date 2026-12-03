@@ -192,11 +192,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             areas.descriptor_source.unwrap().bytes() as usize) };
         let key = flight.round.template_key(preparation.image, &[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS]);
         let installed = unsafe { preparation.cached(&key) }.unwrap();
-        let bytes = &bytes[..installed.commands.0.len()];
+        let bytes = &bytes[..installed.commands.descriptors.len()];
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
             areas.push.bytes() as usize / 4) };
-        let parameters = kernel_parameters(bytes, &push[..installed.commands.1.len()],
+        let parameters = kernel_parameters(bytes, &push[..installed.commands.push_words.len()],
             areas.descriptors.address());
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
@@ -221,7 +221,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             geometry.mtp_hidden(whole(&state), work.handle.slot, 0).unwrap().address()] {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
-        let push = &push[..installed.commands.1.len()];
+        let push = &push[..installed.commands.push_words.len()];
         assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
             (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
             "both draft passes share one page-list COPY");
@@ -241,9 +241,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
-            assert_eq!(*program,installed.commands.clone(),"MTP shape {target_rows} was re-recorded");
+            assert_eq!(*program,(installed.commands.descriptors.as_ptr_range(), installed.commands.push_words.as_ptr_range()),"MTP shape {target_rows} was re-recorded");
         } else {
-            programs.push((target_rows,installed.commands.clone()));
+            programs.push((target_rows,(installed.commands.descriptors.as_ptr_range(), installed.commands.push_words.as_ptr_range())));
         }
         previous_readback = Some(areas.readback.address());
         drop(bound);
@@ -407,7 +407,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut gpu = modelos_core::engine::Gpu::new();
     let mut owner_batch = [work; 16];
     unsafe { gpu.bind_batch_storage(owner_batch.as_mut_ptr(), owner_batch.len()); }
-    gpu.bind_model(modelos_core::model::Binding::after_retention(&mut runtime)).ok().unwrap();
+    gpu.bind_model(&mut runtime).ok().unwrap();
     let areas = preparation.slots().reserve().unwrap().storage();
     let readback = unsafe { (base + (areas.readback.address() - preparation_map.virtual_address()) as usize) as *mut i64 };
     let signal = unsafe { (base + (areas.signal.address() - preparation_map.virtual_address()) as usize) as *mut u32 };

@@ -6,10 +6,10 @@ use crate::{
     qwen3::native::model,
 };
 use modelos_core::{
-    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot, Step}},
+    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot, ProgramTemplate, Step}},
     model::graph::compose,
     image::modules::Registry,
-    model::program::{InstalledProgram, SlotLease},
+    model::program::SlotLease,
     Result,
 };
 
@@ -41,7 +41,7 @@ impl<'a> Preparation<'a> {
         windows: DriverWindows,
         local: LocalStorage,
         sampled: bool,
-    ) -> Result<(&InstalledProgram<'a>, &[CopyOperands])> {
+    ) -> Result<(&ProgramTemplate<'a>, &[CopyOperands])> {
         let config = &plan.config;
         let mut key = TemplateKey {
             image: self.image, shape: crate::qwen::arch::DENSE_SAMPLE_CLASS,

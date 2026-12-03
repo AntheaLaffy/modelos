@@ -12,7 +12,6 @@ use crate::{
     memory::Version,
     Error, Phase, Result, Work,
 };
-use core::ops::{Deref, DerefMut};
 
 /// Which backing a history writer can touch during the Step. The writer
 /// still needs the corresponding runtime lease and actual completion proof.
@@ -245,41 +244,4 @@ pub trait Runtime<'a> {
     fn detach(&mut self) -> Result<crate::Channel<'a>>;
     /// True only when no current Program or accepted reader needs drainage.
     fn is_idle(&self) -> bool;
-}
-/// Exclusive reference to a retained model runtime and its observations. This
-/// handle moves on admission/refusal; its model-owned storage never moves with it.
-pub struct Binding<'a> {
-    port: &'a mut dyn Runtime<'a>,
-    pub(crate) seen: Observed,
-}
-impl<'a> Binding<'a> {
-    /// The caller retains the model-owned Runtime and all its original backing
-    /// for this entire borrow. This constructor does not grant Image readiness.
-    pub fn after_retention(port: &'a mut dyn Runtime<'a>) -> Self {
-        Self { port, seen: Observed::default() }
-    }
-}
-/// What the access counters last read from the model's own KV and state
-/// Objects; it dies with the binding, so a rebound model starts clean.
-#[derive(Default)]
-pub(crate) struct Observed {
-    pub(crate) kv_pending: Option<crate::memory::access::Usage>,
-    pub(crate) kv_accesses: u64,
-    pub(crate) kv: Option<crate::memory::access::Usage>,
-    pub(crate) state_pending: Option<crate::memory::access::StateUsage>,
-    pub(crate) state: Option<crate::memory::access::StateUsage>,
-    pub(crate) heat: crate::memory::access::Heat,
-}
-impl<'a> Deref for Binding<'a> {
-    type Target = dyn Runtime<'a> + 'a;
-
-    fn deref(&self) -> &Self::Target {
-        self.port
-    }
-}
-
-impl DerefMut for Binding<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.port
-    }
 }
