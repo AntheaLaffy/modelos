@@ -3,9 +3,7 @@
 //! completed activation fence are emulated; no GPU or MMU completion is claimed.
 use super::*;
 
-pub(super) fn preparation_fixture(started: u64) -> Acceptance {
-    // Only the source-preparation gate is exercised. These empty storage
-    // fields grant no MMU/device capability and are never dereferenced.
+pub(super) fn preparation_fixture() -> Acceptance {
     Acceptance {
         metadata: None,
         arguments: 0,
@@ -31,36 +29,38 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
             slot: 2,
         },
         done: false,
-        started,
         weights_done: false,
-        weights_waited: false,
         input: None,
         input_va: None,
     }
 }
 #[test]
-fn weight_preparation_fences_precede_acceptance_and_do_not_extend_an_active_watchdog() {
-    let mut stage = preparation_fixture(7);
-    let now = 240_000_000_000;
-    for at in [now, now + 1] {
-        assert_eq!(stage.prepare_weights(at, || Ok(false)), Ok(false));
+fn weight_preparation_fences_precede_acceptance_and_are_polled_once() {
+    let mut stage = preparation_fixture();
+    for _ in 0..2 {
+        assert_eq!(stage.prepare_weights(|| Ok(false)), Ok(false));
         assert_eq!(stage.mapped, 0);
         assert!(!stage.is_prepared());
         assert!(matches!(stage.take_binding(), Err(Error::State)));
-        assert_eq!(stage.started, 7, "no acceptance device work has begun");
     }
-    assert_eq!(stage.prepare_weights(now + 2, || Ok(true)), Ok(true));
-    assert_eq!(stage.started, now + 2);
-    assert!(
-        !stage.is_prepared(),
-        "source completion is not a model binding"
-    );
-    // Once MMU progression may start, the source is not polled again and
-    // its original watchdog cannot slide with subsequent owner passes.
+    assert_eq!(stage.prepare_weights(|| Ok(true)), Ok(true));
+    assert!(!stage.is_prepared());
     stage.mapped = 1;
-    assert_eq!(
-        stage.prepare_weights(now + 3, || panic!("source already fenced")),
-        Ok(true)
-    );
-    assert_eq!(stage.started, now + 2);
+    assert_eq!(stage.prepare_weights(|| panic!("source already fenced")), Ok(true));
+}
+#[test]
+fn acceptance_admits_its_argument_frame_before_consuming_room() {
+    let mut memory = crate::memory::ObjectMemory::<3, 32>::new(1);
+    memory.add_range(Tier::Ram, crate::memory::Range { address: 2 << 20, bytes: 12 << 20 }).unwrap();
+    memory.add_range(Tier::Vram, crate::memory::Range { address: 2 << 20, bytes: 8 << 20 }).unwrap();
+    let execution = ExecutionLayout { frame: Layout::from_size_align(4 << 20, 4096).unwrap(), workspace_bytes: 2 << 20 };
+    let asks = Acceptance::room_asks(execution, 5, 2).unwrap();
+    let hole = memory.allocate(Kind::Program, Tier::Ram, 4 << 20, 4096).unwrap();
+    let held = memory.allocate(Kind::Program, Tier::Ram, 4 << 20, 4096).unwrap();
+    memory.free(hole).unwrap();
+    use super::super::resources::{resource_plan, ResourcePlan};
+    assert_eq!(resource_plan(&memory, 1, None, asks[1..].iter().copied()).unwrap(), ResourcePlan::Ready);
+    assert_eq!(resource_plan(&memory, 0, None, asks.into_iter()).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
+    memory.free(held).unwrap();
+    assert_eq!(resource_plan(&memory, 0, None, asks.into_iter()).unwrap(), ResourcePlan::Ready);
 }

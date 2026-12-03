@@ -43,14 +43,20 @@ are split into 20 and 25 minutes; RQ4 has 25 minutes, the other parts 15 each.
 Each CI job stops at 30 minutes including setup. The frozen full-suite invocation
 and `docs/osdi/experiments.md` remain unchanged.
 
-RQ1-small runs its thirteen points and fixed-share twins as 26 windows in one
-guest, with an eight-second arrival prefix before batch scaling and one repeat.
+Hourly RQ1-small rotates its thirteen original points, pairing each selected
+point with its fixed-share twin in one guest. The original dispatch timestamp
+selects the pair in six-hour steps, including retries; `rotating_points` records
+all 26 windows. Each pair has the same 1140-second cap, eight-second arrival
+prefix before batch scaling and one repeat.
 Rate points scale that duration by 0.5/rate, retaining the original arrivals:
 low-rate windows include every intended model without multiplying the request
 count at high rates. The resulting prefixes are 7.6 seconds for count/SLO
 points and 30.4/15.2/3.8/1.9/0.95 seconds for the five rate points.
-This shares the build, startup and cache state; each window applies its own
-Instance bindings and quotas. Original request lengths, response limits, model
+The pair shares the build, startup and cache state; each window applies its own
+Instance bindings and quotas. A late build no longer restarts every dispatch at
+count-2 before it can reach any rate or SLO point. Refreshing the four native
+Image records uses one host compiler invocation, followed by the same per-Image
+record generation and in-place publication. Original request lengths, response limits, model
 counts, rates and SLOs stay with the point. Raw observations retain failures in
 the offered denominator. Capacity is the largest count with every intended
 model represented and at least 90% per-model attainment in a complete window;

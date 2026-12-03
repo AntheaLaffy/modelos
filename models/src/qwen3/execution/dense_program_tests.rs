@@ -17,11 +17,11 @@ mod paths {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
 }
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map,0,map.bytes()) }
-
 #[test]
 fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
+    for image in [paths::native_image("0.6b"), paths::native_image("8b"), paths::root("local_nvme").join("assets/qwen3guard-gen-0.6b-native-image-recipe-r3/image.bin"), paths::root("local_nvme").join("assets/qwen3guard-gen-8b-native-image-recipe-r3/image.bin")] {
     let _ram = modelos_core::platform::objects::HostPool::new(32 << 20);
-    let path = paths::present(paths::native_image("0.6b"));
+    let path = paths::present(image);
     let (header, directory, payload) = support::current(&path);
     let directory = header.bind(&directory).unwrap();
     let mut owner = support::Owner::new();
@@ -33,8 +33,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let payload = ProgramPayload::new(header.programs(),&payload).unwrap();
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap).filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared:0x5000000000,local:0x5800000000 };
-    let mut code = Vec::new();
-    let mut templates = Vec::new();
+    let (mut code, mut templates) = (Vec::new(), Vec::new());
     let mut max_local = 16;
     let mut address = 0x2000000000;
     for source in &sources {
@@ -83,7 +82,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let mut programs = Vec::new();
     let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1),([1,1,1],0),([1,1,1],1),([3,3,3],0),([3,3,3],1)]
         .into_iter();
-    let pressure = (3..=18).map(|rows| ([1,1,rows-2],0));
+    let pressure = (3..=18).map(|rows| ([1,1,rows-2],0)).chain([([512,256,256],0),([1022,1,1],1)]);
     for (counts,requested_slot) in retained.chain(pressure).chain([([2,4,2],0),([3,3,2],1)]) {
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
@@ -124,4 +123,5 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     assert_eq!(unsafe { &*preparation.cache.get() }.len(), programs.len());
     drop(preparation);
     unsafe { sources.retire() }.unwrap();
+    }
 }

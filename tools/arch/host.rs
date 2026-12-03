@@ -120,9 +120,9 @@ fn main() {
             a.get(4).map(|s| s.parse().unwrap()).unwrap_or(1),
         ),
         Some("dense-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| recipe::record(None, Some(d)).0),
-        Some("records") => {
-            let image = Path::new(&a[2]);
-            let output = Path::new(&a[3]);
+        Some("records") => for pair in a[2..].chunks_exact(2) {
+            let image = Path::new(&pair[0]);
+            let output = Path::new(&pair[1]);
             fs::create_dir_all(output).unwrap();
             let manifest: Value = serde_json::from_slice(&fs::read(image.with_file_name("image.json")).unwrap()).unwrap();
             if manifest["architecture"] == "qwen3_5" {

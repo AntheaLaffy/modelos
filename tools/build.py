@@ -59,9 +59,8 @@ def native_images(inputs, refresh):
     from kernels.capture.image.model_disk import catalog_inputs,tokenizer_input,text_inputs
     if refresh:
         from tools.arch.publish import with_records
-        for model in inputs.get("native_models") or [inputs["native_model"]]:
-            directory = Path(model["directory"])
-            with_records(directory, directory)
+        with_records((model["directory"], model["directory"])
+                     for model in inputs.get("native_models") or [inputs["native_model"]])
     rows=catalog_inputs(inputs,default_catalog=inputs.get("catalog"))
     tokenizer=tokenizer_input(rows[0])
     return rows,tokenizer,text_inputs(rows,tokenizer)

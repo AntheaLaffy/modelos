@@ -72,7 +72,7 @@ impl<'a> Preparation<'a> {
         let readback = slot.storage().readback;
         let mut sequence = storage.record(relocations, &[]);
         for (i, copy) in copies.iter().take(upload_count).enumerate() {
-            (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None).map_err(retention_error)?);
+            (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None).map_err(retention_error).map_err(super::stage(61))?);
         }
         let facts = crate::qwen::arch::dense_facts(config, config.outputs);
         let graph = model.architecture().with_facts(&facts);
@@ -94,9 +94,9 @@ impl<'a> Preparation<'a> {
                 }
                 Step::Copy { source, destination, bytes } => sequence.copy(source, destination, bytes, None).map(|_| ()),
             })
-        }).map_err(retention_error)?;
-        let recorded = sequence.finish_template().map_err(retention_error)?;
-        let program = self.retain_and_install(&recorded, core::slice::from_raw_parts(ports.cast(), copy_count), key)?;
+        }).map_err(retention_error).map_err(super::stage(62))?;
+        let recorded = sequence.finish_template().map_err(retention_error).map_err(super::stage(63))?;
+        let program = self.retain_and_install(&recorded, core::slice::from_raw_parts(ports.cast(), copy_count), key).map_err(super::stage(64))?;
         Ok((program, copies))
     }
 

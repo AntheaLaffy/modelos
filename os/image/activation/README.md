@@ -27,7 +27,9 @@ its bank placement and mappings; the pipeline keeps prefix-medium binding.
 Body construction/retirement, Upload construction/polling and Code construction/
 resume each have one entry for both formats; format projection supplies their
 parts, mapped banks and Program lists. Every stage snapshots its exact ordered
-asks at the initial room check; suspension and retry carry that same plan instead
+asks at the initial room check; Acceptance includes its aligned RAM argument
+frame and device workspace; each ask counts its own Object record. A shortage
+retains that same stage before either allocation; suspension and retry carry that same plan instead
 of reconstructing it from the stage name. First admission and suspended retry
 use the owner's same shortage query, including Upload's peer-reclaim decision.
 All stages borrow Body directly. It supplies one program payload view for

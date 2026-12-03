@@ -77,9 +77,7 @@ pub(crate) struct Acceptance {
     image_key: u64,
     image_object: crate::memory::ObjectId,
     done: bool,
-    started: u64,
     weights_done: bool,
-    weights_waited: bool,
     input: Option<crate::gpu::page_tables::demand::Input>,
     input_va: Option<crate::gpu::device::space::Reservation>,
 }
@@ -115,6 +113,12 @@ impl Acceptance {
     pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 1]> {
         Ok([(super::large(execution.workspace_bytes)?, 2 << 20)])
     }
+    pub(crate) fn room_asks(execution: ExecutionLayout, upstream: usize, prepare: usize)
+        -> Result<[(Tier, crate::memory::Ask); 2]> {
+        let ram = Self::metadata_layout(execution, upstream, prepare)?.allocation;
+        Ok([(Tier::Ram, (ram.size() as u64, ram.align() as u64).into()),
+            (Tier::Vram, Self::device_bytes(execution)?[0].into())])
+    }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.
     /// Resources, Space, Code and all upstream Objects remain pinned; this owner
@@ -124,7 +128,6 @@ impl Acceptance {
         execution: Result<ExecutionLayout>,
         space: &mut Space<'_>,
         image_object: crate::memory::ObjectId,
-        now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let execution = execution.map_err(|e| (e, None))?;
@@ -149,9 +152,7 @@ impl Acceptance {
             image_key: resources.model().facts().key,
             image_object,
             done: false,
-            started: now,
             weights_done: false,
-            weights_waited: false,
             input: None,
             input_va: None,
         };
@@ -238,7 +239,6 @@ impl Acceptance {
         &mut self,
         resources: &mut Resources<'static>,
         space: &mut Space<'_>,
-        now: u64,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
@@ -247,7 +247,7 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
-            if !self.prepare_weights(now, || resources.model().poll_weights())? {
+            if !self.prepare_weights(|| resources.model().poll_weights())? {
                 return Ok(false);
             }
             self.advance(resources, space)
@@ -257,22 +257,9 @@ impl Acceptance {
         }
         result
     }
-    fn prepare_weights(&mut self, now: u64, poll: impl FnOnce() -> Result<bool>) -> Result<bool> {
-        if self.weights_done {
-            return Ok(true);
-        }
-        if !poll()? {
-            self.weights_waited = true;
-            return Ok(false);
-        }
-        self.weights_done = true;
-        if self.weights_waited {
-            // No Acceptance map was posted while preparation waited. Start
-            // its original device watchdog once, at the first MMU phase;
-            // immediate-ready models keep their original deadline unchanged.
-            self.started = now;
-        }
-        Ok(true)
+    fn prepare_weights(&mut self, poll: impl FnOnce() -> Result<bool>) -> Result<bool> {
+        if !self.weights_done { self.weights_done = poll()?; }
+        Ok(self.weights_done)
     }
     unsafe fn advance(
         &mut self,

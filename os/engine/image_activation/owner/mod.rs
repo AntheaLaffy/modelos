@@ -1339,9 +1339,9 @@ impl Owner {
                             .execution_layout(resources.model(), bank, resources.compute_units()?)
                     })();
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        Stage::AcceptanceStarted, if resources.preparation_mapping_count() == 0 { 3 } else { 1 },
-                        execution.and_then(image::activation::acceptance::Acceptance::device_bytes)
-                            .map(|requests| requests.into_iter().map(|a| (crate::memory::Tier::Vram, crate::memory::Ask::from(a)))),
+                        Stage::AcceptanceStarted, 0,
+                        execution.and_then(|execution| image::activation::acceptance::Acceptance::room_asks(
+                            execution, resources.mappings()?.len(), resources.preparation_mapping_count())).map(IntoIterator::into_iter),
                         resources.instance()) {
                         return;
                     }
@@ -1355,7 +1355,6 @@ impl Owner {
                         execution,
                         space,
                         image_object,
-                        envelope::role_now_ns(),
                     ));
                     // Resources already reserved the expert grant. The reader
                     // and those original pins transfer together before
@@ -1434,7 +1433,7 @@ impl Owner {
             }
             _ if self.stages.has(Stage::Accepted) => None,
             (Some(Ok(acceptance)), Some(Ok(resources)), Some(Ok(space))) => acceptance
-                .poll(resources, space, envelope::role_now_ns())
+                .poll(resources, space)
                 .err(),
             (Some(Err((error, _))), _, _) => {
                 self.stages.set(Stage::Accepted);

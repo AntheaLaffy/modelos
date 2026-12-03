@@ -158,3 +158,7 @@ The original Instance owns admission, prompt chunking, output progression and
 transport release. Hybrid preparation records target/draft ports through vendor
 capture callbacks. Seal claims writers before the Device launches and fences it;
 the common Runtime validates readback and commits its reserved inputs.
+
+Dense preparation errors retain stage 6 at the caller. The inner recording
+site also logs 61 (input COPY), 62 (forward lowering), 63 (template sealing), or
+64 (template retention), so a saved device receipt identifies the failing call.

@@ -83,27 +83,24 @@ def publish(source, output, records):
     return new
 
 
-def with_records(source, output):
-    """Publish the current graph/recipe records, preserving existing bank bytes.
-
-    A build refreshes its one Image in place; capture may replace an intermediate
-    dense Image. Equal records leave both the Image and its manifest untouched.
-    """
-    source, output = Path(source), Path(output)
+def with_records(pairs):
+    """Refresh every selected Image with one host compiler invocation."""
+    pairs = [(Path(source), Path(output)) for source, output in pairs]
     root = Path(__file__).resolve().parents[2]
-    hybrid = json.loads((source / "image.json").read_text()).get("architecture") == "qwen3_5"
-    records = {}
     with tempfile.TemporaryDirectory() as temporary:
+        targets = [Path(temporary) / str(i) for i in range(len(pairs))]
         subprocess.run(
             ["cargo", "run", "--release", "-q", "--target-dir", str(paths["build"] / "cargo"),
-             "--manifest-path", str(root / "tools/arch/Cargo.toml"),
-             "--", "records", str(source / "image.bin"), temporary], check=True)
-        for name in ("arch", "recipe", "program") if hybrid else ("arch", "recipe"):
-            records["modelos." + name] = (Path(temporary) / (name + ".bin")).read_bytes()
-    manifest = publish(source, output, records)
-    if source.resolve() != output.resolve():
-        shutil.rmtree(source)
-    return manifest
+             "--manifest-path", str(root / "tools/arch/Cargo.toml"), "--", "records",
+             *(str(path) for (source, _), target in zip(pairs, targets)
+               for path in (source / "image.bin", target))], check=True)
+        for (source, output), target in zip(pairs, targets):
+            hybrid = json.loads((source / "image.json").read_text()).get("architecture") == "qwen3_5"
+            records = {"modelos." + name: (target / (name + ".bin")).read_bytes()
+                       for name in (("arch", "recipe", "program") if hybrid else ("arch", "recipe"))}
+            publish(source, output, records)
+            if source.resolve() != output.resolve():
+                shutil.rmtree(source)
 
 
 if __name__ == "__main__":

@@ -182,13 +182,13 @@ def main(argv=None):
                 result = prepare(arguments.weights, arguments.programs, base,
                     rotary=arguments.rotary, numerical=arguments.numerical,
                     runtime_metadata=True, catalog=arguments.catalog)
-                with_records(base, arguments.output)
+                with_records([(base, arguments.output)])
             elif arguments.command == 'finetune':
                 from kernels.capture.image.native_finetune import prepare
                 from tools.arch.publish import with_records
                 base = Path(str(arguments.output) + '.base')
                 result = prepare(arguments.base, arguments.weights, arguments.catalog, base)
-                with_records(base, arguments.output)
+                with_records([(base, arguments.output)])
                 result = dict(output=str(arguments.output), catalog=result['catalog'],
                               payload=result['payload'], base_image=result['base_image'])
             elif arguments.command == 'rebind':

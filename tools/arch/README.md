@@ -116,3 +116,7 @@ Record derivation and equal-record reuse do not hold that lease.
 The Flash cold-parts refresh and host fixtures share `directory_footer`: the
 original encoder declares graph and fresh State records over unchanged payload
 bytes. Refresh replaces the prior State suffix in place and keeps one Image.
+
+The `records` command accepts consecutive Image/output-directory pairs. A build
+refreshes every selected native Image in one host invocation, retaining the same
+per-Image records and in-place publication.

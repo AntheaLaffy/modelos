@@ -860,12 +860,16 @@ def main():
         part, seconds = BATCHES[args.part]
         items = jobs[part]
         if part == 'RQ1':
-            items = [dict(items[0], names=[name for j in items[:2] for name in j['names']],
-                          limit_s=sum(j['limit_s'] for j in items[:2]), window_s=8)] \
-                if args.part == 'RQ1-small' else items[2:]
-            if args.part == 'RQ1-large':
+            cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
+            if args.part == 'RQ1-small':
+                point = cycle % len(items[0]['names'])
+                names = [j['names'][point] for j in items[:2]]
+                items = [dict(items[0], names=names,
+                              rotating_points=[j['names'] for j in items[:2]],
+                              limit_s=sum(j['limit_s'] for j in items[:2]), window_s=8, timing=timing(names, receipts(history)))]
+            else:
+                items = items[2:]
                 names = items[0]['names']
-                cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
                 items[0] = dict(items[0], names=[names[cycle % len(names)]], rotating_points=names,
                                 limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
                                 timing=timing([names[cycle % len(names)]], receipts(history)))

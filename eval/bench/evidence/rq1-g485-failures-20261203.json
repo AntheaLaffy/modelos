@@ -1,0 +1,120 @@
+{
+ "runs": [
+  {
+   "run": 47168761904,
+   "commit": "21adc406b8c83066da5b0d5172e066ee1b24d660",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204",
+   "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+   "submission_to_start_s": 1018.8758645057678,
+   "job_duration_s": 115.03625798225403,
+   "windows": [
+    {
+     "file": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json",
+     "requests": 25,
+     "complete": 25,
+     "scaled_slo": {
+      "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+      "requests": 25,
+      "met": 5,
+      "attainment": 0.2,
+      "models": 2,
+      "models_at_90pct": 0,
+      "scale": 1.0
+     }
+    },
+    {
+     "file": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-1.json",
+     "requests": 33,
+     "complete": 33,
+     "scaled_slo": {
+      "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+      "requests": 33,
+      "met": 5,
+      "attainment": 0.15151515151515152,
+      "models": 4,
+      "models_at_90pct": 0,
+      "scale": 1.0
+     }
+    },
+    {
+     "file": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-2.json",
+     "requests": 20,
+     "complete": 20,
+     "partial": true,
+     "planned_requests": 42,
+     "scaled_slo": {
+      "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+      "requests": 20,
+      "met": 8,
+      "attainment": 0.4,
+      "models": 4,
+      "models_at_90pct": 1
+     }
+    }
+   ],
+   "raw_data": [
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/done.json",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/guest/eval-boot.log",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/inputs.json"
+   ]
+  },
+  {
+   "run": 47180108217,
+   "commit": "9c2ba258d06c32b20856b378ce19d69d08f66ef8",
+   "job": "/workspaces/modelos/jobs/bench-rq1-large-count-8-modelos-sample20-1796324412952748290",
+   "error": "RuntimeError('RuntimeError(\\'Copy setup failed: [{\"model\": \"rq1-flash-01\", \"operation\": 1, \"state\": \"failed\", \"status\": 1, \"instance\": 3}, {\"model\": \"rq1-flash-02\", \"operation\": 2, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-03\", \"operation\": 3, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-04\", \"operation\": 4, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-05\", \"operation\": 5, \"state\": \"failed\", \"status\": 3, \"instance\": 0}, {\"model\": \"rq1-flash-06\", \"operation\": 6, \"state\": \"failed\", \"status\": 3, \"instance\": 0}]\\')')",
+   "submission_to_start_s": 71.6795265674591,
+   "job_duration_s": 48.32358646392822,
+   "windows": [],
+   "raw_data": [
+    "/workspaces/modelos/jobs/bench-rq1-large-count-8-modelos-sample20-1796324412952748290/done.json",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-8-modelos-sample20-1796324412952748290/guest/eval-boot.log",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-8-modelos-sample20-1796324412952748290/inputs.json"
+   ]
+  }
+ ],
+ "source_findings": [
+  {
+   "path": "eval/bench/suite.py:main",
+   "finding": "The small hourly batch restarted all 26 windows at count-2. Run 47168761904 spent 1018.876 seconds before worker start and ended during window 2; subsequent rate/SLO windows were not started.",
+   "change": "Rotate the 13 original points at existing six-hour dispatch boundaries, with each selected point and its fixed-share twin sharing the unchanged 1140-second cap and original scaled arrival prefix."
+  },
+  {
+   "path": "tools/build.py:native_images; tools/arch/publish.py:with_records",
+   "finding": "Refreshing four native Image records invoked cargo run separately for each Image inside the same build transaction.",
+   "change": "Generate every selected Image record in one host invocation and publish each at its existing path."
+  },
+  {
+   "path": "os/engine/image_activation/owner/mod.rs:native_acceptance_start; os/image/activation/acceptance.rs:prepare",
+   "finding": "Acceptance admission included workspace VRAM and an implicit metadata Object record when preparation mappings existed; construction also allocated its aligned RAM metadata/argument bytes without a RAM ask. The large run returned Capacity at this construction boundary.",
+   "change": "Admit the exact metadata layout and workspace before construction. Their asks count both actual Object records, with zero additional preceding records; preserve the same stage on shortage.",
+   "host_layout": {
+    "model": "published Flash cold-parts disk",
+    "frame_bytes": 367112192,
+    "workspace_bytes": 2161791744
+   },
+   "device_boundary": "The original log names prepare_error code=1 without an inner allocation label. These are source-contract repairs; the next existing scheduled run supplies GPU confirmation."
+  },
+  {
+   "path": "models/src/qwen3/execution/dense_program_tests.rs",
+   "finding": "The small guest also logged ROLE_NATIVE_PREPARE stage=6 code=1 while other requests completed.",
+   "host_check": "The four original small-model Images record/rebind retained shapes, including 1024 prompt rows, in the focused host test. The original device label does not distinguish recorder capacity from template-source allocation.",
+   "change": "Preserve caller stage 6 and label existing inner failure returns as 61 input COPY, 62 forward lowering, 63 template sealing, or 64 template retention. No new internal checks or additional device run."
+  }
+ ],
+ "verification": {
+  "python_tests": 34,
+  "original_small_windows_equal": 26,
+  "small_dry_dispatches": 13,
+  "frozen_full_suite_plan_unchanged": true,
+  "original_results_retained": true,
+  "baseline_receipts_reused": true,
+  "extra_device_runs": 0,
+  "host_record_images": 4,
+  "host_record_cargo_invocations": 1,
+  "fragmented_ram_before": "VRAM-only original admission returned Ready",
+  "fragmented_ram_after": "Full Acceptance layout returned NeedsRoom(Ram), then Ready after the neighbour released its Object",
+  "limited_record_table": 3
+ },
+ "next_device_check": "Next existing scheduled g485 RQ1-small/RQ1-large dispatches: selected original count/rate/SLO pair, complete per-model SLO accounting; original Flash and copies complete Acceptance or retain room without a failed Copy operation. Preserve all original and new receipts."
+}

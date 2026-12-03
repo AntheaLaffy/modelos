@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn a_first_wait_and_its_saved_retry_use_the_same_room_and_record_count() {
-        for stage in [Stage::ResourcesStarted, Stage::CodeStarted, Stage::UploadStarted] {
+        for stage in [Stage::ResourcesStarted, Stage::CodeStarted, Stage::UploadStarted, Stage::AcceptanceStarted] {
             unsafe {
                 let _pool = crate::platform::objects::HostPool::new(16 << 20);
                 let filler = crate::memory::MemoryRegion::allocate(crate::memory::Kind::Program, 8 << 20, 4096).unwrap();
