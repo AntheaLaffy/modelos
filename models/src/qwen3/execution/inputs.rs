@@ -241,14 +241,13 @@ impl<'a> Inputs<'a> {
     }
     /// No live/accepted current Program may borrow these CPU view records.
     pub(super) unsafe fn clear_assignments(&mut self) {
-        for i in 0..self.assigned {
-            self.cpu
-                .add(self.layout.assignments)
-                .cast::<KvAssignment<'a>>()
-                .add(i)
-                .drop_in_place();
-        }
         self.assigned = 0;
+    }
+    pub(super) unsafe fn slot_ids(&self, w: Work) -> &'a [u32] {
+        unsafe { slice::from_raw_parts(
+            self.cpu.add(self.layout.ids).cast::<u32>().add(w.handle.slot as usize * self.layout.sequence),
+            self.reservation(w).capacity() as usize,
+        ) }
     }
     pub(super) unsafe fn prepare_assignments(
         &mut self,
@@ -259,14 +258,7 @@ impl<'a> Inputs<'a> {
             let i = w.handle.slot as usize;
             let slot: &'a InputSlot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i);
             let r = slot.reservation.as_ref().unwrap();
-            let ids = &*ptr::slice_from_raw_parts(
-                self.cpu
-                    .add(self.layout.ids)
-                    .cast::<u32>()
-                    .add(i * self.layout.sequence),
-                r.capacity() as usize,
-            );
-            let a = KvAssignment::from_memory(r, ids, kv);
+            let a = KvAssignment::from_memory(r, self.slot_ids(*w), kv);
             self.cpu
                 .add(self.layout.assignments)
                 .cast::<KvAssignment<'a>>()

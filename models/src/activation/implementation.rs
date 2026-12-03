@@ -1034,7 +1034,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     let metadata = metadata.as_ref().ok_or(Error::State)?;
                     let slot = a.runtime;
                     let rounds = qwen::NativeRounds::after_mapping(
-                        m, registry, scratch, a.layers, metadata, a.last, kv_slots, compute_units,
+                        m, registry, scratch, a.layers, metadata, kv_slots, compute_units,
                     )?;
                     (slot, qwen::Source::Qwen(rounds), preparation, inputs)
                 }

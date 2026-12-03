@@ -152,20 +152,28 @@ impl Metadata<'_> {
     /// occurs here. GPU split/uneven metadata stays the
     /// original kernel's output, never a CPU heuristic or replacement kernel.
     pub fn write(&self, out: &mut [u8]) -> Layout {
-        let l = Layout::for_work(self.work, self.decode_rows);
+        Self::write_inputs(self.work, self.decode_rows, self.prompt_words, self.prompt_stride,
+            self.assignments.iter().map(KvAssignment::slots), out)
+    }
+    /// Encode reserved row IDs without borrowing the predecessor's assignment table.
+    pub(crate) fn write_inputs<'a>(
+        work: &[Work], decode_rows: u32, prompt_words: &[u32], prompt_stride: u32,
+        slots: impl Iterator<Item = &'a [u32]>, out: &mut [u8],
+    ) -> Layout {
+        let l = Layout::for_work(work, decode_rows);
         let out = &mut out[..l.bytes as usize];
         out[l.qo as usize..l.indices as usize].fill(0);
         let mut row = 0u64;
         let mut index = 0u32;
         let mut extend = 0u32;
         let mut query = 0u64;
-        let extend_base = if self.decode_rows != 0 && self.decode_rows as usize != self.work.len() {
-            self.decode_rows + 1
+        let extend_base = if decode_rows != 0 && decode_rows as usize != work.len() {
+            decode_rows + 1
         } else {
             0
         };
-        for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
-            let decode = i < (self.decode_rows as usize);
+        for (i, (w, a)) in work.iter().zip(slots).enumerate() {
+            let decode = i < (decode_rows as usize);
             let context = if decode { w.position + 1 } else { w.position };
             let ptr = if decode {
                 i as u32
@@ -173,7 +181,7 @@ impl Metadata<'_> {
                 extend_base + extend
             };
             word(out, l.indptr + u64::from(ptr) * 4, index);
-            for &slot in &a.slots[..context as usize] {
+            for &slot in &a[..context as usize] {
                 wide(out, l.indices + u64::from(index) * 8, u64::from(slot));
                 index += 1;
             }
@@ -182,12 +190,12 @@ impl Metadata<'_> {
                 let token = if decode {
                     w.token
                 } else {
-                    self.prompt_words
-                        [w.handle.slot as usize * self.prompt_stride as usize + p as usize]
+                    prompt_words
+                        [w.handle.slot as usize * prompt_stride as usize + p as usize]
                 };
                 wide(out, l.ids + row * 8, u64::from(token));
                 wide(out, l.positions + row * 8, u64::from(p));
-                wide(out, l.slots + row * 8, u64::from(a.slots[p as usize]));
+                wide(out, l.slots + row * 8, u64::from(a[p as usize]));
                 word(out, l.lengths + row * 4, p + 1);
                 row += 1;
             }

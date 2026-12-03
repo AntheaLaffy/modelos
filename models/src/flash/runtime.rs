@@ -599,8 +599,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Each bank group carries its own known prompt or sampled decode input.
     fn mixed(&self) -> bool { true }
-    fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
-        self.native_execution.preparation().slots()
+    fn program_slots(&self, predecessor: bool) -> Option<&'a os_model::program::BindingSlots<'a>> {
+        (!predecessor).then(|| self.native_execution.preparation().slots())
     }
     fn seal_program_step(
         &mut self,

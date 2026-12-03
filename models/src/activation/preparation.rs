@@ -74,7 +74,7 @@ pub struct Preparation<'a> {
     template: alloc::rc::Rc<modelos_core::image::activation::resources::TemplateSources<'a>>,
     slots: BindingSlots<'a>,
     // C7 retains each shape's sources; a binding slot holds only its selected source.
-    pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>)>>,
+    pub(crate) cache: UnsafeCell<Vec<(TemplateKey, alloc::boxed::Box<InstalledProgram<'a>>)>>,
     // One layout per shape for this model, retained with its command source.
     pub(crate) hybrid_layouts: UnsafeCell<Vec<crate::qwen3_5::workspace::Layout>>,
 }
@@ -127,7 +127,7 @@ impl<'a> Preparation<'a> {
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
         let cache = &*self.cache.get();
-        cache.iter().find(|(shape, _)| shape == key).map(|(_, program)| program)
+        cache.iter().find(|(shape, _)| shape == key).map(|(_, program)| &**program)
     }
 
     /// Materialize the original recorder's private storage from one charged
@@ -193,7 +193,7 @@ impl<'a> Preparation<'a> {
         let cache = &mut *self.cache.get();
         let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
         let installed = install(recorded, copy_slots, storage);
-        cache.push((key, installed));
+        cache.push((key, alloc::boxed::Box::new(installed)));
         Ok(&cache.last().unwrap().1)
     }
 }

@@ -364,7 +364,7 @@ struct Flight {
 }
 /// Owner-selected limits for the NEXT round; changing them cannot mutate a
 /// posted Step or its progress. Image bounds limit capacity, not serving policy.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepBudget {
     pub prefill_tokens: u32,
     pub prefill_batch: usize,
@@ -1194,7 +1194,7 @@ impl<'a> Instance<'a> {
             running += u64::from(!pending(r));
         }
         if let Some(flight) = self.flight {
-            for work in &self.batch[..flight.count] {
+            for work in &self.engine.posted_rows()[..flight.count] {
                 running += u64::from(pending(self.requests[work.handle.slot as usize].as_ref().unwrap()));
             }
         }
@@ -1408,13 +1408,16 @@ impl<'a> Instance<'a> {
                 RequestState::Decode
             };
             r.deadline = now.saturating_add(r.admission.token_interval);
+            if self.policy == Policy::Deadline && self.requests.iter().flatten().filter(|r| r.ready()).take(2).count() > 1 {
+                self.engine.planned_slot = None;
+            }
             return Ok(());
         }
         if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
             return Err(Error::State);
         }
         if self.flight.is_some_and(|flight| {
-            self.batch[..flight.count]
+            self.engine.posted_rows()[..flight.count]
                 .iter()
                 .any(|work| work.handle == h)
         }) {
@@ -1469,63 +1472,75 @@ impl<'a> Instance<'a> {
         );
         budget.prefill_batch = budget.prefill_batch.min(self.image.bounds.max_batch);
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
+        if self.budget != budget { self.engine.planned_slot = None; }
         self.budget = budget;
     }
-    /// Prepare candidate identities and capacities in the unused charged slot.
-    /// No token, scratch, writer or submission is taken from N. Until the
-    /// successor's shape is known, its slot keeps its existing command source.
-    /// The accepted Work already holds N's useful counts, freeing this table.
-    pub(crate) fn prepare_step(&mut self) -> Result<()> {
-        if self.kv_placement { return Ok(()) }
-        if self.engine.planned_slot.is_some() { return Ok(()); }
-        if !self.engine.prepare_step()? { return Ok(()); }
-        for (ready, request) in self.ready.iter_mut().zip(self.requests.iter()) {
-            *ready = request.filter(|r| !matches!(r.state,
-                RequestState::Done | RequestState::Cancelled | RequestState::Cancelling | RequestState::Draining))
-                .map(|r| crate::engine::policy::batch::ReadyRequest {
-                    key: r.handle,
-                    ready_tokens: r.prompt.saturating_sub(r.position).max(1),
-                    proposals: 0,
-                }).unwrap_or_default();
-        }
-        Ok(())
-    }
-    /// Publish one step. Admission may continue while its fence is outstanding.
-    pub fn submit_step(&mut self, now: u64) -> Result<bool> {
+    /// Prepare N+1 in its original slot. The posted row copy remains owned by N.
+    pub(crate) fn prepare_step(&mut self) -> Result<bool> {
         if self.kv_placement { return Ok(false) }
-        if self.step_in_flight() {
-            return Err(Error::State);
-        }
-        self.prepare_step()?;
-        let mut n = 0;
-        let mut restoring = false;
-        for i in 0..self.request_slots {
-            let Some(r) = self.requests[i] else { continue };
-            restoring |= r.restoring.is_some();
-            if !self.request_ready(&r) { continue; }
-            self.last_active_ns = now;
-            let mut ready = self.ready[i];
-            if ready.ready_tokens == 0 { continue; }
-            ready.ready_tokens = ready.ready_tokens.min(r.prompt.saturating_sub(r.position).max(1));
-            if r.phase() == Phase::Prefill {
-                let remaining = r.prompt - r.position;
-                if self.engine.prefix.enabled() && r.cacheable && remaining > 1 {
-                    if let Some(tokens) = match self.engine.native.as_ref() {
-                        Some(native) => native.preferred_prefix_tokens(r.position, remaining - 1),
-                        None => Ok(Some(remaining - 1)),
-                    }? {
-                        ready.ready_tokens = ready.ready_tokens.min(tokens);
-                    }
-                }
-            }
-            self.ready[n] = ready;
-            n += 1;
-        }
-        // A restore or an empty ready set cannot post a Step.
-        if restoring || n == 0 {
-            self.engine.planned_slot = None;
+        let predecessor = self.flight.is_some();
+        if predecessor && self.engine.planned_slot.is_some() { return Ok(true); }
+        if self.engine.native.as_ref().and_then(|native| native.program_slots(predecessor)).is_none() {
             return Ok(false);
         }
+        let requests = &self.requests;
+        let flight = self.flight.filter(|f| !f.answered);
+        // Planning cannot mutate N's separately retained posted rows.
+        let posted = unsafe { core::slice::from_raw_parts(self.engine.batch, self.flight.map_or(0, |f| f.count)) };
+        let info = |h: Handle| {
+            let r = requests[h.slot as usize].unwrap(); let mut w = r.work();
+            if flight.is_some() {
+                if let Some(previous) = posted.iter().find(|w| w.handle == h) {
+                    w.position = if w.position < w.count { (w.position + previous.count).min(w.count) } else { w.position + 1 };
+                }
+            }
+            (w, r.deadline)
+        };
+        let (mut n, mut restoring) = (0, false);
+        for i in 0..self.request_slots {
+            self.ready[i] = Default::default();
+            let Some(r) = requests[i].as_ref() else { continue };
+            restoring |= r.restoring.is_some();
+            if !r.ready() || !predecessor && !self.request_ready(r) { continue; }
+            let (w, _) = info(r.handle);
+            if w.position != r.position && w.position >= r.prompt && r.sequence + 1 == r.admission.output { continue; }
+            let mut tokens = r.prompt.saturating_sub(w.position).max(1);
+            if w.position < r.prompt && self.engine.prefix.enabled() && r.cacheable && tokens > 1 {
+                if let Some(limit) = self.engine.native.as_ref().unwrap().preferred_prefix_tokens(w.position, tokens - 1)? {
+                    tokens = tokens.min(limit);
+                }
+            }
+            self.ready[i] = crate::engine::policy::batch::ReadyRequest { key: r.handle, ready_tokens: tokens, proposals: 0 };
+            n += 1;
+        }
+        let active = n != 0;
+        if restoring { self.engine.planned_slot = None; return Ok(active); }
+        if let Some(plan) = self.engine.program_planner.as_ref().filter(|_| self.engine.planned_slot.is_some()) {
+            if plan.intent().entries.iter().all(|e| self.ready[e.request.slot as usize].ready_tokens != 0) { return Ok(active); }
+            self.engine.planned_slot = None;
+        }
+        n = 0;
+        for i in 0..self.request_slots {
+            if self.ready[i].ready_tokens != 0 { self.ready[n] = self.ready[i]; n += 1; }
+        }
+        let order = crate::engine::policy::batch::RowPolicy {
+            cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.request_slots),
+            slots: self.request_slots, policy: self.policy,
+            last_phase: self.flight.map(|f| f.phase).or(self.last_phase), mixed: self.engine.mixed,
+            max_batch: self.image.bounds.max_batch, budget: self.budget,
+        };
+        self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n], info,
+            &mut self.loaded, &self.policy_inputs, predecessor)?;
+        Ok(active)
+    }
+    /// Seal after predecessor Commit; only returned tokens and writer ownership remain.
+    pub fn submit_step(&mut self, now: u64) -> Result<bool> {
+        if self.kv_placement { return Ok(false) }
+        if self.step_in_flight() { return Err(Error::State); }
+        if self.prepare_step()? { self.last_active_ns = now; }
+        let Some((_, _, _)) = self.engine.planned_slot.as_ref() else { return Ok(false) };
+        let n = self.engine.program_planner.as_ref().unwrap().intent().entries.len();
+        for w in &mut self.batch[..n] { w.token = self.requests[w.handle.slot as usize].unwrap().token; }
         let order = crate::engine::policy::batch::RowPolicy {
             cursor: self.cursor, slots: self.request_slots, policy: self.policy,
             last_phase: self.last_phase, mixed: self.engine.mixed,
@@ -1559,11 +1574,11 @@ impl<'a> Instance<'a> {
     // for the selected publications. Providers own storage/key matching.
     /// Whether this row still owes its original snapshot publication.
     fn prefix_publication_due(&self, flight: &Flight, row: usize) -> bool {
-        let w = self.batch[row];
+        let w = self.engine.posted_rows()[row];
         let r = self.requests[w.handle.slot as usize].unwrap();
         // Once the Step has answered, the Request's position is already
         // past this Step's rows.
-        let prefill = flight.phase == Phase::Prefill && w.position < w.count;
+        let prefill = flight.phase == Phase::Prefill && w.position < r.prompt;
         let position = if flight.answered {
             r.position
         } else if prefill {
@@ -1587,7 +1602,7 @@ impl<'a> Instance<'a> {
     fn poll_prefix_publications(&mut self) -> Result<bool> {
         let mut flight = self.flight.ok_or(Error::State)?;
         while flight.publish_cursor < flight.count {
-            let w = self.batch[flight.publish_cursor];
+            let w = self.engine.posted_rows()[flight.publish_cursor];
             let r = self.requests[w.handle.slot as usize].unwrap();
             if flight.publish_ticket.is_none() && !self.prefix_publication_due(&flight, flight.publish_cursor) {
                 flight.publish_cursor += 1;
@@ -1687,7 +1702,7 @@ impl<'a> Instance<'a> {
                 .iter()
                 .flatten()
                 .any(|event| event.terminal)
-                && self.batch[..n]
+                && self.engine.posted_rows()[..n]
                     .iter()
                     .enumerate().any(|(row, _)| self.prefix_publication_due(&flight, row))
             {
@@ -1713,7 +1728,7 @@ impl<'a> Instance<'a> {
         // Both source/copy fences drained. A transport already acknowledged
         // its terminal output owes no further callback to release this state.
         for row in 0..n {
-            let slot = self.batch[row].handle.slot as usize;
+            let slot = self.engine.posted_rows()[row].handle.slot as usize;
             let release = self.requests[slot].as_mut().and_then(|request| {
                 request
                     .retire_after_publish
@@ -1733,7 +1748,7 @@ impl<'a> Instance<'a> {
     /// Answers may leave at the compute fence unless cancellation needs a
     /// drained snapshot. Transport release retains the same Flight's state.
     fn answers_before_publishing(&self, flight: &Flight) -> bool {
-        self.batch[..flight.count].iter().all(|work| {
+        self.engine.posted_rows()[..flight.count].iter().all(|work| {
             self.requests[work.handle.slot as usize]
                 .is_some_and(|request| request.state != RequestState::Cancelling)
         })
@@ -1751,7 +1766,7 @@ impl<'a> Instance<'a> {
         let mut emitted = 0;
         for j in 0..n {
             let (w, token) = if flight.is_some() {
-                (self.batch[j], self.output[j])
+                (self.engine.posted_rows()[j], self.output[j])
             } else {
                 // Earlier committed answers need no empty Step or device queues.
                 let slot = (self.cursor + j) % self.request_slots;
@@ -1765,7 +1780,7 @@ impl<'a> Instance<'a> {
                 (w, token)
             };
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
-            let prefill = flight.is_some_and(|f| f.phase == Phase::Prefill && w.position < w.count);
+            let prefill = flight.is_some_and(|f| f.phase == Phase::Prefill && w.position < r.prompt);
             if let Some(flight) = flight.filter(|_| crate::log::trace::ON && !cancelled_only) {
                 crate::log::trace::positions(b"TRACE_REQUEST instance=", &[
                     (b"", self.instance), (b" step=", flight.step),
@@ -1818,6 +1833,7 @@ impl<'a> Instance<'a> {
             });
             emitted += 1;
             if flight.is_none() {
+                self.engine.planned_slot = None;
                 self.cursor = (w.handle.slot as usize + 1) % self.request_slots;
                 return Ok(emitted);
             }

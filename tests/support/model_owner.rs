@@ -485,13 +485,13 @@ fn drive_instance<'a>(
         assert_eq!(instance.submit_step(0), Ok(true));
     }
     if let Some(slots) = round.slots {
-        assert!(slots.reserve().is_none(), "the pending Step and prepared successor hold both slots");
+        assert_eq!(slots.reserve().is_none(), automatic, "only a nonterminal Step prepares a successor");
     }
-    let prepared_commands = round.commands.map(|commands| commands.map(|(pointer, bytes)| {
+    let prepared_commands = round.commands.map(|commands| commands.into_iter().enumerate().map(|(slot, (pointer, bytes))| {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, bytes) }.to_vec();
-        assert!(bytes.iter().any(|b| *b != 0), "both slots contain commands before N fences");
+        assert!(slot != 0 || bytes.iter().any(|b| *b != 0), "N retains its command source before its fence");
         bytes
-    }));
+    }).collect::<Vec<_>>());
     let mut events = vec![None; round.work.len()];
     if automatic {
         let (p, e) = tick(&mut instance, 2);

@@ -395,7 +395,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         fn mixed(&self) -> bool {
             false
         }
-        fn program_slots(&self) -> &'a crate::model::program::BindingSlots<'a> { panic!("no device work in this fixture") }
+        fn program_slots(&self, _: bool) -> Option<&'a crate::model::program::BindingSlots<'a>> { panic!("no device work in this fixture") }
         fn program_capacity(&self) -> (usize, usize) { (0, 0) }
         fn program_facts<'p>(
             &self, _: Phase, _: &[Work],

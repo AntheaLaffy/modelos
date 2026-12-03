@@ -203,8 +203,60 @@ impl<'a> Runtime<'a> for Binding<'a> {
             },
         ))
     }
-    fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
-        self.compiler.stable_preparation.slots()
+    fn program_slots(&self, predecessor: bool) -> Option<&'a os_model::program::BindingSlots<'a>> {
+        (!predecessor || !self.compiler.model.hybrid()).then(|| self.compiler.stable_preparation.slots())
+    }
+    fn prepare_program_step(
+        &self, phase: Phase, batch: &[Work], slot: &mut os_model::program::SlotLease<'a, 'a>,
+    ) -> Result<()> {
+        let Source::Qwen(rounds) = self.compiler.model else { return Ok(()) };
+        let preparation = self.compiler.stable_preparation;
+        unsafe {
+            let aliases = slot.aliases();
+            let last = core::slice::from_raw_parts_mut(aliases.readback.as_ptr().cast::<u32>().cast_mut(), batch.len());
+            let mut config = rounds.config;
+            let (mut leading, mut extend) = (0, false);
+            for (i, w) in batch.iter().enumerate() {
+                config.rows += w.count;
+                last[i] = config.rows - 1;
+                if w.position >= self.compiler.inputs.prompt(*w).len() as u32 { leading += 1; }
+                else { extend = true; }
+            }
+            config.outputs = batch.len() as u32;
+            config.phase = u32::from(phase == Phase::Decode);
+            config.decode_rows = if extend { leading } else { 0 };
+            config.max_extend = if config.phase == 0 {
+                batch[config.decode_rows as usize..].iter().map(|w| w.count).max().unwrap()
+            } else { 1 };
+            config.tokens = slot.storage().readback.address();
+            if config.phase == 1 || batch.len() == 1 {
+                config.selected = config.hidden + u64::from(last[0]) * u64::from(config.hidden_size) * 2;
+            }
+            let sampled = batch.iter().any(|w| w.position + w.count >= self.compiler.inputs.prompt(*w).len() as u32);
+            let mut forward = crate::qwen3::native::model::Forward { config, layers: rounds.layers };
+            let layout = crate::qwen3::native::metadata::Metadata::write_inputs(
+                batch, if phase == Phase::Decode { batch.len() as u32 } else { forward.config.decode_rows },
+                self.compiler.inputs.words(), self.compiler.model.facts().sequence,
+                batch.iter().map(|w| self.compiler.inputs.slot_ids(*w)),
+                core::slice::from_raw_parts_mut(aliases.rows.as_ptr().cast::<u8>().cast_mut(), aliases.rows.len()),
+            );
+            let f = &mut forward.config;
+            f.counter_zero = rounds.inputs.zeros.address();
+            for (address, offset) in [(&mut f.ids, layout.ids), (&mut f.positions, layout.positions),
+                (&mut f.slots, layout.slots), (&mut f.lengths, layout.lengths), (&mut f.indptr, layout.indptr),
+                (&mut f.indices, layout.indices), (&mut f.qo, layout.qo)] {
+                *address = rounds.inputs.range.address() + offset;
+            }
+            let upload = modelos_core::gpu::program::CopyOperands {
+                source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.bytes as u32,
+            };
+            let (program, copies) = preparation.record_dense(
+                rounds.model, &forward, last, self.compiler.registry.unwrap(),
+                slot, &upload, self.compiler.windows.unwrap(), self.compiler.local.unwrap(), sampled,
+            ).map_err(stage(6))?;
+            slot.program = Some((program, copies, sampled));
+        }
+        Ok(())
     }
     fn seal_program_step(
         &mut self,
@@ -217,54 +269,29 @@ impl<'a> Runtime<'a> for Binding<'a> {
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
         let batch = step.batch();
-        let preparation = self.compiler.stable_preparation;
         let (intent, slot) = plan;
         let rounds = match self.compiler.model {
-            Source::Hybrid(rounds) => return self.prepare_hybrid_program(rounds, phase, step, (intent, slot)),
             Source::Qwen(rounds) => rounds,
+            Source::Hybrid(rounds) => return self.prepare_hybrid_program(rounds, phase, step, (intent, slot)),
         };
-        let (mut forward, last_rows, sampled) =
-            unsafe { rounds.prepare(&self.compiler, phase, batch, slot.storage().readback) };
-        let assignments = unsafe {
-            self.compiler
-                .inputs
-                .prepare_assignments(batch, rounds.inputs.kv)
-        };
-        let prepared = (|| unsafe {
+        unsafe { self.compiler.inputs.prepare_assignments(batch, rounds.inputs.kv) };
+        let (program, copies, sampled) = slot.program.unwrap();
+        let output = unsafe {
             let aliases = slot.aliases();
-            let metadata = crate::qwen3::native::metadata::Metadata {
-                work: batch,
-                decode_rows: if forward.config.phase == 1 { batch.len() as u32 } else { forward.config.decode_rows },
-                prompt_words: self.compiler.inputs.words(),
-                prompt_stride: self.compiler.model.facts().sequence,
-                assignments,
-            };
-            // This idle slot is the sole writer of its coherent row source;
-            // the Program publishes it to the original device metadata range.
-            let layout = metadata.write(core::slice::from_raw_parts_mut(
-                aliases.rows.as_ptr().cast::<u8>().cast_mut(), aliases.rows.len(),
-            ));
-            let f = &mut forward.config;
-            f.counter_zero = rounds.inputs.zeros.address();
-            for (address, offset) in [(&mut f.ids, layout.ids), (&mut f.positions, layout.positions),
-                (&mut f.slots, layout.slots), (&mut f.lengths, layout.lengths), (&mut f.indptr, layout.indptr),
-                (&mut f.indices, layout.indices), (&mut f.qo, layout.qo)] {
-                *address = rounds.inputs.range.address() + offset;
+            // Positions and KV rows were known before N completed. Only its
+            // sampled decode tokens arrive at seal, after the original Commit.
+            let ids = aliases.rows.as_ptr().cast::<u64>().cast_mut();
+            let mut row = 0;
+            for w in batch {
+                if w.position >= self.compiler.inputs.prompt(*w).len() as u32 {
+                    ids.add(row).write(u64::from(w.token));
+                }
+                row += w.count as usize;
             }
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-            let upload = modelos_core::gpu::program::CopyOperands {
-                source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.bytes as u32,
-            };
-            let output = &*aliases.readback;
-            let (program, copies) = preparation.record_dense(
-                rounds.model, &forward, last_rows, self.compiler.registry.unwrap(),
-                &slot, &upload, self.compiler.windows.unwrap(), self.compiler.local.unwrap(), sampled,
-            ).map_err(stage(6))?;
-            Ok((program, copies, output))
-        })();
-        let step = prepared.and_then(|(program, copies, output)| {
-            self.bind_target_step(program, slot, copies, step, output, sampled)
-        });
+            &*aliases.readback
+        };
+        let step = self.bind_target_step(program, slot, copies, step, output, sampled);
         if step.is_err() {
             unsafe { self.compiler.inputs.clear_assignments() };
         }

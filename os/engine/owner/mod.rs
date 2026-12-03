@@ -20,11 +20,25 @@ impl Gpu<'_> {
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
     ) -> Result<Option<(Phase, usize, usize)>> {
-        let prepared = self.prepare_step()?;
-        let native = self.native.as_mut().ok_or(Error::Engine)?;
-        if !prepared { return Err(Error::State); }
+        self.prepare_step(order, work, ready, info, policy, inputs, false)?;
+        let Some((phase, first, _)) = self.planned_slot.as_ref() else { return Ok(None) };
+        let (phase, first, count) = (*phase, *first, self.program_planner.as_ref().unwrap().intent().entries.len());
+        self.post_gpu(phase, &work[..count], policy, inputs).map(|()| Some((phase, count, first)))
+    }
+    pub(crate) fn prepare_step(
+        &mut self,
+        order: crate::engine::policy::batch::RowPolicy,
+        work: &mut [Work], ready: &mut [crate::engine::policy::batch::ReadyRequest],
+        info: impl Fn(Handle) -> (Work, u64),
+        policy: &mut crate::engine::policy::loaded::Policy,
+        inputs: &crate::engine::policy::loaded::Inputs,
+        predecessor: bool,
+    ) -> Result<()> {
+        if self.planned_slot.is_some() { return Ok(()); }
+        let Some(mut slot) = self.reserve_step(predecessor)? else { return Ok(()) };
+        let native = self.native.as_mut().unwrap();
         let planner = self.program_planner.as_mut().unwrap();
-        let Some((phase, count, first)) = planner.order(work, ready, order, info) else { return Ok(None) };
+        let Some((phase, count, first)) = planner.order(work, ready, order, info) else { return Ok(()) };
         let (work, ready) = (&mut work[..count], &mut ready[..count]);
         policy.draft(&mut **native, work, ready, inputs);
         let (demand_count, budget) = native
@@ -35,11 +49,16 @@ impl Gpu<'_> {
         };
         self.program_planner.as_mut().unwrap().plan_next(&snapshot, budget)?;
         let selected = self.program_planner.as_ref().unwrap().intent().select(work, ready);
-        if selected == 0 { return Ok(None); }
+        if selected == 0 { return Ok(()); }
         let first = if work[..selected].iter().any(|w| w.handle.slot as usize == first) {
             first
         } else { work[0].handle.slot as usize };
-        self.post_gpu(phase, &work[..selected], policy, inputs).map(|()| Some((phase, selected, first)))
+        for (w, entry) in work.iter_mut().zip(self.program_planner.as_ref().unwrap().intent().entries) {
+            w.count = entry.useful_tokens;
+        }
+        native.prepare_program_step(phase, &work[..selected], &mut slot)?;
+        self.planned_slot = Some((phase, first, slot));
+        Ok(())
     }
     pub fn channel(&self) -> i32 {
         self.native

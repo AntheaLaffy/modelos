@@ -367,7 +367,7 @@ pub struct Gpu<'a> {
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
     pub(super) program_planner: Option<Planner>,
-    pub(super) planned_slot: Option<SlotLease<'a, 'a>>,
+    pub(super) planned_slot: Option<(Phase, usize, SlotLease<'a, 'a>)>,
     pub(crate) serial: u64,
     count: usize,
     pub(super) batch: *mut Work,
@@ -471,10 +471,9 @@ impl<'a> Gpu<'a> {
     }
     /// Reserve the successor's slot and planning capacity without touching
     /// the accepted Step's rows, state writers or device preparation.
-    pub(crate) fn prepare_step(&mut self) -> Result<bool> {
-        if self.planned_slot.is_some() { return Ok(true); }
-        let Some(native) = self.native.as_ref() else { return Ok(false) };
-        let Some(slot) = native.program_slots().reserve() else { return Ok(false) };
+    pub(crate) fn reserve_step(&mut self, predecessor: bool) -> Result<Option<SlotLease<'a, 'a>>> {
+        let Some(native) = self.native.as_ref() else { return Ok(None) };
+        let Some(slot) = native.program_slots(predecessor).and_then(|slots| slots.reserve()) else { return Ok(None) };
         let (demands_per_request, passes) = native.program_capacity();
         let entries = self.capacity;
         let pass_capacity = entries.checked_mul(passes).ok_or(Error::Capacity)?;
@@ -492,21 +491,18 @@ impl<'a> Gpu<'a> {
             .map_err(|_| Error::Capacity)?;
         self.program_demands.resize(demands, PassDemand::default());
         self.program_limits.resize(passes, PassLimit::default());
-        self.planned_slot = Some(slot);
-        Ok(true)
+        Ok(Some(slot))
     }
 
     /// Compile and post the owner's current work, consuming its actual planned slot.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<()> {
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
-        let reserved = self.planned_slot.take().unwrap();
+        let (_, _, reserved) = self.planned_slot.take().unwrap();
         let native = self.native.as_mut().ok_or(Error::State)?;
         let plan = self.program_planner.as_ref().unwrap().intent();
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-        for ((row, source), entry) in rows.iter_mut().zip(work).zip(plan.entries) {
-            *row = Work { count: entry.useful_tokens, ..*source };
-        }
+        rows.copy_from_slice(work);
         let batch: &'a [Work] = rows;
         policy.join(&**native, batch, plan, self.table, inputs)?;
         self.serial = next_id(self.serial)?;

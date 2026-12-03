@@ -71,7 +71,7 @@ impl<'a> BindingSlots<'a> {
                 continue;
             }
             slot.held.set(true);
-            return Some(SlotLease { slot });
+            return Some(SlotLease { slot, program: None });
         }
         None
     }
@@ -82,6 +82,8 @@ impl<'a> BindingSlots<'a> {
 #[must_use]
 pub struct SlotLease<'s, 'a> {
     pub(super) slot: &'s SlotCell<'a>,
+    /// Known row preparation retains its selected immutable source and COPY operands.
+    pub program: Option<(&'s InstalledProgram<'a>, &'s [CopyOperands], bool)>,
 }
 
 impl<'s, 'a> SlotLease<'s, 'a> {
@@ -94,11 +96,6 @@ impl<'s, 'a> SlotLease<'s, 'a> {
     /// these exclusive CPU aliases inside this lease's lifetime.
     pub unsafe fn aliases(&self) -> &'s mut PreparationSlot<'a> {
         &mut *self.slot.preparation.get()
-    }
-
-    /// Whether this slot already names a retained CPU command source.
-    pub fn has_source(&self) -> bool {
-        self.slot.source.get().is_some()
     }
 
     /// Discard CPU relocation before the recorder overwrites this slot.

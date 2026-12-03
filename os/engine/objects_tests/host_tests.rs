@@ -225,7 +225,7 @@ impl Runtime<'static> for Host {
             },
         }))
     }
-    fn program_slots(&self) -> &'static BindingSlots<'static> { self.slots }
+    fn program_slots(&self, _: bool) -> Option<&'static BindingSlots<'static>> { Some(self.slots) }
     fn program_capacity(&self) -> (usize, usize) { (1, 1) }
     fn program_facts<'p>(
         &self, phase: Phase, work: &[Work],

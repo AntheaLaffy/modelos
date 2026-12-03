@@ -19,13 +19,14 @@ Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
 
-While a Step runs, the owner prepares successor candidate identities and row
-capacities and holds the other charged slot. The actual shape is selected after
-predecessor Commit. Binding preserves that slot's matching commands or copies
-the selected template once before relocation and dynamic patching. Hybrid
-workspace layouts are retained once per `(rows, prompt)` in the preparation.
-New shapes record once at seal. Tokens, state writers and submission remain
-in seal; one admitted slot uses the same path after its predecessor drains.
+While a Step runs, the same Planner selects its known dense successor in the
+other charged slot, writes the causal row source and retains the immutable
+Program selection there. The posted Work copy keeps predecessor publication
+independent of that preparation. Seal supplies returned decode tokens, claims
+KV writers and binds the original device. A single admitted slot runs the same
+path after the predecessor fences. Hybrid acceptance and draft-dependent shape
+selection remain after predecessor Commit; their workspace layouts are retained
+once per `(rows, prompt)` in the original preparation.
 
 After the device fence, sampled tokens are read and validated once into the
 caller's output scratch. The entire batch must pass before Commit, which consumes that approved completion;

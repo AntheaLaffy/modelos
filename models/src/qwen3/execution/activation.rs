@@ -10,7 +10,6 @@ use crate::qwen3::{
 use core::{
     alloc::Layout,
     mem::{align_of, size_of},
-    ptr,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{model as port, Error, Result};
@@ -52,10 +51,8 @@ pub struct ExecutionLayout {
     pub frame: Layout,
     pub workspace_bytes: u64,
     layers: usize,
-    last: usize,
     runtime: usize,
     layer_count: usize,
-    batch: usize,
 }
 pub(super) fn append(at: &mut usize, count: usize, bytes: usize, alignment: usize) -> Result<usize> {
     let start = (*at + alignment - 1) & !(alignment - 1);
@@ -80,12 +77,6 @@ impl ExecutionLayout {
             size_of::<Layer>(),
             align_of::<Layer>(),
         )?;
-        let last = append(
-            &mut at,
-            f.batch as usize,
-            size_of::<u32>(),
-            align_of::<u32>(),
-        )?;
         let runtime = append(
             &mut at,
             1,
@@ -94,19 +85,15 @@ impl ExecutionLayout {
         )?;
         let frame = Layout::from_size_align(
             at,
-            align_of::<Layer>()
-                .max(align_of::<u32>())
-                .max(align_of::<Option<super::Binding>>()),
+            align_of::<Layer>().max(align_of::<Option<super::Binding>>()),
         )
         .map_err(|_| Error::Capacity)?;
         Ok(Self {
             frame,
             workspace_bytes,
             layers,
-            last,
             runtime,
             layer_count: f.layers as usize,
-            batch: f.batch as usize,
         })
     }
     /// Initialize live model arguments in the owner's one immovable frame.
@@ -141,8 +128,6 @@ impl ExecutionLayout {
                 down_weight: l.down.address,
             });
         }
-        let last = cpu.add(self.last).cast::<u32>();
-        ptr::write_bytes(last, 0, self.batch);
         let runtime = cpu
             .add(self.runtime)
             .cast::<Option<super::Binding<'a>>>();
@@ -150,14 +135,11 @@ impl ExecutionLayout {
         Ok(Arguments {
             runtime,
             layers: core::slice::from_raw_parts(layers, self.layer_count),
-            last: core::slice::from_raw_parts_mut(last, self.batch),
         })
     }
 }
 /// Views into one owner-retained model argument frame, never owned allocations.
-/// Only the idle Native owner mutates final rows between accepted Steps.
 pub struct Arguments<'a> {
     pub(crate) runtime: *mut Option<super::Binding<'a>>,
     pub layers: &'a [Layer],
-    pub last: &'a mut [u32],
 }

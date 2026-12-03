@@ -167,16 +167,6 @@ impl<'a> Binding<'a> {
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let batch = step.batch();
         let preparation = self.compiler.stable_preparation;
-        if let Some(peer) = preparation.slots().reserve() {
-            if !peer.has_source() {
-                let (storage, _) = unsafe {
-                    preparation.slot_recording_storage(&peer, self.compiler.windows.unwrap(), self.compiler.local.unwrap())
-                };
-                drop(unsafe {
-                    modelos_core::model::program::bind(program, peer, storage, (copies, &|port| [][port]), &[])
-                }?);
-            }
-        }
         let (storage, _) = unsafe {
             preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap())
         };

@@ -809,7 +809,6 @@ fn actual_image_projection(
                 MappedRange::new(&work_map, 0, work_map.bytes()),
                 arguments.layers,
                 &metadata,
-                arguments.last,
                 kv_slots as u32,
                 simulated_compute_units,
             )
