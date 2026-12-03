@@ -1,0 +1,223 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-flash-strata-sample20",
+      "receipt": "bench-rq5-flash-strata-sample20-1795862822792142784",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/done.json"
+      ],
+      "commit": "c5a59a48d7ec53446e7c7e776095cb3189952e29",
+      "pass_": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/observed.jsonl'",
+        "requests: every planned request observation"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ5-M1": {
+      "budget_s": 900,
+      "jobs": [
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq5-27b-linux-image-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241/source-control/data/done.json'",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ],
+          "elapsed_s": 18.874,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241",
+            "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite/bench-rq5-27b-linux-image-sample20-1796297412737420241.log"
+          ]
+        },
+        {
+          "points": [
+            "m1-27b-vllm-stages-sample20"
+          ],
+          "error": "FileNotFoundError: Selected timeline observer is not published: /workspaces/core/vllm-8b-capture-tool-r7/capture.so"
+        },
+        {
+          "points": [
+            "m1-27b-sglang-stages-sample20"
+          ],
+          "error": "FileNotFoundError: Selected timeline observer is not published: /workspaces/core/vllm-8b-capture-tool-r7/capture.so"
+        },
+        {
+          "points": [
+            "m1-flash-strata-stages-sample20"
+          ],
+          "error": "FileNotFoundError: Selected timeline observer is not published: /workspaces/core/vllm-8b-capture-tool-r7/capture.so"
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq5-27b-linux-image-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "m1-27b-vllm-stages-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "m1-27b-sglang-stages-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "m1-flash-strata-stages-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        }
+      ],
+      "sum_job_caps_s": 720,
+      "hard_bound_s": 900,
+      "unverified_timing": [
+        [
+          "rq5-27b-linux-image-sample20"
+        ],
+        [
+          "m1-27b-vllm-stages-sample20"
+        ],
+        [
+          "m1-27b-sglang-stages-sample20"
+        ],
+        [
+          "m1-flash-strata-stages-sample20"
+        ]
+      ],
+      "setup_exceeds_cap": [],
+      "native_counter_sources": [],
+      "native_counters": [],
+      "linux_image": [
+        {
+          "source": "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241/source-control/data/done.json",
+          "observation": {},
+          "native_image_sources": []
+        }
+      ]
+    }
+  },
+  "missing_outputs": [
+    "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite/m2_model_idle/m2-model-idle.json",
+    "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite/m3_agentx_state/m3-agentx-state.json",
+    "rq5-flash-strata-sample20: /workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json'",
+    "rq5-flash-strata-sample20: /workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/requests.json'",
+    "rq5-flash-strata-sample20: requests.requests",
+    "rq5-flash-strata-sample20: requests.complete",
+    "rq5-flash-strata-sample20: requests.ttft_p50_ms",
+    "rq5-flash-strata-sample20: requests.ttft_p99_ms",
+    "rq5-flash-strata-sample20: requests.tpot_p50_ms",
+    "rq5-flash-strata-sample20: requests.tpot_p99_ms",
+    "rq5-flash-strata-sample20: requests: full planned request accounting",
+    "rq5-flash-strata-sample20: /workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/observed.jsonl'",
+    "rq5-flash-strata-sample20: requests: every planned request observation",
+    "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241/source-control/data/done.json: matching ModelOS Image path and capacity receipt",
+    "RQ5: Flash Linux Image source-worker/Join binding",
+    "RQ5: serving counters and same-Image Linux comparison"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ5-M1",
+  "commit": "a58a37004f82215778e14d1822166e6cbf234007",
+  "runner": "modelos-lab",
+  "time": "2026-12-03T11:30:11.377048+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47096512450",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite",
+  "unavailable": [],
+  "cpu": [
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/repository/eval/m2_model_idle.py",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite/m2_model_idle"
+      ],
+      "exitcode": 1
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/repository/eval/m3_agentx_state.py",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite/m3_agentx_state"
+      ],
+      "exitcode": 1
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/repository/eval/rq5_static.py",
+        "lines",
+        "--repo",
+        "/workspaces/repository",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47096512450-1-modelos-lab/suite/rq5_static"
+      ],
+      "exitcode": 0
+    }
+  ],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796297431.6457827,
+  "total_hard_bound_s": 900,
+  "elapsed_s": 20.619,
+  "batch_complete": false
+}
