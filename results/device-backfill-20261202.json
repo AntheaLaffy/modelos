@@ -2,7 +2,7 @@
   "date_utc": "2026-12-02",
   "scope": "Backfill existing checks 50–52 and the completed lab 23:0x receipts; no new device run.",
   "attribution": "Each check contains multiple commits. No whole-check change is attributed to an individual fix. Original historical attempts, measurements and absent fields remain linked to their own commits.",
-  "flash_boundary": "Check 50 reached ROLE_FLASH_OUTPUT before the indexed-copy fix. Checks 51/52 included that fix but failed in loading/preparation before its target path executed.",
+  "flash_boundary": "Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM. Checks 51/52 include 140248ac2.",
   "lab_collection": "Lab summary and job metrics are taken from the already committed lab delivery, not a new direct read of the lab pod. Lab ran only short-requests-modelos and qwen38-27b-nvfp4-modelos; it did not run Flash or activation, so source inclusion alone supplies no lab execution evidence for those paths.",
   "checks": [
     {
@@ -112,7 +112,7 @@
           "pass": false,
           "groups": [],
           "target_path_executed": true,
-          "path_observation": "Check 50 reached ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159; the later indexed-copy fix 140248ac2 is absent from this build. No completed request metrics are present.",
+          "path_observation": "Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds with tokens=0,1,1 at guest/eval-boot.log lines 76,78,81, then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 at line 83 and ROLE_INSTANCE_FAILED step=batch_poll at line 84. The later indexed-copy fix 140248ac2 is absent from this build. No completed request metrics are present.",
           "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796245234388084290/guest/eval-boot.log",
           "measurement_status": "No completed-request latency, first-token or token-rate measurements."
         },
@@ -312,7 +312,7 @@
           "pass": false,
           "groups": [],
           "target_path_executed": false,
-          "path_observation": "Source entered the build; loading/preparation failed before the requested inference path executed. ROLE_GRAPH_BODY_ERROR code=0.",
+          "path_observation": "Check 51 (1286e62ab) stopped during graph-directory parsing with ROLE_GRAPH_BODY_ERROR code=0 at guest/eval-boot.log line 51; no Flash execution round was recorded.",
           "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796248821452013654/guest/eval-boot.log",
           "measurement_status": "No completed-request latency, first-token or token-rate measurements."
         },
@@ -512,7 +512,7 @@
           "pass": false,
           "groups": [],
           "target_path_executed": false,
-          "path_observation": "Source entered the build; loading/preparation failed before the requested inference path executed. Last progress ROLE_NATIVE_INPUTS pool_inputs_fenced then ROLE_NATIVE_CATALOGUE exhausted; no Flash Acceptance or first Step.",
+          "path_observation": "Check 52 (8aae79a99) completed directory and weight loading (ROLE_GRAPH_BODY disk_steps_complete), module fences (ROLE_NATIVE_CODE modules_fenced), resources and pool-input fences, then ROLE_NATIVE_CATALOGUE exhausted at guest/eval-boot.log lines 51-58. No Flash execution round was recorded before the time limit ended the job with SIGTERM (done.json: terminated by signal 15).",
           "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796252413675729743/guest/eval-boot.log",
           "measurement_status": "No completed-request latency, first-token or token-rate measurements."
         },
@@ -727,7 +727,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 875,
@@ -748,7 +748,7 @@
         "qwen38-27b-nvfp4-modelos",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 877,
@@ -766,7 +766,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 879,
@@ -785,7 +785,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 881,
@@ -805,7 +805,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 883,
@@ -823,7 +823,7 @@
       "scenes": [
         "short-requests-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 885,
@@ -842,7 +842,7 @@
         "short-requests-modelos",
         "qwen38-27b-nvfp4-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 887,
@@ -860,7 +860,7 @@
       "scenes": [
         "short-requests-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 889,
@@ -881,7 +881,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 891,
@@ -899,7 +899,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 893,
@@ -918,7 +918,7 @@
         "short-requests-modelos",
         "qwen38-27b-nvfp4-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 895,
@@ -939,7 +939,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 897,
@@ -956,7 +956,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 899,
@@ -973,7 +973,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 901,
@@ -991,7 +991,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 903,
@@ -1010,7 +1010,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 905,
@@ -1027,7 +1027,7 @@
       "scenes": [
         "short-requests-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 907,
@@ -1046,7 +1046,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 909,
@@ -1066,7 +1066,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 911,
@@ -1086,7 +1086,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 913,
@@ -1105,7 +1105,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 915,
@@ -1124,7 +1124,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 917,
@@ -1143,7 +1143,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 919,
@@ -1161,7 +1161,7 @@
         "short-requests-modelos",
         "qwen38-27b-nvfp4-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 921,
@@ -1178,7 +1178,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 923,
@@ -1195,7 +1195,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 925,
@@ -1212,7 +1212,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 927,
@@ -1232,7 +1232,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 929,
@@ -1251,7 +1251,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 931,
@@ -1269,7 +1269,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 933,
@@ -1288,7 +1288,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 935,
@@ -1305,7 +1305,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 937,
@@ -1323,7 +1323,7 @@
         "short-requests-modelos",
         "qwen38-27b-nvfp4-modelos"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 939,
@@ -1341,7 +1341,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 941,
@@ -1357,7 +1357,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 943,
@@ -1375,7 +1375,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 945,
@@ -1393,7 +1393,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 947,
@@ -1411,7 +1411,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 949,
@@ -1430,7 +1430,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 951,
@@ -1447,7 +1447,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 953,
@@ -1465,7 +1465,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 955,
@@ -1482,7 +1482,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 957,
@@ -1501,7 +1501,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 959,
@@ -1519,7 +1519,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 961,
@@ -1535,7 +1535,7 @@
       "scenes": [
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 963,
@@ -1554,7 +1554,7 @@
         "flash-sharegpt-1client-function",
         "activation-modelos-qwen"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 965,
@@ -1572,7 +1572,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     },
     {
       "request_line": 967,
@@ -1590,7 +1590,7 @@
         "qwen38-27b-nvfp4-modelos",
         "flash-sharegpt-1client-function"
       ],
-      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Check 50 (24a4a153c) recorded three ROLE_ROUND_PROFILE rounds (tokens=0,1,1), then ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and ROLE_INSTANCE_FAILED step=batch_poll; it predates 140248ac2. Check 51 (1286e62ab) stopped during graph-directory parsing (ROLE_GRAPH_BODY_ERROR code=0). Check 52 (8aae79a99) completed directory/weight loading and module fences, recorded no execution round, and ended at the time limit with SIGTERM."
     }
   ]
 }
