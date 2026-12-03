@@ -145,10 +145,10 @@ impl<'c> Resources<'c> {
             } else {
                 &self.kv_extents[..self.kv_count]
             },
-            if self.native_bytes == 0 {
+            if self.kv_layout.state.metadata_bytes == 0 {
                 0
             } else {
-                page(self.native_bytes)?
+                page(self.kv_layout.state.metadata_bytes)?
             },
         )
     }
@@ -163,7 +163,7 @@ impl<'c> Resources<'c> {
         } else {
             0
         };
-        let metadata = page(self.native_bytes)?;
+        let metadata = page(self.kv_layout.state.metadata_bytes)?;
         Ok((0..count)
             .map(move |k| {
                 (
@@ -228,7 +228,6 @@ impl<'c> Resources<'c> {
             self.done = false;
             self.state_phase = Phase::Saving;
             self.started = now;
-            self.state_restored = false;
         }
         let plan = self.state_layout()?;
         let mut slots = SlotDevice { inflight: &mut self.parking, space: &mut *space };
@@ -353,8 +352,8 @@ impl<'c> Resources<'c> {
                     &self.kv_tiers[..self.kv_count],
                     sizes,
                     ZERO_BYTES,
-                    self.kv_tokens,
-                    self.kv_page_tokens,
+                    self.kv_layout.state.kv_tokens,
+                    self.kv_layout.state.page_tokens,
                 )
             })
             .map_err(|_| Error::Capacity)?;
@@ -435,7 +434,6 @@ impl<'c> Resources<'c> {
         self.device = Some(device);
         self.activation = Some(step.id());
         self.attach_model_views()?;
-        self.state_restored = true;
         self.state_phase = Phase::Active;
         self.done = true;
         Ok(true)

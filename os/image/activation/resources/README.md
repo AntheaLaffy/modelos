@@ -13,7 +13,9 @@ and Memory, and NativeInputs and coherent Readback (-1 initially) pass to the Bi
 Metadata sizing and serialization share one ABI layout implementation. The room
 query and allocation use one packed metadata layout with the actual channel
 depth and KV tail references. Construction carries those exact offsets and copy
-capacity into preparation instead of computing them again. Initial zeroing posts the emitted CopyOperands through the existing Move/Mover
+capacity into preparation instead of computing them again. DMA command sizing
+uses the shared `dma::batch_words` rule. Resource geometry comes directly from
+`kv_layout.state`; `kv_bytes` retains the actual aligned backing size. Initial zeroing posts the emitted CopyOperands through the existing Move/Mover
 using Resources' original command backing, then seals the same activation Step. All six RAM backings allocate directly
 from the same Requirements that admission consumed.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.

@@ -356,12 +356,8 @@ impl<'c> Upload<'c> {
             // Every target boundary may split one additional source copy.
             count + MAX_TARGETS
         };
-        let words = if self.cache.is_some() { 1 } else { count };
-        let words = words
-            .checked_mul(11)
-            .and_then(|n| n.checked_add(6))
-            .filter(|n| *n < (1 << 21))
-            .ok_or(Error::Capacity)?;
+        let words = crate::gpu::dma::batch_words(if self.cache.is_some() { 1 } else { count })
+            .map_err(|_| Error::Capacity)?;
         let command_bytes = words
             .checked_mul(4)
             .and_then(|n| n.checked_add(4))

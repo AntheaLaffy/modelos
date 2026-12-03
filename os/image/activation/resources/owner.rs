@@ -809,9 +809,6 @@ pub(crate) struct Resources<'c> {
     native_arena: Option<MemoryRegion<CoherentRam>>,
     pool: *mut Option<Pool>,
     reserved: Option<ReservedState>,
-    kv_tokens: u32,
-    kv_page_tokens: u32,
-    kv_stride: u64,
     kv_bytes: u64,
     kv_tier: Tier,
     /// The KV's extent sizes in VA order (`kv_slot`), as reserved: a park's
@@ -828,9 +825,6 @@ pub(crate) struct Resources<'c> {
     /// Mapping slot for each extent it can place and each head piece.
     tail: Option<&'static mut crate::gpu::page_tables::demand::Tail<TAIL_WORDS>>,
     tail_buffer: Option<MemoryRegion<CoherentRam>>,
-    input_bytes: usize,
-    native_bytes: u64,
-    native_source_bytes: u64,
     windows: [Option<Reservation>; 2],
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
@@ -850,7 +844,6 @@ pub(crate) struct Resources<'c> {
     copy_capacity: usize,
     backup: Option<MemoryRegion<CoherentRam>>,
     state_phase: StatePhase,
-    state_restored: bool,
     id: u64,
     requirements: Requirements,
     /// Fixed compiler preparation storage when the model declares it.
@@ -972,9 +965,6 @@ impl<'c> Resources<'c> {
         let kv = reserved.as_ref().map_or_else(
             || KvLayout::of(model, tokens), |held| Ok(held.layout),
         ).map_err(|e| (e, None))?;
-        let state = kv.state;
-        let kv_tokens = state.kv_tokens;
-        let kv_stride = state.kv_stride;
         let kv_bytes = kv.backing().map_err(|e| (e, None))?;
         // A growth reserved while VRAM was full went to RAM; its park gave
         // that VRAM back. The wake places it again from VRAM first when the
@@ -1011,7 +1001,6 @@ impl<'c> Resources<'c> {
             .map(KvBacking::tier).map_or_else(
                 || if code.native.is_some() { first(kv) } else { Ok(Tier::Vram) }, Ok,
             ).map_err(|e| (e, None))?;
-        let native_bytes = state.metadata_bytes;
         // Calculate once: admission saves these same ordered asks on a
         // wait; construction keeps their metadata offsets and backing sizes.
         let (requirements, metadata) = (|| -> Result<_> {
@@ -1031,11 +1020,7 @@ impl<'c> Resources<'c> {
                 + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
             let metadata = Metadata::new(retained, layout.entries, layout.functions,
                 copy_capacity)?;
-            let words = copy_capacity
-                .checked_mul(11)
-                .and_then(|n| n.checked_add(6))
-                .filter(|n| *n < (1 << 21))
-                .ok_or(Error::Capacity)?;
+            let words = crate::gpu::dma::batch_words(copy_capacity).map_err(|_| Error::Capacity)?;
             let commands = page(
                 words
                     .checked_mul(4)
@@ -1085,9 +1070,6 @@ impl<'c> Resources<'c> {
             native_arena: None,
             pool: ptr::null_mut(),
             reserved: reserved.take(),
-            kv_tokens,
-            kv_page_tokens: state.page_tokens,
-            kv_stride,
             kv_bytes,
             kv_tier,
             kv_extents: [0; KV_EXTENTS],
@@ -1096,9 +1078,6 @@ impl<'c> Resources<'c> {
             kv_layout: kv,
             tail: None,
             tail_buffer: None,
-            input_bytes: state.input_bytes,
-            native_bytes,
-            native_source_bytes: state.metadata_source_bytes,
             windows: [None, None],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
@@ -1118,7 +1097,6 @@ impl<'c> Resources<'c> {
             copy_capacity: metadata.copies,
             backup: None,
             state_phase: StatePhase::Active,
-            state_restored: false,
             id,
             requirements,
             prepare_backings: None,
@@ -1218,10 +1196,10 @@ impl<'c> Resources<'c> {
         }
         ptr::write_bytes(self.zero.as_ref().unwrap().pointer(), 0, ZERO_BYTES as usize);
         if let Some(arena) = self.input_arena.as_ref() {
-            ptr::write_bytes(arena.pointer(), 0, self.input_bytes);
+            ptr::write_bytes(arena.pointer(), 0, self.kv_layout.state.input_bytes);
         }
         if let Some(arena) = self.native_arena.as_ref() {
-            ptr::write_bytes(arena.pointer(), 0, self.native_source_bytes as usize);
+            ptr::write_bytes(arena.pointer(), 0, self.kv_layout.state.metadata_source_bytes as usize);
         }
         let pool = if let Some(held) = self.reserved.as_mut() {
             let backing = held.backing.take().ok_or(Error::State)?;
@@ -1239,8 +1217,8 @@ impl<'c> Resources<'c> {
                     self.kv_tier,
                     self.kv_bytes,
                     ZERO_BYTES,
-                    self.kv_tokens,
-                    self.kv_page_tokens,
+                    self.kv_layout.state.kv_tokens,
+                    self.kv_layout.state.page_tokens,
                 )?;
                 Pool::from_backing(backing).map_err(|(error, backing)| {
                     let _ = backing.retire(m);
@@ -1264,7 +1242,7 @@ impl<'c> Resources<'c> {
                 continue;
             }
             let (id, _bytes, align) = if i == 7 {
-                let bytes = page(self.native_bytes)?;
+                let bytes = page(self.kv_layout.state.metadata_bytes)?;
                 let id = space
                     .allocate(Kind::Tensor, Tier::Vram, bytes, 4096)
                     .map_err(|_| Error::Capacity)?;
@@ -1535,9 +1513,9 @@ impl<'c> Resources<'c> {
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (7).
     fn absent(&self, i: usize) -> bool {
-        (i == 5 && self.input_bytes == 0)
-            || (i == 6 && self.native_source_bytes == 0)
-            || (i == 7 && self.native_bytes == 0)
+        (i == 5 && self.kv_layout.state.input_bytes == 0)
+            || (i == 6 && self.kv_layout.state.metadata_source_bytes == 0)
+            || (i == 7 && self.kv_layout.state.metadata_bytes == 0)
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
@@ -1639,21 +1617,21 @@ impl<'c> Resources<'c> {
         let pool = (&mut *self.pool).as_mut().ok_or(Error::State)?;
         if let Some(arena) = self.input_arena.as_ref() {
             self.model.initialize_inputs(
-                MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64),
+                MappedRange::new(self.mapping(5)?, 0, self.kv_layout.state.input_bytes as u64),
                 core::slice::from_raw_parts_mut(
                     arena.pointer().cast::<u64>(),
-                    self.input_bytes.div_ceil(8),
+                    self.kv_layout.state.input_bytes.div_ceil(8),
                 ),
                 pool, memory,
             )?;
         }
-        if self.native_bytes != 0 {
+        if self.kv_layout.state.metadata_bytes != 0 {
             let source = self.native_arena.as_ref().map(|native| {
                 Ok::<_, Error>((
-                    MappedRange::new(self.mapping(6)?, 0, self.native_source_bytes),
+                    MappedRange::new(self.mapping(6)?, 0, self.kv_layout.state.metadata_source_bytes),
                     core::slice::from_raw_parts(
                         native.pointer().cast::<UnsafeCell<u8>>(),
-                        self.native_source_bytes as usize,
+                        self.kv_layout.state.metadata_source_bytes as usize,
                     ),
                 ))
             }).transpose()?.or_else(|| Some((
@@ -1662,7 +1640,7 @@ impl<'c> Resources<'c> {
             )));
             self.model.initialize_metadata(
                 source,
-                MappedRange::new(self.mapping(7)?, 0, self.native_bytes),
+                MappedRange::new(self.mapping(7)?, 0, self.kv_layout.state.metadata_bytes),
                 self.kv_mapped()?,
             )?;
         }
@@ -1873,12 +1851,12 @@ impl<'c> Resources<'c> {
         // layout_wait with the pool already at 262,144).
         let ceiling = self.state_ceiling();
         let mut lacking = Growth::Unneeded;
-        for target in Self::growth_targets(wanted, self.kv_tokens, ceiling)
+        for target in Self::growth_targets(wanted, self.kv_layout.state.kv_tokens, ceiling)
             .into_iter()
             .flatten()
         {
             let layout = match self.model.state_layout_for_tokens(target) {
-                Ok(layout) if layout.kv_tokens > self.kv_tokens => layout,
+                Ok(layout) if layout.kv_tokens > self.kv_layout.state.kv_tokens => layout,
                 Ok(_) | Err(Error::Capacity) => continue,
                 Err(error) => return Err(error),
             };
@@ -1895,7 +1873,7 @@ impl<'c> Resources<'c> {
             // Concurrency past the share waits for owned Requests to give
             // their KV back; only a request the pool cannot hold grows into
             // RAM (`growth_may_use_ram`).
-            if first == Tier::Ram && !Self::growth_may_use_ram(largest, self.kv_tokens) {
+            if first == Tier::Ram && !Self::growth_may_use_ram(largest, self.kv_layout.state.kv_tokens) {
                 continue;
             }
             match Self::reserve_state_layout_in(
@@ -2022,8 +2000,8 @@ impl<'c> Resources<'c> {
     pub(crate) fn state_ceiling(&self) -> u32 {
         let envelope = self.model.facts().kv_slots.saturating_sub(1);
         match self.model.state_layout_for_tokens(envelope) {
-            Ok(layout) => layout.kv_tokens.max(self.kv_tokens),
-            Err(_) => self.kv_tokens,
+            Ok(layout) => layout.kv_tokens.max(self.kv_layout.state.kv_tokens),
+            Err(_) => self.kv_layout.state.kv_tokens,
         }
     }
     /// Charge the existing replacement-state capability from a layout the
@@ -2156,11 +2134,11 @@ impl<'c> Resources<'c> {
     }
     /// The model's token reservation granule for owner demand accounting.
     pub(crate) fn kv_page_tokens(&self) -> u32 {
-        self.kv_page_tokens
+        self.kv_layout.state.page_tokens
     }
     /// Physical rows including native slot-zero, within the Image's own limit.
     pub fn kv_slots(&self) -> u32 {
-        self.kv_tokens + 1
+        self.kv_layout.state.kv_tokens + 1
     }
     /// Actual private initialized KV range over its extents' Mappings, one
     /// VA range from slot 4's, borrowed only after its full Step. With a
@@ -2171,7 +2149,7 @@ impl<'c> Resources<'c> {
     }
     /// Model-requested per-layer K or V stride in that same range.
     pub fn kv_stride(&self) -> u64 {
-        self.kv_stride
+        self.kv_layout.state.kv_stride
     }
     /// Exact charged KV bytes, not a completed Request or prefix claim.
     pub fn kv_bytes(&self) -> u64 {

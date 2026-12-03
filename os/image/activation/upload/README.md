@@ -18,7 +18,8 @@ and the changed-source actual GPU boot; CPU mocks do not qualify hardware.
 
 Graph expert-cache activation supplies its residency mappings to `Upload::new`.
 Both formats share preparation of their charged metadata, command buffer and
-command mapping. The native target allocations use the same ordered asks as
+command mapping. Command sizing uses the shared `dma::batch_words` rule.
+The native target allocations use the same ordered asks as
 the owner's room query; graph mappings remain borrowed after the command slot.
 Both formats use `poll`: it attaches one Mover, appends source Moves, and
 observes their fences through the body's Step. Graph construction traverses the
