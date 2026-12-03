@@ -523,7 +523,9 @@ def figure_inputs(report):
         path = Path(source)/'perf-done.json'
         data = json.loads(path.read_text()) if path.is_file() else {}
         counters = data.get('counters') or {}
-        rq5['native_counters'].append(dict(source=str(path), counters=counters))
+        rq5['native_counters'].append(dict(source=str(path), counters=counters,
+            **{field: data.get(field) for field in ('cpu_cycles', 'threads', 'interrupts',
+                'cycle_boundary', 'thread_boundary', 'interrupt_boundary')}))
         inputs = Path(source)/'inputs.json'
         if inputs.is_file():
             native_images.extend(dict(disk, input_receipt=str(inputs)) for disk in

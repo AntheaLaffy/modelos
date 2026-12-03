@@ -883,6 +883,19 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             json.write_str("]}")
         }
         Route::ServerInfo => json.write_str("{\"internal_states\":[]}"),
+        Route::Stats => {
+            let cycles = crate::platform::processor::owner_cycles();
+            let (threads, interrupts) = crate::platform::processor::execution_counts();
+            json.write_str("{\"cpu_cycles\":")?;
+            if let Some((value, _)) = cycles { write!(json, "{value}")?; } else { json.write_str("null")?; }
+            json.write_str(",\"cpu_cycle_mask\":")?;
+            if let Some((_, mask)) = cycles { write!(json, "{mask}")?; } else { json.write_str("null")?; }
+            json.write_str(",\"threads\":")?;
+            if let Some(value) = threads { write!(json, "{value}")?; } else { json.write_str("null")?; }
+            json.write_str(",\"interrupts\":")?;
+            if let Some(value) = interrupts { write!(json, "{value}")?; } else { json.write_str("null")?; }
+            json.write_str("}")
+        }
         Route::Ack => json.write_str("{}"),
         _ => json.write_str("{\"control_plane\":true}"),
     }

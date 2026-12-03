@@ -16,16 +16,25 @@ UPLOAD = C.CFUNCTYPE(C.c_int, U64, PTR, SIZE)
 LOAD = C.CFUNCTYPE(C.c_int, U32, PTR, SIZE, PTR, SIZE)
 KERNEL = C.CFUNCTYPE(C.c_int, U32, PTR, SIZE, C.POINTER(U32), C.POINTER(U32), U32)
 COPY = C.CFUNCTYPE(C.c_int, U64, U64, U32)
-READ = C.CFUNCTYPE(C.c_int, PTR, U64, SIZE)
 SYNC = C.CFUNCTYPE(C.c_int)
 PROGRAM = C.CFUNCTYPE(C.c_int, U32, U64)
 EVENT = C.CFUNCTYPE(C.c_int, U32, U32, U32, U32)
+PATCH = C.CFUNCTYPE(C.c_int, U64, U32, U64, U64, U32)
 
 
 class Driver(C.Structure):
     _fields_ = [('allocate', ALLOC), ('upload', UPLOAD), ('load', LOAD),
-                ('kernel', KERNEL), ('copy', COPY), ('read', READ), ('sync', SYNC),
-                ('program', PROGRAM), ('event', EVENT), ('compute_units', U32), ('max_threads_per_sm', U32)]
+                ('kernel', KERNEL), ('copy', COPY), ('sync', SYNC),
+                ('program', PROGRAM), ('event', EVENT), ('compute_units', U32), ('max_threads_per_sm', U32),
+                ('patch', PATCH)]
+
+
+class Memcpy3D(C.Structure):
+    _fields_ = [(side+name, kind) for side in ('src', 'dst') for name, kind in
+                (('XInBytes', SIZE), ('Y', SIZE), ('Z', SIZE), ('LOD', SIZE),
+                 ('MemoryType', C.c_int), ('Host', PTR), ('Device', U64), ('Array', PTR),
+                 ('Reserved', PTR), ('Pitch', SIZE), ('Height', SIZE))] + [
+                ('WidthInBytes', SIZE), ('Height', SIZE), ('Depth', SIZE)]
 
 
 class Request(C.Structure):
@@ -64,7 +73,7 @@ def freeze(config, storage):
                 image_metadata=dict(bytes=image.stat().st_size, modified_ns=image.stat().st_mtime_ns),
                 data_disks=[dict(path=str(image))],
                 bench=config.get('bench'),
-                boundary='Original raw Image, read-only /dev/vda; production Rust Image/graph/recipes and original CUDA kernels; serial target prefill/decode, retained CUDA decode graph')
+                boundary='Original raw Image, read-only /dev/vda; production Rust Image/graph/recipes and original CUDA kernels; shared serving target/draft/acceptance/promotion; retained CUDA graphs with current COPY bindings')
 
 
 class Cycles:
@@ -244,39 +253,87 @@ class Cuda:
     def copy(self, source, destination, size):
         self.api('cuMemcpyDtoDAsync_v2', [U64, U64, SIZE, PTR], destination, source, size, self.stream)
 
-    def read(self, destination, source, size):
-        self.api('cuMemcpyDtoH_v2', [PTR, U64, SIZE], destination, source, size)
-
     def sync(self):
         self.api('cuCtxSynchronize', [])
 
     def program(self, mode, key):
-        if mode == 4:
-            return 0 if key in self.graphs else 1
-        if mode == 0:
+        if mode in (0, 4):
             if key not in self.graphs:
                 return 1
-            self.api('cuGraphLaunch', [PTR, PTR], self.graphs[key], self.stream)
+            if mode == 0:
+                self.api('cuGraphLaunch', [PTR, PTR], self.graphs[key][1], self.stream)
         elif mode == 1:
             if key in self.graphs:
-                self.api('cuGraphExecDestroy', [PTR], self.graphs.pop(key))
+                graph, executable, _ = self.graphs.pop(key)
+                self.api('cuGraphExecDestroy', [PTR], executable)
+                self.api('cuGraphDestroy', [PTR], graph)
             self.api('cuStreamBeginCapture_v2', [PTR, C.c_int], self.stream, 0)
         else:
             graph, executable = PTR(), PTR()
             self.api('cuStreamEndCapture', [PTR, C.POINTER(PTR)], self.stream, C.byref(graph))
-            try:
-                if mode == 3:
-                    return
-                self.api('cuGraphInstantiateWithFlags', [C.POINTER(PTR), PTR, U64], C.byref(executable), graph, 0)
-            finally:
+            if mode == 3:
                 self.api('cuGraphDestroy', [PTR], graph)
-            self.graphs[key] = executable
+                return
+            created = False
+            try:
+                self.api('cuGraphInstantiateWithFlags', [C.POINTER(PTR), PTR, U64], C.byref(executable), graph, 0)
+                created = True
+                copies = self.copy_nodes(graph)
+            except Exception:
+                try:
+                    if created:
+                        self.api('cuGraphExecDestroy', [PTR], executable)
+                finally:
+                    self.api('cuGraphDestroy', [PTR], graph)
+                raise
+            self.graphs[key] = (graph, executable, copies)
             self.api('cuGraphLaunch', [PTR, PTR], executable, self.stream)
+
+    def copy_nodes(self, graph):
+        # Capture is one ordered stream. Graph node arrays are unordered;
+        # recover stream order from the actual driver's dependency edges.
+        count = SIZE()
+        self.api('cuGraphGetNodes', [PTR, C.POINTER(PTR), C.POINTER(SIZE)], graph, None, C.byref(count))
+        nodes = (PTR * count.value)()
+        self.api('cuGraphGetNodes', [PTR, C.POINTER(PTR), C.POINTER(SIZE)], graph, nodes, C.byref(count))
+        edges = SIZE()
+        self.api('cuGraphGetEdges', [PTR, C.POINTER(PTR), C.POINTER(PTR), C.POINTER(SIZE)], graph, None, None, C.byref(edges))
+        sources, targets = (PTR * edges.value)(), (PTR * edges.value)()
+        self.api('cuGraphGetEdges', [PTR, C.POINTER(PTR), C.POINTER(PTR), C.POINTER(SIZE)], graph, sources, targets, C.byref(edges))
+        incoming, outgoing = dict.fromkeys(nodes, 0), {node: [] for node in nodes}
+        for source, target in zip(sources, targets):
+            incoming[target] += 1
+            outgoing[source].append(target)
+        ready, copies = [node for node in nodes if not incoming[node]], []
+        while ready:
+            node = ready.pop()
+            kind = C.c_int()
+            self.api('cuGraphNodeGetType', [PTR, C.POINTER(C.c_int)], node, C.byref(kind))
+            if kind.value == 1:  # CU_GRAPH_NODE_TYPE_MEMCPY
+                copies.append(node)
+            for target in outgoing[node]:
+                incoming[target] -= 1
+                if not incoming[target]:
+                    ready.append(target)
+        return copies
+
+    def patch(self, key, port, source, destination, size):
+        _, executable, copies = self.graphs[key]
+        params = Memcpy3D(srcMemoryType=2, srcDevice=source, srcPitch=size, srcHeight=1,
+                          dstMemoryType=2, dstDevice=destination, dstPitch=size, dstHeight=1,
+                          WidthInBytes=size, Height=1, Depth=1)
+        self.api('cuGraphExecMemcpyNodeSetParams', [PTR, PTR, C.POINTER(Memcpy3D), PTR],
+                 executable, copies[port], C.byref(params), self.context)
 
     def close(self):
         # Context destruction terminates accepted work even after a failed
         # synchronize; never individually free uncertain in-flight allocations.
-        self.api('cuCtxDestroy_v2', [PTR], self.context)
+        try:
+            for graph, executable, _ in self.graphs.values():
+                self.api('cuGraphExecDestroy', [PTR], executable)
+                self.api('cuGraphDestroy', [PTR], graph)
+        finally:
+            self.api('cuCtxDestroy_v2', [PTR], self.context)
 
     def callback(self, kind, function):
         def call(*args):
@@ -339,8 +396,9 @@ def worker(config, out):
 
     callbacks = [cuda.callback(kind, function) for kind, function in
                  ((ALLOC, cuda.allocate), (UPLOAD, cuda.upload), (LOAD, cuda.load), (KERNEL, cuda.kernel),
-                  (COPY, cuda.copy), (READ, cuda.read), (SYNC, cuda.sync), (PROGRAM, cuda.program), (EVENT, event))]
-    driver = Driver(*callbacks, cuda.units, cuda.max_threads)
+                  (COPY, cuda.copy), (SYNC, cuda.sync), (PROGRAM, cuda.program), (EVENT, event))]
+    patch = cuda.callback(PATCH, cuda.patch)
+    driver = Driver(*callbacks, cuda.units, cuda.max_threads, patch)
     library = C.CDLL(config['library'])
     run = library.modelos_linux_image_run
     run.argtypes = [PTR, SIZE, U64, C.POINTER(Request), SIZE, C.POINTER(Driver)]
@@ -356,7 +414,7 @@ def worker(config, out):
                                  for row, source in zip(result['requests'], rows)) and len(result['requests']) == len(rows)
         if result['complete']:
             result['same_image_linux'] = dict(image=config['image'], metadata=config['image_metadata'], device='/dev/vda', bytes=size,
-                                              backend='CUDA production Image target prefill/decode')
+                                              backend='CUDA production Image serving target/draft/acceptance/promotion')
             result['cpu_cycles'] = sum(row['cpu_cycles'] for row in result['requests']) if all(row.get('cpu_cycles') is not None for row in result['requests']) else None
             result['threads'] = max(max(row['threads_peak_observed'], row['threads_end']) for row in result['requests'])
             result['interrupts'] = sum(row['interrupts'] for row in result['requests']) if all(row['interrupts'] is not None for row in result['requests']) else None

@@ -15,8 +15,12 @@ On Linux, `linux::run` reads the same native hybrid Image, binds the production
 serving Binding and Request broker, and drives the original Instance owner.
 Its CUDA Device records original kernels at seal, launches on the owner's Step,
 and returns fenced output to the shared Runtime retirement and Memory Commit.
-The vendor driver manages allocation residency in GPU and host RAM, retaining
-its serial decode graph while the shared preparation refreshes row tables. The RQ5 stock
+The hybrid target, draft, acceptance and promotion use the same recipe and
+retirement on both devices. The vendor driver manages allocation residency in
+GPU and host RAM. The shared preparation's shape cache retains CUDA graph keys
+and COPY bindings; each replay updates the actual COPY nodes as rows and causal
+index lengths change. The one leased slot keeps kernel address ports stable.
+The RQ5 stock
 guest worker is `eval/linux_image.py`, built through the `linux-image` example;
 its one shared library replaces `core/mtp-build/linux-image.so`.
 Flash's Linux source-worker/Join and graph-Image binding remains unavailable.

@@ -65,7 +65,7 @@ pub struct Binding<'a> {
 }
 struct Compiler<'a> {
     model: Source<'a>,
-    registry: Option<Registry<'a>>,
+    registry: Registry<'a>,
     windows: Option<DriverWindows>,
     local: Option<LocalStorage>,
     mappings: &'a [&'a Mapping],
@@ -83,14 +83,14 @@ impl<'a> Binding<'a> {
     #[cfg(target_os = "linux")]
     pub(crate) unsafe fn after_vendor_activation(
         model: Source<'a>, inputs: Inputs<'a>,
-        preparation: &'a crate::activation::preparation::Preparation<'a>,
+        preparation: &'a crate::activation::preparation::Preparation<'a>, registry: Registry<'a>,
         vendor: crate::linux::Vendor<'a>,
     ) -> Self {
         Self {
             queue_id: 0, device: None, vendor: Some(vendor), retained: None, in_place_failed: false,
             compiler: Compiler {
                 model, inputs, stable_preparation: preparation, mappings: &[],
-                registry: None, windows: None, local: None,
+                registry, windows: None, local: None,
             },
         }
     }
@@ -130,7 +130,7 @@ impl<'a> Binding<'a> {
             in_place_failed: false,
             compiler: Compiler {
                 model,
-                registry: Some(registry),
+                registry,
                 windows: Some(windows),
                 local: Some(local),
                 mappings,
@@ -222,6 +222,8 @@ impl<'a> Binding<'a> {
     }
     fn clear_prepared(&mut self) -> Result<()> {
         if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
+        #[cfg(target_os = "linux")]
+        if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
         Ok(())
     }
     pub(crate) fn is_idle(&self) -> bool {

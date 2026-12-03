@@ -16,6 +16,12 @@ copy's command position and dependency, so a drained prepared Program can
 refresh data operands/length with the same CAB5 encoder. The slot grants no
 fence or storage lifetime; source/target mappings stay with the owner.
 
+`Sequence::on_stream` emits those same original entries and COPYs through the
+vendor driver seam, without native descriptors or a second model composer.
+Its COPY slots retain driver-node ordinals for shared preparation replay.
+This stream binding currently handles GPU-only hybrid Programs; CPU worker
+flags still require their coherent Linux allocation and stream-memory binding.
+
 `channel` owns one inherited exclusive GPFIFO, dynamic charged pending metadata,
 FIFO credit and direct doorbell/release access. A release, rather than a cursor
 or timeout, retires a ticket. `execution::GpuDevice` implements the shared resource Device contract:

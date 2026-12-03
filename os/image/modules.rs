@@ -19,9 +19,10 @@ pub mod upload;
 /// lookup can silently choose a different module with the same name.
 pub struct Entry<'a> {
     source: Program<'a>,
-    code: &'a Mapping,
+    code: Option<&'a Mapping>,
     resources: Prepared,
     template: &'a [u8],
+    vendor: Option<u32>,
 }
 impl<'a> Entry<'a> {
     /// # Safety
@@ -51,20 +52,30 @@ impl<'a> Entry<'a> {
         )?;
         Ok(Self {
             source,
-            code,
+            code: Some(code),
             resources,
             template: &template[..resources.constant0_bytes],
+            vendor: None,
         })
+    }
+    /// # Safety
+    /// The vendor loaded this original Image module/entry at `ordinal` and
+    /// retains that driver module through every recording and stream fence.
+    pub unsafe fn after_vendor_load(info: &ModuleInfo<'a>, ordinal: u32) -> Self {
+        Self { source: info.source, code: None, resources: *info.requirements.as_ref().unwrap(),
+            template: &[], vendor: Some(ordinal) }
     }
     /// Exact source record from the selected Image.
     pub fn source(&self) -> Program<'a> {
         self.source
     }
-    /// The exact retained uploaded Mapping, not a reconstructed virtual range.
-    pub fn code(&self) -> &'a Mapping {
+    /// Native uploaded code owner. Vendor modules retain their driver handle
+    /// instead, so they have no native code Mapping.
+    pub fn code(&self) -> Option<&'a Mapping> {
         self.code
     }
-    /// Original entry requirements checked against the unchanged CUBIN.
+    /// Original CUBIN requirements; vendor entries retain relative resources,
+    /// while native entries have their admitted code/template addresses bound.
     pub fn resources(&self) -> &Prepared {
         &self.resources
     }
@@ -82,6 +93,9 @@ impl<'a> Entry<'a> {
         shared: u32,
         cluster: Option<gpu::launch::Cluster>,
     ) -> Result<()> {
+        if let Some(ordinal) = self.vendor {
+            return sequence.stream_kernel(ordinal, parameters, grid, block, shared, cluster);
+        }
         sequence.kernel(self.resources(), self.template(), parameters, grid, block, shared, cluster)
     }
 }

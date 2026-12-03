@@ -113,6 +113,51 @@ static mut DEADLINE_TIMER: bool = false;
 
 /// The cores that have answered. One until an AP does.
 pub static CPUS: AtomicU32 = AtomicU32::new(1);
+// Count the two installed external-interrupt entries, including spurious
+// deliveries. Exceptions are faults, not interrupts in this observation.
+static INTERRUPTS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+core::arch::global_asm!(
+    ".pushsection .text",
+    ".global role_counted_wake",
+    "role_counted_wake:",
+    "lock inc qword ptr [rip + {counter}]",
+    "jmp {wake}",
+    ".global role_counted_spurious",
+    "role_counted_spurious:",
+    "lock inc qword ptr [rip + {counter}]",
+    "jmp {spurious}",
+    ".popsection",
+    counter = sym INTERRUPTS,
+    wake = sym role_wake_isr,
+    spurious = sym role_spurious_isr,
+);
+static CYCLE_MASK: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Owner-core architectural unhalted cycles, not TSC elapsed ticks. A CPU
+/// without the fixed cycle counter reports missing; host builds never read PMCs.
+pub fn owner_cycles() -> Option<(u64, u64)> {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    unsafe {
+        let mask = CYCLE_MASK.load(Ordering::Relaxed);
+        if mask != 0 {
+            let (low, high): (u32, u32);
+            core::arch::asm!("lfence", "rdpmc", "lfence", in("ecx") 0x4000_0001u32,
+                out("eax") low, out("edx") high, options(nostack, preserves_flags));
+            return Some((((high as u64) << 32 | low as u64) & mask, mask));
+        }
+    }
+    None
+}
+
+/// Actual online execution contexts and delivered external interrupts. There
+/// is no task scheduler: one permanent context runs on each acknowledged core.
+pub fn execution_counts() -> (Option<u32>, Option<u64>) {
+    if cfg!(all(feature = "kernel", target_os = "none")) {
+        (Some(CPUS.load(Ordering::Acquire)), Some(INTERRUPTS.load(Ordering::Relaxed)))
+    } else {
+        (None, None)
+    }
+}
 /// The AP slot that last reported itself up. One AP runs at a time.
 static AP_ONLINE: AtomicU32 = AtomicU32::new(0);
 /// Set once every AP is in high virtual code and the low alias is gone.
@@ -130,6 +175,8 @@ extern "C" {
     /// The two assembly handlers the IDT names.
     fn role_wake_isr();
     fn role_spurious_isr();
+    fn role_counted_wake();
+    fn role_counted_spurious();
     fn role_fault_stubs();
 }
 
@@ -241,8 +288,22 @@ pub unsafe fn role_core_init(slot: u32) {
                 1,
             );
         }
-        gate(0xf1, role_wake_isr as *const () as usize as u64, 0);
-        gate(0xff, role_spurious_isr as *const () as usize as u64, 0);
+        gate(0xf1, role_counted_wake as *const () as usize as u64, 0);
+        gate(0xff, role_counted_spurious as *const () as usize as u64, 0);
+        // Architectural fixed counter 1 counts unhalted core cycles. Enable
+        // OS/user counting, with neither AnyThread nor overflow interrupts.
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        if core::arch::x86_64::__cpuid(0).eax >= 0xa {
+            let pmu = core::arch::x86_64::__cpuid_count(0xa, 0);
+            let width = (pmu.edx >> 5) & 0xff;
+            if pmu.eax & 0xff >= 2 && pmu.edx & 0x1f >= 2 && (1..=64).contains(&width) {
+                for (msr, value) in [(0x38du32, 0x30u64), (0x38f, 1 << 33)] {
+                    core::arch::asm!("wrmsr", in("ecx") msr, in("eax") value as u32,
+                        in("edx") (value >> 32) as u32, options(nostack, preserves_flags));
+                }
+                CYCLE_MASK.store(u64::MAX >> (64 - width), Ordering::Relaxed);
+            }
+        }
     }
     let idt = TableRegister {
         limit: (core::mem::size_of_val(&*core::ptr::addr_of!(IDT)) - 1) as u16,

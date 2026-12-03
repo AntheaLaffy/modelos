@@ -240,6 +240,7 @@ impl Flight<'_> {
     }
 }
 impl<'a> Binding<'a> {
+
     /// All original passes, acceptance and handoffs are recorded in one GPU node.
     pub(super) fn prepare_hybrid_program(
         &mut self,
@@ -256,8 +257,6 @@ impl<'a> Binding<'a> {
         let result = (|| unsafe {
             let batch = step.batch();
             let mtp = rounds.geometry().has_mtp();
-            #[cfg(target_os = "linux")]
-            let mtp = mtp && self.vendor.is_none();
             let preparation = self.compiler.stable_preparation;
             let mut round = MtpRound {
                 batch,
@@ -359,29 +358,6 @@ impl<'a> Binding<'a> {
                     cpu,
                     &mut scratch_layout,
                 )?;
-            #[cfg(target_os = "linux")]
-            if let Some(vendor) = self.vendor.as_mut() {
-                let layout = target.scratch.layout();
-                let facts = qwen::arch::hybrid_facts(&layout);
-                let graph = rounds.model.architecture().with_facts(&facts);
-                vendor.prepare(layout.is_prompt(), written.uploads(&rounds.metadata.layout,
-                    source.address(), rounds.metadata.destination.address()), output, round.sampled, |vendor| {
-                    let mut copies = alloc::vec![MaybeUninit::uninit(); Flight::copy_ports(&rounds.geometry(), batch.len())];
-                    let mut ports = target.copy_ports(round.sampled, &mut copies)?;
-                    modelos_core::model::graph::compose(&graph, &target, 0..rounds.model.schema().facts().layers,
-                        qwen::arch::mask(layout.is_prompt(), false, round.sampled), layout.rows(), target.scratch.arena(), gpu::Error::from,
-                        |op, layer, _, operands| target.lower(op, layer, operands, &mut ports, &mut |c, _| vendor.command(c))).map(|_| ())
-                })?;
-                step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
-                for (w, a) in batch.iter().zip(assignments) {
-                    a.reservation().begin_write(serial, w.position, w.count);
-                }
-                self.retained = Some(RetainedRound::Target { sampled: round.sampled });
-                step.seal();
-                return Ok(modelos_core::model::program::StepTicket::new(step,
-                    modelos_core::model::program::ProgramBinding::Vendor(slot),
-                    round.sampled.then_some(&output[..batch.len()])));
-            }
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
             let layout = Flight::layout(mtp);
             let (_, extra_cpu) = preparation.step_storage(&slot)?;
@@ -433,8 +409,21 @@ impl<'a> Binding<'a> {
             }
             let mut key = round.template_key(preparation.image, &prime_rows);
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
+            let mut vendor_image: Option<(usize, bool)> = None;
+            #[cfg(target_os = "linux")]
+            if let Some(vendor) = self.vendor.as_mut() {
+                use crate::activation::preparation::ProgramImage;
+                let cache = &mut *preparation.cache.get();
+                let at = cache.iter().position(|(shape, _)| *shape == key).unwrap_or_else(|| {
+                    let at = cache.len();
+                    cache.push((key, ProgramImage::Vendor { key: at as u64 + 1, copies: alloc::vec::Vec::new() }));
+                    at
+                });
+                let ProgramImage::Vendor { key, .. } = &cache[at].1 else { unreachable!() };
+                vendor_image = Some((at, vendor.select(*key)?));
+            }
             let cached = preparation.cached(&key);
-            let mut recording = if cached.is_none() {
+            let mut recording = if cached.is_none() && vendor_image.is_none() {
                 slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
             } else { None };
@@ -498,13 +487,20 @@ impl<'a> Binding<'a> {
                     count += usize::from(prime) + head;
                 }
             }
-            let sequence = if let Some((storage, relocations)) = recording.as_mut() {
-                let mut sequence = storage.record(&mut **relocations, &[]);
+            let sequence = if recording.is_some() || vendor_image.is_some_and(|(_, ready)| !ready) {
+                let mut sequence = if let Some((storage, relocations)) = recording.as_mut() {
+                    storage.record(&mut **relocations, &[])
+                } else {
+                    #[cfg(target_os = "linux")]
+                    { gpu::program::Sequence::on_stream(self.vendor.as_mut().unwrap()) }
+                    #[cfg(not(target_os = "linux"))]
+                    { unreachable!() }
+                };
                 let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding)?;
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
-                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry.unwrap(), sequence)?;
+                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
                     for &argument in fixed { sequence.argument(argument, 0, readback.address()); }
                     sequence.argument(432, 0, readback.address());
                     Ok(())
@@ -530,7 +526,7 @@ impl<'a> Binding<'a> {
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), wave.scratch.arena(), gpu::Error::from,
                         |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
-                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry.unwrap(), sequence)?;
+                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
                             if let Some(port) = port { copies[start+port].write(copied.unwrap()); }
                             if let gpu::program::Step::Kernel { role: (_, op), .. } = command {
                                 if wave.inputs.verification.is_some() && op == qwen3_5::Op::Convolution {
@@ -579,7 +575,7 @@ impl<'a> Binding<'a> {
                                 append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports).map_err(Into::into)
                             }
                             "accept" => {
-                                GREEDY.record(self.compiler.registry.unwrap(), &mut sequence,
+                                GREEDY.record(self.compiler.registry, &mut sequence,
                                     readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64),
                                     bank(0), bank(COLUMN_BANK), batch.len())?;
                                 for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()); }
@@ -656,6 +652,37 @@ impl<'a> Binding<'a> {
                 Some(sequence)
             } else { None };
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
+            #[cfg(target_os = "linux")]
+            if let Some((at, ready)) = vendor_image {
+                use crate::activation::preparation::ProgramImage;
+                let ProgramImage::Vendor { copies, .. } = &mut (&mut *preparation.cache.get())[at].1 else { unreachable!() };
+                if let Some(sequence) = sequence {
+                    sequence.finish_stream()?;
+                    copies.clear();
+                    copies.extend_from_slice(core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count));
+                }
+                if ready {
+                    for (copy, binding) in port_operands.iter().zip(copies.iter()) {
+                        self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
+                    }
+                }
+                step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
+                let sampled = round.sampled;
+                let receipt = &output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
+                if mtp {
+                    for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
+                    frame.write(Flight { round, rounds, output, timing: None });
+                    self.retained = Some(RetainedRound::Mtp(&mut *frame));
+                } else {
+                    for (w, a) in batch.iter().zip(assignments) {
+                        a.reservation().begin_write(serial, w.position, w.count);
+                    }
+                    self.retained = Some(RetainedRound::Target { sampled });
+                }
+                step.seal();
+                return Ok(modelos_core::model::program::StepTicket::new(step,
+                    modelos_core::model::program::ProgramBinding::Vendor(slot), sampled.then_some(receipt)));
+            }
             let program = if let Some(sequence) = sequence {
                 let recorded = sequence.finish_template()?;
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
@@ -705,7 +732,9 @@ impl<'a> Binding<'a> {
             for a in self.compiler.inputs.assignments() {
                 unsafe { a.reservation().release_writer_after_fence() };
             }
-            self.device.as_mut().unwrap().clear_prepared()?;
+            if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
+            #[cfg(target_os = "linux")]
+            if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
             self.retained = None;
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::State);
@@ -734,7 +763,9 @@ impl<'a> Binding<'a> {
                 });
             }
         }
-        self.device.as_mut().unwrap().clear_prepared()?;
+        if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
+        #[cfg(target_os = "linux")]
+        if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
         out.copy_from_slice(&flight.round.answers[..batch.len()]);
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };

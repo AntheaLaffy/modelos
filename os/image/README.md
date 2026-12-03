@@ -30,8 +30,10 @@ those modules directly, without a program-bank arena.
 
 `modules::upload` owns the common original module relocation/upload capability;
 its `Entry`, `Function` and `Registry` retain exact Image source/code identity.
-`Entry` directly retains the uploaded code Mapping, entry resources and constant
-template; argument recording uses that same entry and the shared Sequence.
+Native `Entry` retains the uploaded code Mapping, entry resources and constant
+template. A vendor entry retains its loaded ordinal and original CUBIN
+requirements, with no native code Mapping. Both record through the same
+Sequence; the caller retains the actual driver module through its stream fence.
 
 The metadata side depends on shared resources and immutable Image bytes. Runtime
 activation depends on original Memory, disk/GPU ports and model builders. Its

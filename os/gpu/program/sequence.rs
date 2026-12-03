@@ -15,6 +15,14 @@ use crate::gpu::{
 };
 use crate::memory::state::transfer::MappedRange;
 
+/// Driver stream recording, at the same hardware seam as native QMD/COPY
+/// encoding. Models still supply their original entries, arguments and flags.
+pub trait Stream {
+    fn kernel(&mut self, entry: u32, parameters: &[u8], grid: [u32; 3],
+        block: [u32; 3], shared: u32, cluster: Option<launch::Cluster>) -> Result<()>;
+    fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()>;
+}
+
 // Private state for the current dependent compute run. Only Sequence owns
 // its lifetime and may combine it with copy/wait operations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -133,6 +141,9 @@ pub struct CopySlot {
 impl CopySlot {
     pub(super) const WORDS: usize = 17 + 6;
 
+    /// Ordinal of a COPY emitted by on_stream, for the driver's graph update.
+    pub fn stream_index(&self) -> usize { self.at }
+
     fn packets(&self, operands: CopyOperands) -> ([u32; 17], [u32; 6]) {
         (
             operands.with_release(self.release, self.value).packet(false),
@@ -157,6 +168,7 @@ impl CopySlot {
 }
 
 pub struct Sequence<'a> {
+    stream: Option<&'a mut dyn Stream>,
     stage: &'a mut [u8],
     base: u64,
     push: &'a mut [u32],
@@ -202,6 +214,7 @@ impl<'a> Sequence<'a> {
         workers: &'a [&'a CoherentFlag<'a>],
     ) -> Self {
         Self {
+            stream: None,
             stage,
             base,
             push,
@@ -224,6 +237,27 @@ impl<'a> Sequence<'a> {
             descriptor_upload: None,
             relocations: RelocationTrace::new(slots),
         }
+    }
+    /// Vendor drivers own command storage, context windows and local memory.
+    /// Empty native staging is never encoded, installed or submitted here.
+    pub fn on_stream(stream: &'a mut dyn Stream) -> Self {
+        const WINDOWS: DriverWindows = DriverWindows { shared: 0, local: 0 };
+        const LOCAL: LocalStorage = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
+        let mut sequence = Self::new(&mut [], 0, &mut [], &WINDOWS, &LOCAL, 0, 0, false, &mut [], &[]);
+        sequence.stream = Some(stream);
+        sequence
+    }
+    pub(crate) fn stream_kernel(&mut self, entry: u32, parameters: &[u8], grid: [u32; 3],
+        block: [u32; 3], shared: u32, cluster: Option<launch::Cluster>) -> Result<()> {
+        self.append(|sequence| {
+            sequence.stream.as_mut().ok_or(Error::Invalid)?.kernel(entry, parameters, grid, block, shared, cluster)?;
+            sequence.kernels += 1;
+            Ok(())
+        })
+    }
+    /// Driver recording has no native descriptor/template to install.
+    pub fn finish_stream(self) -> Result<()> {
+        if self.failed { Err(Error::Invalid) } else { Ok(()) }
     }
     /// Extend this recording with an operation that can fail outside the GPU
     /// encoder, such as resolving a later graph operand.
@@ -382,6 +416,9 @@ impl<'a> Sequence<'a> {
     /// Bind a row-table value scaled into an existing eight-byte ABI field.
     /// `base` is the recorded value times `scale`; the remaining bits stay fixed.
     pub fn argument_scaled(&mut self, parameter_offset: usize, port: u16, base: u64, scale: u64) {
+        // Stream recordings consume this round's concrete operands. Native
+        // relocations describe reuse of descriptors across later rounds.
+        if self.stream.is_some() { return; }
         let parameter = self.relocations.parameter(parameter_offset);
         let offset = crate::gpu::gsp::wide(&self.stage, parameter) - base;
         self.relocations.note(RelocationSite::Argument { parameter, port, offset, scale });
@@ -471,6 +508,14 @@ impl<'a> Sequence<'a> {
         flag: Option<&CoherentFlag<'_>>,
     ) -> Result<CopySlot> {
         self.append(|sequence| {
+            if let Some(stream) = sequence.stream.as_mut() {
+                if flag.is_some() { return Err(Error::Unsupported); }
+                stream.copy(source, destination, bytes)?;
+                let at = sequence.copies as usize;
+                sequence.copies += 1;
+                return Ok(CopySlot { at, release: 0, value: 0, external: false,
+                    operands: CopyOperands { source, destination, bytes } });
+            }
             let (release, value, port) = match flag {
                 Some(flag) => (flag.range().address(), flag.value(), Some(sequence.worker_port(flag)?)),
                 None => (sequence.signal, sequence.value(), None),
@@ -506,6 +551,7 @@ impl<'a> Sequence<'a> {
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
+            if sequence.stream.is_some() { return Err(Error::Unsupported); }
             let port = sequence.worker_port(flag)?;
             let at = sequence.list.last.ok_or(Error::Invalid)?;
             let tail = sequence.stage[at..at + 384].as_chunks_mut::<4>().0;
@@ -520,6 +566,7 @@ impl<'a> Sequence<'a> {
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
+            if sequence.stream.is_some() { return Err(Error::Unsupported); }
             let port = sequence.worker_port(flag)?;
             let wait = launch::acquire_words(flag.range().address(), flag.value(), true);
             sequence.flush(true)?;

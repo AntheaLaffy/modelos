@@ -21,6 +21,15 @@ platform's installed `NVDM` requester-domain handoff for the original NVMe
 queue and retained GPU BAR1 owner; the wire contract and physical deployment
 conditions are in `os/disk/README.md`. The platform retains the actual IOMMU
 mappings; a firmware record never installs them.
+`processor::owner_cycles` reads architectural fixed counter 1 on the owner
+core when CPUID exposes it; it never substitutes the elapsed TSC. The fixed
+counter counts OS/user unhalted cycles, without overflow interrupts. Its width
+accompanies the observation for wrapping differences. The installed wake/timer
+and spurious entries count actual external interrupt deliveries on all cores.
+`execution_counts` observes acknowledged online permanent contexts, including
+parked APs; it is not a scheduler-thread count or the configured vCPU count.
+Host builds return missing hardware observations.
+
 `objects::RamBuffer::into_lease` consumes the old CPU owner without freeing its
 Object. `from_lease` recovers a refused RAM transfer using that same pin; it
 neither allocates nor pins twice. Old mappings and users must fence first.

@@ -11,6 +11,11 @@ decoding, admission into an Instance, and the text path.
 decoder, and the serving functions the owner calls to accept, read, admit
 and drain connections. The head parser reads framing, the model name and the
 optional scheduling headers in one pass.
+`GET /modelos_stats` publishes owner-core `cpu_cycles` and its
+`cpu_cycle_mask`, observed online execution contexts as `threads`, and actual
+external `interrupts`. Hardware observations absent on this platform remain
+JSON null. `eval/perf.py` retains the starting snapshot and differences the
+ending snapshot over scene traffic, recording the scopes in its receipt.
 
 - Serving calls the one `net::stack` directly, polling with the owner's
   round time. Tests supply the NIC ABI under a real client, so they run

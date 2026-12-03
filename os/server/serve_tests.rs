@@ -170,10 +170,7 @@ fn control_plane_reply_survives_a_full_send_buffer_and_short_writes_without_a_mo
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    // The engine counter frame: its answer is fixed text, so this test is
-    // about the reply's short writes and its repeat, not about a table whose
-    // rows other tests in this binary also register. An unhandled control
-    // path answers 404 with no body, which is a different assertion.
+    // Hardware observations are missing on a host; short writes retain them.
     c[0].route = crate::server::http::Route::Stats;
     let mut out = std::vec![0u8; 256];
     let mut filler = p.fill(index, 0);
@@ -187,7 +184,7 @@ fn control_plane_reply_survives_a_full_send_buffer_and_short_writes_without_a_mo
         }
         p.pump();
     }
-    let body = b"{\"control_plane\":true}";
+    let body = b"{\"cpu_cycles\":null,\"cpu_cycle_mask\":null,\"threads\":null,\"interrupts\":null}";
     let mut expected = [0u8; 256];
     let n = crate::server::http::content_length(crate::server::http::OK, body.len(), &mut expected)
         .unwrap();

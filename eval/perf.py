@@ -668,6 +668,11 @@ def scene(job, inputs, cfg):
             control('POST', '/modelos_profile/reset')
             profile_start = control('GET', '/modelos/control/stats')
             save(job/'profile-start.json', profile_start)
+            try:
+                execution_start = control('GET', '/modelos_stats')
+            except RuntimeError as error:
+                execution_start = dict(error=repr(error))
+            save(job/'execution-start.json', execution_start)
             cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
             # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
             # model by construction, and the standard closed client selects rows by shape. A replay maps each row
@@ -831,6 +836,19 @@ def scene(job, inputs, cfg):
                     cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600),
                     cfg['scene'].get('activation_corpus'))
             stats, management, stats_error = _post_traffic_stats(control)
+            execution = dict.fromkeys(('cpu_cycles', 'threads', 'interrupts'))
+            mask = stats.get('cpu_cycle_mask')
+            if mask is not None and mask == execution_start.get('cpu_cycle_mask') and all(
+                    row.get('cpu_cycles') is not None for row in (execution_start, stats)):
+                execution['cpu_cycles'] = (stats['cpu_cycles'] - execution_start['cpu_cycles']) & mask
+            if all(row.get('interrupts') is not None for row in (execution_start, stats)):
+                execution['interrupts'] = stats['interrupts'] - execution_start['interrupts']
+            if all(row.get('threads') is not None for row in (execution_start, stats)):
+                execution['threads'] = max(execution_start['threads'], stats['threads'])
+            execution.update(
+                cycle_boundary='Owner core architectural unhalted cycles between HTTP snapshots; excludes AP workers, includes traffic setup/control and owner waits; missing when the guest has no fixed cycle counter',
+                thread_boundary='Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks',
+                interrupt_boundary='All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded')
             scoped = decode_instances(profile_start.get('instance_profiles', []),
                                       management.get('instance_profiles', []))
             save(job/'profile.json', dict(stats=stats, counters=decode(stats),
@@ -844,7 +862,7 @@ def scene(job, inputs, cfg):
             if windows:
                 closed_pass = measured['pass_'] and closed_pass is not False
             return dict(pass_=(closed_pass if closed_pass is not None else measured.get('complete')==len(cases)) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
-                measurements=measured, counters=decode(stats),instance_profiles=scoped,stats_error=stats_error,parking=parking,activation=activation,
+                measurements=measured, counters=decode(stats),instance_profiles=scoped,stats_error=stats_error,parking=parking,activation=activation, **execution,
                 # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
                 # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
                 copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,

@@ -19,6 +19,16 @@ Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
 
+Linux hybrid execution uses this same preparation, MTP recipe, fenced flight,
+acceptance and Commit. `Sequence` records original entries into the CUDA stream
+through the driver seam; the serving shape cache retains that command image's
+key and COPY port ordinals. Replay patches those COPY nodes from the current
+operands, including the growing causal indices. Serial Requests reuse one
+slot, so kernel argument address ports keep the same managed allocations.
+After the actual stream fence, the original Runtime reads the managed readback
+and publishes only its successfully retired output. No separate target-only
+lowering, output read loop or model-side CUDA command cache remains.
+
 While a Step runs, the same Planner selects its known dense successor in the
 other charged slot, writes the causal row source and retains the immutable
 Program selection there. The posted Work copy keeps predecessor publication

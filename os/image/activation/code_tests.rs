@@ -293,7 +293,7 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
         let entries = [same_a, same_b, other];
         let registry = Registry { entries: &entries[..2], functions: &[] };
         let found = registry.find(|_| true).ok().unwrap();
-        assert!(core::ptr::eq(found.code(), &code_a));
+        assert!(core::ptr::eq(found.code().unwrap(), &code_a));
         assert_eq!(registry.find(|_| false).err(), Some(gpu::Error::Missing));
         assert_eq!(registry.largest_constant_bank(), Some(found.resources().constant0_bytes));
 

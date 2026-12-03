@@ -90,7 +90,7 @@ fn actual() {
                     .entry(i, &mut template, template_map.virtual_address(), &windows)
                     .unwrap();
                 assert_eq!(e.source(), m.source);
-                assert_eq!(e.code().object(), refs[i].object());
+                assert_eq!(e.code().unwrap().object(), refs[i].object());
                 assert_eq!(e.resources().image_bytes, m.image_bytes);
             }
         }

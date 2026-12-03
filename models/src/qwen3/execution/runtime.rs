@@ -96,8 +96,6 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let graph = self.compiler.model.architecture();
             let batch_slots = graph.shape_classes().next().unwrap().batch_slots;
             let supports_mtp = graph.shape_class(HYBRID_DECODE_CLASS).is_some_and(|shape| shape.passes().len() > 1);
-            #[cfg(target_os = "linux")]
-            let supports_mtp = supports_mtp && self.vendor.is_none();
             let mtp = supports_mtp && work.len() < batch_slots as usize;
             let class = match (phase == Phase::Decode, mtp) {
                 (true, true) => HYBRID_DECODE_CLASS, (true, false) => HYBRID_FULL_TARGET_CLASS,
@@ -251,7 +249,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.bytes as u32,
             };
             let (program, copies) = preparation.record_dense(
-                rounds.model, &forward, last, self.compiler.registry.unwrap(),
+                rounds.model, &forward, last, self.compiler.registry,
                 slot, &upload, self.compiler.windows.unwrap(), self.compiler.local.unwrap(), sampled,
             ).map_err(stage(6))?;
             slot.program = Some((program, copies, sampled));
