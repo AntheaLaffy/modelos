@@ -13,7 +13,7 @@ mod timing;
 
 pub use flag::CoherentFlag;
 pub use layout::StagingLayout;
-pub use recipe::{Launch, Recipe, Step, MAX_PARAMETERS};
+pub use recipe::{zero_copies, Launch, Recipe, Step, MAX_PARAMETERS};
 use relocation::{KernelSite, RelocationSite};
 pub use relocation::RelocationSlot;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};

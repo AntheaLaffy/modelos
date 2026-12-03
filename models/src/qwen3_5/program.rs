@@ -54,55 +54,11 @@ pub enum Op {
 }
 impl Op {
     pub(super) fn from_word(word: u32) -> Result<Self> {
-        const OPS: [Op; 47] = [
-            Op::Convolution,
-            Op::Recurrence,
-            Op::GatedNorm,
-            Op::Fp8Quant,
-            Op::Fp8Gemv,
-            Op::Fp4Gemm,
-            Op::Fp4Quant,
-            Op::Fp4SiluQuant,
-            Op::PagedAttention,
-            Op::AttentionMerge,
-            Op::Fp8Gemm,
-            Op::KvStore,
-            Op::GateVector,
-            Op::GateMatrix,
-            Op::GateReduction,
-            Op::QkRopeGate,
-            Op::SigmoidGate,
-            Op::RmsNorm,
-            Op::ResidualNorm,
-            Op::KvDivide,
-            Op::KvFloat8,
-            Op::LogitsFloat32,
-            Op::SiluMul,
-            Op::Embedding,
-            Op::ArgMax,
-            Op::ReferenceCacheTrack,
-            Op::PrefillConvolution,
-            Op::PrefillGating,
-            Op::PrefillL2,
-            Op::PrefillCumsum,
-            Op::PrefillKkt,
-            Op::PrefillRecompute,
-            Op::PrefillState,
-            Op::PrefillOutput,
-            Op::PrefillNorm,
-            Op::PrefillQkv,
-            Op::Fp8Nvjet,
-            Op::Fp4QuantTma,
-            Op::GateTensor,
-            Op::PrefillAttention,
-            Op::MtpInput,
-            Op::MtpRope,
-            Op::MtpVector,
-            Op::MtpMatrix,
-            Op::MtpTensor,
-            Op::MtpReduction,
-            Op::MtpGdn,
-        ];
-        OPS.get(word as usize).copied().ok_or(Error::Unsupported)
+        if word > Self::MtpGdn as u32 {
+            return Err(Error::Unsupported);
+        }
+        // SAFETY: Op is repr(u32), with every discriminant from 0 through
+        // MtpGdn defined without holes. The bound above excludes other values.
+        Ok(unsafe { core::mem::transmute::<u32, Self>(word) })
     }
 }

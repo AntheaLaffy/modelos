@@ -2,16 +2,7 @@
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
 use crate::qwen::binding::{Model, Hybrid};
-use modelos_core::gpu::{program::StagingLayout, Error, Result};
-fn clear_copies(n: u64) -> Result<usize> {
-    let mut covered = n.min(4096);
-    let mut count = 1usize;
-    while covered < n {
-        covered = (covered + covered.min(n - covered).min(u32::MAX as u64));
-        count += 1;
-    }
-    Ok(count)
-}
+use modelos_core::gpu::{program::{zero_copies, StagingLayout}, Error, Result};
 impl Model<'_, Hybrid<'_>> {
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
@@ -21,7 +12,8 @@ impl Model<'_, Hybrid<'_>> {
         let counts = state.layer_counts();
         let kernels = ((counts[1] as usize * 20 + ((counts[0] as usize) * 24)) + 6);
         let [conv, recurrent] = state.cell_bytes();
-        let clears = (((clear_copies(conv)? + clear_copies(recurrent)?) * counts[0] as usize)
+        let clears = (((zero_copies::<()>(0, 0, conv, 4096).count()
+            + zero_copies::<()>(0, 0, recurrent, 4096).count()) * counts[0] as usize)
             * f.batch as usize);
         let [_, vh, _, vd, _] = self.schema().linear_geometry()?;
         let chunk = self.compiled().unique(super::Op::PrefillKkt)?.constants()[3];
@@ -29,16 +21,16 @@ impl Model<'_, Hybrid<'_>> {
             * u64::from(vh))
             * u64::from(chunk))
             * 2);
-        let resets = clear_copies(matrix)?;
+        let resets = zero_copies::<()>(0, 0, matrix, 4096).count();
         let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
         let tails =
-            (clear_copies(f.rows.min(super::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2)?
+            (zero_copies::<()>(0, 0, f.rows.min(super::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2, 4096).count()
                 * f.layers as usize);
         let copies = ((((((clears + resets)
             + (counts[0] as usize + counts[1] as usize) * 2)
             + tails)
             + f.batch as usize)
-            + clear_copies(f.batch as u64 * f.hidden as u64 * 2)?)
+            + zero_copies::<()>(0, 0, f.batch as u64 * f.hidden as u64 * 2, 4096).count())
             + 24
             + f.batch as usize);
         StagingLayout::for_launches(bank, kernels, kernels, copies)
@@ -65,7 +57,7 @@ impl Model<'_, Hybrid<'_>> {
         // Each projection may clear a semaphore plane, and attention may
         // clear its padded tail. Each plane is inside this actual workspace.
         // The other COPYs are metadata, last-hidden gather and sampler reset.
-        let clears = clear_copies(super::workspace::Layout::maximum(self.schema())?.bytes())?;
+        let clears = zero_copies::<()>(0, 0, super::workspace::Layout::maximum(self.schema())?.bytes(), 4096).count();
         let copies = ((clears * 6) + 3);
         let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
         let count = ((self.schema().facts().batch as usize) * 2);
