@@ -2208,14 +2208,12 @@ except BlockingIOError:sys.exit(7)
                 data['executions'][0]['kernels']=[unknown];report.write_text(json.dumps(data))
                 with self.assertRaisesRegex(ValueError,'No verified'):entry_library.collect(capture,report)
 
-    def test_vllm_entry_library_preserves_all_actual_qualified_r7_cubins(self):
+    def test_vllm_entry_library_preserves_all_actual_qualified_cubins(self):
         from kernels.capture.image.entry_library import prepare
-        job=receipt_path('/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7')
-        if not (job/'provenance-r2.json').is_file():
-            self.skipTest('external corrected r7 capture absent; portable admission checks still run')
+        job=Path('/workspaces/modelos/references/qwen3-8b-entry-inputs')
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory)/'bank'
-            manifest,evidence=prepare(job/'kernel-capture',job/'provenance-r2.json',output)
+            manifest,evidence=prepare(job/'kernel-capture',job/'provenance.json',output)
             self.assertEqual((evidence['accepted_launches'],evidence['excluded_launches'],evidence['entries']),(578,288,10))
             self.assertFalse(evidence['complete_schedule'])
             self.assertEqual(len(manifest['programs']),10)

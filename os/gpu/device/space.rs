@@ -397,7 +397,7 @@ mod tests {
     }
     #[test]
     fn pressure_reuse_keeps_small_tables_and_live_neighbors_without_exhausting_object_metadata() {
-        pressure_reuse(128 << 20, 1 << 30);
+        pressure_reuse(2 << 30, 4 << 30);
         pressure_reuse(16 << 30, 32 << 30);
     }
     #[test]

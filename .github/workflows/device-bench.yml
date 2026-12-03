@@ -22,12 +22,12 @@ concurrency:
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 jobs:
   bench:
     runs-on: [self-hosted, modelos-gpu, "${{ inputs.device }}"]
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       CARGO_BUILD_JOBS: 4
@@ -104,6 +104,23 @@ jobs:
             exec taskset -c 0-23 bash "$WORKTREE/eval/ci/device-bench.sh" "$SUITE_PART"
           fi
           exec bash "$WORKTREE/eval/ci/device-bench.sh" "$SUITE_PART"
+      - name: Publish original entry inputs for the unit runner
+        if: ${{ always() && env.DEVICE == 'modelos-g485' && env.WORKTREE != '' }}
+        run: |
+          set -eu
+          inputs=/workspaces/modelos/references/qwen3-8b-entry-inputs
+          if [ -e "$inputs" ]; then exit 0; fi
+          job=/workspaces/modelos/jobs/unit-entry-inputs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+          cd "$WORKTREE"
+          ./modelos bench run qwen3-8b-vllm-capture --build /workspaces/core/mtp-build --output "$job" --dry-run
+          ./modelos bench run qwen3-8b-vllm-capture --build /workspaces/core/mtp-build --output "$job" --wait
+          python3 tools/capture_provenance.py --capture "$job/kernel-capture" \
+            --anchor triton_red_fused__to_copy_embedding_rms_norm_0 \
+            --anchor-grid 1 16 --after-ns 0 --output "$job/provenance.json"
+          mkdir -p "$(dirname "$inputs")"
+          ln -s "$job" "$inputs"
+          python3 -m unittest tests.test_framework.FrameworkReview.test_vllm_entry_library_preserves_all_actual_qualified_cubins
+          gh workflow run ci.yml --ref main
       - name: Collect raw suite and guest evidence
         id: evidence
         if: ${{ always() && steps.avoid.outputs.skip != 'true' && env.WORKTREE != '' }}

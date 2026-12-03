@@ -19,7 +19,7 @@ jobs:
     runs-on: [self-hosted, modelos-unit]
     timeout-minutes: 120
     env:
-      CARGO_BUILD_JOBS: 4
+      CARGO_BUILD_JOBS: 1
       RUST_TEST_THREADS: 1
       WORKTREE: /workspaces/worktrees/ci-unit-${{ github.run_id }}-${{ github.run_attempt }}
       UNIT_OUTPUT: /workspaces/modelos/evidence/ci-unit/${{ github.run_id }}-${{ github.run_attempt }}
