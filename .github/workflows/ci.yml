@@ -43,7 +43,8 @@ jobs:
           cd "$WORKTREE"
           cargo run --release --manifest-path tools/arch/Cargo.toml -- records \
             /local-nvme/assets/qwen3-0.6b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/0.6b" \
-            /local-nvme/assets/qwen3-8b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/8b"
+            /local-nvme/assets/qwen3-8b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/8b" \
+            /local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin "$UNIT_OUTPUT/27b"
           python3 - <<'PYTHON'
           import json, os
           from pathlib import Path
@@ -51,8 +52,9 @@ jobs:
           from tools.arch.flash import directory_footer, refresh
           from tools.paths import build_locks, paths
           out = Path(os.environ['UNIT_OUTPUT'])
-          for model in ('0.6b', '8b'):
-              image = paths['local_nvme'] / f'assets/qwen3-{model}-native-image-recipe-r3'
+          for model, image in [('0.6b', paths['local_nvme'] / 'assets/qwen3-0.6b-native-image-recipe-r3'),
+                               ('8b', paths['local_nvme'] / 'assets/qwen3-8b-native-image-recipe-r3'),
+                               ('27b', paths['model_disks'] / 'qwen3.8-27b-nvfp4-recipe-r3')]:
               records = {'modelos.'+name: (out / model / (name+'.bin')).read_bytes() for name in ('arch', 'recipe')}
               with build_locks(paths['build']):
                   existing = {row['name']: row.get('inline_bytes') for row in json.loads((image / 'image.json').read_text())['layout']['tensors']}
