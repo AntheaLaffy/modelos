@@ -95,32 +95,27 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
         ticket: Option<Ticket>,
     }
     impl Device for Disk {
-        fn post(
-            &mut self,
-            ticket: Ticket,
-            op: &Op<'_>,
-            batch: &[crate::Work],
-        ) -> Result<Posted> {
+        fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[crate::Work]) -> Result<Posted> {
             assert!(batch.is_empty());
             let Op::Move { plan } = op else {
                 return Err(Error::Invalid);
             };
             unsafe {
-                ptr::copy_nonoverlapping(
-                    plan.object().location.address as *const u8,
-                    plan.destination().address as *mut u8,
-                    plan.object().bytes as usize,
-                );
+                let (list, count) = plan.list();
+                if count == 0 {
+                    ptr::copy_nonoverlapping(plan.object().location.address as *const u8,
+                        plan.destination().address as *mut u8, plan.object().bytes as usize);
+                } else {
+                    for copy in core::slice::from_raw_parts(list as *const crate::gpu::program::CopyOperands, count as usize) {
+                        ptr::copy_nonoverlapping(copy.source as *const u8, copy.destination as *mut u8, copy.bytes as usize);
+                    }
+                }
             }
             self.ticket = Some(ticket);
             Ok(Posted::Accepted)
         }
         fn poll(&mut self) -> Result<Option<Completion>> {
-            Ok(self.ticket.take().map(|ticket| Completion {
-                ticket,
-                result: Ok(()),
-                busy_ns: 0,
-            }))
+            Ok(self.ticket.take().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
         }
     }
     for (leading, logical) in [(0, 512), (0, 1), (21, 700), (511, 1), (511, 700)] {
@@ -150,17 +145,38 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
                 body.arenas[1].buffer = read.buffer.take();
                 read.destination = 256 + leading as u64;
             }
-            body.reads = &mut read;
-            body.count = 1;
-            body.prepared = 1;
+            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
+            let payload = if owned { leading } else { 256 + leading };
+            source.pointer().add(4092).cast::<u32>().write(0);
+            let copies: alloc::vec::Vec<_> = crate::gpu::program::zero_copies(
+                source.address() + 4092, target.address() + payload as u64, logical + 13, 4).collect();
+            let movement = Move::EMPTY.listed(copies.as_ptr() as u64, copies.len() as u32);
+            let zero = Read { buffer: None, arena: 0, destination: 0,
+                source: FileRange { offset: 0, bytes: logical + 13 }, plan: Plan::of(FileRange { offset: 0, bytes: logical + 13 }),
+                zero: true, weight: false, finished: false };
+            let mut reads = [zero, read];
+            body.reads = reads.as_mut_ptr();
+            body.count = 2;
+            body.prepared = 2;
+            let read = &mut *body.reads.add(1);
             body.step = Some(StepTicket::new(Step::open(29, &[]), (), None));
             body.append_ready().unwrap();
+            assert_eq!(body.step.as_ref().unwrap().step.node_count(), 0, "payload waits for Zero");
+            let node = body.step.as_mut().unwrap().step.append(Node { device: 0, op: Op::Move { plan: &*ptr::addr_of!(movement) }, after: 0 }).unwrap();
             let mut disks: [Disk; 4] = core::array::from_fn(|_| Disk { ticket: None });
             let mut ports = disks.each_mut().map(|disk| disk as &mut dyn Device);
+            body.step.as_mut().unwrap().poll(&mut ports).unwrap();
+            body.finish_fenced(5).unwrap();
+            assert_eq!(body.current, 0);
+            body.step.as_mut().unwrap().poll(&mut ports).unwrap();
+            (*body.reads).finished = body.gpu_node_done(node);
+            body.finish_fenced(6).unwrap();
+            assert_eq!(body.current, 1);
+            body.append_ready().unwrap();
             body.step.as_mut().unwrap().step.post_ready(&mut ports).unwrap();
             assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Running);
             body.finish_fenced(10).unwrap();
-            assert_eq!(body.current, 0);
+            assert_eq!(body.current, 1);
             assert_eq!(body.piece(0, 0).ok().map(|p| p.1.is_some()), owned.then_some(false));
             assert!(body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
             let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
@@ -170,11 +186,11 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             }
             body.step.as_mut().unwrap().poll(&mut ports).unwrap();
             body.finish_fenced(20).unwrap();
-            assert_eq!(body.current, 1);
+            assert_eq!(body.current, 2);
             assert_eq!(body.piece(0, 0).ok().map(|p| p.1.is_some()), owned.then_some(true));
             assert!(!body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
             assert_eq!(body.read_bytes, transfer);
-            if owned { assert_eq!(body.piece(0, 0).unwrap().0, read.buffer.as_ref().unwrap().object()); assert_eq!(body.read_source(0).unwrap().bytes().len(), logical as usize); }
+            if owned { assert_eq!(body.piece(0, 0).unwrap().0, read.buffer.as_ref().unwrap().object()); assert_eq!(body.read_source(1).unwrap().bytes().len(), logical as usize); }
             body.finish_fenced(30).unwrap();
             assert_eq!(body.read_bytes, transfer, "a completion is consumed exactly once");
             assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Ready);
@@ -192,7 +208,8 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
                 assert!(core::slice::from_raw_parts(target.pointer(), payload)
                     .iter().all(|v| *v == 0x5a));
                 let end = payload + logical as usize;
-                assert!(core::slice::from_raw_parts(target.pointer().add(end), 4096 - end)
+                assert_eq!(core::slice::from_raw_parts(target.pointer().add(end), 13), &[0; 13]);
+                assert!(core::slice::from_raw_parts(target.pointer().add(end + 13), 4096 - end - 13)
                     .iter().all(|v| *v == 0x5a));
             }
             body.step = None;
@@ -225,10 +242,7 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     memory
         .add_range(
             Tier::Ram,
-            Range {
-                address: L,
-                bytes: 2 * GAP + L,
-            },
+            Range { address: L, bytes: 2 * GAP + L },
         )
         .unwrap();
     let left = memory.allocate(Kind::Program, Tier::Ram, GAP, L).unwrap();
@@ -237,19 +251,13 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     memory
         .add_range(
             Tier::Ram,
-            Range {
-                address: 32 << 30,
-                bytes: GAP,
-            },
+            Range { address: 32 << 30, bytes: GAP },
         )
         .unwrap();
     memory
         .add_range(
             Tier::Ram,
-            Range {
-                address: 48 << 30,
-                bytes: FREE - 3 * GAP,
-            },
+            Range { address: 48 << 30, bytes: FREE - 3 * GAP },
         )
         .unwrap();
     let arenas = [Arena { bytes: 0x149c00000, ..Arena::default() }];
@@ -311,15 +319,7 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE + L);
 }
 
-/// A graph Image's modules are its own ELF CUBINs, and the model's
-/// `prog_offset` names them through a container that is NOT where their
-/// bodies sit: the prompt part's own file origin separates the two, and
-/// it is the same origin for every module. That is the whole promise the
-/// registry bind rests on.
-///
-/// Read each module's offset and length from the prompt table. Every
-/// body parses at that origin plus its offset, consecutive bodies follow
-/// each other, and the final body ends the payload.
+/// Shipped CUBIN bodies follow the prompt table's original payload origin.
 #[test]
 fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
     extern crate std;

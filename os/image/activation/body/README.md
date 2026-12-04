@@ -26,6 +26,9 @@ read descriptors; selecting the next load never replays earlier spans.
 Body retains the largest-first arena allocation order across RAM retries.
 Room queries and reservation traverse that same order with metadata last;
 queries project asks directly without temporary request or sorting tables.
+Zero records use Upload's COPY nodes in the same activation Step. Their
+completion precedes later payload writes, preserving uncovered zero bytes;
+Body keeps no separate CPU clear loop or zero-fill cursor.
 Preparation charges the descriptor frame once, then prepares at most one
 payload backing per owner pass. One next backing can be staged while the
 current disk Step is in flight. Loaded immutable objects stay in the same

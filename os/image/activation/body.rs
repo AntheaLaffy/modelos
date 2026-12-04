@@ -48,25 +48,24 @@ struct Arena {
     pub(super) buffer: Option<MemoryRegion<CoherentRam>>,
     /// Bytes the plan's destinations reach, which is what the arena holds.
     pub(super) bytes: u64,
-    zeroed: u32,
 }
 
 /// One load's retained owners, from its plan to its drained Step.
-struct Read {
+pub(super) struct Read {
     /// Native and disposable graph reads own their backing; retained graph
     /// reads land in an arena. Only one destination is set.
     pub(super) buffer: Option<MemoryRegion<CoherentRam>>,
     /// Which arena the destination lives in, and where inside it.
-    arena: usize,
-    destination: u64,
-    source: FileRange,
+    pub(super) arena: usize,
+    pub(super) destination: u64,
+    pub(super) source: FileRange,
     plan: Plan,
-    /// Written here rather than read: no device is posted for it.
-    zero: bool,
+    /// Initialized by a COPY node of the activation Step.
+    pub(super) zero: bool,
     /// Read through the weight source disk rather than the metadata disk.
     weight: bool,
     /// Its node fenced and its neighbours' bytes are restored.
-    finished: bool,
+    pub(super) finished: bool,
 }
 
 impl Body {
@@ -287,9 +286,7 @@ impl Body {
             &[
                 (b"", self.count as u64),
                 (b" bytes=", (0..self.current).map(|i| (*self.reads.add(i)).plan.logical as u64).sum::<u64>()),
-                // Named by the Image's plan, refused here: their bytes
-                // are a logical offset into the weight source disk.
-                (b" zero_filled=", self.arenas.iter().map(|a| a.zeroed).sum::<u32>() as u64),
+                (b" zero_filled=", (0..self.current).filter(|&i| (*self.reads.add(i)).zero).count() as u64),
                 (b" weight_loads=", self.weight as u64),
                 // The transfer's own interval, nothing gated on it (quote 157).
                 (b" first_move_ns=", first.unwrap_or(0)),
@@ -553,7 +550,7 @@ pub struct Body {
     pub(crate) retained: Option<WeightReader>,
     /// Metadata and weight reads in this Step; cache fill reuses the weight lanes.
     read_lanes: [Option<ReadLanes>; 2],
-    reads: *mut Read,
+    pub(super) reads: *mut Read,
     pub(super) count: usize,
     pub(super) current: usize,
     pub(crate) next: u64,
@@ -577,11 +574,6 @@ pub struct Body {
     /// Loads the plan names from the weight source.
     weight: u32,
     done: bool,
-    /// Which zero-load `prepare` recorded first but did not fill, and how far
-    /// into it the fill has reached. A zero fill is CPU work inside the owner
-    /// pass, and 2.0 GB of it stalls every other serving model, so it is
-    /// bounded per pass exactly as a disk read is.
-    zero_at: u64,
     pub(crate) started: u64,
     /// The first and last time a load was seen in flight: the raw evidence
     /// a GB/s figure is computed from, not a claim.
@@ -620,16 +612,8 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
     }
 }
 
-/// Zero bytes one owner pass may write. Chosen so a pass costs about what a
-/// 4 MiB disk slice does at the measured rate (63 us of writes at ~16 GB/s of
-/// the entry's store bandwidth), so the fill interleaves with reads instead of
-/// monopolizing the owner.
-const ZERO_CHUNK: u64 = 4 << 20;
-
 const PROGRAM: usize = 0;
 use crate::model::MAX_CACHE_CHUNKS;
-/// The most loads one body carries, each a node of its one Step: Flash's
-/// shipped Image has 1,839.
 /// The cache's immutable layout survives a pre-I/O RAM admission wait.
 /// Continue at the first undeclared chunk rather than replaying chunks
 /// already retained before the RAM wait.
@@ -699,7 +683,6 @@ impl Body {
             failed: None,
             weight: 0,
             done: false,
-            zero_at: 0,
             started: now,
             first_move: None,
             last_move: 0,
@@ -818,21 +801,12 @@ impl Body {
             };
             self.weight_disk = Some(SourceDisk::open(device, catalogue)?);
         }
-        // One `Read` per load: every one is either posted to a device or
-        // written here.
+        // Disk and zero records share the activation Step and Image order.
         self.prepare_metadata(&metadata)?;
-        let mut count = 0usize;
-        // Zero fills first, then reads: 491 of the Image's zero spans are
-        // followed by a payload span they overlap, and every zero byte lies
-        // inside a payload span's union (zero bytes uncovered by payload:
-        // measured 0). So the payload read is what those bytes finally hold,
-        // and applying zeros during this pass would erase them.
-        for load in loads.iter() {
+        for (count, load) in loads.iter().enumerate() {
             let load = load.map_err(|_| Error::Invalid)?;
             let (source, zero, weight) = match load.source {
                 LoadSource::Disk { range, .. } => (range, false, false),
-                // "Zero fill is an Op, never borrowed captured live memory":
-                // the bytes are written here, and no device is posted.
                 LoadSource::Zero => (
                     FileRange {
                         offset: 0,
@@ -856,12 +830,10 @@ impl Body {
                 weight,
                 finished: false,
             });
-            count += 1;
         }
         // No cache slot is visible until the deferred disk/CE stream fenced.
         model.cache_filled(0);
-        self.count = count;
-        self.prepared = count;
+        self.prepared = self.count;
         Ok(())
     }
 
@@ -873,32 +845,6 @@ impl Body {
         if self.current == self.prepared && self.prepared < self.count {
             return Ok(false);
         }
-        // The zero fills come first and in the plan's own order, because a
-        // read's bytes are overwritten last and every zero byte lies inside
-        // some read's span. At most one chunk is written per pass, so a
-        // 2.0 GB plan no longer holds the owner for ~265 ms while other
-        // models serve; the next pass continues at `zero_at`.
-        if self.current < self.count && (*self.reads.add(self.current)).zero {
-            if !self.prepare_streamed_read(self.current)? { return Ok(false); }
-            let read = &mut *self.reads.add(self.current);
-            let destination = if read.buffer.is_some() { 0 } else { read.destination };
-            let arena = read.buffer.as_mut().or_else(|| self.arenas[read.arena].buffer.as_mut()).ok_or(Error::State)?;
-            let start = self.zero_at;
-            let left = read.source.bytes.saturating_sub(start);
-            let chunk = left.min(ZERO_CHUNK as u64);
-            if chunk != 0 {
-                let mut write = arena.slice_mut(destination + start, chunk);
-                core::ptr::write_bytes(write.cpu_mut(), 0, chunk as usize);
-            }
-            self.zero_at += chunk;
-            if self.zero_at >= read.source.bytes {
-                self.zero_at = 0;
-                (*self.reads.add(self.current)).finished = true;
-                self.current += 1;
-                self.arenas[read.arena].zeroed += 1;
-            }
-            return Ok(false);
-        }
         if self.current == self.count {
             return self.finish_body();
         }
@@ -907,7 +853,6 @@ impl Body {
             let step = Step::open(id, &[]);
             self.next += 1;
             self.step = Some(StepTicket::new(step, (), None));
-            self.appended = self.appended.max(self.current);
         }
         self.append_ready()?;
         self.step_pass()?;
@@ -929,7 +874,7 @@ impl Body {
     }
     /// Submit loads in plan order through the same lanes as cache/runtime
     /// reads. ReadLanes retains each Move and restores sector neighbours
-    /// before its tag returns; zero fills have no disk node.
+    /// before its tag returns; Upload fences zero records on the same Step.
     unsafe fn append_ready(&mut self) -> Result<()> {
         while self.appended < self.prepared {
             let index = self.appended;

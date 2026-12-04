@@ -313,8 +313,17 @@ impl<'c> Upload<'c> {
     }
     unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>, bank_copies: usize) -> Result<()> {
         let external = self.cache.as_ref().map_or(&[][..], |cache| cache.mappings);
+        let mut batch = 1;
         let count = if self.cache.is_some() {
             let mut count = self.moves.capacity();
+            for load in body.loads(&body.directory())?.iter() {
+                let load = load?;
+                if load.source == crate::image::loading::LoadSource::Zero {
+                    let copies = crate::gpu::program::zero_copies(0, 0, load.bytes, 4).count();
+                    count += copies;
+                    batch = batch.max(copies);
+                }
+            }
             for chunk in &body.resident.layout()[..body.resident.vram()] {
                 count += chunk.bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
             }
@@ -330,11 +339,11 @@ impl<'c> Upload<'c> {
             // Every target boundary may split one additional source copy.
             count + MAX_TARGETS
         };
-        let words = crate::gpu::dma::batch_words(if self.cache.is_some() { 1 } else { count })
+        let words = crate::gpu::dma::batch_words(if self.cache.is_some() { batch } else { count })
             .map_err(|_| Error::Capacity)?;
         let command_bytes = words
             .checked_mul(4)
-            .and_then(|n| n.checked_add(4))
+            .and_then(|n| n.checked_add(8))
             .and_then(|n| n.checked_add(4095))
             .map(|n| n & !4095)
             .ok_or(Error::Capacity)?;
@@ -367,6 +376,8 @@ impl<'c> Upload<'c> {
         }
         self.command =
             Some(MemoryRegion::allocate(crate::memory::Kind::Program, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+        // The seed follows the largest encoded batch, before its release word.
+        self.command.as_ref().unwrap().pointer().add(command_bytes - 8).cast::<u32>().write(0);
         // RAM tensors borrow the original fenced disk staging; only VRAM
         // tensors need a distinct target and a COPY.
         let mut at = 0;
@@ -518,35 +529,65 @@ impl Upload<'static> {
             let cache = self.cache.as_mut().unwrap();
             let index = cache.read;
             if index == body.count { return Ok(true); }
-            let Some((slot, offset)) = body.streamed_read(index) else { cache.read += 1; continue; };
-            let Some(source) = body.read_source(index) else { return Ok(false); };
-            if cache.source.is_none() {
-                cache.source = Some(super::residency::Residency::new(1, |_| Ok(super::residency::Part {
-                    object: source.object(), offset: 0,
-                    bytes: source.owner.bytes(), va: 0,
-                }))?);
+            let read = &mut *body.reads.add(index);
+            if read.zero {
+                if index != body.current { return Ok(false); }
+                if cache.node.is_none() {
+                    let target = if let Ok((object, bytes)) = body.arena(read.arena) {
+                        let mapping = if let Some(mapping) = cache.mappings.iter().copied().find(|m| m.object() == object) { mapping } else {
+                            if cache.source.is_none() {
+                                cache.source = Some(super::residency::Residency::new(1, |_| Ok(super::residency::Part { object, offset: 0, bytes, va: 0 }))?);
+                            }
+                            let residency = cache.source.as_mut().unwrap();
+                            if !residency.poll(space)? { return Ok(false); }
+                            residency.mappings()?[0]
+                        };
+                        mapping.virtual_address() + read.destination - mapping.object_offset()
+                    } else {
+                        super::residency::bank_mapping(body, cache.mappings, read.arena).virtual_address()
+                            + read.destination - crate::image::BANK_ALIGN
+                    };
+                    let seed = (*self.refs).virtual_address() + self.command.as_ref().unwrap().bytes() - 8;
+                    let movement = self.bind_copies((memory::Move::EMPTY,
+                        crate::gpu::program::zero_copies(seed, target, read.source.bytes, 4)));
+                    let node = self.append_move(body, movement)?;
+                    self.cache.as_mut().unwrap().node = Some(node);
+                    return Ok(false);
+                }
+            } else {
+                let Some((slot, offset)) = body.streamed_read(index) else { cache.read += 1; continue; };
+                let Some(source) = body.read_source(index) else { return Ok(false); };
+                if cache.source.is_none() {
+                    cache.source = Some(super::residency::Residency::new(1, |_| Ok(super::residency::Part {
+                        object: source.object(), offset: 0,
+                        bytes: source.owner.bytes(), va: 0,
+                    }))?);
+                }
+                let residency = cache.source.as_mut().unwrap();
+                if cache.node.is_none() {
+                    if !residency.poll(space)? { return Ok(false); }
+                    let target = super::residency::bank_mapping(body, cache.mappings, slot);
+                    let staging = residency.mappings()?[0];
+                    let (source, mut target) = target_spans(
+                        MemoryRegion::mapped(staging, source.offset(), source.payload.bytes()),
+                        &[target], offset).next().unwrap();
+                    let movement = objects::with_memory(|m| m.copy_range(&source, &mut target));
+                    let movement = self.bind_copies((movement,
+                        CopyOperands::chunks(source.address(), target.address(), source.bytes(), u32::MAX as u64)));
+                    let node = self.append_move(body, movement)?;
+                    self.cache.as_mut().unwrap().node = Some(node);
+                    body.step_pass()?;
+                    return Ok(false);
+                }
             }
-            let residency = cache.source.as_mut().unwrap();
-            if cache.node.is_none() {
-                if !residency.poll(space)? { return Ok(false); }
-                let target = super::residency::bank_mapping(body, cache.mappings, slot);
-                let staging = residency.mappings()?[0];
-                let (source, mut target) = target_spans(
-                    MemoryRegion::mapped(staging, source.offset(), source.payload.bytes()),
-                    &[target], offset).next().unwrap();
-                let movement = objects::with_memory(|m| m.copy_range(&source, &mut target));
-                let movement = self.bind_copies((movement,
-                    CopyOperands::chunks(source.address(), target.address(), source.bytes(), u32::MAX as u64)));
-                let node = self.append_move(body, movement)?;
-                self.cache.as_mut().unwrap().node = Some(node);
-                body.step_pass()?;
-                return Ok(false);
-            }
+            let cache = self.cache.as_mut().unwrap();
             if !body.gpu_node_done(cache.node.unwrap()) { return Ok(false); }
-            if !residency.retire(space)? { return Ok(false); }
+            if let Some(source) = cache.source.as_mut() {
+                if !source.retire(space)? { return Ok(false); }
+            }
             cache.source = None;
             cache.node = None;
-            body.release_read(index)?;
+            if read.zero { read.finished = true; } else { body.release_read(index)?; }
             cache.read += 1;
         }
     }

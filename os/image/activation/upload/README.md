@@ -28,6 +28,12 @@ observes their fences through the body's Step. Graph construction traverses the
 retained banks once and binds their COPY lists together in charged storage.
 Those lists are submitted only after the model writes initial bank content;
 the upload no longer rescans the directory for each bank COPY.
+Image Zero records use `zero_copies` from a reserved zero word after the command
+batch and before its release word. The same Move list and completion cursor
+clear retained RAM arenas or streamed VRAM targets in Image order. RAM arenas
+borrow existing mappings; a bank without an alias uses a temporary mapping.
+Temporary mappings drain through the existing source retirement path before the
+record completes; subsequent payload writes wait for that completion.
 Dense and program allocations precede cache placement; actual VRAM free/largest
 extents minus the existing reserve determine its prefix. Body retains one RAM
 staging chunk and any RAM-resident suffix. The same WeightReader fills each
