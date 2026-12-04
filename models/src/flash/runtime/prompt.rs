@@ -214,20 +214,17 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let bound = self.prepare_prompt_program(&r, slot, (key, template))
             .and_then(|bound| {
-                self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
+                self.prompt_program(step, checkout).and_then(|(layers, flag)| {
                     if r.window.is_some() {
                         // The walk waits for layer 0 and releases the last layer;
                         // it raises each intermediate layer's flag itself.
                         let rows = modelos_core::resources::Rows { first: if r.device_plan { 0 } else { layers as u32 }, count: r.inputs.rows() };
-                        let producer = if r.device_plan { Producer::NONE } else {
-                            unsafe { Producer::after_prepare(seq, 1) }
-                        };
                         let release = unsafe {
                             Release::after_prepare(flag, if r.device_plan { 1 } else { layers as u32 })
                         };
                         step.append(Node {
                             device: 1,
-                            op: Op::Cpu { kernel: crate::flash::walk::ROUND, args: step.id(), rows, producer, release },
+                            op: Op::Cpu { kernel: crate::flash::walk::ROUND, args: step.id(), rows, producer: Producer::NONE, release },
                             after: 0,
                         })?;
                         if !r.device_plan { self.assist(step)?; }
@@ -527,7 +524,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         step: &mut Step<'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
+    ) -> Result<(usize, &'a AtomicU32)> {
         let layers = self.model.experts().layers() as usize;
         let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
             .map(|pointer| unsafe { &*pointer });
@@ -550,7 +547,7 @@ impl<'a> FlashSlot<'a> {
                 after: 0,
             })?;
         }
-        Ok((layers, seq, flag))
+        Ok((layers, flag))
     }
 }
 

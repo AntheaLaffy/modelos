@@ -299,7 +299,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let shared_positions = prompt_inputs.live(crate::flash::vocabulary::PROMPT_POSITIONS).unwrap().unwrap();
         let layers = model.experts().layers() as usize;
         let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
-        unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
         let helpers = slot.cpu.as_ref().unwrap().helpers();
         assert!(matches!(nodes[1], Node { device: 1,
@@ -314,10 +313,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(u64::MAX, &prefill);
-        let (layers, _, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
+        let (layers, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
         slot.prompt_body(round.inputs.rows(), &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
         assert_eq!((filler.fills.walked.load(core::sync::atomic::Ordering::Acquire), body.ticket.get().step, body.layers), (0, u64::MAX, layers as u32));
-        unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
         assert_eq!(nodes.len(), 2 + helpers);
         slot.device.as_mut().unwrap().clear_prepared();
@@ -345,7 +343,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let key = selected.key;
             assert_eq!(selected.window.unwrap().inputs().rows(), rows);
             publish(1);
-            let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
+            let mut prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
             let round = slot.native.as_ref().unwrap();
@@ -362,9 +360,11 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert!(matches!(slot.device.as_mut().unwrap().post(Ticket { step: 100 + i as u64, op: 0 }, &Op::Gpu, batch), Ok(Posted::Accepted)));
             unsafe { pending[0][0].release.write(pending[0][0].value) };
             assert_eq!(slot.device.as_mut().unwrap().poll().unwrap().unwrap().ticket, Ticket { step: 100 + i as u64, op: 0 });
+            let (mut gpu, mut cpu, mut copy) = (Queue(Vec::new()), Queue(Vec::new()), Queue(Vec::new()));
+            unsafe { prepared.poll(&mut [&mut gpu, &mut cpu, &mut copy]).unwrap(); assert!(prepared.retirement().is_some_and(|done| done.succeeded())); }
             drop(prepared);
             slot.device.as_mut().unwrap().clear_prepared();
-            assert!(native.preparation.slots().reserve().is_some(), "an unposted ticket returns its slot");
+            assert!(native.preparation.slots().reserve().is_some(), "a drained ticket returns its slot");
             slot.native = None;
             unsafe { filler.finish_prompt_inputs() }.unwrap();
             slot.release_copy().unwrap();
@@ -548,7 +548,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     flag.range().address(), u32::from(count != 0), true));
                 if count != 0 {
                     let mut step = Step::open(91, &[]);
-                    let (layers, _, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
+                    let (layers, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
                     slot.prompt_body(0, &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
                     let (mut gpu, mut cpu) = (Queue(Vec::new()), Queue(Vec::new()));
                     step.seal();
