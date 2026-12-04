@@ -230,7 +230,7 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                 assert!(groups > 0);
                 std::println!("Original dense MTP attention sequences: {groups}");
                 let s = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().draft_pool();
-                let chunk = unsafe { modelos_core::image::record::<Chunks>(&calls[2].bytes, 0) }.unwrap();
+                let chunk = unsafe { modelos_core::image::record::<native_qsa::Chunks>(&calls[2].bytes, 0) }.unwrap();
                 assert_eq!(
                     (chunk.capacity, chunk.chunks, chunk.scratch_stride),
                     (8192, 128, 792640)

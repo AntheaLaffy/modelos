@@ -197,9 +197,10 @@ impl<'image> Model<'image> {
         let norm = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = role(native_qsa::FWHT_KEY)?;
         self.native_qsa_kv_calls(&native_qsa::KvInput {
-            layer: p.layer, rows: p.rows, key: kc, value: vc, positions: key_positions, steps,
-        }, &[super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: p.rows }],
-            [norm, fwht_role, role(native_qsa::kv_append_key(true))?], operands, sink)?;
+            rows: p.rows, key: kc, value: vc, positions: key_positions, steps,
+        }, kv, self.prompt().weights().tensor(p.layer, 22).map_err(|_| gpu::Error::Invalid)?.data,
+            &[super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: p.rows }],
+            [norm, role(native_qsa::kv_append_key(true))?], Some(fwht_role), operands, sink)?;
         self.native_qsa_query_calls(&native_qsa::QueryInput {
             layer: p.layer, rows: p.rows, query_gate: qf, positions: query_positions, output: q,
         }, [norm, fwht_role], operands, sink)?;

@@ -414,11 +414,20 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "native_mtp_cache" => self.model.native_mtp_cache_calls(self.registry,
-                &super::native_mtp_qsa::Cache {
-                    rows, bank: self.banks.primary(), key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
-                }, self.operands, &mut sink,
-            ),
+            "native_mtp_cache" => {
+                use super::native_qsa as qsa;
+                let w = self.model.prompt().weights();
+                let rotate = w.draft_options().ok_or(gpu::Error::Missing)?.rotate_cache;
+                self.model.native_qsa_kv_calls(
+                    &qsa::KvInput { rows, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)? },
+                    self.model.state()?.draft_pool(),
+                    w.draft_tensor(mtp::tensor::KEY_NORM).map_err(|_| gpu::Error::Invalid)?.data,
+                    &[BankGroup { bank: self.banks.primary(), first: 0, rows }],
+                    [role(qsa::norm_rope_key(true))?, role(qsa::kv_append_key(true))?],
+                    if rotate { Some(role(qsa::FWHT_KEY)?) } else { None },
+                    self.operands, &mut sink,
+                )
+            }
             "native_mtp_attention" => {
                 if rows != 1 {
                     return Err(gpu::Error::Invalid);
@@ -757,136 +766,32 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_qsa_attention" => {
-                use crate::flash::native_qsa::{self as qsa, Chunks, Pools, HostPools, Merge, Fwht, Gate, attention_scratch_floats};
-                use gpu::Error;
-                let model = self.model;
-                let groups = self.banks;
-                let query = range(0)?;
-                let query_gate = range(1)?;
-                let steps = range(2)?;
-                let ids = range(3)?;
-                let scratch_range = range(4)?;
-                let attention = range(5)?;
-                let output = range(6)?;
-                let roles = [role(qsa::chunks_key(1)?)?, role(qsa::MERGE_KEY)?, role(qsa::FWHT_KEY)?, role(qsa::GATE_KEY)?];
-
-                let g = model.prompt().weights().geometry();
-                let capacity = g.index_capacity().ok_or(Error::Bounds)?;
-                let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
-                let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?
-                    .checked_mul(4)
-                    .ok_or(Error::Bounds)?;
-                for group in groups.iter_rows() {
-                    let query = group.slice(query, width);
-                    let query_gate = group.slice(query_gate, width * 2);
-                    let steps = group.slice(steps, 16);
-                    let ids = group.slice(ids, u64::from(capacity) * 4);
-                    let row_scratch = group.slice(scratch_range, scratch);
-                    let attention = group.slice(attention, width);
-                    let output = group.slice(output, width);
-                    // The original attention entry is compiled for HD256/G12.
-                    let raw = model.state().map_err(|_| Error::Invalid)?;
-                    let s = raw.qsa_layer(layer / g.attention_interval)
-                        .pool;
-                    let pool_bytes = u64::from(s.physical_slots)
-                        * u64::from(s.page_size)
-                        * u64::from(s.kv_heads)
-                        * u64::from(s.head_dim);
-                    let key = group.bank.range(s.key, pool_bytes).map_err(|_| Error::Invalid)?;
-                    let value = group.bank.range(s.value, pool_bytes).map_err(|_| Error::Invalid)?;
-                    let key_scale = group.bank.range(s.key_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
-                    let value_scale = group.bank.range(s.value_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
-                    let pages = group.bank.range(s.page_table_va, u64::from(s.logical_pages) * 4).map_err(|_| Error::Invalid)?;
-                    let chunks = capacity.div_ceil(64);
-
-                    let stride = scratch / 4;
-                    let accumulators = row_scratch.address();
-                    let maxima =
-                        accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
-                    let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
-                    let part = Chunks {
-                        query: query.address(),
-                        pools: Pools {
-                            storage: HostPools {
-                                key_q8: key.address(),
-                                value_q8: value.address(),
-                                key_scale: key_scale.address(),
-                                value_scale: value_scale.address(),
-                                ..HostPools::default()
-                            },
-                            page_table: pages.address(),
-                        },
-                        ids: ids.address(),
-                        steps: steps.address(),
-                        kv_heads: g.kv_heads,
-                        page_size: s.page_size,
-                        scale: 0x3d800000,
-                        accumulators,
-                        maxima,
-                        sums,
-                        chunks,
-                        capacity,
-                        scratch_stride: stride,
-                    }
-                    .parameters();
-                    sink(
-                        Call::with(&part, roles[0], [chunks, g.kv_heads, group.rows], [256, 1, 1], 0).state(&[(group.bank, group.first, &[24, 32, 40, 48, 72])]),
-                    )?;
-                    let merge = Merge {
-                        accumulators,
-                        maxima,
-                        sums,
-                        chunks,
-                        steps: steps.address(),
-                        output: attention.address(),
-                        scratch_stride: stride,
-                    }
-                    .parameters();
-                    sink(
-                        Call::with(&merge, roles[1], [g.heads, group.rows, 1], [256, 1, 1], 0),
-                    )?;
-                    let vectors = group.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
-                    let fwht = Fwht {
-                        input: attention.address(),
-                        output: attention.address(),
-                        rows: u64::from(vectors),
-                        scale: 0x3d800000,
-                    }
-                    .parameters();
-                    sink(
-                        Call::with(&fwht, roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
-                    )?;
-                    let gate = Gate {
-                        attention: attention.address(),
-                        query_gate: query_gate.address(),
-                        output: output.address(),
-                        heads: vectors,
-                        dimension: g.head_dim,
-                    }
-                    .parameters();
-                    sink(Call::with(&gate, roles[3], [vectors, 1, 1], [256, 1, 1], 0))?;
-                }
-                Ok(())
+                use super::native_qsa as qsa;
+                let g = self.model.prompt().weights().geometry();
+                self.model.native_qsa_attention_calls(
+                    self.model.state()?.qsa_layer(layer / g.attention_interval).pool,
+                    self.banks.iter_rows(), g.index_capacity().ok_or(gpu::Error::Bounds)?,
+                    [range(0)?, range(1)?, range(2)?, range(3)?, range(4)?, range(5)?, range(6)?],
+                    [role(qsa::chunks_key(1)?)?, role(qsa::MERGE_KEY)?, role(qsa::GATE_KEY)?],
+                    Some(role(qsa::FWHT_KEY)?), &mut sink,
+                )
             }
 
             "native_qsa_kv" => {
                 use super::native_qsa as qsa;
                 let input = qsa::KvInput {
-                    layer,
                     rows,
                     key: range(0)?,
                     value: range(1)?,
                     steps: range(2)?,
                     positions: range(3)?,
                 };
-                let roles = [
-                    role(qsa::norm_rope_key(true))?,
-                    role(qsa::FWHT_KEY)?,
-                    role(qsa::kv_append_key(true))?,
-                ];
+                let roles = [role(qsa::norm_rope_key(true))?, role(qsa::kv_append_key(true))?];
                 self.model.native_qsa_kv_calls(&input,
+                    self.model.state()?.qsa_layer(layer / self.model.prompt().weights().geometry().attention_interval).pool,
+                    self.model.prompt().weights().tensor(layer, 22).map_err(|_| gpu::Error::Invalid)?.data,
                     &self.banks.iter_rows().collect::<heapless::Vec<_, 8>>(),
-                    roles,
+                    roles, Some(role(qsa::FWHT_KEY)?),
                     self.operands,
                     &mut sink,
                 )

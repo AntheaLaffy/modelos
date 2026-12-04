@@ -498,7 +498,6 @@ impl super::Model<'_> {
 }
 
 pub(in crate::flash) struct KvInput<'a> {
-    pub layer: u32,
     pub rows: u32,
     pub key: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub value: modelos_core::memory::state::transfer::MappedRange<'a>,
@@ -516,18 +515,15 @@ impl super::Model<'_> {
     /// Retained typed gamma and rotary inputs for the original text RoPE ABI.
     fn native_qsa_norm<'a>(
         &self,
-        layer: u32,
-        role: u32,
+        gamma: u64,
         operands: &'a [&'a modelos_core::gpu::page_tables::Mapping],
     ) -> Result<(
         modelos_core::memory::state::transfer::MappedRange<'a>,
         Scaling,
         RopeTable,
     )> {
-        let w = self.prompt().weights();
         let g = self.prompt().weights().geometry();
-        let gamma = w.tensor(layer, role).map_err(|_| Error::Invalid)?;
-        let gamma = modelos_core::image::retained_range(operands, gamma.data, u64::from(g.head_dim) * 4)?;
+        let gamma = modelos_core::image::retained_range(operands, gamma, u64::from(g.head_dim) * 4)?;
         let r = self.rotary().map_err(|_| Error::Invalid)?;
 
         Ok((
@@ -547,18 +543,120 @@ impl super::Model<'_> {
             },
         ))
     }
+    pub(in crate::flash) fn native_qsa_attention_calls<'a>(
+        &self,
+        pool: super::state::Q8,
+        groups: impl IntoIterator<Item = super::vocabulary::BankGroup<'a>>,
+        capacity: u32,
+        ranges: [modelos_core::memory::state::transfer::MappedRange<'_>; 7],
+        roles: [&crate::flash::program::Entry<'_>; 3],
+        rotate: Option<&crate::flash::program::Entry<'_>>,
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let [query, query_gate, steps, ids, scratch_range, attention, output] = ranges;
+        let g = self.prompt().weights().geometry();
+        let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
+        let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?
+            .checked_mul(4)
+            .ok_or(Error::Bounds)?;
+        for group in groups {
+            let query = group.slice(query, width);
+            let query_gate = group.slice(query_gate, width * 2);
+            let steps = group.slice(steps, 16);
+            let ids = group.slice(ids, u64::from(capacity) * 4);
+            let row_scratch = group.slice(scratch_range, scratch);
+            let attention = group.slice(attention, width);
+            let output = group.slice(output, width);
+            let pool_bytes = u64::from(pool.physical_slots)
+                * u64::from(pool.page_size)
+                * u64::from(pool.kv_heads)
+                * u64::from(pool.head_dim);
+            let key = group.bank.range(pool.key, pool_bytes).map_err(|_| Error::Invalid)?;
+            let value = group.bank.range(pool.value, pool_bytes).map_err(|_| Error::Invalid)?;
+            let key_scale = group.bank.range(pool.key_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
+            let value_scale = group.bank.range(pool.value_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
+            let pages = group.bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4).map_err(|_| Error::Invalid)?;
+            let chunks = capacity.div_ceil(64);
+
+            let stride = scratch / 4;
+            let accumulators = row_scratch.address();
+            let maxima =
+                accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
+            let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
+            let part = Chunks {
+                query: query.address(),
+                pools: Pools {
+                    storage: HostPools {
+                        key_q8: key.address(),
+                        value_q8: value.address(),
+                        key_scale: key_scale.address(),
+                        value_scale: value_scale.address(),
+                        ..HostPools::default()
+                    },
+                    page_table: pages.address(),
+                },
+                ids: ids.address(),
+                steps: steps.address(),
+                kv_heads: g.kv_heads,
+                page_size: pool.page_size,
+                scale: 0x3d800000,
+                accumulators,
+                maxima,
+                sums,
+                chunks,
+                capacity,
+                scratch_stride: stride,
+            }
+            .parameters();
+            sink(
+                Call::with(&part, roles[0], [chunks, g.kv_heads, group.rows], [256, 1, 1], 0).state(&[(group.bank, group.first, &[24, 32, 40, 48, 72])]),
+            )?;
+            let merge = Merge {
+                accumulators,
+                maxima,
+                sums,
+                chunks,
+                steps: steps.address(),
+                output: attention.address(),
+                scratch_stride: stride,
+            }
+            .parameters();
+            sink(
+                Call::with(&merge, roles[1], [g.heads, group.rows, 1], [256, 1, 1], 0),
+            )?;
+            let vectors = group.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
+            if let Some(role) = rotate {
+                let fwht = Fwht {
+                    input: attention.address(), output: attention.address(),
+                    rows: u64::from(vectors), scale: 0x3d800000,
+                }.parameters();
+                sink(Call::with(&fwht, role, [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+            }
+            let gate = Gate {
+                attention: attention.address(),
+                query_gate: query_gate.address(),
+                output: output.address(),
+                heads: vectors,
+                dimension: g.head_dim,
+            }
+            .parameters();
+            sink(Call::with(&gate, roles[2], [vectors, 1, 1], [256, 1, 1], 0))?;
+        }
+        Ok(())
+    }
     pub(in crate::flash) fn native_qsa_kv_calls(
         &self,
         p: &KvInput<'_>,
+        pool: super::state::Q8,
+        gamma: u64,
         groups: &[super::vocabulary::BankGroup<'_>],
-        roles: [&crate::flash::program::Entry<'_>; 3],
+        roles: [&crate::flash::program::Entry<'_>; 2],
+        rotate: Option<&crate::flash::program::Entry<'_>>,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 22, operands)?;
+        let (gamma, scaling, table) = self.native_qsa_norm(gamma, operands)?;
         let g = self.prompt().weights().geometry();
-        let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
-        let pool = state.pool;
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
         let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
         let norm = NormRope {
@@ -578,20 +676,22 @@ impl super::Model<'_> {
         sink(
             Call::with(&norm, roles[0], [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0),
         )?;
-        for r in [p.key, p.value] {
-            let fwht = Fwht {
-                input: r.address(),
-                output: r.address(),
-                rows: u64::from(p.rows) * u64::from(g.kv_heads),
-                scale: 0x3d800000,
+        if let Some(role) = rotate {
+            for r in [p.key, p.value] {
+                let fwht = Fwht {
+                    input: r.address(),
+                    output: r.address(),
+                    rows: u64::from(p.rows) * u64::from(g.kv_heads),
+                    scale: 0x3d800000,
+                }
+                .parameters();
+                sink(Call::with(&fwht,
+                    role,
+                    [(p.rows * g.kv_heads).div_ceil(4), 1, 1],
+                    [32, 4, 1],
+                    0,
+                ))?;
             }
-            .parameters();
-            sink(Call::with(&fwht,
-                roles[1],
-                [(p.rows * g.kv_heads).div_ceil(4), 1, 1],
-                [32, 4, 1],
-                0,
-            ))?;
         }
         for group in groups {
             let key_pool = group
@@ -634,7 +734,7 @@ impl super::Model<'_> {
             .parameters();
             sink(
                 Call::with(&append,
-                        roles[2],
+                        roles[1],
                         [g.kv_heads, g.head_dim / 64, 2 * group.rows],
                         [64, 1, 1],
                         0,
@@ -651,7 +751,8 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 21, operands)?;
+        let (gamma, scaling, table) = self.native_qsa_norm(
+            self.prompt().weights().tensor(p.layer, 21).map_err(|_| Error::Invalid)?.data, operands)?;
         let g = self.prompt().weights().geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
