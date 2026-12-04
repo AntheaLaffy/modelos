@@ -154,7 +154,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
     let mut sequence = Sequence::new(
         &mut stage, descriptors.virtual_address(), &mut push,
         &windows, &local, signal.virtual_address(), 91, true,
-        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
     );
     for (i, c) in cases.iter().enumerate() {
         let mut bank = vec![0; 1536];
@@ -181,7 +181,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
         let call = original_recipe::launch(3, &c.frame, &operands.iter().map(|v| v.address()).collect::<Vec<_>>()).unwrap();
         sequence.kernel(binding.resources(), binding.template(), &call.parameters[..call.bytes], call.grid, call.block, call.shared, None, None).unwrap();
     }
-    let recording = sequence.finish().unwrap();
+    let recording = sequence.finish_template().map(|program| program.recording).unwrap();
     assert_eq!(
         (recording.kernels, recording.roots, recording.copies),
         (5, 1, 0)

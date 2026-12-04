@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::gpu::program::Storage;
 use std::vec;
 
 const SLOT: SlotAddresses = SlotAddresses {
@@ -47,7 +48,6 @@ fn relocating_a_kernel_rewrites_its_bank_pointers_and_qmd() {
     let mut bytes = vec![0u8; 2048];
     let site = KernelSite {
         bank: 512,
-        bank_bytes: 1024,
         start: 1024,
         bytes: 96,
         qmd: 0,
@@ -101,7 +101,7 @@ fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
     let mut sequence = Sequence::new(
         &mut source_bytes, mapping.virtual_address(), &mut source_push,
         &windows, &local, mapping.virtual_address() + 8192, 1, false,
-        RelocationSlot::initialize(&mut sites), &[],
+        RelocationSlot::initialize(&mut sites), &[], None, None,
     );
     sequence.copy(0x100000, 0x200000, 64, None).unwrap();
     let recorded = sequence.finish_template().unwrap();
@@ -116,9 +116,7 @@ fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
         signal: MappedRange::new(&mapping, 8192, 4), signal_cpu: &signal,
         value: 1, windows, local, initialize_context: false,
     };
-    let addresses = SlotAddresses::for_storage(&target);
-    let done = apply(&recorded, &mut target, addresses, (&[], &|port| [][port]),
-        recorded.relocations, &[], true, false, None).unwrap();
+    let done = recorded.prepare(&mut target, (&[], &|port| [][port]), false, false, &[], None).unwrap();
     assert_eq!((done.kernels, done.roots, done.first_root), (0, 0, 0));
     assert!(done.words > 0);
     assert!(target.push_words.windows(6).any(|p|

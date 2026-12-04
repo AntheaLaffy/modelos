@@ -137,7 +137,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let areas = slot.storage();
     let image = slot.slot.image.replace(0);
-    let source = Some((record.commands.descriptors.as_ptr() as usize, record.commands.push_words.as_ptr() as usize));
+    let source = Some((record.descriptors.as_ptr() as usize, record.push_words.as_ptr() as usize));
     let image = if slot.slot.source.replace(source) == source { image } else { 0 };
     let recording = record.prepare(
         &mut storage, patches, image & 2 != 0, image & 1 != 0,

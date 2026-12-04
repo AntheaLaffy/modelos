@@ -383,7 +383,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     let mut sequence = Sequence::new(
         &mut stage, descriptors.virtual_address(), &mut push,
         &windows, &local, signal.virtual_address(), 91, true,
-        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
     );
     let mut tensors = Vec::new();
     for (i, c) in cases.iter().enumerate() {
@@ -417,7 +417,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
         .unwrap();
         sequence.kernel(binding.resources(), binding.template(), &call.parameters[..call.bytes], call.grid, call.block, call.shared, None, None).unwrap();
     }
-    let result = sequence.finish().unwrap();
+    let result = sequence.finish_template().map(|program| program.recording).unwrap();
     assert_eq!((result.kernels, result.roots, result.copies), (2, 1, 0));
     assert_eq!(&stage[896 + 52..1024], &[0; 76]);
     assert_eq!(&stage[1024..1032], &0x1000000000u64.to_le_bytes());

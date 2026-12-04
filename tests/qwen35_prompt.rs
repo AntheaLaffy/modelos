@@ -454,7 +454,7 @@ fn exercise(record: bool, whole: bool) {
             modelos_core::gpu::program::Sequence::new(
                 &mut stage, m.virtual_address(), &mut push,
                 &windows, &local, at(2048, 4).address(), 91, true,
-                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
             )
         });
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);
@@ -534,7 +534,7 @@ fn exercise(record: bool, whole: bool) {
         assert_eq!(resets, 0);
         assert_eq!(copies, resets + if tokens == 125 { 5 } else { 0 });
         if let Some(mut s) = sequence {
-            let r = s.finish().unwrap();
+            let r = s.finish_template().map(|program| program.recording).unwrap();
             assert_eq!((r.kernels, r.copies), (17, copies));
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);
         }

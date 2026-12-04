@@ -3,9 +3,9 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. Capture import
 //! builds a temporary index; no upload, polling, submission or owner loop.
 use super::{
-    layout::{emit_root, native_offsets},
-    relocation::{SlotAddresses, Trace as RelocationTrace},
-    CoherentFlag, KernelSite, RelocationSite, RelocationSlot,
+    layout::native_offsets,
+    relocation::SlotAddresses,
+    CoherentFlag, KernelSite, ProgramTemplate, RelocationSite, RelocationSlot,
 };
 use crate::gpu::{
     dma::{self, DmaCopy},
@@ -13,7 +13,7 @@ use crate::gpu::{
     launch::{self, LocalStorage},
     Error, Result,
 };
-use crate::memory::state::transfer::MappedRange;
+use core::num::NonZeroUsize;
 
 /// Driver stream recording, at the same hardware seam as native QMD/COPY
 /// encoding. Models still supply their original entries, arguments and flags.
@@ -24,40 +24,6 @@ pub trait Stream {
     fn flag(&mut self, _address: u64, _value: u32, _publish: bool) -> Result<()> { Err(Error::Unsupported) }
 }
 
-// Private state for the current dependent compute run. Only Sequence owns
-// its lifetime and may combine it with copy/wait operations.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Run {
-    used: usize,
-    root: Option<u64>,
-    last: Option<usize>,
-}
-impl Run {
-    fn record(
-        &mut self,
-        stage: &mut [u8],
-        base: u64,
-        qmd: usize,
-        end: usize,
-        words: &mut [u32; 96],
-        native: bool,
-    ) {
-        let address = base + qmd as u64;
-        if let Some(tail) = self.last {
-            if native {
-                // Reuse Program/CB uploads while retaining input data invalidation.
-                words[14] &= !((1 << 28) | (1 << 29));
-                words[19] |= 2 << 16;
-            }
-            launch::chain(stage[tail..tail + 384].as_chunks_mut::<4>().0, address);
-        }
-        write_qmd(&mut stage[qmd..qmd + 384], words);
-        self.root.get_or_insert(address);
-        self.used = end;
-        self.last = Some(qmd);
-    }
-}
-
 #[cfg(test)]
 fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     let mut q = [0; 96];
@@ -66,12 +32,6 @@ fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     }
     q
 }
-fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
-    for (raw, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(qmd) {
-        *raw = word.to_le_bytes();
-    }
-}
-
 /// Counters and extents of a completely recorded unpublished Program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recording {
@@ -82,18 +42,6 @@ pub struct Recording {
     pub kernels: u32,
     pub roots: u32,
     pub copies: u32,
-}
-
-/// The private host bytes and relocation sites of a finished recording. Address operands still
-/// name this recording's binding. A consumer installing a reusable template
-/// must preserve that binding or patch the declared locations before use.
-pub struct RecordedProgram<'a> {
-    pub(super) addresses: SlotAddresses,
-    pub recording: Recording,
-    pub descriptors: &'a [u8],
-    pub push_words: &'a [u32],
-    pub relocations: &'a [RelocationSlot],
-    pub(super) worker_sites: usize,
 }
 
 /// Data that can change between uses of one recorded copy dependency.
@@ -160,28 +108,77 @@ impl CopySlot {
 pub struct Sequence<'a> {
     stream: Option<&'a mut dyn Stream>,
     stage: &'a mut [u8],
-    base: u64,
+    addresses: SlotAddresses,
     push: &'a mut [u32],
-    words: usize,
-    list: Run,
+    recording: Recording,
+    root: Option<u64>,
+    last: Option<usize>,
     windows: &'a DriverWindows,
     local: &'a LocalStorage,
     initialize: bool,
-    signal: u64,
-    timing: Option<u64>,
     final_value: u32,
     next: u32,
     run_value: u32,
-    first_root: u64,
-    kernels: u32,
-    roots: u32,
-    copies: u32,
     failed: bool,
     workers: &'a [&'a CoherentFlag<'a>],
-    descriptor_upload: Option<(u64, u32)>,
-    relocations: RelocationTrace<'a>,
+    descriptor_upload: Option<u32>,
+    slots: &'a mut [RelocationSlot],
+    relocations: usize,
+    relocation_tail: usize,
+    parameter_base: Option<usize>,
+    relocation_error: Option<Error>,
 }
 impl<'a> Sequence<'a> {
+    fn note(&mut self, site: RelocationSite) {
+        if self.relocation_error.is_none() {
+            if let Some(slot) = self.slots.get_mut(self.relocations) {
+                *slot = RelocationSlot(Some(site));
+                if let RelocationSite::Kernel(kernel) = site {
+                    self.parameter_base = Some(kernel.start);
+                }
+                self.relocations += 1;
+            } else {
+                self.relocation_error = Some(Error::Bounds);
+            }
+        }
+    }
+
+    fn record_qmd(
+        &mut self,
+        qmd: usize,
+        end: usize,
+        words: &mut [u32; 96],
+        native: bool,
+        site: RelocationSite,
+    ) {
+        let address = self.addresses.descriptors + qmd as u64;
+        if let Some(tail) = self.last {
+            if native {
+                // Reuse Program/CB uploads while retaining input data invalidation.
+                words[14] &= !((1 << 28) | (1 << 29));
+                words[19] |= 2 << 16;
+            }
+            launch::chain(self.stage[tail..tail + 384].as_chunks_mut::<4>().0, address);
+        }
+        for (raw, word) in self.stage[qmd..qmd + 384].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *raw = word.to_le_bytes();
+        }
+        if self.last.is_some() && self.relocation_error.is_none() {
+            let next = match &mut self.slots[self.relocation_tail].0 {
+                Some(RelocationSite::Kernel(site)) => &mut site.next,
+                Some(RelocationSite::Captured { next, .. }) => next,
+                _ => unreachable!("the linked predecessor was recorded in this run"),
+            };
+            *next = NonZeroUsize::new(qmd);
+        }
+        self.relocation_tail = self.relocations;
+        self.note(site);
+        self.root.get_or_insert(address);
+        self.recording.bytes = end;
+        self.recording.kernels += 1;
+        self.last = Some(qmd);
+    }
+
     /// All storage is private, owner-charged and unposted. `signal` is one
     /// retained coherent release word. Channel::post initializes it to !value.
     /// Each intermediate producer uses a distinct value and is followed by an
@@ -202,38 +199,46 @@ impl<'a> Sequence<'a> {
         initialize: bool,
         slots: &'a mut [RelocationSlot],
         workers: &'a [&'a CoherentFlag<'a>],
+        descriptor_source: Option<u64>,
+        reports: Option<u64>,
     ) -> Self {
-        Self {
+        let mut sequence = Self {
             stream: None,
             stage,
-            base,
+            addresses: SlotAddresses { descriptors: base, descriptor_source, signal, reports },
             push,
-            words: 0,
-            list: Run::default(),
+            recording: Recording { first_root: 0, bytes: 0, start: 0, words: 0, kernels: 0, roots: 0, copies: 0 },
+            root: None,
+            last: None,
             windows,
             local,
             initialize,
-            signal,
-            timing: None,
             final_value: value,
             next: 1,
             run_value: 0,
-            first_root: 0,
-            kernels: 0,
-            roots: 0,
-            copies: 0,
             failed: false,
             workers,
             descriptor_upload: None,
-            relocations: RelocationTrace::new(slots),
+            slots,
+            relocations: 0,
+            relocation_tail: 0,
+            parameter_base: None,
+            relocation_error: None,
+        };
+        if descriptor_source.is_some() {
+            let value = sequence.value();
+            sequence.words(&[0; CopySlot::WORDS]);
+            sequence.descriptor_upload = Some(value);
+            sequence.recording.copies = 1;
         }
+        sequence
     }
     /// Vendor drivers own command storage, context windows and local memory.
     /// Empty native staging is never encoded, installed or submitted here.
     pub fn on_stream(stream: &'a mut dyn Stream) -> Self {
         const WINDOWS: DriverWindows = DriverWindows { shared: 0, local: 0 };
         const LOCAL: LocalStorage = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
-        let mut sequence = Self::new(&mut [], 0, &mut [], &WINDOWS, &LOCAL, 0, 0, false, &mut [], &[]);
+        let mut sequence = Self::new(&mut [], 0, &mut [], &WINDOWS, &LOCAL, 0, 0, false, &mut [], &[], None, None);
         sequence.stream = Some(stream);
         sequence
     }
@@ -251,31 +256,6 @@ impl<'a> Sequence<'a> {
         result
     }
 
-    /// Record timestamps around device execution. The publisher validates the
-    /// retained 32-byte coherent range against every command/data alias.
-    pub fn time_interval(&mut self, address: u64) {
-        self.timing = Some(address);
-    }
-    fn start_timing(&mut self) -> Result<()> {
-        if self.timing.is_some() && self.kernels == 0 {
-            let value = self.value();
-            self.push_command(RelocationSite::Report { words: self.words, end: false })?;
-            // The ordered CE SYS release/acquire fences the report before compute.
-            self.push_command(RelocationSite::Release { words: self.words, value })?;
-            self.push_command(RelocationSite::Acquire { words: self.words, value })?;
-        }
-        Ok(())
-    }
-    /// Reserve one existing CAB5 transfer/acquire ahead of all compute roots.
-    /// `source` is the actual coherent alias backing `stage`; `base` is its
-    /// distinct device destination. The owner excludes physical aliases and
-    /// retains both mappings until the final Step fence. No host post or wait.
-    pub fn upload_descriptors(&mut self, source: u64) {
-        let value = self.value();
-        self.words(&[0; CopySlot::WORDS]);
-        self.descriptor_upload = Some((source, value));
-        self.copies = 1;
-    }
     fn value(&mut self) -> u32 {
         loop {
             let value = self.next;
@@ -286,53 +266,55 @@ impl<'a> Sequence<'a> {
         }
     }
     fn words(&mut self, words: &[u32]) {
-        let end = self.words + words.len();
-        self.push[self.words..end].copy_from_slice(words);
-        self.words = end;
+        let end = self.recording.words + words.len();
+        self.push[self.recording.words..end].copy_from_slice(words);
+        self.recording.words = end;
     }
     fn push_command(&mut self, site: RelocationSite) -> Result<()> {
-        site.push_command(self.addresses(), (self.windows, self.local), self.workers, |_, words| {
+        site.push_command(self.addresses, (self.windows, self.local), self.workers, |_, words| {
             self.words(words)
         })?;
-        self.relocations.note(site);
+        self.note(site);
         Ok(())
     }
 
     fn flush(&mut self, wait: bool) -> Result<()> {
-        let Some(root) = self.list.root else {
+        let Some(root) = self.root else {
             return Ok(());
         };
-        let words = self.words;
-        let initialize = self.roots == 0 && self.initialize;
-        let context = initialize.then_some((self.windows, self.local));
-        emit_root(root, context, |root| self.words(root))?;
-        self.relocations.note(RelocationSite::Root {
-            words, descriptor: (root - self.base) as usize, initialize,
-        });
+        let words = self.recording.words;
+        let initialize = self.recording.roots == 0 && self.initialize;
+        self.push_command(RelocationSite::Root {
+            words, descriptor: (root - self.addresses.descriptors) as usize, initialize,
+        })?;
         if wait {
             self.push_command(RelocationSite::Acquire {
-                words: self.words, value: self.run_value,
+                words: self.recording.words, value: self.run_value,
             })?;
         }
-        if self.roots == 0 {
-            self.first_root = root;
+        if self.recording.roots == 0 {
+            self.recording.first_root = root;
         }
 
-        self.roots = self.roots + 1;
-        self.list = Run {
-            used: self.list.used,
-            ..Run::default()
-        };
+        self.recording.roots = self.recording.roots + 1;
+        self.root = None;
+        self.last = None;
         self.run_value = 0;
         Ok(())
     }
 
-    fn next_kernel(&mut self) -> Result<u32> {
-        self.start_timing()?;
+    fn next_kernel(&mut self) -> Result<()> {
+        if self.addresses.reports.is_some() && self.recording.kernels == 0 {
+            let value = self.value();
+            self.push_command(RelocationSite::Report { words: self.recording.words, end: false })?;
+            // The ordered CE SYS release/acquire fences the report before compute.
+            self.push_command(RelocationSite::Release { words: self.recording.words, value })?;
+            self.push_command(RelocationSite::Acquire { words: self.recording.words, value })?;
+        }
         if self.run_value == 0 {
             self.run_value = self.value();
         }
-        Ok(self.kernels + 1)
+        Ok(())
     }
 
     /// Append one original entry to the dependent QMD run or vendor stream.
@@ -351,15 +333,14 @@ impl<'a> Sequence<'a> {
         if let Some(ordinal) = vendor {
             return self.append(|sequence| {
                 sequence.stream.as_mut().ok_or(Error::Invalid)?.kernel(ordinal, parameters, grid, block, shared, cluster)?;
-                sequence.kernels += 1;
+                sequence.recording.kernels += 1;
                 Ok(())
             });
         }
         self.append(|sequence| {
-            let count = sequence.next_kernel()?;
-            let chained = sequence.list.last.is_some();
-            let (bank, qmd, end) = native_offsets(sequence.list.used, entry.constant0_bytes);
-            let bank_va = sequence.base + bank as u64;
+            sequence.next_kernel()?;
+            let (bank, qmd, end) = native_offsets(sequence.recording.bytes, entry.constant0_bytes);
+            let bank_va = sequence.addresses.descriptors + bank as u64;
             let constants = &mut sequence.stage[bank..qmd];
             let template = &template[..entry.constant0_bytes];
             constants[..template.len()].copy_from_slice(template);
@@ -374,7 +355,7 @@ impl<'a> Sequence<'a> {
                 grid: grid,
                 block: block,
                 constants: entry.constants,
-                release_address: sequence.signal,
+                release_address: sequence.addresses.signal,
                 release_value: sequence.run_value,
             };
             let mut words = launch::qmd_with_local(&config, &*sequence.local, cluster)?;
@@ -384,56 +365,43 @@ impl<'a> Sequence<'a> {
             }
             constants[0x37c..0x380]
                 .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
-            sequence.list.record(sequence.stage, sequence.base, qmd, end, &mut words, true);
             let arguments = KernelSite {
                 bank,
-                bank_bytes: entry.constant0_bytes,
                 start: bank + entry.parameter_base as usize,
                 bytes: entry.parameter_bytes as usize,
                 qmd,
                 next: None,
             };
-            sequence.kernels = count;
-            sequence.relocations.kernel(RelocationSite::Kernel(arguments), arguments.qmd, chained);
+            sequence.record_qmd(qmd, end, &mut words, true, RelocationSite::Kernel(arguments));
             Ok(())
         })
     }
-    /// Bind a pointer in the preceding native kernel. Port zero names the
-    /// slot readback; later ports name the caller's Step address table.
-    pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64) {
-        self.argument_scaled(parameter_offset, port, base, 1);
-    }
-    /// Bind a row-table value scaled into an existing eight-byte ABI field.
+    /// Bind a row-table value into an eight-byte ABI field; port zero uses readback.
     /// `base` is the recorded value times `scale`; the remaining bits stay fixed.
-    pub fn argument_scaled(&mut self, parameter_offset: usize, port: u16, base: u64, scale: u64) {
+    pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64, scale: u64) {
         // Stream recordings consume this round's concrete operands. Native
         // relocations describe reuse of descriptors across later rounds.
         if self.stream.is_some() { return; }
-        let parameter = self.relocations.parameter_base.unwrap() + parameter_offset;
+        let parameter = self.parameter_base.unwrap() + parameter_offset;
         let offset = crate::gpu::gsp::wide(&self.stage, parameter) - base;
-        self.relocations.note(RelocationSite::Argument { parameter, port, offset, scale });
+        self.note(RelocationSite::Argument { parameter, port, offset, scale });
     }
-    /// Record an Image's QMD, retaining its original code and constant banks.
     fn captured(&mut self, words: &[u32; 96], input: Option<(usize, &[u8], u64, usize)>) -> Result<()> {
         self.append(|sequence| {
-            let count = sequence.next_kernel()?;
-            let chained = sequence.list.last.is_some();
-            let (bank, qmd, end) = native_offsets(sequence.list.used, input.map_or(0, |(_, bytes, _, _)| bytes.len()));
-            let mut words = launch::captured(words, sequence.signal, sequence.run_value);
+            sequence.next_kernel()?;
+            let (bank, qmd, end) = native_offsets(sequence.recording.bytes, input.map_or(0, |(_, bytes, _, _)| bytes.len()));
+            let mut words = launch::captured(words, sequence.addresses.signal, sequence.run_value);
             let site = if let Some((parameter, constants, source, parameters)) = input {
                 let bytes = &mut sequence.stage[bank..bank + constants.len()];
                 bytes.copy_from_slice(constants);
                 bytes[parameter..parameter + 8].copy_from_slice(&source.to_le_bytes());
-                RelocationSite::Kernel(KernelSite { bank, bank_bytes: constants.len(),
+                RelocationSite::Kernel(KernelSite { bank,
                     start: bank + 0x380, bytes: parameters, qmd, next: None })
             } else { RelocationSite::Captured { qmd, next: None } };
-            sequence.list.record(sequence.stage, sequence.base, qmd, end, &mut words, false);
+            sequence.record_qmd(qmd, end, &mut words, false, site);
             if let RelocationSite::Kernel(site) = site {
-                let addresses = sequence.addresses();
-                super::relocation::kernel(site, addresses, sequence.stage);
+                super::relocation::kernel(site, sequence.addresses, sequence.stage);
             }
-            sequence.kernels = count;
-            sequence.relocations.kernel(site, qmd, chained);
             Ok(())
         })
     }
@@ -501,19 +469,18 @@ impl<'a> Sequence<'a> {
             if let Some(stream) = sequence.stream.as_mut() {
                 stream.copy(source, destination, bytes)?;
                 if let Some(flag) = flag { stream.flag(flag.range().address(), flag.value(), true)?; }
-                let at = sequence.copies as usize;
-                sequence.copies += 1;
+                let at = sequence.recording.copies as usize;
+                sequence.recording.copies += 1;
                 return Ok(CopySlot { at, release: 0, value: 0, external: false,
                     operands: CopyOperands { source, destination, bytes } });
             }
             let (release, value, port) = match flag {
                 Some(flag) => (flag.range().address(), flag.value(), Some(sequence.worker_port(flag)?)),
-                None => (sequence.signal, sequence.value(), None),
+                None => (sequence.addresses.signal, sequence.value(), None),
             };
-            let count = sequence.copies + 1;
             sequence.flush(true)?;
             let slot = CopySlot {
-                at: sequence.words,
+                at: sequence.recording.words,
                 release,
                 value,
                 external: flag.is_some(),
@@ -521,9 +488,9 @@ impl<'a> Sequence<'a> {
             };
             slot.write(slot.operands, sequence.push);
             // The slot write checked the full copy and acquire extent.
-            sequence.words += CopySlot::WORDS;
-            sequence.copies = count;
-            sequence.relocations.note(RelocationSite::Copy {
+            sequence.recording.words += CopySlot::WORDS;
+            sequence.recording.copies += 1;
+            sequence.note(RelocationSite::Copy {
                 slot, worker: port, patch: None, arguments: None,
             });
             Ok(slot)
@@ -532,9 +499,8 @@ impl<'a> Sequence<'a> {
     /// Declare address ports for the preceding COPY's symbolic source and destination.
     /// Their low 32 bits retain the recorded offsets within those ports.
     pub fn copy_arguments(&mut self, ports: [u16; 2]) {
-        if self.stream.is_some() || self.relocations.error.is_some() { return; }
-        let trace = &mut self.relocations;
-        let Some(RelocationSite::Copy { arguments, .. }) = &mut trace.slots[trace.used - 1].0 else { unreachable!() };
+        if self.stream.is_some() || self.relocation_error.is_some() { return; }
+        let Some(RelocationSite::Copy { arguments, .. }) = &mut self.slots[self.relocations - 1].0 else { unreachable!() };
         *arguments = Some(ports);
     }
     fn worker_port(&self, flag: &CoherentFlag<'_>) -> Result<usize> {
@@ -545,7 +511,7 @@ impl<'a> Sequence<'a> {
 
     /// Publish a CPU-visible H flag from the current compute run's real SYS
     /// completion. The run is closed so later kernels cannot move this release
-    /// past its intended producer. Only finish() can release the Step ticket.
+    /// past its intended producer. Only finish_template() can release the Step ticket.
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
@@ -553,10 +519,10 @@ impl<'a> Sequence<'a> {
                 return stream.flag(flag.range().address(), flag.value(), true);
             }
             let port = sequence.worker_port(flag)?;
-            let at = sequence.list.last.ok_or(Error::Invalid)?;
+            let at = sequence.last.ok_or(Error::Invalid)?;
             let tail = sequence.stage[at..at + 384].as_chunks_mut::<4>().0;
             dma::secondary_release(tail, flag.range().address(), flag.value(), false);
-            sequence.relocations.note(RelocationSite::WorkerPublish { qmd: at, port });
+            sequence.note(RelocationSite::WorkerPublish { qmd: at, port });
             sequence.flush(true)
         })
     }
@@ -570,89 +536,54 @@ impl<'a> Sequence<'a> {
                 return stream.flag(flag.range().address(), flag.value(), false);
             }
             let port = sequence.worker_port(flag)?;
-            let wait = launch::acquire_words(flag.range().address(), flag.value(), true);
             sequence.flush(true)?;
-            let words = sequence.words;
-            sequence.words(&wait);
-            sequence.relocations.note(RelocationSite::WorkerAcquire { words, port });
-            Ok(())
+            sequence.push_command(RelocationSite::WorkerAcquire { words: sequence.recording.words, port })
         })
     }
     /// Seal a Program and its complete relocation manifest for retention.
-    pub fn finish_template(mut self) -> Result<RecordedProgram<'a>> {
-        let recording = self.finish()?;
-        let addresses = self.addresses();
-        let descriptors = &self.stage[..recording.bytes];
-        let push_words = &self.push[..recording.words];
-        let (relocations, worker_sites) = self.relocations.finish()?;
-        Ok(RecordedProgram {
-            addresses,
-            recording,
-            descriptors,
-            push_words,
-            relocations,
-            worker_sites,
+    pub fn finish_template(mut self) -> Result<ProgramTemplate<'a>> {
+        if self.failed || (self.recording.kernels == 0 && self.recording.copies == 0) {
+            return Err(Error::Invalid);
+        }
+        if let Some(value) = self.descriptor_upload {
+            let slot = CopySlot {
+                at: 0,
+                release: self.addresses.signal,
+                value,
+                external: false,
+                operands: self.addresses.descriptor_upload(self.recording.bytes),
+            };
+            slot.write(slot.operands, self.push);
+            self.note(RelocationSite::DescriptorUpload(slot));
+        }
+        let timed = self.addresses.reports.is_some();
+        let tail = self.last;
+        if let Some(at) = tail {
+            if !timed {
+                self.stage[at + 68..at + 72].copy_from_slice(&self.final_value.to_le_bytes());
+            }
+            self.flush(timed)?;
+        }
+        if timed || tail.is_none() {
+            // The final SYS release follows all preceding acquires and reports.
+            if timed {
+                self.push_command(RelocationSite::Report { words: self.recording.words, end: true })?;
+            }
+            self.push_command(RelocationSite::Release {
+                words: self.recording.words, value: self.final_value,
+            })?;
+        }
+        if let Some(error) = self.relocation_error { return Err(error); }
+        Ok(ProgramTemplate {
+            addresses: self.addresses,
+            recording: self.recording,
+            descriptors: &self.stage[..self.recording.bytes],
+            push_words: &self.push[..self.recording.words],
+            relocations: &self.slots[..self.relocations],
+            patch_end: 0,
         })
     }
 
-    fn addresses(&self) -> SlotAddresses {
-        SlotAddresses {
-            descriptors: self.base,
-            descriptor_source: self.descriptor_upload.map(|(source, _)| source),
-            signal: self.signal,
-            reports: self.timing,
-        }
-    }
-
-    /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
-    /// is returned even if a caller ignored the earlier error. Unused private
-    /// staging may be dirty; it is never a ready Program.
-    pub fn finish(&mut self) -> Result<Recording> {
-        if self.failed || (self.kernels == 0 && self.copies == 0) {
-            return Err(Error::Invalid);
-        }
-        if let Some((_, value)) = self.descriptor_upload {
-            let slot = CopySlot {
-                at: 0,
-                release: self.signal,
-                value,
-                external: false,
-                operands: self.addresses().descriptor_upload(self.list.used),
-            };
-            slot.write(slot.operands, self.push);
-            self.relocations.note(RelocationSite::DescriptorUpload(slot));
-        }
-        if let Some(at) = self.list.last {
-            if self.timing.is_none() {
-                self.stage[at + 68..at + 72].copy_from_slice(&self.final_value.to_le_bytes());
-                self.flush(false)?;
-                return Ok(self.recording());
-            }
-            // Fence the last QMD before issuing the end report.
-            self.flush(true)?;
-        }
-        // A final copy already closed its preceding run.
-        // The CE SYS release follows all preceding acquires and timing reports.
-        if self.timing.is_some() {
-            self.push_command(RelocationSite::Report { words: self.words, end: true })?;
-        }
-        self.push_command(RelocationSite::Release {
-            words: self.words, value: self.final_value,
-        })?;
-        Ok(self.recording())
-    }
-
-    fn recording(&self) -> Recording {
-        Recording {
-            first_root: self.first_root,
-            bytes: self.list.used,
-            start: 0,
-            words: self.words,
-            kernels: self.kernels,
-            roots: self.roots,
-            copies: self.copies,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -674,7 +605,6 @@ struct Invocation {
     release_address: u64,
     release_value: u32,
 }
-
 
     use super::*;
     fn assert_written(slot: &CopySlot, operands: CopyOperands, push: &[u32]) {
@@ -744,10 +674,9 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, target.virtual_address(), &mut push,
             &op.windows, &op.local, signal.address(), 91, false,
-            &mut trace, &[],
+            &mut trace, &[], Some(source.virtual_address()), None,
         );
-        sequence
-            .upload_descriptors(source.virtual_address());
+
         let copy = sequence.copy(0x420000000, 0x710000000, 4096, None).unwrap();
         sequence
             .kernel(
@@ -856,7 +785,7 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, commands.virtual_address()+2048, &mut push,
             &op.windows, &op.local, commands.virtual_address()+512, 91, false,
-            &mut sites, &workers,
+            &mut sites, &workers, None, None,
         );
         sequence.wait_external(&second).unwrap();
         sequence.wait_external(&reconstructed).unwrap();
@@ -962,7 +891,7 @@ struct Invocation {
             fixed_copy: CopyOperands,
             argument: [u8; 8],
             readback: MappedRange<'_>,
-        ) -> (RecordedProgram<'a>, [CopySlot; 3]) {
+        ) -> (ProgramTemplate<'a>, [CopySlot; 3]) {
             let mut sequence = storage.record(trace, workers);
             let op = op();
             let prepared = prototype();
@@ -998,8 +927,8 @@ struct Invocation {
                 }
                 sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None, None)?;
                 if name == "tail" {
-                    sequence.argument(1008, 1, readback.address());
-                    sequence.argument(1016, 0, readback.address());
+                    sequence.argument(1008, 1, readback.address(), 1);
+                    sequence.argument(1016, 0, readback.address(), 1);
                 }
                 Ok(())
             };
@@ -1300,7 +1229,7 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
         );
         let mut patches = 0;
         sequence.import_captured(template, |_| panic!("No input declared"), |sequence| {
@@ -1308,7 +1237,7 @@ struct Invocation {
             sequence.copy(0x1000, 0x2000, 4, None)?;
             Ok(())
         }).unwrap();
-        let done = sequence.finish().unwrap();
+        let done = sequence.finish_template().map(|program| program.recording).unwrap();
         assert_eq!(patches, 1);
         assert_eq!((done.kernels, done.roots, done.copies), (2, 2, 1));
         assert_eq!(done.first_root, 0x500000000);
@@ -1320,11 +1249,11 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
         );
         assert_eq!(sequence.import_captured(template, |_| panic!("No input declared"), |_| Err(Error::Unsupported)),
             Err(Error::Unsupported));
-        assert_eq!(sequence.finish(), Err(Error::Invalid));
+        assert_eq!(sequence.finish_template().map(|program| program.recording), Err(Error::Invalid));
     }
 
     #[test]
@@ -1338,7 +1267,7 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
         );
         let mut patches = 0;
         sequence.import_captured(template, |_| panic!("No input declared"), |sequence| {
@@ -1346,7 +1275,7 @@ struct Invocation {
             sequence.copy(0x1000, 0x2000, 4, None)?;
             Ok(())
         }).unwrap();
-        let done = sequence.finish().unwrap();
+        let done = sequence.finish_template().map(|program| program.recording).unwrap();
         assert_eq!((patches, done.kernels, done.roots, done.copies), (1, 2, 1, 1));
         assert_eq!(read_qmd(&stage.0[..384])[32], 2);
         assert_eq!(read_qmd(&stage.0[512..896])[32], 0);
@@ -1369,7 +1298,7 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            &mut sites, &workers,
+            &mut sites, &workers, None, None,
         );
         sequence.import_captured(template, |_| panic!("No input declared"), |_| panic!("No insertion declared")).unwrap();
         let compiled = sequence.finish_template().unwrap();
@@ -1396,7 +1325,7 @@ struct Invocation {
         let mut sequence = Sequence::new(
             &mut stage.0, base, &mut push,
             &op.windows, &op.local, op.release_address, 91, true,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
         );
         sequence
             .kernel(
@@ -1421,7 +1350,7 @@ struct Invocation {
                 None, None,
             )
             .unwrap();
-        let done = sequence.finish().unwrap();
+        let done = sequence.finish_template().map(|program| program.recording).unwrap();
         assert_eq!(
             (done.kernels, done.roots, done.copies, done.words),
             (2, 2, 1, 62)
@@ -1443,7 +1372,7 @@ struct Invocation {
         let mut seq = Sequence::new(
             &mut stage.0, base, &mut push,
             &op.windows, &op.local, op.release_address, 1, true,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
         );
         seq.kernel(
             &p,
@@ -1466,7 +1395,7 @@ struct Invocation {
             None, None,
         )
         .unwrap();
-        seq.finish().unwrap();
+        seq.finish_template().map(|program| program.recording).unwrap();
         assert_eq!(read_qmd(&stage.0[2048..2432])[17], 2);
         assert_eq!(read_qmd(&stage.0[4608..4992])[17], 1);
         assert_eq!(

@@ -110,9 +110,9 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let f = &forward.config;
         let shape = (f.rows, f.outputs, f.phase, if f.phase==1 { f.rows } else { f.decode_rows }, f.max_extend.div_ceil(64), sampled);
         if let Some((_, cached)) = programs.iter().find(|(rows, _)| *rows == shape) {
-            assert_eq!(*cached,(program.commands.descriptors.as_ptr_range(), program.commands.push_words.as_ptr_range()),"shape {shape:?} was re-recorded");
+            assert_eq!(*cached,(program.descriptors.as_ptr_range(), program.push_words.as_ptr_range()),"shape {shape:?} was re-recorded");
         } else {
-            programs.push((shape,(program.commands.descriptors.as_ptr_range(), program.commands.push_words.as_ptr_range())));
+            programs.push((shape,(program.descriptors.as_ptr_range(), program.push_words.as_ptr_range())));
         }
         let descriptors=unsafe { core::slice::from_raw_parts((base+(areas.descriptor_source.unwrap().address()-map.virtual_address()) as usize) as *const u8,areas.descriptors.bytes() as usize) };
         assert_eq!(u64::from_le_bytes(descriptors[0x380+432..0x380+440].try_into().unwrap()),f.ids);

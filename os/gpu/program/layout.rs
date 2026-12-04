@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
 use crate::gpu::{
-    entry::DriverWindows,
-    launch::{self, LocalStorage},
+    launch,
     Error, Result,
 };
 
@@ -15,24 +14,6 @@ pub(super) fn native_offsets(used: usize, constant0_bytes: usize) -> (usize, usi
 }
 
 pub(super) const CONTEXT_ROOT_WORDS: usize = 23;
-
-pub(super) fn emit_root(
-    descriptor: u64,
-    context: Option<(&DriverWindows, &LocalStorage)>,
-    emit: impl FnOnce(&[u32]),
-) -> Result<()> {
-    let Some((windows, local)) = context else {
-        emit(&launch::pushbuffer(descriptor));
-        return Ok(());
-    };
-    let local = launch::local_pushbuffer(local)?;
-    let root = launch::pushbuffer_with_windows(descriptor, windows.local, windows.shared)?;
-    let mut words = [0; CONTEXT_ROOT_WORDS];
-    words[..local.len()].copy_from_slice(&local);
-    words[local.len()..].copy_from_slice(&root);
-    emit(&words);
-    Ok(())
-}
 
 /// One retained descriptor arena and one hardware-bounded pushbuffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

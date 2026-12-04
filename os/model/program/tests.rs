@@ -130,9 +130,9 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut recorder = Sequence::new(
         &mut descriptors, areas.descriptors.address(), &mut push,
         &windows, &local, areas.signal.address(), 91, false,
-        RelocationSlot::initialize(&mut sites), &[],
+        RelocationSlot::initialize(&mut sites), &[], Some(areas.descriptor_source.unwrap().address()), None,
     );
-    recorder.upload_descriptors(areas.descriptor_source.unwrap().address());
+
     let input = recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None).unwrap();
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
@@ -144,7 +144,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut parameters = [0; 16];
     parameters[..8].copy_from_slice(&areas.rows.address().to_le_bytes());
     recorder.kernel(&kernel, &[0; 0x390], &parameters, [1; 3], [256, 1, 1], 0, None, None).unwrap();
-    recorder.argument(0, 1, areas.rows.address());
+    recorder.argument(0, 1, areas.rows.address(), 1);
     let recorded = recorder.finish_template().unwrap();
     let original_words = recorded.push_words.to_vec();
     let mut retained_descriptors = [[0; 2048]; 2];
@@ -190,7 +190,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
             let start = at;
             device[start..start + bytes].copy_from_slice(&commands.descriptor_bytes[at..at + bytes]);
         }
-        assert_eq!(&device[..program.commands.descriptors.len()], &commands.descriptor_bytes[..image.bytes]);
+        assert_eq!(&device[..program.descriptors.len()], &commands.descriptor_bytes[..image.bytes]);
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
@@ -259,7 +259,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let mut recorder = Sequence::new(
         &mut source.0, original.descriptors.address(), &mut source_push,
         &windows, &local, original.signal.address(), 91, true,
-        RelocationSlot::initialize(&mut sites), &[],
+        RelocationSlot::initialize(&mut sites), &[], None, None,
     );
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
@@ -272,8 +272,8 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     parameters[..8].copy_from_slice(&original.readback.address().to_le_bytes());
     parameters[8..].copy_from_slice(&(original.rows.address() + 16).to_le_bytes());
     recorder.kernel(&kernel, &[0; 0x390], &parameters, [1, 1, 1], [256, 1, 1], 0, None, None).unwrap();
-    recorder.argument(0, 0, original.readback.address());
-    recorder.argument(8, 1, original.rows.address());
+    recorder.argument(0, 0, original.readback.address(), 1);
+    recorder.argument(8, 1, original.rows.address(), 1);
     let recording = recorder.finish_template().unwrap();
 
     let mut retained = alloc::vec![0; offsets.0 + 8192];

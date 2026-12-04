@@ -12,7 +12,7 @@ use modelos_core::{
         entry::DriverWindows,
         launch::LocalStorage,
         program::{
-            CopySlot, ProgramTemplate, RecordedProgram, RelocationSlot, StagingLayout, Storage,
+            CopySlot, ProgramTemplate, RelocationSlot, StagingLayout, Storage,
             Timing,
         },
     },
@@ -174,7 +174,7 @@ impl<'a> Preparation<'a> {
     /// with each bound Step through its device fence; COPY ports belong to this recording.
     pub(crate) unsafe fn retain_and_install(
         &self,
-        recorded: &RecordedProgram<'_>,
+        recorded: &ProgramTemplate<'_>,
         copy_slots: &[CopySlot],
         key: TemplateKey,
     ) -> Result<&ProgramTemplate<'a>> {

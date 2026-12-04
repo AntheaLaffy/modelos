@@ -43,7 +43,7 @@ impl<'a> Storage<'a> {
         relocations: &'s mut [RelocationSlot],
         workers: &'s [&'s CoherentFlag<'s>],
     ) -> Sequence<'s> {
-        let mut sequence = Sequence::new(
+        Sequence::new(
             self.descriptor_bytes,
             self.descriptors.address(),
             self.push_words,
@@ -54,13 +54,8 @@ impl<'a> Storage<'a> {
             self.initialize_context,
             relocations,
             workers,
-        );
-        if let Some(source) = self.descriptor_source {
-            sequence.upload_descriptors(source.address());
-        }
-        if let Some(timing) = self.timing {
-            sequence.time_interval(timing.range().address());
-        }
-        sequence
+            self.descriptor_source.map(|source| source.address()),
+            self.timing.map(|timing| timing.range().address()),
+        )
     }
 }

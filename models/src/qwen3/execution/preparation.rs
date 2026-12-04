@@ -104,7 +104,7 @@ impl<'a> Preparation<'a> {
                     sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
                     for pointer in pointers {
                         let value = u64::from_le_bytes(parameters[pointer..pointer + 8].try_into().unwrap());
-                        sequence.argument(pointer, (value >> 32) as u16, value & !u64::from(u32::MAX));
+                        sequence.argument(pointer, (value >> 32) as u16, value & !u64::from(u32::MAX), 1);
                     }
                     Ok(())
                 }

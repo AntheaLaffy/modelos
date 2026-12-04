@@ -534,7 +534,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     let mut sequence = Sequence::new(
                         &mut descriptors, 0, &mut push,
                         &windows, &local, 0, 1, false,
-                        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &workers,
+                        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &workers, None, None,
                     );
                     sequence.wait_external(&flag).unwrap();
                 }

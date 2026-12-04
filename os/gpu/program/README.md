@@ -20,13 +20,14 @@ Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
 Binding resolves context roots from its current windows and local storage.
 Recorder construction requires relocation storage and worker ports together;
-`Storage::record` also installs timing and descriptor-upload setup. Trace retains the latest parameter base and QMD site for argument relocation and chaining.
+`Storage::record` passes timing and descriptor-upload addresses at construction.
+`Sequence` owns its counters, parameter base and QMD links directly.
 Scaled argument ports multiply a bound row-table value before adding the retained
 offset, so existing pointer and packed-scalar ABIs share the same relocation path.
 Recipe stages expose their declared pointer field offsets beside each kernel;
 recorders use these declarations without inspecting opaque scalar bytes. A COPY
 may declare affine source/destination ports from the same binding table.
-Trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.
+Relocation capacity and encoding errors remain reported when sealing.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.
 
@@ -67,7 +68,7 @@ ports. Reservation and binding record no device completion; descriptor upload
 reuse still requires the slot's actual completed Step.
 
 Optional `Timing` borrows two16-byte reports in the same charged coherent RAM.
-`Sequence::time_interval` records the original CAB5 report after initial producers,
+Recording emits the original CAB5 report after initial producers,
 then an ordered SYS release/acquire before the first compute run. The exact tail
 QMD acquire precedes the end report and final CE SYS completion. No timestamp
 payload is a completion, no global wait-for-idle or extra root is added, and
@@ -84,10 +85,14 @@ and 15,250,336 ns. Teardown truncates the deferred serial records after the
 first fence; these qualify the physical report layout, not decode statistics.
 CPU fixtures separately exercise missing/regressing reports and exact fences.
 
-Native cache entries retain ProgramTemplate; binding reads its descriptor and push
+The recorder and native cache use the same `ProgramTemplate`; binding reads its descriptor and push
 slices to identify the source. Each slot retains that source and its static relocations. Reserving
 it for an unknown successor shape preserves those bytes. Recording discards
 its CPU relocations; separate device storage keeps its fenced commands. Dynamic descriptor
 ports are written and uploaded even after CPU staging was restored. Binding,
 preparation and post publish no fence; successful Step retirement publishes
 only that range in its slot. Cancellation or failure requires a fresh upload.
+
+Sealing returns that single descriptor over borrowed command slices. Retention
+copies it into charged CPU storage and partitions dynamic relocations once;
+binding applies the selected sites in one pass, preserving upload and fence order.

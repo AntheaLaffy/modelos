@@ -384,11 +384,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         let (_, base, bytes) = schema.range(i);
                         (address >= base && address - base < bytes).then_some((i, base))
                     }).expect("declared state pointer belongs to its bank");
-                    sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base);
+                    sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base, 1);
                 }
             }
             for p in patches {
-                sequence.argument_scaled(p.offset, 1 + (0x8000 | p.row as u16 * 8 | p.value as u16),
+                sequence.argument(p.offset, 1 + (0x8000 | p.row as u16 * 8 | p.value as u16),
                     self.banks.row_value(p.row, p.value) * p.scale, p.scale);
             }
             Ok(())

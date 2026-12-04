@@ -305,7 +305,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             modelos_core::gpu::program::Sequence::new(
                 &mut descriptors, m.virtual_address(), &mut push,
                 &windows, &local, at(5120, 4).address(), 91, true,
-                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[],
+                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
             )
         });
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -362,7 +362,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             Ok(())
         }).unwrap();
         if let Some(mut sequence) = sequence {
-            let recording = sequence.finish().unwrap();
+            let recording = sequence.finish_template().map(|program| program.recording).unwrap();
             assert_eq!(recording.kernels as usize, kernels);
             assert_eq!(recording.copies as usize, copies.len());
             println!("rows={rows} actual_original_entries={} common_sequence_bytes={} push_words={} roots={}; original module relocation/entry admission, EMULATED upload only",entries.len(),recording.bytes,recording.words,recording.roots);

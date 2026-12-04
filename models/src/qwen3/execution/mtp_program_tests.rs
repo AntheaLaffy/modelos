@@ -79,7 +79,6 @@ fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) ->
     parameters
 }
 
-
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
 fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
@@ -190,11 +189,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             areas.descriptor_source.unwrap().bytes() as usize) };
         let key = flight.round.template_key(preparation.image, &[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS]);
         let (_, ProgramImage::Native(installed)) = (unsafe { preparation.cached(&key, false) }).unwrap() else { unreachable!() };
-        let bytes = &bytes[..installed.commands.descriptors.len()];
+        let bytes = &bytes[..installed.descriptors.len()];
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
             areas.push.bytes() as usize / 4) };
-        let parameters = kernel_parameters(bytes, &push[..installed.commands.push_words.len()],
+        let parameters = kernel_parameters(bytes, &push[..installed.push_words.len()],
             areas.descriptors.address());
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
@@ -219,7 +218,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             geometry.mtp_hidden(whole(&state), work.handle.slot, 0).unwrap().address()] {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
-        let push = &push[..installed.commands.push_words.len()];
+        let push = &push[..installed.push_words.len()];
         assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
             (pages.destination >> 32) as u32, pages.destination as u32]).count(), 2,
             "target publication and the shared draft refresh retain both COPY dependencies");
@@ -245,9 +244,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(native.retire(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
-            assert_eq!(*program,(installed.commands.descriptors.as_ptr_range(), installed.commands.push_words.as_ptr_range()),"MTP shape {target_rows} was re-recorded");
+            assert_eq!(*program,(installed.descriptors.as_ptr_range(), installed.push_words.as_ptr_range()),"MTP shape {target_rows} was re-recorded");
         } else {
-            programs.push((target_rows,(installed.commands.descriptors.as_ptr_range(), installed.commands.push_words.as_ptr_range())));
+            programs.push((target_rows,(installed.descriptors.as_ptr_range(), installed.push_words.as_ptr_range())));
         }
         previous_readback = Some(areas.readback.address());
         drop(bound);
