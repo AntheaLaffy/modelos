@@ -24,11 +24,6 @@ fn fifo_capacity(iir: u8) -> usize {
     }
 }
 
-/// Observed hardware batch capacity, zero before the first bulk write.
-pub fn serial_batch_capacity() -> usize {
-    FIFO_BYTES.load(Ordering::Relaxed) as usize
-}
-
 fn serial_batches(
     bytes: &[u8],
     capacity: usize,
@@ -70,7 +65,7 @@ pub unsafe fn write_bytes(bytes: &[u8]) {
 }
 
 unsafe fn uart_capacity() -> usize {
-    match serial_batch_capacity() {
+    match FIFO_BYTES.load(Ordering::Relaxed) as usize {
         0 => {
             let capacity = fifo_capacity(inb(FIFO_STATUS));
             FIFO_BYTES.store(capacity as u8, Ordering::Relaxed);

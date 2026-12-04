@@ -277,8 +277,8 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
             .expect("a RAM retry keeps the original admitted cache layout");
         assert_eq!(resident.wanted_chunks(), 50);
         assert!(memory
-            .needs_room_for_asks(Tier::Ram, requests().map(|ask| Ok(ask.into())))
-            .unwrap());
+            .room_query([Tier::Ram], None, 0, requests().map(|ask| Ok((Tier::Ram, ask.into()))))
+            .unwrap().is_some());
         assert_eq!(
             memory.stats(Tier::Ram),
             before,
@@ -292,8 +292,8 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     memory.free(barrier).unwrap();
     super::graph_cache_layout(&mut resident, chunk).unwrap();
     assert!(!memory
-        .needs_room_for_asks(Tier::Ram, requests().map(|ask| Ok(ask.into())))
-        .unwrap());
+        .room_query([Tier::Ram], None, 0, requests().map(|ask| Ok((Tier::Ram, ask.into()))))
+        .unwrap().is_some());
     let mut targets = alloc::vec::Vec::new();
     for (bytes, alignment) in requests() {
         if bytes != 0 {
@@ -546,7 +546,7 @@ mod metadata_admission_tests {
                 .iter()
                 .all(|(tier, ask)| *tier == Tier::Ram && !ask.pieces));
             assert!(objects::with_memory(
-                |m| m.room_query(None, 0, asks.iter().copied().map(Ok))
+                |m| m.room_query([Tier::Ram], None, 0, asks.iter().copied().map(Ok))
             )
             .unwrap().is_some());
             assert_eq!(

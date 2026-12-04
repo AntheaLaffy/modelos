@@ -120,14 +120,12 @@ fn a_record_needs_the_magic_whole_words_and_a_header() {
 }
 
 #[test]
-fn entries_are_found_by_name_and_listed_by_index() {
+fn entries_are_found_by_name() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
     assert_eq!(recipe.entry(b"first").unwrap(), 0);
     assert_eq!(recipe.entry(b"second").unwrap(), 1);
     assert!(matches!(recipe.entry(b"third"), Err(Error::Missing)));
-    assert_eq!(recipe.entry_name(1).unwrap(), b"second");
-    assert!(matches!(recipe.entry_name(2), Err(Error::Invalid)));
 }
 
 #[test]

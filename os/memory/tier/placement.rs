@@ -45,11 +45,11 @@ fn fits<const O: usize, const R: usize>(
     use crate::memory::Tier;
     let free = memory.stats(Tier::Vram).free_bytes;
     free >= bytes.saturating_add(reserve)
-        && memory.needs_room_for_asks(
-            Tier::Vram,
-            core::iter::once(Ok(Ask::from((bytes, 2 << 20))))
-                .chain(remaining.iter().copied().map(Ok)),
-        ) == Ok(false)
+        && memory.room_query(
+            [Tier::Vram], None, 0,
+            core::iter::once(Ask::from((bytes, 2 << 20)))
+                .chain(remaining.iter().copied()).map(|ask| Ok((Tier::Vram, ask))),
+        ) == Ok(None)
 }
 
 /// Whether VRAM holds every one of a graph Image's `groups` at once, each a
@@ -76,13 +76,13 @@ fn holds_all_in<const O: usize, const R: usize>(
         return false;
     };
     memory.stats(Tier::Vram).free_bytes >= total.saturating_add(reserve)
-        && memory.needs_room_for_asks(
-            Tier::Vram,
+        && memory.room_query(
+            [Tier::Vram], None, 0,
             groups
                 .iter()
-                .map(|&bytes| Ok(Ask::from((bytes, 2 << 20))))
-                .chain(remaining.iter().copied().map(Ok)),
-        ) == Ok(false)
+                .map(|&bytes| Ask::from((bytes, 2 << 20)))
+                .chain(remaining.iter().copied()).map(|ask| Ok((Tier::Vram, ask))),
+        ) == Ok(None)
 }
 
 /// What one activation may still place in VRAM under its Instance's share

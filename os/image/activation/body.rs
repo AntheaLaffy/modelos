@@ -788,10 +788,10 @@ impl Body {
         // room for descriptors and later activation stages.
         let metadata = self.metadata_layout()?;
         let room = objects::with_memory(|m| {
-            m.needs_room_for_asks(Tier::Ram, graph_ram_requests(&self.arenas, &self.arena_order, metadata.layout).map(|ask| Ok(ask.into())))
+            m.room_query([Tier::Ram], None, 0, graph_ram_requests(&self.arenas, &self.arena_order, metadata.layout).map(|ask| Ok((Tier::Ram, ask.into()))))
         })
         .map_err(|_| Error::Capacity)?;
-        if room {
+        if room.is_some() {
             let bytes: u64 = graph_ram_requests(&self.arenas, &self.arena_order, metadata.layout).map(|(bytes, _)| bytes).sum();
             self.waiting_ram = Some(
                 core::alloc::Layout::from_size_align(

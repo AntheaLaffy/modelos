@@ -292,7 +292,7 @@ pub struct Stats {
     pub allocations: usize,
 }
 
-/// One allocation a room check counts (`ObjectMemory::needs_room_for_asks`):
+/// One allocation a room check counts (`ObjectMemory::room_query`):
 /// an extent of `bytes` at `alignment`, or, with `pieces`, a KV backing not
 /// yet reserved, which its reservation takes in one extent or in pieces
 /// (`state::kv::split`). Zero bytes is an absent role.
@@ -545,32 +545,14 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn stats(&self, tier: Tier) -> Stats {
         self.pools[tier as usize].stats()
     }
-    /// Read-only ordered allocation query over the tier's range ledger and
-    /// the Object records shared across tiers. The snapshot uses the same
-    /// first-fit and split rule as reservation. Each unreserved KV extent
-    /// uses one record, and zero bytes describe an absent allocation.
-    pub fn needs_room_for_asks(
-        &self,
-        tier: Tier,
-        asks: impl IntoIterator<Item = Result<Ask>>,
-    ) -> Result<bool> {
-        let pool = &self.pools[tier as usize];
-        let mut slot = MaybeUninit::uninit();
-        let snapshot = Snapshot::initialize(&mut slot, pool, self.occupancy().1);
-        for ask in asks {
-            if snapshot.needs_room(ask?)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-    /// The first tier whose ordered asks cannot fit, sharing Object records
+    /// The first queried tier whose ordered asks cannot fit, sharing Object records
     /// across tiers. `preceding` counts metadata/command records allocated first;
     /// a shortage of those records needs RAM. With `peers`, optimistically reclaim
     /// other Instances' Objects, retaining this owner's and system Objects.
     /// The query never frees a grant, pin, map or Version.
     pub(crate) fn room_query<I>(
         &self,
+        tiers: impl IntoIterator<Item = Tier>,
         peers: Option<u64>,
         preceding: usize,
         asks: I,
@@ -593,7 +575,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         // decides which pool it takes from, so asking tier by tier reaches
         // the same answer as asking in arrival order: the count falls once per
         // taken ask, and a tier's free ranges depend on no other tier.
-        for tier in [Tier::Ram, Tier::Vram, Tier::Disk] {
+        for tier in tiers {
             let mut slot = MaybeUninit::uninit();
             let snapshot = Snapshot::initialize(&mut slot, &self.pools[tier as usize], records);
             for entry in self.entries.iter().filter(|entry| peer(entry)) {

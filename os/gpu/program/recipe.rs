@@ -216,9 +216,6 @@ impl<'a> Recipe<'a> {
     pub fn entry(&self, name: &[u8]) -> Result<u32> {
         Ok(Self::named(&self.entries, name)? as u32)
     }
-    pub fn entry_name(&self, index: u32) -> Result<&'a [u8]> {
-        Ok(self.entries.get(index as usize).ok_or(Error::Invalid)?.name())
-    }
 
     /// Evaluate directly into a frame sized for the caller's original ABI.
     pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
@@ -335,10 +332,11 @@ impl<'a> Recipe<'a> {
                         regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);
                         continue;
                     }
-                    let f = &self.frames[self.entries[entry as usize].word(2) as usize];
+                    let entry = &self.entries[entry as usize];
+                    let f = &self.frames[entry.word(2) as usize];
                     let at = 18 + 2*f.word(4) as usize + 5*f.word(5) as usize + 3*f.word(6) as usize;
                     let mut pointers = (0..f.word(7) as usize).map(|i| f.word(at + 2*i + 1) as usize);
-                    emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, parameters: &launch.parameters[..launch.bytes], grid: launch.grid, block: launch.block, shared: launch.shared }, &mut pointers)?;
+                    emit(Step::Kernel { role: if given.is_empty() { entry.name() } else { given }, parameters: &launch.parameters[..launch.bytes], grid: launch.grid, block: launch.block, shared: launch.shared }, &mut pointers)?;
                 }
                 // The selector `a` over the arguments and the device's cores: its entry in register b, its splits in b + 1.
                 1 => {

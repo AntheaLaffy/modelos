@@ -47,8 +47,7 @@ fn a_selection_is_deterministic_and_inside_the_split_budget() {
         let first = recipe.select(b"gemm_bf16", &[m, n, k, budget], cores).unwrap();
         assert_eq!(first, recipe.select(b"gemm_bf16", &[m, n, k, budget], cores).unwrap());
         assert!((1..=budget as u32).contains(&first.1), "{m}x{n}x{k}: {first:?}");
-        let name = recipe.entry_name(first.0).unwrap();
-        assert!(name.starts_with(b"gemm") || name.starts_with(b"prefill"), "{}", String::from_utf8_lossy(name));
+        assert!(recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(first.0, &[m, n, k, i64::from(first.1), 0], &[0; 4]).is_ok());
     }
     assert_eq!(recipe.select(b"no_such_selector", &[1, 1, 1, 1], 170).err(), Some(Error::Missing));
     assert_eq!(recipe.select(b"gemm_bf16", &[1, 1], 170).err(), Some(Error::Invalid));

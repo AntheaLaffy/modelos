@@ -270,7 +270,7 @@ mod pressure_tests {
         fn ram_needs_room_in(ram: &[Ask], memory: &memory::ObjectMemory<16, 32>) -> Result<bool> {
             memory
                 .room_query(
-                    None, 0,
+                    [Tier::Ram], None, 0,
                     ram.iter().copied().filter(|ask| ask.bytes != 0).map(|ask| Ok((Tier::Ram, ask))),
                 )
                 .map(|tier| tier.is_some()).map_err(|_| Error::Capacity)

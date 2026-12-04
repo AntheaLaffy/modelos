@@ -225,15 +225,17 @@ pub fn resource_plan<const O: usize, const R: usize>(
     instance: Option<u64>,
     asks: impl Iterator<Item = (Tier, Ask)> + Clone,
 ) -> Result<ResourcePlan> {
+    let tiers = [Tier::Ram, Tier::Vram, Tier::Disk].into_iter()
+        .filter(|tier| asks.clone().any(|(asked, ask)| asked == *tier && ask.bytes != 0));
     let Some(tier) = memory
-        .room_query(None, records, asks.clone().map(Ok))
+        .room_query(tiers.clone(), None, records, asks.clone().map(Ok))
         .map_err(|_| Error::Capacity)?
     else {
         return Ok(ResourcePlan::Ready);
     };
     let retain = match instance {
         Some(instance) => memory
-            .room_query(Some(instance), records, asks.map(Ok))
+            .room_query(tiers, Some(instance), records, asks.clone().map(Ok))
             .map_err(|_| Error::Capacity)?.is_some(),
         None => false,
     };
