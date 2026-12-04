@@ -37,7 +37,7 @@ pub struct NativeExecutionLayout<'a> {
     mtp_device: Span,
     workers: Span,
     ports_host: Span,
-    sequences: Span,
+    pub(super) sequences: Span,
 }
 impl<'a> NativeExecutionLayout<'a> {
     pub(crate) fn preparation_layout(
@@ -242,19 +242,6 @@ impl<'a> NativeExecutionFrame<'a> {
         Ok(core::slice::from_raw_parts(flags_ptr, count.max(end)))
     }
 
-    /// One request table entry's context-sized sequence, distinct from every
-    /// other entry, all device ports and the retained checkpoint keys.
-    /// # Safety
-    /// `index` is below the layout's bank count and has no retained sequence borrow. Only
-    /// its admitted Request may borrow this slice until release/detach, while
-    /// the charged argument Object remains pinned for all runtime users.
-    pub(super) unsafe fn request_sequence(&self, index: usize) -> &'a mut [u32] {
-        let capacity = self.layout.sequence_capacity as usize;
-        core::slice::from_raw_parts_mut(
-            self.cpu(self.layout.sequences).as_mut_ptr().cast::<u32>().add(index * capacity),
-            capacity,
-        )
-    }
     /// Bind fresh coherent ports only after the argument Mapping and Expert
     /// transfers fenced. Cache chunks keep their existing per-Expert leases.
     /// # Safety

@@ -374,7 +374,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let reservation = unsafe { &mut *pool }.reserve(unsafe { &mut *memory },
             work.handle, KvDemand { request: work.request, tokens })?;
         let bank = (reservation.slot(0) - 1) as usize / context as usize;
-        let copy = unsafe { self.native_execution.request_sequence(index) };
+        // SAFETY: the admitted index is below the bank count and has no retained
+        // sequence borrow. Its context-sized partition is distinct from other
+        // Requests, device ports and checkpoint keys. Only this Request borrows
+        // it until release/detach; the charged Object stays pinned for all users.
+        let copy = unsafe {
+            let frame = self.native_execution;
+            core::slice::from_raw_parts_mut(
+                frame.cpu(frame.layout.sequences).as_mut_ptr().cast::<u32>().add(index * context as usize),
+                context as usize,
+            )
+        };
         copy[..prompt.len()].copy_from_slice(prompt);
         self.requests[index] = Some(Request {
             bank,
@@ -612,17 +622,68 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let prompt = intent.round == StepRound::Prefill;
         let solo = intent.round == StepRound::Window;
         let passes = intent.request_passes().next().unwrap();
+        use prompt::native_batch::{Group, NativeBatch};
+        // The Planner admitted these input intervals and total row capacity.
         let prepared = unsafe {
             let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             let prepared = cpu.add(crate::activation::preparation::StepStorage::new::<prompt::PreparedRound<'_>>().frame)
                 .cast::<prompt::PreparedRound<'a>>();
             prepared.write(prompt::PreparedRound {
-                plan: self.native_row_plan(batch, intent.round, passes[0].target_rows,
-                    passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows))?,
+                plan: NativeBatch {
+                    groups: [None; MAX_REQUESTS],
+                    rows: 0,
+                    tokens: [0; MAX_WINDOW],
+                    positions: [0; MAX_WINDOW],
+                    previous: [[-1; 2]; MAX_WINDOW],
+                    drafts: passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows),
+                    lookup: None,
+                },
                 draft: None, captured: None, round: intent.round,
             });
             &mut *prepared
         };
+        let plan = &mut prepared.plan;
+        for (index, &work) in batch.iter().enumerate() {
+            let request = work.handle.slot as usize;
+            let r = self.requests[request].as_ref().ok_or(Error::State)?;
+            let known = (work.position as usize) < r.count;
+            let rows = if known { work.count } else if solo { passes[0].target_rows } else { 1 };
+            let preceding = self.native.as_ref().and_then(|r| r.groups.iter().flatten().find(|g| g.work.handle == work.handle));
+            let bank = r.bank;
+            let lookup = if solo && !known {
+                self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
+            } else {
+                None
+            };
+            plan.lookup = lookup.map(|l| l.matched);
+            let end = work.position + rows;
+            let first = plan.rows;
+            plan.rows += rows;
+            for j in 0..if prompt { 0 } else { rows } {
+                let row = (first + j) as usize;
+                plan.positions[row] = work.position + j;
+                if known {
+                    plan.tokens[row] = r.prompt[(work.position + j) as usize];
+                    plan.previous[row] = core::array::from_fn(|i| (work.position + j)
+                        .checked_sub(2 - i as u32).map_or(-1, |at| r.prompt[at as usize] as i32));
+                } else if let Some(lookup) = lookup.filter(|_| j != 0) {
+                    plan.tokens[row] = lookup.tokens[j as usize - 1];
+                }
+            }
+            plan.groups[index] = Some(Group {
+                work,
+                bank,
+                first,
+                rows,
+                known,
+                answer: if known && (end as usize) < r.count {
+                    Some(r.prompt[end as usize])
+                } else {
+                    None
+                },
+                reset: r.reservation.version().valid == 0 && preceding.is_none(),
+            });
+        }
         let work = batch[0];
         let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
         prepared.draft = if prompt && self.model.composed_draft_declared() {

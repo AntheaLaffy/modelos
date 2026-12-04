@@ -16,76 +16,11 @@ pub(in crate::flash::runtime) struct Group {
 pub(in crate::flash::runtime) struct NativeBatch {
     pub(in crate::flash::runtime) groups: [Option<Group>; MAX_REQUESTS],
     pub(in crate::flash::runtime) rows: u32,
-    pub(super) tokens: [u32; MAX_WINDOW],
-    pub(super) positions: [u32; MAX_WINDOW],
-    pub(super) previous: [[i32; 2]; MAX_WINDOW],
-    pub(super) drafts: u32,
-    pub(super) lookup: Option<usize>,
-}
-impl<'a> FlashSlot<'a> {
-    /// Fill the owner-planned native row table for a window or slots round.
-    /// The Planner has admitted these input intervals and total row capacity.
-    pub(in crate::flash::runtime) fn native_row_plan(
-        &self,
-        batch: &[Work],
-        round: modelos_core::engine::policy::StepRound,
-        target_rows: u32,
-        drafts: u32,
-    ) -> Result<NativeBatch> {
-        let solo = round == modelos_core::engine::policy::StepRound::Window;
-        let prompt = round == modelos_core::engine::policy::StepRound::Prefill;
-        let mut plan = NativeBatch {
-            groups: [None; MAX_REQUESTS],
-            rows: 0,
-            tokens: [0; MAX_WINDOW],
-            positions: [0; MAX_WINDOW],
-            previous: [[-1; 2]; MAX_WINDOW],
-            drafts,
-            lookup: None,
-        };
-        for (index, &work) in batch.iter().enumerate() {
-            let request = work.handle.slot as usize;
-            let r = self.requests[request].as_ref().ok_or(Error::State)?;
-            let known = (work.position as usize) < r.count;
-            let rows = if known { work.count } else if solo { target_rows } else { 1 };
-            let preceding = self.native.as_ref().and_then(|r| r.groups.iter().flatten().find(|g| g.work.handle == work.handle));
-            let bank = r.bank;
-            let lookup = if solo && !known {
-                self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
-            } else {
-                None
-            };
-            plan.lookup = lookup.map(|l| l.matched);
-            let end = work.position + rows;
-            let first = plan.rows;
-            plan.rows += rows;
-            for j in 0..if prompt { 0 } else { rows } {
-                let row = (first + j) as usize;
-                plan.positions[row] = work.position + j;
-                if known {
-                    plan.tokens[row] = r.prompt[(work.position + j) as usize];
-                    plan.previous[row] = core::array::from_fn(|i| (work.position + j)
-                        .checked_sub(2 - i as u32).map_or(-1, |at| r.prompt[at as usize] as i32));
-                } else if let Some(lookup) = lookup.filter(|_| j != 0) {
-                    plan.tokens[row] = lookup.tokens[j as usize - 1];
-                }
-            }
-            plan.groups[index] = Some(Group {
-                work,
-                bank,
-                first,
-                rows,
-                known,
-                answer: if known && (end as usize) < r.count {
-                    Some(r.prompt[end as usize])
-                } else {
-                    None
-                },
-                reset: r.reservation.version().valid == 0 && preceding.is_none(),
-            });
-        }
-        Ok(plan)
-    }
+    pub(in crate::flash::runtime) tokens: [u32; MAX_WINDOW],
+    pub(in crate::flash::runtime) positions: [u32; MAX_WINDOW],
+    pub(in crate::flash::runtime) previous: [[i32; 2]; MAX_WINDOW],
+    pub(in crate::flash::runtime) drafts: u32,
+    pub(in crate::flash::runtime) lookup: Option<usize>,
 }
 
 #[cfg(test)]

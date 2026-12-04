@@ -4,6 +4,17 @@ use super::*;
 use modelos_core::memory::state;
 use crate::flash::runtime::tests::{metadata_step, restore_version};
 use modelos_core::image::BankBinding;
+use modelos_core::engine::policy::{StepRound, batch::*};
+
+fn prepare<'a>(slot: &mut FlashSlot<'a>, batch: &[Work], intent: BatchIntent<'_>) -> NativeBatch {
+    let mut lease = slot.program_slots().reserve().unwrap();
+    slot.prepare_program_step(Phase::Decode, batch, intent, &mut lease).unwrap();
+    unsafe {
+        let cpu = lease.aliases().extra.as_mut_ptr().cast::<u8>();
+        (*cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame)
+            .cast::<PreparedRound<'a>>()).plan
+    }
+}
 
 pub(in crate::flash::runtime) fn groups<'a>(lease: &os_model::program::SlotLease<'a, 'a>, groups: [Option<Group>; MAX_REQUESTS]) -> &'a mut [Option<Group>; MAX_REQUESTS] {
     unsafe {
@@ -15,11 +26,7 @@ pub(in crate::flash::runtime) fn groups<'a>(lease: &os_model::program::SlotLease
     }
 }
 
-fn round<'a>(
-    operands: &'a [&'a Mapping],
-    plan: NativeBatch, lease: &os_model::program::SlotLease<'a, 'a>,
-    window: NativeWindowFrame<'a>,
-) -> PromptRound<'a> {
+fn round<'a>(operands: &'a [&'a Mapping], plan: NativeBatch, lease: &os_model::program::SlotLease<'a, 'a>, window: NativeWindowFrame<'a>) -> PromptRound<'a> {
     PromptRound {
         captured: None,
         groups: groups(lease, plan.groups),
@@ -77,7 +84,20 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.state_banks = bindings;
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();
-    let plan = slot.native_row_plan(&works, modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
+    let prepare_rows = |slot: &mut FlashSlot<'a>, batch: &[Work], round: StepRound, rows: u32, drafts: u32| {
+        let ready: Vec<_> = batch.iter().map(|&work| ReadyRequest { work, ready_tokens: work.count, ..Default::default() }).collect();
+        let demands: Vec<_> = batch.iter().flat_map(|w| [
+            PassDemand { request: w.handle, pass: 0, target_rows: rows.max(w.count), target_query_work: 0 },
+            PassDemand { request: w.handle, pass: 1, target_rows: rows.max(w.count) + drafts, target_query_work: 0 },
+        ]).collect();
+        let limits = [PassLimit { pass: 0, physical_rows: MAX_WINDOW as u32, query_work: 0, per_request_rows: MAX_WINDOW as u32 },
+            PassLimit { pass: 1, physical_rows: 2 * MAX_WINDOW as u32, query_work: 0, per_request_rows: 2 * MAX_WINDOW as u32 }];
+        let mut planner = Planner::new(batch.len(), demands.len()).unwrap();
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
+            TokenBudget { round, useful_tokens: MAX_WINDOW as u64, passes: &limits, batch_slots: batch.len() as u32 }).unwrap();
+        prepare(slot, batch, intent)
+    };
+    let plan = prepare_rows(&mut slot, &works, StepRound::Slots, 1, 0);
     assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (2, 3));
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
@@ -85,7 +105,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(plan.groups[0].unwrap().bank, 0);
     assert_eq!(plan.groups[1].unwrap().bank, 1);
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(1));
-    let solo = slot.native_row_plan(&works[..1], modelos_core::engine::policy::StepRound::Window, 1, 0).unwrap();
+    let solo = prepare_rows(&mut slot, &works[..1], StepRound::Window, 1, 0);
     assert_eq!((solo.groups.iter().flatten().count(), solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
     assert_eq!(&solo.positions[..2], &plan.positions[..2]);
@@ -161,12 +181,12 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.lookup = Some(Lookup {
         request: 0, at: 2, tokens: [201, 0, 0, 0, 0, 0, 0, 0], count: 1, matched: 3,
     });
-    let solo = slot.native_row_plan(&next, modelos_core::engine::policy::StepRound::Window, 2, 2).unwrap();
+    let solo = prepare_rows(&mut slot, &next, StepRound::Window, 2, 2);
     assert_eq!((solo.rows, solo.drafts, solo.lookup), (2, 2, Some(3)));
     assert_eq!(&solo.tokens[..2], &[0, 201]);
     assert_eq!(&solo.positions[..2], &[2, 3]);
     assert_eq!(&solo.previous[..2], &[[-1; 2]; 2]);
-    let slots = slot.native_row_plan(&next, modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
+    let slots = prepare_rows(&mut slot, &next, StepRound::Slots, 1, 0);
     assert_eq!((slots.rows, slots.drafts, slots.lookup), (1, 0, None));
     assert_eq!((slots.tokens[0], slots.previous[0]), (0, [-1; 2]));
     assert_eq!(version(&slot, 0).unwrap().position, 2);
@@ -181,7 +201,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         (false, 8, 8, 2), (true, 8, u64::MAX, 1),
     ] {
         if sibling_present { slot.requests[1] = sibling.take(); }
-        use modelos_core::engine::policy::batch::*;
         let mut ready = [ReadyRequest { work: next[0], ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() }];
         let mut demands = [PassDemand::default(); 2 * MAX_WINDOW];
         let mut limits = [PassLimit::default(); 2];
@@ -199,15 +218,13 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         assert_eq!(intent.entries[0].useful_tokens, 1);
         let passes = intent.request_passes().next().unwrap();
         assert_eq!(passes[0].target_rows, target_rows);
-        let prepared = slot.native_row_plan(&next, if sibling_present { modelos_core::engine::policy::StepRound::Slots } else { modelos_core::engine::policy::StepRound::Window },
-            passes[0].target_rows, passes.get(1).map_or(0, |p| p.target_rows - target_rows)).unwrap();
+        let prepared = prepare(&mut slot, &next, intent);
         assert_eq!(prepared.rows, target_rows);
         assert_eq!(&prepared.tokens[..target_rows as usize], &[0, 201, 202, 203][..target_rows as usize]);
         assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
     }
     assert!(slot.mixed());
     let works_mixed = [next[0], mixed[1]];
-    use modelos_core::engine::policy::batch::*;
     let mut ready = works_mixed.map(|work| ReadyRequest {
         work,
         ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() });
@@ -220,8 +237,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         ready_requests: &ready, pass_demands: &demands[..count_mixed],
     }, budget).unwrap();
     assert_eq!(intent.entries.len(), 2);
-    let prepared = slot.native_row_plan(&works_mixed, modelos_core::engine::policy::StepRound::Slots,
-        intent.request_passes().next().unwrap()[0].target_rows, 0).unwrap();
+    let prepared = prepare(&mut slot, &works_mixed, intent);
     assert_eq!((prepared.groups.iter().flatten().count(), prepared.rows), (2, 2));
     assert_eq!(&prepared.tokens[..2], &[0, 22]);
     assert_eq!(&prepared.positions[..2], &[2, 1]);
@@ -238,7 +254,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     ready[1].work = works[1]; ready[1].ready_tokens = 10;
     let (n, budget) = slot.program_facts(modelos_core::Phase::Prefill,
         &mut ready[1..], &mut demands, &mut limits).unwrap();
-    assert_eq!(budget.round, modelos_core::engine::policy::StepRound::Prefill);
+    assert_eq!(budget.round, StepRound::Prefill);
     assert_eq!((n, ready[1].ready_tokens), (1, 9));
     let r = slot.requests[1].as_mut().unwrap();
     r.count = saved;
@@ -250,7 +266,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
 
     // The owner answers the committed sibling before planning the remaining row.
     assert_eq!(slot.committed_output(Work { count: 1, ..mixed[0] }), Ok(Some(12)));
-    let plan = slot.native_row_plan(&mixed[1..], modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
+    let plan = prepare_rows(&mut slot, &mixed[1..], StepRound::Slots, 1, 0);
     assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     let unchanged = version(&slot, 0).unwrap();
@@ -271,19 +287,9 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.native = None;
     let saved = version(&slot, 1).unwrap();
     slot.release(mixed[1]).unwrap();
-    let replacement = Work {
-        handle: modelos_core::Handle {
-            slot: 1,
-        },
-        request: 3,
-        token: 91,
-        position: 0,
-        count: 1,
-    };
+    let replacement = Work { handle: modelos_core::Handle { slot: 1 }, request: 3, token: 91, position: 0, count: 1 };
     slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
-    let new = slot.requests[replacement.handle.slot as usize]
-        .as_ref()
-        .unwrap();
+    let new = slot.requests[replacement.handle.slot as usize].as_ref().unwrap();
     assert_eq!(slot.version(replacement).unwrap().position, 0);
     assert_eq!(new.reservation.version().valid, 0);
     assert_eq!(&new.prompt[..3], &[91, 92, 93]);
@@ -306,17 +312,10 @@ pub(in crate::flash::runtime) fn exercise<'a>(
 
     slot.release(works[0]).unwrap();
     slot.release(replacement).unwrap();
-    let next = Work {
-        request: 4,
-        token: 21,
-        ..replacement
-    };
+    let next = Work { request: 4, token: 21, ..replacement };
     slot.reserve(next, &[21, 22, 999], 1).unwrap();
     assert_eq!(slot.snapshot_bank(next, StateCopy::Restore(saved)), Ok(0));
-    let layout = slot
-        .checkpoint_layout(next, StateCopy::Restore(saved))
-        .unwrap()
-        .unwrap();
+    let layout = slot.checkpoint_layout(next, StateCopy::Restore(saved)).unwrap().unwrap();
     assert_eq!(layout.version, saved);
     regions.resize(layout.space.region_capacity as usize, Default::default());
     slot.checkpoint(next, StateCopy::Restore(saved), layout, &mut [], &mut regions).unwrap();
@@ -354,7 +353,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
-        let planned = slot.native_row_plan(batch, modelos_core::engine::policy::StepRound::Window, 2, 0).unwrap();
+        let planned = prepare_rows(&mut slot, batch, StepRound::Window, 2, 0);
         let mut r = round(maps, planned, &lease, window);
         if mode == 0 {
             r.window = None;
@@ -405,7 +404,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // The owner publishes the solo round before releasing its Request;
     // reusing the slot then leaves the new prompt and bank untouched.
     slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
-    let plan = slot.native_row_plan(&works[..1], modelos_core::engine::policy::StepRound::Window, 2, 0).unwrap();
+    let plan = prepare_rows(&mut slot, &works[..1], StepRound::Window, 2, 0);
     let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
         frame.inputs.stage(&plan.tokens[..2], execution.window.capacity, plan.positions[..2].iter().copied()).unwrap(), false,
         frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),

@@ -18,7 +18,7 @@ use modelos_core::{
 };
 pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
-    groups: &'a mut [Option<native_batch::Group>; MAX_REQUESTS],
+    pub(super) groups: &'a mut [Option<native_batch::Group>; MAX_REQUESTS],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     device_plan: bool,
     operands: &'a [&'a Mapping],

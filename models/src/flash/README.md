@@ -465,6 +465,9 @@ and head. Activation retains only the four dynamic facts and a parsed view;
 it does not serialize or assemble graph fragments. The publisher declares the
 shared workspace and counter port together with the graph.
 
+Request admission borrows its context-sized sequence directly from the pinned
+argument frame until release/detach. Program preparation fills the shared NativeBatch
+row table directly in its leased slot for window, prefill and slots rounds.
 Captured and composed windows consume the same NativeInputFrame token, step
 and position records. Window position planes use the declared window capacity;
 prompt planes use prompt capacity in the same charged storage after drainage.
