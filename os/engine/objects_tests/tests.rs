@@ -890,7 +890,7 @@ fn cancel_session_stops_only_that_sessions_unsettled_requests() {
 #[test]
 fn a_measured_wake_opens_the_budget_window_over_later_admissions() {
     let mut c = instance(Policy::Deadline, 2);
-    assert_eq!(c.kv_heat(100), 0, "no resident KV, no heat");
+    assert_eq!(c.engine.seen.heat.at(100), 0, "no resident KV, no heat");
     c.admit(admission(1, 10), &[3, 4]).unwrap();
     c.observe_wake(40, 1000);
     let at_wake = c.budget_measured(1500);

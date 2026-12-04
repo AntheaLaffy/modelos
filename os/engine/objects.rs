@@ -808,11 +808,6 @@ impl<'a> Instance<'a> {
     pub fn policy(&self) -> Policy {
         self.policy
     }
-    /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
-    /// pressure path reads: 0 is cold.
-    pub fn kv_heat(&self, now: u64) -> u64 {
-        self.engine.seen.heat.at(now)
-    }
     /// The mechanism accumulates observations beside accepted work. Publication
     /// remains at the existing between-Step observe hook below.
     pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage, accesses: u16) {

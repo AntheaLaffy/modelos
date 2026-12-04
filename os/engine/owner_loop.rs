@@ -55,9 +55,6 @@ pub fn pass(
             |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
             |list| runlists.get(list).unwrap().priority,
             |_, candidate| {
-                if !candidate.dispatch {
-                    return Ok(0);
-                }
                 unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
                 let posted = post(candidate.instance, now)?;
                 // A synchronous submit may already have retired its Step; a
@@ -223,7 +220,7 @@ pub fn post_ranked<I>(
     for priority in [Some(Priority::High), Some(Priority::Low), None] {
         for at in 0..all.len() {
             let index = (start + at) % all.len();
-            if !POSTABLE.contains(&all[index].state)
+            if !all[index].dispatch || !POSTABLE.contains(&all[index].state)
                 || rank(&all[index]).map(&rank_priority) != priority
             {
                 continue;

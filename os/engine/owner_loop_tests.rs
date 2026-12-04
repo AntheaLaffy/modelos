@@ -44,6 +44,7 @@ fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
         state: 1,
         channel,
         in_flight,
+        dispatch: true,
         ..Candidate::default()
     }
 }
@@ -354,7 +355,10 @@ fn ranked_posting_rotates_three_tiers_without_ranking_unpostable_instances() {
     let mut all: [Candidate; COUNT] =
         core::array::from_fn(|i| candidate(i as u64 + 1, i as i32, 0));
     all[COUNT - 1].channel = -1;
-    for i in (0..COUNT).step_by(11) { all[i].state = 3; }
+    for (i, candidate) in all.iter_mut().enumerate() {
+        candidate.state = if i % 11 == 0 { 3 } else { 1 };
+        candidate.dispatch = i % 7 != 0;
+    }
     let mut cursor = COUNT as u64 - 2;
     for high in [0, 1] {
         let start = cursor as usize % COUNT;
@@ -363,14 +367,14 @@ fn ranked_posting_rotates_three_tiers_without_ranking_unpostable_instances() {
             &mut all,
             &mut cursor,
             |candidate| {
-                assert!(POSTABLE.contains(&candidate.state));
+                assert!(candidate.dispatch && POSTABLE.contains(&candidate.state));
                 usize::try_from(candidate.channel).ok()
             },
             |rank| if rank % 2 == high { Priority::High } else { Priority::Low },
             |index, _| { seen.push(index); Ok(1) },
         ).unwrap();
         let mut expected: std::vec::Vec<_> = (0..COUNT)
-            .map(|i| (start + i) % COUNT).filter(|i| i % 11 != 0).collect();
+            .map(|i| (start + i) % COUNT).filter(|i| i % 11 != 0 && i % 7 != 0).collect();
         expected.sort_by_key(|&i| if i == COUNT - 1 { 2 } else { usize::from(i % 2 != high) });
         assert_eq!((seen.as_slice(), posted), (expected.as_slice(), expected.len()));
         assert_eq!(cursor, *seen.last().unwrap() as u64 + 1);

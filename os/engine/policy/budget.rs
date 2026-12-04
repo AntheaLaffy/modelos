@@ -181,6 +181,8 @@ pub fn may_displace(tier: crate::memory::Tier, held: u64, share: u64, records_sh
 /// One idle Instance that could park.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
+    /// Its decayed KV heat; 0 when reclaiming saved prefixes only.
+    pub heat: u64,
     /// Its retained-activation slot.
     pub slot: usize,
     /// When it last had ready work (`Instance::last_active_ns`); 0 for never.
@@ -189,17 +191,10 @@ pub struct Candidate {
     pub value: Option<u128>,
 }
 
-/// The park order: least valuable VRAM per byte first. An Instance whose
-/// value is unknown has no measured wake yet, so it parks first, and its
-/// next wake measures it. Equal values, and every candidate when nothing is
-/// measured, go least recently active first, then in slot order.
+/// Coldest KV first, then least valuable bytes (unmeasured first), least
+/// recently active, and slot order. With no heat this is the budget order.
 pub fn park_order(candidates: &mut [Candidate]) {
-    candidates.sort_unstable_by(|a, b| {
-        a.value
-            .cmp(&b.value)
-            .then(a.last_active_ns.cmp(&b.last_active_ns))
-            .then(a.slot.cmp(&b.slot))
-    });
+    candidates.sort_unstable_by_key(|c| (c.heat, c.value, c.last_active_ns, c.slot));
 }
 
 /// One Instance whose state is active in VRAM, as the share table sees it.
@@ -340,6 +335,7 @@ mod tests {
     }
     fn candidate(slot: usize, last_active_ns: u64, value: Option<u128>) -> Candidate {
         Candidate {
+            heat: 0,
             slot,
             last_active_ns,
             value,

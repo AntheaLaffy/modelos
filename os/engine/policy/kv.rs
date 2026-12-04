@@ -25,24 +25,6 @@ pub fn place_blocks(rows: &mut [Block], mut room: u64) {
     }
 }
 
-/// The order in which idle Instances give their VRAM, and with it their KV,
-/// back: `order` is the order the VRAM budget chose (`budget::park_order`)
-/// and `heat` each one's row at the same instant, in the same order. A
-/// stable sort by heat puts the coldest KV first and keeps the budget's
-/// order among equal heat, so while no counter is armed (every heat 0) the
-/// order is unchanged. Both slices are permuted together.
-pub fn coldest_first<T>(order: &mut [T], heat: &mut [u64]) {
-    let n = order.len().min(heat.len());
-    for i in 1..n {
-        let mut j = i;
-        while j > 0 && heat[j - 1] > heat[j] {
-            heat.swap(j - 1, j);
-            order.swap(j - 1, j);
-            j -= 1;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use {super::*, crate::memory::access::{decay, Heat, HALF_LIFE_NS}};
@@ -68,14 +50,13 @@ mod tests {
     }
     #[test]
     fn kv_rows_rank_coldest_first_and_keep_the_order_among_equals() {
-        let mut order = ['a', 'b', 'c', 'd', 'e'];
-        let mut heat = [0, 900, 5, 0, 900];
-        coldest_first(&mut order, &mut heat);
-        assert_eq!(order, ['a', 'd', 'c', 'b', 'e']);
-        assert_eq!(heat, [0, 0, 5, 900, 900]);
-        let mut order = [3, 1, 2];
-        coldest_first(&mut order, &mut [0; 3]);
-        assert_eq!(order, [3, 1, 2]);
+        use super::super::budget::{park_order, Candidate};
+        let heats = [0, 900, 5, 0, 900];
+        let mut order: [Candidate; 5] = core::array::from_fn(|slot| Candidate {
+            heat: heats[slot], value: None, last_active_ns: 0, slot,
+        });
+        park_order(&mut order);
+        assert_eq!(order.map(|c| c.slot), [0, 3, 2, 1, 4]);
     }
     #[test]
     fn blocks_keep_the_hottest_bytes_and_preserve_equal_heat_placement() {
@@ -92,24 +73,19 @@ mod tests {
     #[test]
     fn pressure_parks_the_idle_instance_whose_kv_is_coldest_first() {
         use super::super::budget::{park_order, Candidate};
-        let candidate = |slot, value| Candidate {
-            slot,
-            last_active_ns: 0,
-            value: Some(value),
+        let candidate = |slot, value, heat| Candidate {
+            slot, last_active_ns: 0, value: Some(value), heat,
         };
         let mut rows = [Heat::default(); 3];
         rows[0].observe(1000, 0);
         rows[1].observe(1 << 20, 9 * H);
-        let mut idle = [candidate(0, 30), candidate(1, 10), candidate(2, 20)];
+        let mut idle = core::array::from_fn::<_, 3, _>(|slot| {
+            candidate(slot, [30, 10, 20][slot], rows[slot].at(10 * H))
+        });
         park_order(&mut idle);
-        assert_eq!(idle.map(|c| c.slot), [1, 2, 0], "the budget's order");
-        let now = 10 * H;
-        let mut heat = idle.map(|c| rows[c.slot].at(now));
-        coldest_first(&mut idle, &mut heat);
         assert_eq!(idle.map(|c| c.slot), [2, 0, 1]);
-        let mut idle = [candidate(0, 30), candidate(1, 10), candidate(2, 20)];
+        for c in &mut idle { c.heat = 0; }
         park_order(&mut idle);
-        coldest_first(&mut idle, &mut [0; 3]);
         assert_eq!(idle.map(|c| c.slot), [1, 2, 0]);
     }
 }

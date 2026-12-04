@@ -1079,6 +1079,7 @@ impl Retained {
         let records_short =
             crate::platform::objects::with_memory(|m| m.occupancy().1) < RECORD_RESERVE;
         let mut idle = [crate::engine::policy::budget::Candidate {
+            heat: 0,
             slot: 0,
             last_active_ns: 0,
             value: None,
@@ -1116,6 +1117,7 @@ impl Retained {
             }
             if let Some(c) = idle.get_mut(found) {
                 *c = crate::engine::policy::budget::Candidate {
+                    heat: instance.engine.seen.heat.at(now),
                     slot: index,
                     last_active_ns: instance.last_active_ns(),
                     value: crate::engine::policy::budget::value(
@@ -1140,18 +1142,9 @@ impl Retained {
             // neighbours resident until a change in demand makes a cover.
             if need > cover { return false; }
         }
-        // The VRAM budget's park order: the idle Instance whose VRAM is
-        // worth least per byte yields first, the least recently active one
-        // while nothing is measured (`policy::budget`), not the first slot.
+        // Preserve budget order among equally cold KV with one combined key.
         let idle = &mut idle[..found];
         crate::engine::policy::budget::park_order(idle);
-        // Order the candidates through the existing access-counter heat table.
-        let mut heat = [0u64; 32];
-        for (h, c) in heat.iter_mut().zip(idle.iter()) {
-            *h = crate::engine::owner::registry::get(self.slots[c.slot].instance)
-                .map_or(0, |instance| instance.kv_heat(now));
-        }
-        crate::engine::policy::kv::coldest_first(idle, &mut heat[..found]);
         for c in idle.iter() {
             let owner = &mut *self.slots.as_mut_ptr().add(c.slot);
             let Ok(instance) = crate::engine::owner::registry::get(owner.instance) else {
@@ -1211,6 +1204,7 @@ impl Retained {
         use crate::engine::{owner::registry, policy::budget};
         let now = crate::platform::envelope::role_now_ns();
         let mut order = [budget::Candidate {
+            heat: 0,
             slot: 0,
             last_active_ns: 0,
             value: None,
@@ -1230,6 +1224,7 @@ impl Retained {
                 m.owned(owner.instance, crate::memory::Tier::Ram).1
             });
             order[found] = budget::Candidate {
+                heat: 0,
                 slot: index,
                 last_active_ns: instance.last_active_ns(),
                 value: budget::value(instance.budget_measured(now).in_ram(held)),
