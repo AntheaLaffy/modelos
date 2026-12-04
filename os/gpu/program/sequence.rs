@@ -491,17 +491,10 @@ impl<'a> Sequence<'a> {
             sequence.recording.words += CopySlot::WORDS;
             sequence.recording.copies += 1;
             sequence.note(RelocationSite::Copy {
-                slot, worker: port, patch, arguments: None,
+                slot, worker: port, patch,
             });
             Ok(slot)
         })
-    }
-    /// Declare address ports for the preceding COPY's symbolic source and destination.
-    /// Their low 32 bits retain the recorded offsets within those ports.
-    pub fn copy_arguments(&mut self, ports: [u16; 2]) {
-        if self.stream.is_some() || self.failed.is_some() { return; }
-        let Some(RelocationSite::Copy { arguments, .. }) = &mut self.slots[self.relocations - 1].0 else { unreachable!() };
-        *arguments = Some(ports);
     }
     fn worker_port(&self, flag: &CoherentFlag<'_>) -> Result<usize> {
         self.workers.iter().position(|declared|

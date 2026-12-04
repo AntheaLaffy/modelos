@@ -46,7 +46,6 @@ impl<'a> ProgramTemplate<'a> {
             if matches!(relocations[index].0.unwrap(),
                 RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. }
                 | RelocationSite::Copy { worker: Some(_), .. }
-                | RelocationSite::Copy { arguments: Some(_), .. }
                 | RelocationSite::Copy { patch: Some(_), .. })
                 || matches!(relocations[index].0, Some(RelocationSite::Argument { port, .. }) if port != 0) {
                 relocations.swap(patch_end, index);
@@ -96,12 +95,8 @@ impl<'a> ProgramTemplate<'a> {
                     first = first.min(qmd + 96);
                     end = end.max(qmd + 112);
                 }
-                RelocationSite::Copy { slot, worker, patch, arguments: ports } => {
-                    let mut operands = patch.map_or(slot.operands, |port| copies[port]);
-                    if let Some([source, destination]) = ports {
-                        operands.source = arguments(source as usize - 1) + u64::from(operands.source as u32);
-                        operands.destination = arguments(destination as usize - 1) + u64::from(operands.destination as u32);
-                    }
+                RelocationSite::Copy { slot, worker, patch } => {
+                    let operands = patch.map_or(slot.operands, |port| copies[port]);
                     slot.bind(new.signal, worker.map(|port| &workers[port])).write(operands, storage.push_words);
                 }
                 RelocationSite::Argument { parameter, port, offset, scale } => {

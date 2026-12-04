@@ -27,8 +27,8 @@ Recorder construction requires relocation storage and worker ports together;
 Scaled argument ports multiply a bound row-table value before adding the retained
 offset, so existing pointer and packed-scalar ABIs share the same relocation path.
 Recipe stages expose their declared pointer field offsets beside each kernel;
-recorders use these declarations without inspecting opaque scalar bytes. A COPY
-may declare affine source/destination ports from the same binding table.
+recorders use these declarations without inspecting opaque scalar bytes. Dynamic
+COPYs use the CopyOperands table for uploads, row selection and sampler resets.
 One failure record prevents sealing after relocation capacity or encoding errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.
