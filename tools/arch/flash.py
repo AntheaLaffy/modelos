@@ -140,6 +140,7 @@ def prompt(g, pooled):
         each('router', 1, [*map(b, [7, 9, 32, 33, 34])]),
         each('route_readback', 1, [b(33), l(6)]),
         each('expert_input_readback', 8, [b(6), l(7)]),
+        each('native_expert_input', 2, [b(6)]),
         each('shared', 2, [*map(b, [6, 8, 35, 36, 37, 38, 39, 20])]),
         each('native_expert_quantize', 2, [b(6), b(43), c(n)]),
         each('expert_groups', 7, [l(0), l(8), l(9)]),

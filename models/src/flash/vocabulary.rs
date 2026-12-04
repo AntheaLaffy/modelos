@@ -341,11 +341,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 sequence.wait_external(plan.exchange.as_ref().unwrap().x)?;
             }
         }
-        if op == "shared" {
-            if let Some(cpu) = &exchange {
-                self.model.exchange_input_download(rows, range(0)?, cpu, sequence)?;
-            }
-        }
         if op == "expert_groups" {
             let p = self.plans.get(layer as usize).ok_or(gpu::Error::Missing)?;
             let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
@@ -425,8 +420,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             ),
             "native_expert_input" => {
                 if let Some(cpu) = &exchange {
-                    self.model
-                        .exchange_input_download(rows, range(0)?, cpu, &mut *sequence)?;
+                    let g = self.model.prompt().weights().geometry();
+                    let bytes = product(&[u64::from(rows), u64::from(g.n), 4])?;
+                    sequence.copy(
+                        range(0)?.address(),
+                        cpu.input.address(),
+                        u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                        Some(cpu.h), None,
+                    )?;
                 }
                 Ok(())
             }

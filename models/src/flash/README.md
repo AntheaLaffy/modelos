@@ -33,6 +33,8 @@ Registry entry directly into the common OS Step. State and row patches and
 cluster geometry stay attached at the shared Sequence recording point.
 H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
+Prompt and native layer graphs declare the Expert input COPY and H publication
+before shared work; group-table and X waits remain in the recorder.
 Activation enumerates each published ordinal once in first-occurrence order,
 then appends callable imports. Its context retains these Program sources while
 Body borrows them for its charged Program table.
