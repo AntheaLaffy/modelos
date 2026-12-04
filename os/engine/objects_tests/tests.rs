@@ -243,7 +243,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         if resumed == 0 {
             assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
             assert!(events.iter().all(Option::is_none));
-            assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
+            assert_eq!(c.request(1, h).map(|r| (r.state, r.phase())), Ok((RequestState::Runnable, Phase::Prefill)));
             assert_eq!(c.requests[h.slot as usize].unwrap().sequence, 0);
             assert!(c.prepare_step().unwrap());
             let request = c.requests[h.slot as usize].unwrap();
@@ -257,7 +257,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         assert_eq!(c.accounting().steps, 0);
         assert!(!c.step_in_flight());
         c.acknowledge(1, h, 1).unwrap();
-        assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Decode));
+        assert_eq!(c.request(1, h).map(|r| (r.state, r.phase())), Ok((RequestState::Runnable, Phase::Decode)));
     }
 }
 

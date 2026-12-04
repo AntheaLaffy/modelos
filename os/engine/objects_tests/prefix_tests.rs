@@ -149,7 +149,7 @@ fn shared(request: u32) -> Admission {
 fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     let mut c = restoring();
     let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
-    assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Restoring));
+    assert!(c.request(1, h).unwrap().restoring.is_some());
     assert_eq!(c.request_counts(), (0, 1, 2));
     assert!(!c.prepare_step().unwrap());
     // The restore writes the model's state: no Step posts beside it.
@@ -162,7 +162,7 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     // The two saved tokens are the Request's now; it computes the last input.
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 2);
-    assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
+    assert_eq!(c.request(1, h).map(|r| (r.ready(), r.phase())), Ok((true, Phase::Prefill)));
     assert_eq!(c.request_counts(), (1, 0, 4));
     assert!(c.engine.prefix.is_idle());
     assert_eq!(drive_step(&mut c, &mut events), Ok(1));
@@ -178,7 +178,7 @@ fn a_miss_costs_nothing_and_a_foreign_scope_never_sees_the_prefix() {
     diverging.first_deadline = 2;
     let b = c.admit(diverging, &[9, 12, 11]).unwrap();
     for h in [a, b] {
-        assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Admitted));
+        assert!(c.request(1, h).unwrap().ready());
         assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     }
     assert!(c.engine.prefix.is_idle());

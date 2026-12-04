@@ -23,6 +23,8 @@ Reclaim and wake read those published Instance shares; waiting for a device
 leaves both share tables and wake holds in place.
 Request lifecycle eligibility and circular slot traversal share the same helpers
 across admission, scheduling, deadlines and completion polling.
+Prompt and decode work share `Runnable`; position determines the phase.
+The prefix restore ticket holds readiness until its fence, including cancellation.
 Batch selection queries each Request's committed output once and records ready activity
 in that same traversal, using the owner's current time.
 Requests read committed outputs directly from the retained runtime.

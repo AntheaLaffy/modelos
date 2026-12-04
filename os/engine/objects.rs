@@ -31,14 +31,8 @@ pub enum InstanceState {
 /// Per-Request progress; the owning Instance is the only writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestState {
-    /// Reserved and holding a slot, before any prompt token is dispatched.
-    Admitted,
-    /// A pending prefix transfer owns the admission; no Work may be posted.
-    Restoring,
-    /// Prompt tokens are being consumed in fenced Steps.
-    Prefill,
-    /// The prompt is consumed; Steps emit one token at a time.
-    Decode,
+    /// Reserved for prompt or decode Steps once any prefix restore fences.
+    Runnable,
     /// The output is written and waits on `acknowledge`.
     Completing,
     /// Every output was acknowledged; the reservation waits on transport
@@ -296,12 +290,9 @@ struct Request {
     deadline: u64,
 }
 impl Request {
-    /// Lifecycle states that can consume input; committed output is checked separately.
+    /// Input is eligible after prefix restore; committed output is checked separately.
     fn ready(&self) -> bool {
-        matches!(
-            self.state,
-            RequestState::Admitted | RequestState::Prefill | RequestState::Decode
-        )
+        self.state == RequestState::Runnable && self.restoring.is_none()
     }
     fn phase(&self) -> Phase {
         if self.position < self.prompt { Phase::Prefill } else { Phase::Decode }
@@ -1116,7 +1107,7 @@ impl<'a> Instance<'a> {
     pub fn request_counts(&self) -> (u64, u64, u64) {
         let pending = |r: &Request| r.restoring.is_none() && matches!(
             r.state,
-            RequestState::Admitted | RequestState::Prefill | RequestState::Decode | RequestState::Cancelling
+            RequestState::Runnable | RequestState::Cancelling
         );
         let mut running = 0;
         let mut rows = 0;
@@ -1216,7 +1207,7 @@ impl<'a> Instance<'a> {
             retire_after_publish: None,
             admission: a,
             handle,
-            state: RequestState::Admitted,
+            state: RequestState::Runnable,
             prompt: n,
             position: 0,
             token: 0,
@@ -1252,15 +1243,9 @@ impl<'a> Instance<'a> {
         match result {
             PrefixRestore::Pending(ticket) => {
                 r.restoring = Some(ticket);
-                if r.state != RequestState::Cancelling {
-                    r.state = RequestState::Restoring;
-                }
             }
             PrefixRestore::Miss => {
                 r.restoring = None;
-                if r.state != RequestState::Cancelling {
-                    r.state = RequestState::Admitted;
-                }
             }
             PrefixRestore::Restored(receipt) => {
                 // A cancelled transfer may finish successfully; the data fence
@@ -1268,7 +1253,6 @@ impl<'a> Instance<'a> {
                 r.restoring = None;
                 if r.state != RequestState::Cancelling {
                     r.position = receipt.consumed;
-                    r.state = RequestState::Prefill;
                 }
             }
         }
@@ -1339,7 +1323,7 @@ impl<'a> Instance<'a> {
             r.state = if r.sequence == r.admission.output {
                 RequestState::Done
             } else {
-                RequestState::Decode
+                RequestState::Runnable
             };
             r.deadline = now.saturating_add(r.admission.token_interval);
             if self.policy == Policy::Deadline && self.requests.iter().flatten().filter(|r| r.ready()).take(2).count() > 1 {
@@ -1476,7 +1460,6 @@ impl<'a> Instance<'a> {
                     (b" start_ns=", r.started_ns),
                 ]);
             }
-            r.state = if r.phase() == Phase::Prefill { RequestState::Prefill } else { RequestState::Decode };
             if crate::log::trace::ON {
                 crate::log::trace::positions(b"TRACE_SUBMIT instance=", &[
                     (b"", self.instance), (b" step=", self.engine.serial),
@@ -1719,8 +1702,7 @@ impl<'a> Instance<'a> {
                 r.position + 1
             };
             if flight.is_none() { self.engine.planned_slot = None; }
-            if r.position < r.prompt {
-                r.state = RequestState::Prefill;
+            if r.phase() == Phase::Prefill {
                 continue;
             }
             r.sequence += 1;
