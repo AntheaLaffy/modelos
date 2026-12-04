@@ -565,14 +565,13 @@ impl Store {
         result
     }
     /// Hide future lookup; existing immutable readers keep their leases.
-    pub fn invalidate(&mut self) -> Result<()> {
+    pub fn invalidate(&mut self) {
         { self.detaching = None; }
         for p in &mut self.pending { p.cancelled = true; p.published = false; }
         if let Some(step) = self.step.as_mut() { step.cancel(); }
         for f in &mut self.frames {
             unsafe { f.invalidate_entry() };
         }
-        Ok(())
     }
     /// A detached binding will retire its KV pool and mappings. Hide only
     /// entries borrowing those ranges; copied recurrent snapshots survive wake.
@@ -598,7 +597,7 @@ impl Store {
         // The same owner services its bound disk before any CPU alias or
         // model RESTORE can touch a relocated frame.
         if retired {
-            self.invalidate()?;
+            self.invalidate();
         }
         let slot = self.moving.as_ref().map(|m| m.slot).or_else(|| self.readback_slot());
         let held = slot.map_or(0, |slot| self.frames[slot].charge());
@@ -1226,7 +1225,7 @@ mod tests {
                 "only the drained original lookup may yield to pressure"
             );
             let scope = gpu.prefix.frames[slot].scope;
-            gpu.prefix.invalidate().unwrap();
+            gpu.prefix.invalidate();
             gpu.prefix.enable(gpu.prefix.owner, 10);
             assert!((*entry).cache.is_null());
             assert_eq!(gpu.prefix.scope(7).unwrap(), scope);
@@ -1255,7 +1254,7 @@ mod tests {
             let (mut s, mut m, slot) = saved();
             let entry = s.frames[slot].entry();
             let owner = s.owner;
-            s.invalidate().unwrap();
+            s.invalidate();
             s.enable(owner, 10);
             assert!((*entry).cache.is_null());
             assert_eq!(
@@ -1288,7 +1287,7 @@ mod tests {
                 s.start_restore(work(), &[9, 10, 11], 7, 21),
                 Ok(PrefixRestore::Pending(21))
             );
-            s.invalidate().unwrap();
+            s.invalidate();
             assert_eq!((*entry).readers, 1);
             assert!(s.pending.first().unwrap().cancelled);
             assert!(s.frames[slot].snapshot.is_some());
@@ -1303,7 +1302,7 @@ mod tests {
                 s.start_restore(work(), &[9, 10, 11], 7, 23),
                 Ok(PrefixRestore::Miss)
             );
-            s.invalidate().unwrap();
+            s.invalidate();
             assert!((*entry).cache.is_null());
             m.free(s.frames[slot].snapshot.take().unwrap().object())
                 .unwrap();
@@ -1394,7 +1393,7 @@ mod mapping_lifetime_tests {
                     ..Pending::new(if restore { Kind::Restore } else { Kind::Save }, slot,
                         super::tests::work(), 44)
                 });
-                store.invalidate().unwrap();
+                store.invalidate();
                 assert!(store.pending.first().unwrap().cancelled);
                 store.mappings[slot].id = None;
                 if restore {

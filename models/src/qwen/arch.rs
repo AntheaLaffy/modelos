@@ -58,8 +58,3 @@ pub fn mask(prompt: bool, mtp: bool, sample: bool) -> u32 {
     }
     mask
 }
-/// A draft round: the MTP block, then the decode sampling stage when it samples.
-pub fn draft_mask(sample: bool) -> u32 {
-    use segment::*;
-    (1 << DRAFT) | (u32::from(sample) << DECODE_SAMPLE)
-}

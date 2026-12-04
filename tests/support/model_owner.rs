@@ -163,8 +163,7 @@ fn drive_observe<'a>(
         let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
         let inputs = modelos_core::engine::policy::loaded::Inputs::default();
         gpu.prepare_step(gpu.native.as_ref().unwrap().program_slots().reserve().unwrap(), row_policy, &mut scheduled, &mut ready, &mut policy, &inputs).unwrap();
-        assert_eq!(gpu.submit_batch(&mut scheduled, &mut policy, &inputs)
-            .map(|plan| plan.map(|(_, count, _)| count)), Ok(Some(scheduled.len())));
+        assert!(gpu.submit_batch(&mut scheduled, &mut policy, &inputs).unwrap().is_some());
         if pass == 1 {
             // A transport can retire an unrelated finished Request while the
             // next batch is running. The retained Step keeps its own Request pins borrowed.
@@ -879,7 +878,7 @@ pub fn drive_prefill_replays<'a>(
                 &mut ready,
                 &mut policy, &inputs).unwrap();
         assert_eq!(gpu.submit_batch(&mut [work], &mut policy, &inputs),
-            Ok(Some((modelos_core::Phase::Prefill, 1, 0))));
+            Ok(Some((modelos_core::Phase::Prefill, 0))));
         assert_eq!(ready[0].ready_tokens, count);
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);

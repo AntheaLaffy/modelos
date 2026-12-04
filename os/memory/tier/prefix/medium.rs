@@ -332,7 +332,7 @@ mod tests {
                 Ok(PrefixRestore::Restored(_))
             ));
             memory.unpin(other_pin.take().unwrap());
-            store.invalidate().unwrap();
+            store.invalidate();
             memory.free(object).unwrap();
             memory.free(other_owner).unwrap();
             memory.free(store.owner).unwrap();
@@ -417,7 +417,7 @@ mod tests {
                 };
                 assert_eq!(receipt.consumed, 2);
                 assert!(medium.can_lend(store));
-                store.invalidate().unwrap();
+                store.invalidate();
                 memory.free(object).unwrap();
                 memory.free(store.owner).unwrap();
             }
@@ -636,7 +636,7 @@ mod detach_tests {
             Ok(crate::memory::state::prefix::PrefixRestore::Miss)
         );
         assert!(store.pending.is_empty());
-        store.invalidate().unwrap();
+        store.invalidate();
         assert!(store.detaching.is_none());
         assert!(store.frames[slot].entry.cache.is_null());
         assert_eq!(store.frames[slot].entry.readers, 0);
@@ -645,7 +645,7 @@ mod detach_tests {
             crate::memory::Tier::Ram
         );
         store.detaching = None;
-        store.invalidate().unwrap();
+        store.invalidate();
         memory.free(object).unwrap();
         memory.free(store.owner).unwrap();
     }

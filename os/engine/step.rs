@@ -425,7 +425,7 @@ impl<'a> Gpu<'a> {
     pub(crate) fn discard_step(&mut self) {
         if let Some(task) = self.task.as_mut() { task.cancel(); }
         else if let Some(mut job) = self.training.take() {
-            unsafe { crate::platform::objects::with_memory(|memory| job.release(memory)) }.unwrap();
+            unsafe { crate::platform::objects::with_memory(|memory| job.release(memory)) };
             self.training_result = Some((Status::Failed(Error::Engine), 0));
         }
         self.planned_slot = None;
@@ -442,7 +442,7 @@ impl<'a> Gpu<'a> {
         unsafe { core::slice::from_raw_parts(self.batch, self.count) }
     }
     /// Compile and post the owner's current work, consuming its actual planned slot.
-    pub fn submit_batch(&mut self, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<Option<(Phase, usize, usize)>> {
+    pub fn submit_batch(&mut self, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<Option<(Phase, usize)>> {
         let reserved = self.planned_slot.take();
         let (phase, first) = reserved.as_ref().map_or((Phase::Decode, 0), |(phase, first, _)| (*phase, *first));
         if reserved.is_none() && self.training.is_none() { return Ok(None); }
@@ -480,7 +480,7 @@ impl<'a> Gpu<'a> {
         let task = self.task.insert(task);
         with_round_devices(&mut **native, |devices| {
             task.step.post_ready(devices)
-        }).map(|_| Some((phase, self.count, first)))
+        }).map(|_| Some((phase, first)))
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.
@@ -552,7 +552,7 @@ impl<'a> Gpu<'a> {
     /// no channel to hand `Upload::new` (`code=3 phase=body` in
     /// `bench-activation-modelos-qwen-1795077432369153012`).
     pub fn unload(&mut self) -> Result<()> {
-        self.prefix.invalidate()?;
+        self.prefix.invalidate();
         // A worker may still own its retained Context during a detach retry.
         // Keep the runtime and its channel until the exact detach succeeds.
         if self.native.is_some() {

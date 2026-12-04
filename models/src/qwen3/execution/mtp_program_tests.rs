@@ -476,7 +476,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             budget: modelos_core::engine::objects::StepBudget { prefill_tokens: 128, prefill_batch: 16, decode_batch: 16 },
         }, &mut batch, &mut ready, &mut policy,
             &modelos_core::engine::policy::loaded::Inputs::default()).unwrap();
-        assert_eq!(gpu.submit_batch(&mut batch, &mut policy, &modelos_core::engine::policy::loaded::Inputs::default()), Ok(Some((Phase::Decode, 1, work.handle.slot as usize))));
+        assert_eq!(gpu.submit_batch(&mut batch, &mut policy, &modelos_core::engine::policy::loaded::Inputs::default()), Ok(Some((Phase::Decode, work.handle.slot as usize))));
         assert_eq!(ready[0].proposals, expected - 1);
         assert_eq!(ready[0].ready_tokens, 1, "logical progress excludes proposals");
         assert_eq!(unsafe { readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).read_volatile() }, i64::from(expected - 1));

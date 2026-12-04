@@ -4,7 +4,7 @@
 pub mod source_input;
 use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
-use modelos_models::qwen::binding::Model;
+use modelos_models::qwen::{arch::segment, binding::Model};
 use modelos_core::{
     image::{MappedPart, NativeBinding},
     memory::state::transfer::MappedRange,
@@ -417,7 +417,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 }
                 Ok(())
             };
-            hybrid_input::walk_mask(&draft, &layout, scratch_range.address(), modelos_models::qwen::arch::draft_mask(true), |op, layer, o| {
+            hybrid_input::walk_mask(&draft, &layout, scratch_range.address(), (1 << segment::DRAFT) | (1 << segment::DECODE_SAMPLE), |op, layer, o| {
                 hybrid_input::lower(&draft, op, layer, o, &mut sink)
             })
             .unwrap();

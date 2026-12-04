@@ -27,16 +27,15 @@ impl<'a> Job<'a> {
         for (lease, object) in job.leases.iter_mut().zip(objects) {
             match memory.pin(object) {
                 Ok(pin) => *lease = Some(pin),
-                Err(error) => { job.release(memory)?; return Err(error.into()); }
+                Err(error) => { job.release(memory); return Err(error.into()); }
             }
         }
         Ok(job)
     }
-    pub(crate) fn release<const O: usize, const R: usize>(&mut self, memory: &mut ObjectMemory<O, R>) -> Result<()> {
+    pub(crate) fn release<const O: usize, const R: usize>(&mut self, memory: &mut ObjectMemory<O, R>) {
         for lease in &mut self.leases {
             if let Some(pin) = lease.take() { memory.unpin(pin); }
         }
-        Ok(())
     }
     /// Bind the next Image Program to the owner's reused Step and charged slot.
     /// # Safety
@@ -58,7 +57,7 @@ impl<'a> Job<'a> {
         &mut self, memory: &mut ObjectMemory<O, R>, proof: &CompletedStep<'_>,
     ) -> Result<Option<Status>> {
         if proof.succeeded() && self.programs.len() != 0 { return Ok(None); }
-        self.release(memory)?;
+        self.release(memory);
         Ok(Some(proof.status()))
     }
 }
@@ -71,7 +70,7 @@ impl crate::step::Gpu<'_> {
             return Ok(task.step.status());
         }
         if cancel {
-            unsafe { crate::platform::objects::with_memory(|m| self.training.as_mut().unwrap().release(m)) }?;
+            unsafe { crate::platform::objects::with_memory(|m| self.training.as_mut().unwrap().release(m)) };
             self.training = None;
             self.training_result = Some((Status::Cancelled, 0));
             return Ok(Status::Cancelled);

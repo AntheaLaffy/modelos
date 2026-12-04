@@ -572,7 +572,7 @@ impl<'a> Binding<'a> {
                     let layout = &wave.scratch.layout;
                     let graph = rounds.model.architecture().with_facts(layout.facts());
                     let mask = if matches!(wave.round, qwen3_5::forward::Round::Draft { .. }) {
-                        qwen::arch::draft_mask(sample)
+                        (1 << qwen::arch::segment::DRAFT) | (u32::from(sample) << qwen::arch::segment::DECODE_SAMPLE)
                     } else { qwen::arch::mask(layout.is_prompt(), true, sample) };
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.range.address(), layout.offsets()), gpu::Error::from,

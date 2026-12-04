@@ -198,7 +198,7 @@ unsafe fn bind(
     // A fresh Image replaces the owner's previous prefix state here. Waking
     // the same retained Image preserves its saved prefixes.
     if prepared.reactivation.is_none() {
-        instance.engine.prefix.invalidate()?;
+        instance.engine.prefix.invalidate();
     }
     let binding = acceptance.binding.take().ok_or(Error::State)?;
     let result = match prepared.reactivation {

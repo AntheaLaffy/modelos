@@ -117,7 +117,7 @@ fn failed_admission_releases_only_the_new_attempts_pins() {
     assert!(matches!(Job::begin(p, programs(), &mut owner.memory), Err(Error::Invalid)));
     p[3] = maps[3].object();
     let mut job = Job::begin(p, programs(), &mut owner.memory).unwrap();
-    job.release(&mut owner.memory).unwrap();
+    job.release(&mut owner.memory);
     drop(job);
     for mapping in maps { owner.retire(mapping); }
 }

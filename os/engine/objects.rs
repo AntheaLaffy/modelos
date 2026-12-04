@@ -327,7 +327,6 @@ struct Flight {
     posted_at: u64,
     phase: Phase,
     first: usize,
-    count: usize,
     publish_cursor: usize,
     publish_ticket: Option<u64>,
     /// Whether the Step's events went out at its compute fence, before
@@ -691,13 +690,13 @@ impl<'a> Instance<'a> {
             return Err(Error::State);
         }
         if self.engine.prefix.enabled() {
-            self.engine.prefix.invalidate()?;
+            self.engine.prefix.invalidate();
             if let Some(flight) = self.flight.as_mut() {
                 if flight.answered && flight.publish_ticket.is_none() {
                     // A terminal event may have left before its snapshot was
                     // started. A flush must not let that old Flight repopulate
                     // lookup afterward. Accepted copies keep their old drain.
-                    flight.publish_cursor = flight.count;
+                    flight.publish_cursor = self.engine.posted_rows().len();
                 }
             }
         }
@@ -1096,8 +1095,8 @@ impl<'a> Instance<'a> {
             }
             running += u64::from(!pending(r));
         }
-        if let Some(flight) = self.flight {
-            for work in &self.engine.posted_rows()[..flight.count] {
+        if self.flight.is_some() {
+            for work in self.engine.posted_rows() {
                 running += u64::from(pending(self.requests[work.handle.slot as usize].as_ref().unwrap()));
             }
         }
@@ -1315,8 +1314,8 @@ impl<'a> Instance<'a> {
         if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
             return Err(Error::State);
         }
-        if self.flight.is_some_and(|flight| {
-            self.engine.posted_rows()[..flight.count]
+        if self.flight.is_some_and(|_| {
+            self.engine.posted_rows()
                 .iter()
                 .any(|work| work.handle == h)
         }) {
@@ -1364,9 +1363,8 @@ impl<'a> Instance<'a> {
         let Some(native) = self.engine.native.as_ref() else { return Ok(false) };
         let Some(slot) = native.program_slots().reserve() else { return Ok(false) };
         let requests = &self.requests;
-        let flight = self.flight.filter(|f| !f.answered);
         // Planning cannot mutate N's separately retained posted rows.
-        let posted = unsafe { core::slice::from_raw_parts(self.engine.batch, flight.map_or(0, |f| f.count)) };
+        let posted = if self.flight.is_some_and(|f| !f.answered) { self.engine.posted_rows() } else { &[] };
         let mut restoring = false;
         // Project N's accepted rows once into the existing candidate workspace.
         for i in 0..self.requests.len() {
@@ -1427,12 +1425,12 @@ impl<'a> Instance<'a> {
         for w in &mut self.batch[..n] { w.token = self.requests[w.handle.slot as usize].unwrap().token; }
         let submitted_ns = crate::platform::envelope::now_ns();
         let planned = self.engine.submit_batch(&mut self.batch[..n], &mut self.loaded, &self.policy_inputs);
-        let (phase, count, first) = match planned {
+        let (phase, first) = match planned {
             Ok(Some(plan)) => plan,
             Ok(None) => { self.engine.planned_slot = None; return Ok(false); }
             Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
         };
-        for w in &self.batch[..count] {
+        for w in self.engine.posted_rows() {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
             if r.started_ns == 0 {
                 r.started_ns = submitted_ns;
@@ -1452,7 +1450,7 @@ impl<'a> Instance<'a> {
             }
         }
         self.flight = Some(Flight {
-            phase, first, count, step: self.engine.serial, posted_at: now,
+            phase, first, step: self.engine.serial, posted_at: now,
             publish_cursor: 0, publish_ticket: None, answered: false,
         });
         Ok(true)
@@ -1492,7 +1490,7 @@ impl<'a> Instance<'a> {
         let ticket = flight.publish_ticket.unwrap_or(self.engine.serial + 1);
         self.engine.prefix.set_capacity(crate::memory::Tier::Ram, self.host_limit()
             .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)));
-        while flight.publish_cursor < flight.count {
+        while flight.publish_cursor < self.engine.posted_rows().len() {
             let row = flight.publish_cursor;
             flight.publish_cursor += 1;
             if !self.prefix_publication_due(&flight, row) { continue; }
@@ -1508,7 +1506,7 @@ impl<'a> Instance<'a> {
         }
         self.flight = Some(flight);
         let Some(ticket) = flight.publish_ticket else { return Ok(true); };
-        for row in 0..flight.count {
+        for row in 0..self.engine.posted_rows().len() {
             let w = self.engine.posted_rows()[row];
             if self.requests[w.handle.slot as usize].unwrap().state == RequestState::Cancelling {
                 self.engine.prefix.cancel(ticket, Some(w));
@@ -1525,13 +1523,13 @@ impl<'a> Instance<'a> {
             if !training && events.len()
                 < self
                     .flight
-                    .map_or(usize::from(self.requests.len() != 0), |f| f.count)
+                    .map_or(usize::from(self.requests.len() != 0), |_| self.engine.posted_rows().len())
             {
                 return Err(Error::Capacity);
             }
             self.poll_prefix_restores()?;
             if training || self.engine.task.is_some() {
-                let n = self.flight.map_or(0, |flight| flight.count);
+                let n = self.flight.map_or(0, |_| self.engine.posted_rows().len());
                 let completed = self.engine.poll_batch(&mut self.output[..n]);
                 self.engine.note_wait(now);
                 match completed {
@@ -1544,7 +1542,7 @@ impl<'a> Instance<'a> {
             let Some(mut flight) = self.flight else {
                 return self.answer(None, events, false, now).map(Some);
             };
-            let n = flight.count;
+            let n = self.engine.posted_rows().len();
             // The Step answers at its compute fence. The prompt checkpoints it
             // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
             // state that only this Instance's next Step writes, so the flight,
@@ -1554,7 +1552,7 @@ impl<'a> Instance<'a> {
             // after them. Terminal answers can leave
             // at this fence too: acknowledge records their transport release while
             // the Flight retains every buffer read by the snapshot copy.
-            let answered_now = !flight.answered && self.answers_before_publishing(&flight);
+            let answered_now = !flight.answered && self.answers_before_publishing();
             if answered_now {
                 emitted = self.answer(Some(&flight), events, false, now)?;
                 flight.answered = true;
@@ -1604,8 +1602,8 @@ impl<'a> Instance<'a> {
     }
     /// Answers may leave at the compute fence unless cancellation needs a
     /// drained snapshot. Transport release retains the same Flight's state.
-    fn answers_before_publishing(&self, flight: &Flight) -> bool {
-        self.engine.posted_rows()[..flight.count].iter().all(|work| {
+    fn answers_before_publishing(&self) -> bool {
+        self.engine.posted_rows().iter().all(|work| {
             self.requests[work.handle.slot as usize]
                 .is_some_and(|request| request.state != RequestState::Cancelling)
         })
@@ -1619,7 +1617,7 @@ impl<'a> Instance<'a> {
         cancelled_only: bool,
         now: u64,
     ) -> Result<usize> {
-        let n = flight.map_or(self.requests.len(), |f| f.count);
+        let n = flight.map_or(self.requests.len(), |_| self.engine.posted_rows().len());
         let mut emitted = 0;
         for j in 0..n {
             let w = if flight.is_some() {

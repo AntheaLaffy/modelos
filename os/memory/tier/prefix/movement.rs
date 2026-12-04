@@ -273,7 +273,7 @@ mod tests {
                 .begin_readback(io.as_mut(), &mut memory, None, 82)
                 .unwrap();
             assert!(store.pending.first().unwrap().lease.is_none());
-            store.invalidate().unwrap();
+            store.invalidate();
             assert_eq!(store.frames[slot].entry.phase & index::INVALIDATED, index::INVALIDATED);
             assert!(store.pending.first().unwrap().cancelled);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
@@ -304,7 +304,7 @@ mod tests {
                 store.poll_restore(81),
                 Ok(PrefixRestore::Miss)
             );
-            store.invalidate().unwrap();
+            store.invalidate();
             memory.free(blocker).unwrap();
             memory
                 .free(store.frames[slot].snapshot.take().unwrap().object())
@@ -369,7 +369,7 @@ mod tests {
             op.release_prefix().unwrap();
             op.done = true;
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Miss));
-            store.invalidate().unwrap();
+            store.invalidate();
             memory
                 .free(store.frames[slot].snapshot.take().unwrap().object())
                 .unwrap();
