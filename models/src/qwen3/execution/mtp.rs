@@ -540,19 +540,26 @@ impl<'a> Binding<'a> {
                     ((1 + base_ports + port) as u16, range.address())
                 };
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_>, pointers: &mut dyn Iterator<Item = usize>, patches: &[(usize, usize)], copy: Option<usize>| -> gpu::Result<Option<CopySlot>> {
-                    let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence, copy)?;
-                    if let gpu::program::Step::Kernel { role, parameters, .. } = command {
-                        let semaphore = [qwen3_5::Op::GateTensor as u32, qwen3_5::Op::MtpTensor as u32].contains(&u32::from_le_bytes(role.get(4..8).ok_or(gpu::Error::Invalid)?.try_into().unwrap())).then_some(48);
-                        for offset in pointers.chain(semaphore).filter(|offset| !patches.iter().any(|(at, _)| at == offset)) {
-                            let value = u64::from_le_bytes(parameters[offset..offset+8].try_into().unwrap());
-                            if value == 0 { continue; }
-                            let (port, base) = pointer_port(value);
-                            sequence.argument(offset, port, base, 1);
+                    let copied = match command {
+                        gpu::program::Step::Copy { source, destination, bytes } => {
+                            let copied = sequence.copy(source, destination, bytes, None, copy)?;
+                            if copy.is_none() { sequence.copy_arguments([source, destination].map(pointer_port)); }
+                            Some(copied)
                         }
-                    }
-                    if let gpu::program::Step::Copy { source, destination, .. } = command {
-                        if copy.is_none() { sequence.copy_arguments([source, destination].map(pointer_port)); }
-                    }
+                        gpu::program::Step::Kernel { role, parameters, grid, block, shared } => {
+                            let program = u32::from_le_bytes(role.get(..4).ok_or(gpu::Error::Invalid)?.try_into().unwrap());
+                            let entry = &self.registry.entries[rounds.model.binding.directory().program_ordinal(program) as usize];
+                            sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
+                            let semaphore = [qwen3_5::Op::GateTensor as u32, qwen3_5::Op::MtpTensor as u32].contains(&u32::from_le_bytes(role.get(4..8).ok_or(gpu::Error::Invalid)?.try_into().unwrap())).then_some(48);
+                            for offset in pointers.chain(semaphore).filter(|offset| !patches.iter().any(|(at, _)| at == offset)) {
+                                let value = u64::from_le_bytes(parameters[offset..offset+8].try_into().unwrap());
+                                if value == 0 { continue; }
+                                let (port, base) = pointer_port(value);
+                                sequence.argument(offset, port, base, 1);
+                            }
+                            None
+                        }
+                    };
                     for &(offset, port) in patches { sequence.argument(offset, (1 + port) as u16, arguments[port], 1); }
                     Ok(copied)
                 };

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original native MoE routing ABI. The graph supplies dataflow; Join and the
 //! common engine retain Expert transfers, CPU work and publication ownership.
-use crate::flash::program::Command;
 use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::{
     gpu::{Error, Result},
@@ -120,24 +119,6 @@ mod grouped_tests;
 
 pub(crate) const COMBINE_KEY: u32 = 279;
 pub(crate) const EXPERT_QUANTIZE_KEY: u32 = 287;
-impl super::Model<'_> {
-    pub(in crate::flash) fn native_expert_quantize_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &super::native_mmvq::QuantizeInput<'_>,
-        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let elements = p.inputs * p.rows;
-        let input = p.input.head(u64::from(elements) * 4);
-        let output = p.output.head(super::native_mmvq::q8_bytes(elements));
-
-        let role = self.entry(registry, EXPERT_QUANTIZE_KEY)?;
-        let args = Recipe::arguments::<256>([
-            (8, input.address()), (8, output.address()), (8, u64::from(elements)),
-        ]);
-        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
-    }
-}
 #[cfg(test)]
 #[path = "native_ffn_tests.rs"]
 mod ffn_tests;

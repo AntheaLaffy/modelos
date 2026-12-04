@@ -130,7 +130,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 assert_eq!((main.context, main.pool.logical_pages, main.pool.physical_slots),
                     (u64::from(context), context.div_ceil(4), context.div_ceil(4)));
                 assert_eq!(state.shape().positional.len(), state.shape().qsa_layers as usize + usize::from(draft));
-                assert_eq!(state.shape().visit_access_regions(|_, _| Ok(())).unwrap(), model.access_count);
+                assert_eq!(state.shape().access_regions().count(), model.access_count);
                 assert_eq!(state.shape().checkpoint_regions(13, &mut []).unwrap().0,
                     state
                         .shape()
@@ -171,34 +171,30 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         else {
                             copies[..i].iter().map(|p| (p.destination + u64::from(p.bytes)).min(c.source + u64::from(c.bytes)).saturating_sub(p.destination.max(c.source))).sum::<u64>() == u64::from(c.bytes)
                         }));
-                    state
-                        .shape
-                        .visit_access_regions(|_, region| {
-                            let start = schema.address(region.address).unwrap();
-                            let end = start + region.bytes;
-                            let written: u64 = copies
-                                .iter()
-                                .map(|copy| {
-                                    (copy.destination + u64::from(copy.bytes))
-                                        .min(end)
-                                        .saturating_sub(copy.destination.max(start))
-                                })
-                                .sum();
-                            if (5..=9).contains(&region.role) {
-                                assert_eq!(written, 0);
-                            } else {
-                                assert!(written >= region.bytes);
-                            }
-                            if region.role < 5 {
-                                let offset = start - kv.virtual_address();
-                                assert!((0..demand.planes()).any(|plane| {
-                                    let (lo, hi) = demand.head(plane);
-                                    offset >= lo && offset + region.bytes <= hi
-                                }));
-                            }
-                            Ok(())
-                        })
-                        .unwrap();
+                    for region in state.shape.access_regions() {
+                        let start = schema.address(region.address).unwrap();
+                        let end = start + region.bytes;
+                        let written: u64 = copies
+                            .iter()
+                            .map(|copy| {
+                                (copy.destination + u64::from(copy.bytes))
+                                    .min(end)
+                                    .saturating_sub(copy.destination.max(start))
+                            })
+                            .sum();
+                        if (5..=9).contains(&region.role) {
+                            assert_eq!(written, 0);
+                        } else {
+                            assert!(written >= region.bytes);
+                        }
+                        if region.role < 5 {
+                            let offset = start - kv.virtual_address();
+                            assert!((0..demand.planes()).any(|plane| {
+                                let (lo, hi) = demand.head(plane);
+                                offset >= lo && offset + region.bytes <= hi
+                            }));
+                        }
+                    }
                     let (count, bytes) = state.shape.checkpoint_regions(13, &mut []).unwrap();
                     let mut regions = vec![super::super::Region::default(); count as usize];
                     state.shape.checkpoint_regions(13, &mut regions).unwrap();

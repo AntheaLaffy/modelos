@@ -221,7 +221,7 @@ the original Torch ArgMax. It borrows caller-retained ids/positions, exclusive
 GDN row indices and attention tables staged from the same KV reservations.
 The owner initializes immutable zeros and fresh state cells through actual
 data fences. Every build refusal discards the complete staged DAG.
-`commands::record` reads the program ordinal directly from each borrowed Recipe
+The retained MTP recorder reads the program ordinal directly from each borrowed Recipe
 Step and uses the uploaded Image registry by its published dispatchable ordinal; callable-only
 program records take no registry slot. This is a recipe, without a queue or runtime loop.
 Full-attention MLPs retain the source's BF16 activation materialization; GDN

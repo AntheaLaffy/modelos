@@ -238,8 +238,9 @@ impl<'a> Model<'a> {
             use modelos_core::image::{InitSpan, Initialization};
             use state::allocation::ZERO_BYTES;
             let copies = &mut model.initialization;
-            model.access_count = state.shape().visit_access_regions(|_, region| {
-                if (5..=9).contains(&region.role) { return Ok(()); }
+            for region in state.shape().access_regions() {
+                model.access_count += 1;
+                if (5..=9).contains(&region.role) { continue; }
                 let (canonical, bytes) = (region.address, region.bytes);
                 copies.push(InitSpan { source: Initialization::Zero, offset: canonical, bytes });
                 if region.role == 10 {
@@ -249,7 +250,7 @@ impl<'a> Model<'a> {
                         (pool.page_table as usize).wrapping_sub(prompt.as_ptr() as usize) as u64,
                     );
                     copies.push(InitSpan { source: Initialization::Payload(origin as u64), offset: canonical, bytes });
-                    return Ok(());
+                    continue;
                 }
                 let tensors = &model.image.tensors;
                 for b in 0..tensors.banks() {
@@ -269,8 +270,7 @@ impl<'a> Model<'a> {
                         }
                     }
                 }
-                Ok(())
-            })?;
+            }
             model.reset_count = model.initialization.iter().map(|copy| match copy.source {
                 Initialization::Zero => zero_copies(0, 0, copy.bytes, ZERO_BYTES as u64).count(),
                 _ => 1,

@@ -320,18 +320,9 @@ impl Shape<'_> {
                 .then_some((count, region))
         })
     }
-    /// Visit the declared physical state views in counter order. Identity-bank
-    /// owners use these same extents for initialization and retained mappings.
-    pub fn visit_access_regions(
-        &self,
-        mut visit: impl FnMut(usize, Region) -> Result<()>,
-    ) -> Result<usize> {
-        self.access_regions().try_fold(0, |count, region| {
-            visit(count, region)?;
-            Ok(count + 1)
-        })
-    }
-    fn access_regions(&self) -> impl DoubleEndedIterator<Item = Region> + '_ {
+    /// Declared physical state views in counter order, shared by initialization
+    /// and retained identity-bank mappings.
+    pub fn access_regions(&self) -> impl DoubleEndedIterator<Item = Region> + '_ {
         let gdn = (0..self.gdn_layers).map(|layer| Region {
             address: self.gdn + u64::from(layer) * self.gdn_layer_bytes,
             bytes: self.gdn_layer_bytes,

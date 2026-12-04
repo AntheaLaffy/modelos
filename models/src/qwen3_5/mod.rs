@@ -13,7 +13,6 @@ pub mod plan;
 pub mod state;
 pub mod transform;
 pub(crate) mod activation;
-pub mod commands;
 pub mod forward;
 pub mod layers;
 pub mod metadata;

@@ -461,12 +461,13 @@ fn exercise(record: bool, whole: bool) {
         hybrid_input::walk_mask(&full, &layout, workspace.virtual_address(), 1 << modelos_models::qwen::arch::segment::PROMPT_MIXING, |op, layer, operands| {
             if layer != 0 { return Ok(()); }
             hybrid_input::lower(&full, op, layer, operands, &mut |command| {
-                if let Some(s) = sequence.as_mut() {
-                    modelos_models::qwen3_5::commands::record(&command, directory, registry, s, None)?;
-                }
                 match command {
-                    Step::Kernel { role, parameters, block, shared, .. } => {
-                        let (_, op) = hybrid_input::tag(role);
+                    Step::Kernel { role, parameters, grid, block, shared } => {
+                        let (program, op) = hybrid_input::tag(role);
+                        if let Some(s) = sequence.as_mut() {
+                            let entry = &registry.entries[directory.program_ordinal(program) as usize];
+                            s.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
+                        }
                         if op == Op::PrefillGating {
                             assert_eq!(
                                 u64::from_le_bytes(parameters[24..32].try_into().unwrap()),
@@ -495,7 +496,8 @@ fn exercise(record: bool, whole: bool) {
                         }
                         ops.push(op);
                     }
-                    Step::Copy { destination, .. } => {
+                    Step::Copy { source, destination, bytes } => {
+                        if let Some(s) = sequence.as_mut() { s.copy(source, destination, bytes, None, None)?; }
                         copies += 1;
                         let a = scratch.get(B::PromptA);
                         if a.address() <= destination && destination < a.address() + a.bytes() {

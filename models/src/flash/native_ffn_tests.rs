@@ -47,34 +47,24 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                 let input = owner.map(0xdd00000000, 8 * 2560 * 4);
                 let output = owner.map(0xdd01000000, 8 * 80 * 36);
                 for rows in 1..=8 {
-                    let p = crate::flash::native_mmvq::QuantizeInput {
-                        inputs: 2560,
-                        rows,
-                        input: MappedRange::new(&input, 0, input.bytes()),
-                        output: MappedRange::new(&output, 0, output.bytes()),
-                    };
-                    let mut count = 0;
-                    model
-                        .native_expert_quantize_calls(registry, &p, &mut |c| {
-            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
-                            let args = unsafe { modelos_core::image::record::<[u64; 3]>(parameters, 0) }.unwrap();
-                            assert_eq!(args[0], input.virtual_address());
-                            assert_eq!(args[1], output.virtual_address());
-                            assert_eq!(args[2], u64::from(rows) * 2560);
-                            assert_eq!(grid, [rows * 10, 1, 1]);
-                            assert_eq!(block, [256, 1, 1]);
-                            assert_eq!(
-                                crate::flash::runtime::tests::call_index(&model, &c),
-                                EXPERT_QUANTIZE_KEY
-                            );
-                            count += 1;
-                            Ok(())
-                        })
-                        .unwrap();
-                    assert_eq!(count, 1);
-                    let mut noop = |_: crate::flash::program::Command<'_>| -> Result<()> { Ok(()) };
-                    assert!(model.native_expert_quantize_calls(registry, &p, &mut noop).is_ok());
-                    assert!(model.native_expert_quantize_calls(registry, &p, &mut noop).is_ok());
+                    use crate::flash::vocabulary as V;
+                    use modelos_core::model::graph::Resolved;
+                    let maps = [&input, &output];
+                    let vocabulary = V::Vocabulary { model: &model, registry, operands: &maps,
+                        banks: V::BankGroups::new(&[], rows), plans: &[], positions: None, input: None, patch_copies: false };
+                    let operands = [Resolved { kind: 0, value: input.virtual_address(), bytes: input.bytes() },
+                        Resolved { kind: 0, value: output.virtual_address(), bytes: output.bytes() },
+                        Resolved { kind: 0, value: 2560, bytes: 0 }];
+                    let calls = V::tests::observe(&vocabulary, "native_expert_quantize", 0, rows, &operands, EXPERT_QUANTIZE_KEY);
+                    assert_eq!(calls.len(), 1);
+                    let call = &calls[0];
+                    let args = unsafe { modelos_core::image::record::<[u64; 3]>(&call.bytes, 0) }.unwrap();
+                    assert_eq!(args[0], input.virtual_address());
+                    assert_eq!(args[1], output.virtual_address());
+                    assert_eq!(args[2], u64::from(rows) * 2560);
+                    assert_eq!(call.grid, [rows * 10, 1, 1]);
+                    assert_eq!(call.block, [256, 1, 1]);
+                    assert_eq!((call.role, call.cluster, call.shared), (EXPERT_QUANTIZE_KEY, None, 0));
                 }
             });
         })

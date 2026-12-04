@@ -315,20 +315,22 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut last_copy = false;
         let mut kernels = 0;
         hybrid_input::walk(&wave, &layout, scratch_range.address(), true, |command| {
-            if let Some(sequence) = sequence.as_mut() {
-                modelos_models::qwen3_5::commands::record(&command, directory, registry, sequence, None)?;
-            }
             match command {
                 Step::Copy {
                     source,
                     destination,
                     bytes,
                 } => {
+                    if let Some(sequence) = sequence.as_mut() { sequence.copy(source, destination, bytes, None, None)?; }
                     copies.push((source, destination, bytes));
                     last_copy = true;
                 }
-                Step::Kernel { role, parameters, .. } => {
+                Step::Kernel { role, parameters, grid, block, shared } => {
                     let (program, op) = hybrid_input::tag(role);
+                    if let Some(sequence) = sequence.as_mut() {
+                        let entry = &registry.entries[directory.program_ordinal(program) as usize];
+                        sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
+                    }
                     kernels += 1;
                     *counts.entry(format!("{:?}", op)).or_default() += 1;
                     assert!(!directory.program(program).function_only);

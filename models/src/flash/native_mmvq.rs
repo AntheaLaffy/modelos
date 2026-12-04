@@ -101,12 +101,6 @@ impl PromptNativeMmvq {
     }
 }
 
-pub(in crate::flash) struct QuantizeInput<'a> {
-    pub inputs: u32,
-    pub rows: u32,
-    pub input: MappedRange<'a>,
-    pub output: MappedRange<'a>,
-}
 pub(in crate::flash) struct Projection<'a> {
     pub weight: WeightId,
     pub rows: u32,

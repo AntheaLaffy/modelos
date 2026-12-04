@@ -59,12 +59,8 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
             })
             .collect();
     }
-    let mut regions = Vec::new();
-    crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().visit_access_regions(|_, r| {
-        regions.push(r);
-        Ok(())
-    })
-    .unwrap();
+    let shape = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap();
+    let regions: Vec<_> = shape.access_regions().collect();
     let t = &model.image().tensors;
     (0..t.maps())
         .filter_map(|i| {

@@ -440,15 +440,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 Ok(())
             }
-            "native_expert_quantize" => self.model.native_expert_quantize_calls(self.registry,
-                &super::native_mmvq::QuantizeInput {
-                    rows,
-                    inputs: scalar(2),
-                    input: range(0)?,
-                    output: range(1)?,
-                },
-                &mut sink,
-            ),
+            "native_expert_quantize" => {
+                let elements = scalar(2) * rows;
+                let args = Recipe::arguments::<256>([
+                    (8, range(0)?.address()), (8, range(1)?.address()), (8, u64::from(elements)),
+                ]);
+                sink(Command::Kernel { role: (role(super::native_moe::EXPERT_QUANTIZE_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
+            }
             "native_combine" => {
                 let g = self.model.prompt().weights().geometry();
                 let args = Recipe::arguments::<256>([
@@ -839,9 +837,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "mtp_projection" => {
                 let g = self.model.prompt().weights().geometry();
                 let factor = scalar(0);
-                if factor != 1 && factor != g.hc {
-                    return Err(gpu::Error::Invalid);
-                }
                 let bounds = range(7)?.sub(if factor == 1 { 0 } else { 8 }, 8);
                 let rows = rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?;
                 let columns = scalar(1);
@@ -912,9 +907,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_ple" => {
-                if layer != 1 {
-                    return Err(gpu::Error::Invalid);
-                }
                 let input = super::native_ple::Buffers {
                     rows,
                     input: range(0)?,

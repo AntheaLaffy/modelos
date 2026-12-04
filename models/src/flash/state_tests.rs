@@ -213,11 +213,8 @@ fn checkpoint_regions_pack_running_state_before_positional_pages() {
 fn access_regions_are_counted_visited_and_found_by_range() {
     let image = image();
     let shape = Shape::parse(image.bytes()).unwrap();
-    let mut seen = Vec::new();
-    let count = shape.visit_access_regions(|i, r| {
-        seen.push((i, r));
-        Ok(())
-    }).unwrap();
+    let seen: Vec<_> = shape.access_regions().enumerate().collect();
+    let count = seen.len();
     assert!(seen.iter().enumerate().all(|(n, (i, r))| *i == n && r.bytes != 0));
     // 2 GDN + (PLE + 3 per QSA layer) + 6 per positional pool.
     assert_eq!(count, 2 + 1 + 3 * QSA_LAYERS as usize + 6 * 3);
@@ -230,13 +227,6 @@ fn access_regions_are_counted_visited_and_found_by_range() {
     assert_eq!((index, region.layer), (1, 1));
     assert!(shape.access_region_index(0x9000_0100 + 0xf0, 0x20, count).is_none());
     assert!(shape.access_region_index(0x10, 4, count).is_none());
-    let mut calls = 0;
-    let result = shape.visit_access_regions(|_, _| {
-        calls += 1;
-        if calls == 3 { Err(Error::Capacity) } else { Ok(()) }
-    });
-    assert!(matches!(result, Err(Error::Capacity)));
-    assert_eq!(calls, 3);
     let mut shape = shape;
     shape.ple = 0x9000_0100;
     assert_eq!(shape.access_region_index(shape.ple, 4, count).unwrap().0, 2);
@@ -245,11 +235,10 @@ fn access_regions_are_counted_visited_and_found_by_range() {
     shape.index_width = 0;
     let positional = [WireQ8 { physical_slots: 0, pooled: 0, logical_pages: 0, ..shape.positional[0] }];
     shape.positional = &positional;
-    let count = shape.visit_access_regions(|_, _| Ok(())).unwrap();
-    assert_eq!(shape.visit_access_regions(|index, region| {
+    let count = shape.access_regions().count();
+    for (index, region) in shape.access_regions().enumerate() {
         assert_eq!(shape.access_region_index(region.address, region.bytes, count).unwrap().0, index);
-        Ok(())
-    }).unwrap(), count);
+    }
 }
 
 #[test]
