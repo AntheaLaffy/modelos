@@ -2,6 +2,8 @@
 
 The public offline interface is `modelos capture`; `tools/build.py` consumes
 the selected `inputs.json`. Runtime readers and activation live in `os/image`.
+In-place named-record publication always re-encodes the current directory,
+including when the record contents have not changed.
 
 `initializers` binds Tensor sources; `code_banks` admits original code banks;
 `program_templates` describes original QMD/PB templates; `semaphores` lowers
@@ -29,7 +31,8 @@ manifest, opaque Programs, control banks or saved State. Optional draft-head row
 are copied unchanged into the initialization payload and loaded in one span.
 After changing the architecture record layout, rerun `modelos capture flash`
 with the same source recipe and publish its initializer into the existing parts
-disk. The installed-disk activation test in `tests/flash_validate.rs` reads those
+disk. The factory retirement test reads that producer's initializer under
+`{build}/capture/flash-source/`. The installed-disk activation test in `tests/flash_validate.rs` reads those
 published declarations directly, including connected layer ports, the native
 window and Commit layout. Replay fixtures regenerate graph declarations in
 memory and therefore do not exercise the installed disk's publication.
@@ -42,7 +45,7 @@ Replay fixtures read `{cache}/flash-live8-captured/flash-parts.raw` and its
 Both producers publish Live v8 with the same slot/window/input/append layout;
 native input extents have zero addresses until activation binds their storage.
 Both captured and composed inputs contain v6 weight declarations (Tensor tags
-and byte offsets) and a v6 prompt with its explicit native header, including
+and byte offsets) and a v7 prompt with its explicit native launch geometry, including
 an empty native table when unused. No runtime reader accepts older formats.
 The archived parts and receipts remain at
 `{model_disks}/item9-flash-agent-8k-20261123/` and

@@ -459,7 +459,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 cell::UnsafeCell,
             };
             let path =
-                paths::root("build").join("capture/flash-8k/strata-model-initialization.bin");
+                paths::root("build").join("capture/flash-source/strata-model-initialization.bin");
             let mut input = {
                 let _lease = paths::image_lease();
                 std::fs::read(&path).unwrap()

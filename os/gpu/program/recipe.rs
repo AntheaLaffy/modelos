@@ -227,7 +227,7 @@ impl<'a> Recipe<'a> {
         let (bytes, constants, instructions) = (f.word(1) as usize, f.word(4), f.word(5));
         let (fields, slots, requires) = (f.word(6), f.word(7), f.word(8));
         let own = e.word(3);
-        if bytes > N {
+        if args.len() != f.word(2) as usize || bytes > N {
             return Err(Error::Invalid);
         }
         let mut regs = [0i128; REGISTERS];

@@ -30,8 +30,6 @@ def publish(source, output, records):
     layout = old["layout"]
     names = {row["name"]: row.get("inline_bytes") for row in layout["tensors"]}
     inplace = source.resolve() == output.resolve()
-    if inplace and all(names.get(name) == data.hex() for name, data in records.items()):
-        return old
     new = copy.deepcopy(old)
     for name, data in records.items():
         row = dict(name=name, offset=layout["weights_offset"], bytes=len(data),
@@ -70,7 +68,8 @@ def publish(source, output, records):
         new["layout"]["bytes"] = info["image_bytes"]
         new["payload"] = dict(old["payload"], bytes=info["image_bytes"])
         new["runtime_descriptor"] = dict(
-            old["runtime_descriptor"], offset=info["offset"], bytes=info["bytes"],
+            old["runtime_descriptor"], format="modelos-image-directory-v11",
+            offset=info["offset"], bytes=info["bytes"],
             source=str(source / "image.json"),
             boundary="Original weight, rotary and program bytes unchanged; directory records " + ", ".join(records),
         )

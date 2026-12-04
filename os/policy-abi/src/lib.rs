@@ -2,16 +2,15 @@
 //! The interface a run-time policy is built against and the OS loads it
 //! through (docs/todo.md item 4a).
 //!
-//! A policy is an ELF shared object the OS loads into a running Instance
-//! between Steps: it reads what a model's mechanism counted and writes the
-//! tables the mechanism reads, on no token path. Both sides name the same
-//! `#[repr(C)]` records and the same one entry point, so the tables keep one
-//! layout whether the policy was compiled into the image or into a shared
-//! object the control port attached later.
+//! A policy is an ELF shared object loaded between Steps. It reads model
+//! counters and writes tables off the token path; both sides use these
+//! `#[repr(C)]` records and the same entry point.
 //!
 //! Nothing here allocates or names `std`; a policy is tables and arithmetic.
 
 #![no_std]
+// Shared build slots must track the checkout supplying this ABI.
+const _: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.

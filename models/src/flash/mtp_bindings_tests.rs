@@ -190,7 +190,7 @@ print(json.dumps(dict(weights=list(w),dense=[index[name] for name in DRAFT+DRAFT
                 assert!(value["shapes"]
                     .as_array()
                     .unwrap()
-                    .contains(&serde_json::json!([t.kind, rows, t.ne1])));
+                    .contains(&serde_json::json!([t.kind, t.ne0, rows, t.ne1])));
             }
         }
     }
