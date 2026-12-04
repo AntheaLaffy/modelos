@@ -124,7 +124,12 @@ impl<'a> Lease<'a> {
     /// This is the SAME context taken from this lease, with its original
     /// backing and private space.
     pub unsafe fn restore(&mut self, channel: Channel<'a>) {
-        self.taken = Some(self.returned(channel));
+        self.taken = Some(Taken {
+            id: self.id,
+            rm_handle: self.rm_handle,
+            compute: self.compute,
+            channel,
+        });
     }
     /// # Safety
     /// The same serialized pool owner; every accepted user has returned its
@@ -138,14 +143,6 @@ impl<'a> Lease<'a> {
         }
         slots[self.at] = self.taken.take();
         Ok(())
-    }
-    fn returned(&self, channel: Channel<'a>) -> Taken<'a> {
-        Taken {
-            id: self.id,
-            rm_handle: self.rm_handle,
-            compute: self.compute,
-            channel,
-        }
     }
 }
 

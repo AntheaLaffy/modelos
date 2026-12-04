@@ -151,7 +151,7 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
     assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Restoring));
     assert_eq!(c.request_counts(), (0, 1, 2));
-    assert!(!c.request_ready(c.requests[h.slot as usize].as_ref().unwrap()));
+    assert!(!c.prepare_step().unwrap());
     // The restore writes the model's state: no Step posts beside it.
     assert!(!c.submit_step(0).unwrap());
     assert!(!c.engine.prefix.is_idle());

@@ -33,7 +33,9 @@ therefore use the same first-touch KV mapping/replay path.
 
 `Mover` encodes exactly the operand count retained in its Move. Dynamic
 producers set the count before their dependency flag and retain the list until
-COPY completion, including an empty list's Step completion.
+COPY completion, including an empty list's Step completion. `Mover::release`
+returns its channel to the original lease with one pool drainage check; a pending
+empty ticket or channel keeps the Mover and lease with their owner.
 
 ## Public interface
 

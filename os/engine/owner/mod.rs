@@ -3,7 +3,7 @@
 use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu;
-impl Gpu<'_> {
+impl<'a> Gpu<'a> {
     pub fn set_placement(&mut self, table: crate::engine::policy::abi::Placement) {
         self.planned_slot = None;
         self.table = table;
@@ -13,14 +13,13 @@ impl Gpu<'_> {
     }
     pub fn prepare_step(
         &mut self,
+        mut slot: crate::model::program::SlotLease<'a, 'a>,
         order: crate::engine::policy::batch::RowPolicy,
         work: &mut [Work], ready: &mut [crate::engine::policy::batch::ReadyRequest],
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
     ) -> Result<()> {
-        if self.planned_slot.is_some() { return Ok(()); }
-        let Some(native) = self.native.as_mut() else { return Ok(()) };
-        let Some(mut slot) = native.program_slots().reserve() else { return Ok(()) };
+        let native = self.native.as_mut().unwrap();
         let Some(batch) = policy.order(ready, work, order)? else { return Ok(()) };
         let (phase, count, first) = (if ready.iter().any(|r| r.work.handle.slot == batch.first && r.work.position < r.work.count) { Phase::Prefill } else { Phase::Decode }, batch.len as usize, batch.first as usize);
         self.program_planner.as_mut().unwrap().row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];

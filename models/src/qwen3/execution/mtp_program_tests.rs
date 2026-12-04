@@ -420,7 +420,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     for (expected, answer, elapsed_ms) in [(3, 101, 40), (1, 123, 1)] {
         let mut ready = [ReadyRequest { work: batch[0], ..ready[0] }];
         unsafe { signal.write_volatile(0); }
-        gpu.prepare_step(modelos_core::engine::policy::batch::RowPolicy {
+        gpu.prepare_step(gpu.native.as_ref().unwrap().program_slots().reserve().unwrap(), modelos_core::engine::policy::batch::RowPolicy {
             cursor: 0, policy: modelos_core::engine::objects::Policy::RoundRobin as u32,
             last_phase: 2, mixed: true, max_batch: 16,
             budget: modelos_core::engine::objects::StepBudget { prefill_tokens: 128, prefill_batch: 16, decode_batch: 16 },

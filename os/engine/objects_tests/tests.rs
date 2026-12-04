@@ -234,7 +234,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         let request = c.requests[h.slot as usize].unwrap();
         let work = Work { count: 1, ..request.work() };
         c.knobs.committed.set(Some((work, if resumed == 0 {4} else {17})));
-        assert!(!c.request_ready(&request));
+        assert!(!c.prepare_step().unwrap());
         assert!(!c.submit_step(0).unwrap());
         assert!(c.needs_poll());
         let mut events = [None; TEST_ROWS];
@@ -243,7 +243,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
             assert!(events.iter().all(Option::is_none));
             assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
             assert_eq!(c.requests[h.slot as usize].unwrap().sequence, 0);
-            assert!(c.request_ready(c.requests[h.slot as usize].as_ref().unwrap()));
+            assert!(c.prepare_step().unwrap());
             let request = c.requests[h.slot as usize].unwrap();
             c.knobs.committed.set(Some((Work {count:1, ..request.work()}, 17)));
         }
@@ -366,8 +366,8 @@ fn a_posted_chunk_keeps_its_rows_while_the_owner_prepares_its_successor() {
     let second = c.admit(admission(2, 10), &[2; 12]).unwrap();
     assert_eq!(c.submit_step(0), Ok(true));
     assert!(c.engine.planned_slot.is_none(), "the host model has one binding slot");
-    assert_eq!(c.prepare_step(), Ok(true));
-    assert!(c.batch[..2].iter().all(|w| w.position == 3 && w.count == 12));
+    assert_eq!(c.prepare_step(), Ok(false));
+    assert!(c.batch[..2].iter().all(|w| w.position == 0 && w.count == 3));
     for _ in 0..2 { assert_eq!(c.poll_step(&mut events, 0), Ok(None)); }
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.prepare_step(), Ok(true));

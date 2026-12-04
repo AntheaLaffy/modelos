@@ -180,23 +180,15 @@ impl<'a> FlashSlot<'a> {
     /// Return the original channel only after every accepted COPY completed.
     pub(in crate::flash::runtime) fn release_copy(&mut self) -> Result<()> {
         let body = unsafe { &*self.composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
-        if let Some(copy) = unsafe { (*body.copy.get()).take() } {
-            match copy.into_device() {
-                Ok(device) => unsafe {
-                    self.copy_lease.as_mut().ok_or(Error::State)?
-                        .restore(device.into_channel().ok().ok_or(Error::State)?)
-                },
-                Err(copy) => {
-                    unsafe { *body.copy.get() = Some(copy); }
-                    return Err(Error::State);
-                }
-            }
-        }
         if let Some(lease) = self.copy_lease.take() {
-            if let Err(lease) = unsafe { lease.release() } {
-                self.copy_lease = Some(lease);
-                return Err(Error::State);
-            }
+            let released = match unsafe { (*body.copy.get()).take() } {
+                Some(copy) => unsafe { copy.release(lease) }.map_err(|(copy, lease)| {
+                    unsafe { *body.copy.get() = Some(copy); }
+                    lease
+                }),
+                None => unsafe { lease.release() },
+            };
+            released.map_err(|lease| { self.copy_lease = Some(lease); Error::State })?;
         }
         Ok(())
     }

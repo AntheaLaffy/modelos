@@ -10,8 +10,8 @@ share the same Source record without unpacking its fields.
 
 ## What it is
 
-`prepare_step` reserves a charged slot, gathers draft policy and Program facts,
-and passes the Planner's frozen BatchIntent to model preparation while N runs.
+`Instance::prepare_step` reserves a charged slot before projecting candidates,
+then gathers draft policy and Program facts for the frozen BatchIntent.
 After Commit, `submit_batch` seals that same slot through the `Gpu` Step engine.
 A Commit exposing cached answers releases the prepared successor before another
 writer is claimed; the existing answer path consumes those tokens first.

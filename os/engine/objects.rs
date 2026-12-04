@@ -1410,18 +1410,14 @@ impl<'a> Instance<'a> {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some() || self.engine.task.is_some()
     }
-    fn request_ready(&self, request: &Request) -> bool {
-        request.ready() && self.engine.native.as_ref().map_or(Ok(None), |native|
-            native.committed_output(Work { count: 1, ..request.work() }))
-            .is_ok_and(|token| token.is_none())
-    }
     /// Prepare N+1 in its original slot. The posted row copy remains owned by N.
     pub(crate) fn prepare_step(&mut self) -> Result<bool> {
         if self.engine.training_active() { return Ok(false); }
         if self.kv_placement { return Ok(false) }
         let predecessor = self.flight.is_some();
         if self.engine.planned_slot.is_some() { return Ok(true); }
-        if self.engine.native.is_none() { return Ok(false); }
+        let Some(native) = self.engine.native.as_ref() else { return Ok(false) };
+        let Some(slot) = native.program_slots().reserve() else { return Ok(false) };
         let requests = &self.requests;
         let flight = self.flight.filter(|f| !f.answered);
         // Planning cannot mutate N's separately retained posted rows.
@@ -1443,11 +1439,11 @@ impl<'a> Instance<'a> {
             let w = self.batch[i];
             self.batch[i].handle.slot = u32::MAX;
             let Some(r) = requests[i].as_ref() else { continue };
-            if !r.ready() || !predecessor && !self.request_ready(r) { continue; }
+            if !r.ready() || !predecessor && !native.committed_output(Work { count: 1, ..r.work() }).is_ok_and(|token| token.is_none()) { continue; }
             if w.position != r.position && w.position >= r.prompt && r.sequence + 1 == r.admission.output { continue; }
             let mut tokens = r.prompt.saturating_sub(w.position).max(1);
             if w.position < r.prompt && self.engine.prefix.enabled() && r.cacheable && tokens > 1 {
-                if let Some(limit) = self.engine.native.as_ref().unwrap().preferred_prefix_tokens(w.position, tokens - 1)? {
+                if let Some(limit) = native.preferred_prefix_tokens(w.position, tokens - 1)? {
                     tokens = tokens.min(limit);
                 }
             }
@@ -1462,13 +1458,13 @@ impl<'a> Instance<'a> {
         let order = crate::engine::policy::batch::RowPolicy {
             cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.requests.len()),
             policy: self.policy as u32,
-            last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: self.engine.native.as_ref().is_some_and(|native| native.mixed()),
+            last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: native.mixed(),
             max_batch: self.image.bounds.max_batch, budget: StepBudget {
                 prefill_tokens: self.image.bounds.prefill_quantum,
                 prefill_batch: self.image.bounds.max_batch, decode_batch: self.image.bounds.max_batch,
             },
         };
-        self.engine.prepare_step(order, self.batch, &mut self.ready[..n],
+        self.engine.prepare_step(slot, order, self.batch, &mut self.ready[..n],
             &mut self.loaded, &self.policy_inputs)?;
         Ok(n != 0)
     }

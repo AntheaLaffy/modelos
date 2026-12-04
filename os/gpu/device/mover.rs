@@ -85,6 +85,19 @@ impl<'a, 'c> Mover<'a, 'c> {
             (MappedRange::new(mapping, offset, 4), signal),
         )
     }
+    /// Return this Move's original channel directly to its pool.
+    /// # Safety
+    /// The serialized owner supplies this channel's original lease and retains
+    /// its operands and staging until every accepted ticket has been collected.
+    pub unsafe fn release(mut self, mut lease: crate::gpu::copy::Lease<'c>) -> core::result::Result<(), (Self, crate::gpu::copy::Lease<'c>)> {
+        if self.empty.is_some() { return Err((self, lease)); }
+        lease.restore(self.device.channel);
+        if let Err(mut lease) = lease.release() {
+            self.device.channel = lease.take().unwrap().channel;
+            return Err((self, lease));
+        }
+        Ok(())
+    }
     /// The channel's device back, once no Move is in flight.
     pub fn into_device(self) -> core::result::Result<GpuDevice<'a, 'c>, Self> {
         if self.in_flight() { Err(self) } else { Ok(self.device) }

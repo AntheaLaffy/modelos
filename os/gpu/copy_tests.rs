@@ -151,17 +151,17 @@ fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
     assert!(Step::poll(&mut peer).unwrap().is_none(), "the copy has not retired");
-    peer = peer.into_device().err().unwrap();
+    (peer, lease) = unsafe { peer.release(lease) }.err().unwrap();
     let retired = !unsafe { done.get().read_volatile() };
     unsafe { done.get().write_volatile(retired) };
-    peer = peer.into_device().err().unwrap();
+    (peer, lease) = unsafe { peer.release(lease) }.err().unwrap();
     assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);
     assert!(Step::poll(&mut peer).unwrap().is_none());
     assert_eq!(share.outstanding, 0);
     // A layer with nothing to copy completes without a hardware post.
     let plan = Move::EMPTY.listed(list.as_ptr() as u64, 0);
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
-    peer = peer.into_device().err().unwrap();
+    (peer, lease) = unsafe { peer.release(lease) }.err().unwrap();
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
     assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);
     assert!(Step::poll(&mut peer).unwrap().is_none());
