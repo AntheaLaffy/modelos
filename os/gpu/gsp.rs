@@ -98,7 +98,7 @@ impl<'a> Frame<'a> {
             out[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
         }
         out[HEAD..total].copy_from_slice(payload);
-        Self::parse(out)
+        Ok(Self { bytes: out, kind, payload: payload.len(), slots })
     }
     /// Original message type; unsolicited events are not silently filtered.
     pub fn kind(&self) -> u8 {
@@ -244,12 +244,7 @@ impl<'a, R: Registers> Queue<'a, R> {
         self.ram.read_bytes(first, &mut header)?;
         self.receive_observation.as_mut().unwrap().header =
             Some(core::array::from_fn(|i| word(&header, i * 4)));
-        let (kind, bytes, slots) = match wire_header(&header) {
-            Ok(v) => v,
-            Err(error) => {
-                return Err(error);
-            }
-        };
+        let (kind, bytes, slots) = wire_header(&header)?;
         if slots as u32 > ready {
             return Ok(None);
         }

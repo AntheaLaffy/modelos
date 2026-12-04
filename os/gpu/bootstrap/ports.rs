@@ -163,8 +163,8 @@ impl<'a> Mapped<'a> {
         ram: &'a [Ram<'a>],
         clock: &'a mut dyn Clock,
         pci: &'a mut dyn Pci,
-    ) -> Result<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             bar,
             bars,
             ram,
@@ -172,7 +172,7 @@ impl<'a> Mapped<'a> {
             pci,
             queue: None,
             mmu_taken: false,
-        })
+        }
     }
     /// Handoff one persistent MMU sequence over these SAME retained BAR/arena
     /// ports. Only the exact completed Booted owner may call this; metadata

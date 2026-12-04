@@ -68,10 +68,7 @@ impl Configuration {
         self.0
     }
     pub fn mimc_granule_bytes(self) -> u64 {
-        Self::granule((self.0 >> 16) & 3)
-    }
-    fn granule(field: u32) -> u64 {
-        match field {
+        match (self.0 >> 16) & 3 {
             0 => 64 << 10,
             1 => 2 << 20,
             2 => 16 << 20,

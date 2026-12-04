@@ -87,8 +87,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             self.initialized.ram(),
             clock,
             pci,
-        )
-        .map_err(|_| Error::Invalid)?;
+        );
         let tx = Box::leak(vec![0; tx.max(2 * crate::gpu::gsp::PAGE)].into_boxed_slice());
         let rx = Box::leak(vec![0; rx.max(crate::gpu::rm::CONTROL_HEAD + crate::gpu::rm::CACHE_FLUSH_BYTES)].into_boxed_slice());
         let copy = Box::leak(vec![0; 4096].into_boxed_slice());

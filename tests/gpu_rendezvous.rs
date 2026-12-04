@@ -268,7 +268,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
     assert_eq!(tail[17], 91);
     assert_eq!(
         &push[30..46],
-        &launch::pushbuffer_with_windows(done.first_root, w.local, w.shared).unwrap()
+        &launch::pushbuffer_with_windows(done.first_root, w.local, w.shared)
     );
 }
 

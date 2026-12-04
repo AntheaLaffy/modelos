@@ -113,9 +113,6 @@ impl<'a> Section<'a> {
                 128
             })
     }
-    fn is_symbol_table(self) -> bool {
-        self.kind == SHT_SYMTAB
-    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Parameter {
@@ -207,7 +204,29 @@ impl<'a> Cubin<'a> {
         self.headers.len()
     }
     pub fn section(self, index: usize) -> Result<Section<'a>> {
-        Section::of(index, self.headers, &self.sections, self.blob)
+        let header = self.headers.get(index).ok_or(Error::Bounds)?;
+        let name = self.sections
+            .section_name(ENDIAN, header)
+            .map_err(|_| Error::Invalid)?;
+        let alignment = usize::try_from(u64::from(header.sh_addralign(ENDIAN)))
+            .map_err(|_| Error::Bounds)?
+            .max(1);
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        Ok(Section {
+            index,
+            name: core::str::from_utf8(name).map_err(|_| Error::Invalid)?,
+            kind: header.sh_type(ENDIAN),
+            flags: header.sh_flags(ENDIAN).into(),
+            size: usize::try_from(u64::from(header.sh_size(ENDIAN))).map_err(|_| Error::Bounds)?,
+            alignment,
+            link: header.sh_link(ENDIAN) as usize,
+            info: header.sh_info(ENDIAN),
+            data: header.data(ENDIAN, self.blob).map_err(|_| Error::Bounds)?,
+            entry_size: usize::try_from(u64::from(header.sh_entsize(ENDIAN)))
+                .map_err(|_| Error::Bounds)?,
+        })
     }
     pub fn find(self, name: &str) -> Result<Section<'a>> {
         for i in 0..self.count() {
@@ -236,7 +255,7 @@ impl<'a> Cubin<'a> {
         SectionLayout::default().offset(self, index)
     }
     fn symbols(self, table: Section<'_>) -> Result<SymbolTable<'a, Elf>> {
-        if !table.is_symbol_table() || table.entry_size != core::mem::size_of::<Symbol>() {
+        if table.kind != SHT_SYMTAB || table.entry_size != core::mem::size_of::<Symbol>() {
             return Err(Error::Invalid);
         }
         let symbols = self
@@ -264,11 +283,6 @@ impl<'a> Cubin<'a> {
             symbol.st_type(),
         ))
     }
-    fn symbol_tables(self) -> usize {
-        (0..self.count())
-            .filter(|i| matches!(self.section(*i), Ok(s) if s.is_symbol_table()))
-            .count()
-    }
     /// Resolve a defined function within this module's loaded image. This is
     /// an offset, not a GPU mapping or a claim that a caller owns that VA.
     /// Undefined, data, absolute and ambiguous symbols are not call targets.
@@ -276,7 +290,7 @@ impl<'a> Cubin<'a> {
         let mut found = None;
         for i in 0..self.count() {
             let table = self.section(i)?;
-            if !table.is_symbol_table() {
+            if table.kind != SHT_SYMTAB {
                 continue;
             }
             let symbols = self.symbols(table)?;
@@ -328,7 +342,7 @@ impl<'a> Cubin<'a> {
         let mut entry = None;
         for i in 0..self.count() {
             let table = self.section(i)?;
-            if !table.is_symbol_table() {
+            if table.kind != SHT_SYMTAB {
                 continue;
             }
             let symbols = self.symbols(table)?;
@@ -397,7 +411,7 @@ impl<'a> Cubin<'a> {
             // Their global records still index the sole SHT_SYMTAB. Without a
             // link, more than one symbol table has no unambiguous index scope.
             if global.link == 0 {
-                if self.symbol_tables() != 1 {
+                if self.headers.iter().filter(|header| header.sh_type(ENDIAN) == SHT_SYMTAB).count() != 1 {
                     return Err(Error::Unsupported);
                 }
             } else if global.link != symbol_table {
@@ -560,38 +574,6 @@ impl<'a> Cubin<'a> {
             }
         }
         Ok(())
-    }
-}
-impl<'a> Section<'a> {
-    fn of(
-        index: usize,
-        headers: &'a [Header],
-        sections: &SectionTable<'a, Elf>,
-        blob: &'a [u8],
-    ) -> Result<Self> {
-        let header = headers.get(index).ok_or(Error::Bounds)?;
-        let name = sections
-            .section_name(ENDIAN, header)
-            .map_err(|_| Error::Invalid)?;
-        let alignment = usize::try_from(u64::from(header.sh_addralign(ENDIAN)))
-            .map_err(|_| Error::Bounds)?
-            .max(1);
-        if !alignment.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
-        Ok(Section {
-            index,
-            name: core::str::from_utf8(name).map_err(|_| Error::Invalid)?,
-            kind: header.sh_type(ENDIAN),
-            flags: header.sh_flags(ENDIAN).into(),
-            size: usize::try_from(u64::from(header.sh_size(ENDIAN))).map_err(|_| Error::Bounds)?,
-            alignment,
-            link: header.sh_link(ENDIAN) as usize,
-            info: header.sh_info(ENDIAN),
-            data: header.data(ENDIAN, blob).map_err(|_| Error::Bounds)?,
-            entry_size: usize::try_from(u64::from(header.sh_entsize(ENDIAN)))
-                .map_err(|_| Error::Bounds)?,
-        })
     }
 }
 impl<'a> Kernel<'a> {

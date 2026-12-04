@@ -2,6 +2,9 @@
 
 `PageTables` maps retained Memory Objects into the GPU address space. The one
 `Hardware` interface supplies table access and asynchronous MMU completion.
+A Mapping reads its Object identity from its retained lease. Pending maps and
+Move updates retain the same `PendingUpdate` root/fence state; completed
+Mappings carry neither a second Object identity nor an MMU root copy.
 `mmu` implements it over the actual BAR and charged RAM tables. `bar` retains
 an independently qualified peer aperture; `demand` maps owner-initialized backing
 before first-touch replay.

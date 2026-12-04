@@ -29,15 +29,6 @@ pub struct Launch {
 pub struct Cluster {
     pub dimensions: [u32; 3],
 }
-impl Cluster {
-    fn grid(self, ctas: [u32; 3]) -> [u32; 3] {
-        let mut grid = [0; 3];
-        for axis in 0..3 {
-            grid[axis] = ctas[axis] / self.dimensions[axis];
-        }
-        grid
-    }
-}
 fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) {
     // A launch writes hundreds of descriptor bits. Update each touched word
     // once instead of read/modify/write for every bit on every decode kernel.
@@ -54,15 +45,10 @@ fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) {
         at += bits;
     }
 }
-/// The channel owner must retain the explicit local backing and its mapping
-/// through the final release, and publish local_pushbuffer before this QMD.
+/// The channel owner must retain local backing through the final release
+/// and publish local_pushbuffer before this QMD.
 /// A `cluster` gives the original cluster geometry.
-pub fn qmd_with_local(
-    launch: &Launch,
-    local: &LocalStorage,
-    cluster: Option<Cluster>,
-) -> Result<[u32; 96]> {
-    local.layout()?;
+pub fn qmd(launch: &Launch, cluster: Option<Cluster>) -> Result<[u32; 96]> {
     let l = launch;
     let shared = l
         .shared_bytes
@@ -76,7 +62,7 @@ pub fn qmd_with_local(
     // kernels. Keep the existing32KiB setting for small allocations.
     let config = if shared > 8 * 1024 { 26 } else { 9 };
     let grid = match cluster {
-        Some(c) => c.grid(l.grid),
+        Some(c) => core::array::from_fn(|axis| l.grid[axis] / c.dimensions[axis]),
         None => l.grid,
     };
     let mut q = [0; 96];
@@ -150,7 +136,7 @@ pub fn qmd_with_local(
 /// A captured QMD (an Image's own) as one launch of this Program. Its program,
 /// constant banks, geometry and resources stay as captured: they address code
 /// and constants at the alias VAs the Image declares. Its scheduling words
-/// become what `qmd_with_local` writes (clcec0qmd.h QMDV05_00): words 0 to 8
+/// become what `qmd` writes (clcec0qmd.h QMDV05_00): words 0 to 8
 /// hold the capture's dependence counter (2 on a join), its hardware copies,
 /// REQUIRE_SCHEDULING_PCAS and queue/resume state, any of which keeps a QMD
 /// this Program's chain schedules from ever starting. QMD_GROUP_ID is 63 and
@@ -232,7 +218,7 @@ pub fn pushbuffer(qmd_address: u64) -> [u32; ROOT_WORDS] {
 /// A window starts on a 16 MiB boundary: the CUDA driver placed a captured
 /// local window at 0x7eff41000000 (the Flash Image's graph context), which
 /// the same methods programmed.
-pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Result<[u32; 16]> {
+pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> [u32; 16] {
     let root = pushbuffer(qmd_address);
     let mut push = [0; 16];
     push[..2].copy_from_slice(&root[..2]);
@@ -245,7 +231,7 @@ pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Res
         shared as u32,
     ]);
     push[8..].copy_from_slice(&root[2..]);
-    Ok(push)
+    push
 }
 
 /// NVC86F/NVC96F host semaphore acquire-equal, 32-bit payload.
@@ -324,8 +310,7 @@ impl LocalStorage {
         Ok((u32::try_from(tpc).map_err(|_| Error::Bounds)?, bytes))
     }
     pub fn layout(&self) -> Result<(u32, u64)> {
-        let (tpc, bytes) = Self::requirements(self.bytes_per_thread, self.tpc_slots)?;
-        Ok((tpc, bytes))
+        Self::requirements(self.bytes_per_thread, self.tpc_slots)
     }
 }
 /// Bind backing before dispatch on an exclusively owned, idle/fenced CEC0
@@ -405,13 +390,7 @@ mod cluster_tests {
         let c = Cluster {
             dimensions: [2, 2, 2],
         };
-        let local = LocalStorage {
-            address: 0x700000000,
-            bytes: LocalStorage::requirements(256, 512).unwrap().1,
-            bytes_per_thread: 256,
-            tpc_slots: 512,
-        };
-        let template = qmd_with_local(&l, &local, Some(c)).unwrap();
+        let template = qmd(&l, Some(c)).unwrap();
         assert_eq!((template[4] >> 23) & 7, 3);
         assert_eq!(template[64], 0x20202);
         assert_eq!(template[65], 1 << 31);
@@ -429,12 +408,12 @@ mod cluster_tests {
         assert_eq!(&bank[0x36c..0x370], &1u32.to_le_bytes());
         for dimensions in [[1, 1, 1], [2, 1, 1], [2, 2, 2]] {
             let c = Cluster { dimensions };
-            let q = qmd_with_local(&l, &local, Some(c)).unwrap();
+            let q = qmd(&l, Some(c)).unwrap();
             constant_geometry_cluster(&mut bank, &l, c, 1028);
             for axis in 0..3 {
                 assert_eq!(q[39 + axis], l.grid[axis] / dimensions[axis]);
             }
         }
-        assert_eq!((qmd_with_local(&l, &local, None).unwrap()[4] >> 23) & 7, 2);
+        assert_eq!((qmd(&l, None).unwrap()[4] >> 23) & 7, 2);
     }
 }

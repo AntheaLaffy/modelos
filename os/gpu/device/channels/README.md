@@ -4,7 +4,9 @@
 actual whole bootstrap Step. `Channels::take` transfers an owner-assigned queue
 ID and its exact compute/copy Channel once; `take_compute_for` checks the actual compute
 runlist. Every pending table is sized from that FIFO's capacity and pinned in the
-same canonical ObjectMemory. Failed construction retains all partial owners.
+same canonical ObjectMemory. Shared views derive pending depth from the
+retained FIFO aliases, without a second capacity field. Failed construction
+retains all partial owners.
 
 Context::inherit takes the original pending pin and initialized slice directly,
 and reuses ports::Bar for the strongly-uncached PCI doorbell mapping. Both stay

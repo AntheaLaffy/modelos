@@ -104,6 +104,10 @@ is preserved: copy-only channels accept `Submission::new` with `needs_compute = 
 compute Programs are refused before any post, and model Binding needs Compute.
 This is runtime resource admission, not a packet classifier or new scheduler.
 
+`gsp::Frame::encode` constructs its bounded header once; parsed input and live
+RX still enter through the original framing checks. Cubin section decoding is
+directly in `Cubin::section`, and symbol-table counting reads its parsed headers.
+
 `gsp::Queue` is the one retained firmware MCTP ring transport. It posts original
 framed bytes, bounds TX credit, reads fresh coherent RX memory and returns every
 reply/event without filtering. `platform::mmio::Mmio` (the one `Registers` implementation) accesses the actual retained BAR0;

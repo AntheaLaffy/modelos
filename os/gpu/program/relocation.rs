@@ -49,7 +49,7 @@ impl RelocationSite {
                 let qmd = addresses.descriptor(descriptor);
                 if initialize {
                     let local = launch::local_pushbuffer(local)?;
-                    let root = launch::pushbuffer_with_windows(qmd, windows.local, windows.shared)?;
+                    let root = launch::pushbuffer_with_windows(qmd, windows.local, windows.shared);
                     let mut command = [0; CONTEXT_ROOT_WORDS];
                     command[..local.len()].copy_from_slice(&local);
                     command[local.len()..].copy_from_slice(&root);

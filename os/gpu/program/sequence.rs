@@ -358,7 +358,7 @@ impl<'a> Sequence<'a> {
                 release_address: sequence.addresses.signal,
                 release_value: sequence.run_value,
             };
-            let mut words = launch::qmd_with_local(&config, &*sequence.local, cluster)?;
+            let mut words = launch::qmd(&config, cluster)?;
             match cluster {
                 Some(cluster) => launch::constant_geometry_cluster(constants, &config, cluster, shared),
                 None => launch::constant_geometry(constants, &config),
@@ -936,7 +936,7 @@ struct Invocation {
                 sequence.append(|s| compose(&graph, &ports, 0..1, 1, 1, (0, &[]), crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
                 Ok(1)
             );
-            let captured = launch::qmd_with_local(
+            let captured = launch::qmd(
                 &launch::Launch {
                     program: prepared.program,
                     code_bytes: prepared.code_bytes,
@@ -950,7 +950,6 @@ struct Invocation {
                     release_address: op.release_address,
                     release_value: 42,
                 },
-                &op.local,
                 None,
             ).unwrap();
             sequence.captured(&captured, None).unwrap();

@@ -230,7 +230,7 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
         fn write(&mut self, _: u64, _: u64, _: u64, _: u64) -> Result<()> { Ok(()) }
     }
     let (mut clock, mut pci) = (Port, Port);
-    let hardware = unsafe { Mapped::after_resources(&mmio, &bars, &rams, &mut clock, &mut pci) }.unwrap();
+    let hardware = unsafe { Mapped::after_resources(&mmio, &bars, &rams, &mut clock, &mut pci) };
     let mut b = Booted { hardware, program: b.program, preemption: b.preemption, identities: b.identities,
         scheduling: b.scheduling, posting: b.posting, cache: b.cache, compute: b.compute,
         tx: b.tx, rx: b.rx, copy: b.copy, ring: b.ring, next_sequence: b.next_sequence };

@@ -412,15 +412,13 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 let _ = memory.note_mapped(id);
                 Ok(PendingMap {
                     mapping: Mapping {
-                        id,
                         offset,
                         va,
                         bytes,
                         granule,
-                        root: self.root,
                         lease,
                     },
-                    fence,
+                    update: PendingUpdate { root: self.root, fence },
                 })
             }
             Err(e) => {
@@ -561,7 +559,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
     ) -> Result<PendingMap<H::Fence>, (Error, Mapping)> {
         let result = self.clear_backing(memory, hw, mapping.va, mapping.bytes, mapping.granule);
         match result {
-            Ok(fence) => Ok(PendingMap { mapping, fence }),
+            Ok(fence) => Ok(PendingMap { update: PendingUpdate { root: self.root, fence }, mapping }),
             Err(e) => Err((e, mapping)),
         }
     }
@@ -588,13 +586,11 @@ impl<F> PendingUpdate<F> {
 
 #[must_use = "A mapping keeps its model object pinned until unmap completes"]
 pub struct Mapping {
-    id: ObjectId,
     /// Where `va` falls inside the Object: 0 for a whole-Object mapping.
     offset: u64,
     va: u64,
     bytes: u64,
     granule: u64,
-    root: Location,
     lease: Lease,
 }
 impl Mapping {
@@ -610,8 +606,7 @@ impl Mapping {
         let object = memory.get(id)?;
         let lease = memory.pin(id)?;
         memory.note_mapped(id)?;
-        Ok(Self { id, offset: 0, va, bytes: object.bytes, granule: PAGE,
-            root: object.location, lease })
+        Ok(Self { offset: 0, va, bytes: object.bytes, granule: PAGE, lease })
     }
     /// The retained Object this MMU-fenced mapping pins.
     /// Borrowing it creates no second assignment or initialization fence.
@@ -619,7 +614,7 @@ impl Mapping {
         &self.lease
     }
     pub fn object(&self) -> ObjectId {
-        self.id
+        self.lease.object()
     }
     /// Where this mapping's first byte lies inside its Object.
     pub fn object_offset(&self) -> u64 {
@@ -635,7 +630,7 @@ impl Mapping {
     /// leaves the ledger, and only now may the Object be freed or its range
     /// reused.
     pub fn release<const O: usize, const R: usize>(self, memory: &mut ObjectMemory<O, R>) {
-        memory.note_unmapped(self.id, self.offset, self.va);
+        memory.note_unmapped(self.object(), self.offset, self.va);
         // This lease is the one acquired by map(); no caller can fabricate it.
         memory.unpin(self.lease);
     }
@@ -643,38 +638,31 @@ impl Mapping {
 #[must_use = "Poll the MMU fence before allowing any device to use this VA"]
 pub struct PendingMap<F> {
     mapping: Mapping,
-    fence: Option<F>,
+    update: PendingUpdate<F>,
 }
 impl<F> PendingMap<F> {
     /// Whether this map's own invalidate was refused Busy (the MMU takes
     /// one at a time): a later one, posted after its PTE writes, fences it.
     pub fn unfenced(&self) -> bool {
-        self.fence.is_none()
+        self.update.fence.is_none()
     }
     /// Wait on `fence`, an invalidate of all VA posted after this map's PTE
     /// writes, when the map has no fence of its own.
     pub fn adopt(&mut self, fence: F) {
-        self.fence.get_or_insert(fence);
+        self.update.fence.get_or_insert(fence);
     }
     pub fn finish<const T: usize, H: Hardware<Fence = F>>(
         mut self,
         _tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Mapping, (Error, Self)> {
-        let result = self.poll(hw);
+        let result = self.update.poll(hw);
         match result {
             Ok(true) => Ok(self.mapping),
             Ok(false) => Err((Error::Busy, self)),
             Err(error) => Err((error, self)),
         }
     }
-    fn poll<H: Hardware<Fence = F>>(&mut self, hw: &mut H) -> Result<bool, Error> {
-        let mut update = PendingUpdate { root: self.mapping.root, fence: self.fence.take() };
-        let result = update.poll(hw);
-        self.fence = update.fence;
-        result
-    }
-
 }
 
 #[cfg(test)]

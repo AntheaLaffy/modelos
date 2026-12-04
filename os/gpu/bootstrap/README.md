@@ -11,6 +11,8 @@ provisioned contexts occupy 1,152 bytes in the existing allocator; no per-pass
 allocation is added and parsed metadata grants no hardware readiness.
 `Program::parse` admits the complete immutable tape before hardware writes;
 `Executor::new` takes the retained physical resources and charged scratch.
+`Mapped::after_resources` retains those already supplied ports directly;
+actual resource admission and device operations still return their errors.
 Each poll advances one operation or at most 4 KiB of a store/copy. `finish`
 requires the same exact nonempty Op and whole completed activation Step.
 It returns retained `Booted` resources, not initialized weights or model Ready.

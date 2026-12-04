@@ -357,19 +357,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                     release_address: 0x4500000000,
                     release_value: 73,
                 };
-                let per_thread = (p.local_bytes.max(16) + 15) & !15;
-                let (_, bytes) = launch::LocalStorage::requirements(per_thread, 512).unwrap();
-                launch::qmd_with_local(
-                    &config,
-                    &launch::LocalStorage {
-                        address: 0x4700000000,
-                        bytes,
-                        bytes_per_thread: per_thread,
-                        tpc_slots: 512,
-                    },
-                    None,
-                )
-                .unwrap();
+                launch::qmd(&config, None).unwrap();
                 launch::constant_geometry(&mut bank, &config);
             }
             Ok(())

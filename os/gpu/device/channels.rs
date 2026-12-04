@@ -25,7 +25,6 @@ struct Slot<'a> {
     /// depth a further view is built on once the first is taken.
     share: crate::gpu::channel::Share,
     aliases: Option<crate::gpu::channel::Aliases>,
-    entries: usize,
 }
 /// Original context set's transport owners, including every partial refusal.
 /// Drop never releases DMA, MMIO, FIFO metadata or the bootstrap claim.
@@ -61,7 +60,6 @@ impl<'a> Channels<'a> {
                 rm_handle: 0,
                 share: crate::gpu::channel::Share::default(),
                 aliases: None,
-                entries: 0,
             });
         }
         let mut owner = Self {
@@ -115,7 +113,6 @@ impl<'a> Channels<'a> {
             });
             channel.attach(ptr::addr_of_mut!((*record).share));
             ptr::addr_of_mut!((*record).aliases).write(Some(channel.aliases()));
-            ptr::addr_of_mut!((*record).entries).write(entries);
             ptr::addr_of_mut!((*record).rm_handle).write(context.channel());
             ptr::addr_of_mut!((*record).channel).write(Some(channel));
         }
@@ -196,7 +193,7 @@ impl<'a> Channels<'a> {
             .checked_add(1)
             .ok_or(gpu::Error::Bounds)?;
         let aliases = ptr::read(ptr::addr_of!((*record).aliases)).ok_or(gpu::Error::Missing)?;
-        let entries = ptr::read(ptr::addr_of!((*record).entries));
+        let entries = aliases.entries as usize - 1;
         let bytes = entries
             .checked_mul(size_of::<Pending>())
             .filter(|n| *n > 0)
@@ -279,7 +276,6 @@ mod tests {
                         views: 1,
                     },
                     aliases: Some(aliases),
-                    entries: 3,
                 });
                 channel.attach(ptr::addr_of_mut!((*record).share));
                 ptr::addr_of_mut!((*record).channel).write(Some(channel));

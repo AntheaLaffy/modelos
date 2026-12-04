@@ -328,7 +328,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         let bound = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address()][port]), &[]) }.unwrap();
         let Commands::Recording(ref commands, ref image) = bound.commands else { unreachable!() };
         if index == 1 {
-            let root = crate::gpu::launch::pushbuffer_with_windows(image.first_root, commands.windows.local, commands.windows.shared).unwrap();
+            let root = crate::gpu::launch::pushbuffer_with_windows(image.first_root, commands.windows.local, commands.windows.shared);
             assert!(commands.push_words.windows(root.len()).any(|words| words == root));
             assert_eq!(commands.descriptor_bytes[0x3f0], 0x73,
                 "sealing must retain the commands prepared before the predecessor fence");

@@ -887,7 +887,7 @@ fn actual_image_projection(
     }
     let setup = gpu::launch::local_pushbuffer(&local).unwrap().map(u32::to_le_bytes);
     let windows = gpu::launch::pushbuffer_with_windows(0, 0x5800000000, 0x5000000000)
-        .unwrap().map(u32::to_le_bytes);
+        .map(u32::to_le_bytes);
     let push = &preparation_cpu[template_push];
     assert!(push.as_chunks::<4>().0.windows(setup.len() + 8).any(|root| {
         root[..setup.len()] == setup && root[setup.len()..] == windows[..8]

@@ -53,6 +53,9 @@ guest receipts qualify only their recorded source and request boundary.
 Dependent-QMD run state and invocation encoding are private parts of that
 recorder, not a second `List`/`Append` construction interface. Existing entry,
 root, acquire and CAB5 encoders remain the hardware mechanisms it uses.
+`launch::qmd` encodes the launch fields directly; the retained local backing
+is sized and bound by `LocalStorage` and `local_pushbuffer` when the context
+is initialized. Encoding address windows returns their command words directly.
 
 Each charged slot records CPU relocation and successful device upload for
 its materialized source. Rebinding that source uploads only declared argument

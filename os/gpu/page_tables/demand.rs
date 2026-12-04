@@ -88,7 +88,7 @@ impl<F> Replays<F> {
             Phase::Maps => {
                 let mut ready = true;
                 for demand in demands {
-                    ready &= match demand.pending.poll(hw) { Err(Error::Busy) => false, result => result? };
+                    ready &= match demand.pending.update.poll(hw) { Err(Error::Busy) => false, result => result? };
                 }
                 if ready {
                     self.phase = Phase::Post;
