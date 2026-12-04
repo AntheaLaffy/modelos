@@ -73,10 +73,7 @@ pub unsafe extern "C" fn __errno_location() -> *mut c_int {
 pub unsafe extern "C" fn write(fd: c_int, buffer: *const c_void, bytes: c_ulong) -> c_long {
     // 1 and 2 are stdout and stderr, which for this image is the boot log.
     if (fd == 1 || fd == 2) && !buffer.is_null() {
-        let text = buffer.cast::<u8>();
-        for at in 0..bytes as usize {
-            crate::platform::envelope::write_byte(*text.add(at));
-        }
+        crate::log::write_bytes(core::slice::from_raw_parts(buffer.cast(), bytes as usize));
         return bytes as c_long;
     }
     -1
@@ -313,9 +310,6 @@ pub struct TlsIndex {
 /// `index` is readable for this serialized std call, after TLS installation.
 #[no_mangle]
 pub unsafe extern "C" fn __tls_get_addr(index: *mut TlsIndex) -> *mut u8 {
-    if (*index).module != 1 {
-        return core::ptr::null_mut();
-    }
     crate::platform::tls::address((*index).offset)
 }
 

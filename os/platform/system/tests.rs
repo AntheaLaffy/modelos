@@ -1,5 +1,5 @@
 use super::*;
-use crate::{image::checksum::Crc32, memory::Location, step::Posted};
+use crate::{image::checksum::crc, memory::Location, step::Posted};
 use std::{cell::RefCell, rc::Rc, vec, vec::Vec};
 
 #[derive(Default)]
@@ -44,11 +44,6 @@ impl BlockQueue for Queue {
 fn put(bytes: &mut [u8], at: usize, value: u64, len: usize) {
     bytes[at..at + len].copy_from_slice(&value.to_le_bytes()[..len]);
 }
-fn crc(bytes: &[u8]) -> u32 {
-    let mut crc = Crc32::new();
-    crc.update(bytes);
-    crc.value()
-}
 fn disk(block: usize, arena: u64) -> Vec<u8> {
     let mut bytes = vec![0; 64 * block];
     let entries = &mut bytes[2 * block..2 * block + 512];
@@ -71,12 +66,19 @@ fn disk(block: usize, arena: u64) -> Vec<u8> {
     put(header, 16, sum.into(), 4);
     let catalogue = &mut bytes[10 * block..10 * block + 512];
     catalogue[..8].copy_from_slice(b"MOSGPU01");
-    for (at, value, len) in [(8, 5, 4), (20, 1, 4), (24, 512, 4), (28, 40, 4),
-        (32, arena, 8), (40, 4096, 8), (48, 4, 4)] {
+    for (at, value, len) in [(8, 5, 4), (16, 2, 4), (20, 1, 4), (24, 512, 4), (28, 40, 4),
+        (112, arena, 8), (120, 4096, 8), (128, 4, 4)] {
         put(catalogue, at, value, len);
+    }
+    for (i, kind) in [1, 4].into_iter().enumerate() {
+        let at = 32 + i * 40;
+        for (offset, value, len) in [(0, kind, 4), (8, arena + (i as u64 + 1) * 4096, 8),
+            (16, 7, 8), (24, (i as u64 + 1) * block as u64 / 512, 8),
+            (32, crc(b"payload") as u64, 4)] { put(catalogue, at + offset, value, len); }
     }
     let sum = crc(catalogue);
     put(catalogue, 12, sum.into(), 4);
+    for i in [11, 12] { bytes[i * block..i * block + 7].copy_from_slice(b"payload"); }
     bytes
 }
 
@@ -92,7 +94,7 @@ fn metadata_steps_dma_directly_to_retained_buffers_then_handoff_the_same_queue()
             let bytes = disk(block, arena);
             let capacity = bytes.len() as u64;
             let queue = Queue { wire: wire.clone(), bytes };
-            let mut system = System::open(queue, capacity, block as u32, 0).ok().unwrap();
+            let mut system = System::open(queue, capacity, block as u32, 0);
             let source = system.source_pin.as_ref().unwrap().object();
             assert!(system.take_parts(u32::MAX).is_err());
             for phase in 0..4 {
@@ -114,21 +116,18 @@ fn metadata_steps_dma_directly_to_retained_buffers_then_handoff_the_same_queue()
             assert_eq!(system.catalogue().arena(0).unwrap().range.address, arena);
             assert_eq!(wire.borrow().reads.iter().map(|r| r.0).collect::<Vec<_>>(),
                 vec![block as u64, 2 * block as u64, 10 * block as u64, 10 * block as u64]);
-            let mut parts = system.take_parts(u32::MAX).unwrap();
+            let parts = system.take_parts(u32::MAX).unwrap();
             assert_eq!(parts.source.object(), source);
-            let mut target = MemoryRegion::allocate(crate::memory::Kind::Program, block as u64, 4096).unwrap();
-            let plan = objects::with_memory(|m| m.copy_range(
-                &m.region(parts.source, 0, block as u64), &mut target,
-            ));
-            let mut step = StepTicket::new(Step::new(4, &[Node {
-                device: 0, op: Op::Move { plan: &plan }, after: 0,
-            }], &[]).unwrap(), (), None);
-            step.poll(&mut [&mut parts.disk]).unwrap();
-            assert_eq!(wire.borrow().active.unwrap().0, 10 * block as u64);
-            wire.borrow_mut().ready = true;
-            step.poll(&mut [&mut parts.disk]).unwrap();
-            assert!(step.retirement().unwrap().succeeded());
-            assert_eq!(core::slice::from_raw_parts(target.pointer(), 8), b"MOSGPU01");
+            let mut loads = Initialize::new(parts, 4);
+            for _ in 0..16 {
+                if loads.poll().unwrap() { break; }
+                wire.borrow_mut().ready = true;
+            }
+            let initialized = loads.finish().ok().unwrap();
+            assert_eq!(initialized.tokenizer().unwrap(), b"payload");
+            assert_eq!(initialized.next_step_id(), 6);
+            assert_eq!(wire.borrow().reads[4..].iter().map(|r| r.0).collect::<Vec<_>>(),
+                vec![11 * block as u64, 12 * block as u64]);
         }
     }
 }
@@ -140,7 +139,7 @@ fn failed_reads_retain_the_step_and_original_dma_owners() {
         unsafe {
             let wire = Rc::new(RefCell::new(Wire::default()));
             let queue = Queue { wire: wire.clone(), bytes: vec![0; 32768] };
-            let mut system = System::open(queue, 32768, 512, 0).ok().unwrap();
+            let mut system = System::open(queue, 32768, 512, 0);
             assert_eq!(system.poll(0), Ok(false));
             let destination = system.block.as_ref().unwrap().object();
             let source = system.source_pin.as_ref().unwrap().object();

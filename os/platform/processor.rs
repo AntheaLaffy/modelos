@@ -176,17 +176,12 @@ extern "C" {
     fn role_fault_stubs();
 }
 
-#[inline]
-unsafe fn apic(offset: u64) -> *mut u32 {
-    (DIRECT + LAPIC + offset) as *mut u32
-}
-
 unsafe fn apic_read(offset: u64) -> u32 {
-    core::ptr::read_volatile(apic(offset))
+    core::ptr::read_volatile((DIRECT + LAPIC + offset) as *const u32)
 }
 
 unsafe fn apic_write(offset: u64, value: u32) {
-    core::ptr::write_volatile(apic(offset), value);
+    core::ptr::write_volatile((DIRECT + LAPIC + offset) as *mut u32, value);
 }
 
 use super::envelope::physical;
@@ -214,9 +209,6 @@ unsafe fn gate(number: usize, target: u64, ist: u8) {
 /// Once per core, on that core, in ring 0 with interrupts off.
 pub unsafe fn role_core_init(slot: u32) {
     let slot = slot as usize;
-    if slot >= MAX_CPUS {
-        return;
-    }
     let gdt = &mut GDT[slot];
     // Null: the CPU requires it.
     gdt[0] = 0;
@@ -350,10 +342,14 @@ pub unsafe fn role_start_aps() {
         if length < 2 || at + length > madt.len() {
             break;
         }
+        if kind != 0 || length < 8 {
+            at += length;
+            continue;
+        }
         let flags = core::ptr::read_unaligned(entry.add(4) as *const u32);
         let id = core::ptr::read_volatile(entry.add(3));
         let slot = CPUS.load(Ordering::Acquire);
-        if kind == 0 && length >= 8 && flags & 1 != 0 && id != bsp && (slot as usize) < MAX_CPUS {
+        if flags & 1 != 0 && id != bsp && (slot as usize) < MAX_CPUS {
             APIC_IDS[slot as usize] = id;
             core::ptr::write_volatile(
                 (DIRECT + HANDOFF_CR3) as *mut u64,
@@ -372,11 +368,11 @@ pub unsafe fn role_start_aps() {
             core::arch::asm!("mfence", options(nostack, preserves_flags));
             // INIT, then two SIPIs: the sequence the CPU requires, and the
             // delays it asks for between them.
-            send_ipi(id, LAPIC_ICR_LOW, 0xc500);
+            send_ipi(id, 0xc500, u64::MAX).unwrap();
             delay_us(10_000);
-            send_ipi(id, LAPIC_ICR_LOW, 0x8500);
+            send_ipi(id, 0x8500, u64::MAX).unwrap();
             delay_us(200);
-            send_ipi(id, LAPIC_ICR_LOW, 0x608);
+            send_ipi(id, 0x608, u64::MAX).unwrap();
             delay_us(200);
             let deadline = envelope::tsc() + envelope::ticks_per_second();
             while AP_ONLINE.load(Ordering::Acquire) != slot && envelope::tsc() < deadline {
@@ -401,20 +397,21 @@ pub unsafe fn role_start_aps() {
 }
 
 /// Send one ICR command to `id`, high half first.
-unsafe fn send_ipi(id: u8, register: u64, command: u32) {
-    while apic_read(register) & (1 << 12) != 0 {
-        core::arch::asm!("pause", options(nomem, nostack, preserves_flags));
+unsafe fn send_ipi(id: u8, command: u32, deadline: u64) -> crate::resources::Result<()> {
+    while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
+        if envelope::tsc() >= deadline {
+            return Err(crate::resources::Error::Uncertain);
+        }
+        core::hint::spin_loop();
     }
     apic_write(LAPIC_ICR_HIGH, (id as u32) << 24);
-    apic_write(register, command);
+    apic_write(LAPIC_ICR_LOW, command);
+    Ok(())
 }
 
 /// Spin for a short, bounded time. The PIT and the TSC, not a timer.
 unsafe fn delay_us(microseconds: u64) {
     let hz = envelope::ticks_per_second();
-    if hz == 0 {
-        return;
-    }
     let cycles = hz / 1_000_000 * microseconds;
     let start = envelope::tsc();
     while envelope::tsc() - start < cycles {
@@ -497,9 +494,6 @@ unsafe fn local_cache_tlb() {
 /// Slot zero records the real BSP APIC ID; an unknown ID names no slot.
 pub fn core_slot() -> Option<u32> {
     let count = CPUS.load(Ordering::Acquire) as usize;
-    if count == 0 || count > MAX_CPUS {
-        return None;
-    }
     let id = (unsafe { apic_read(LAPIC_ID) } >> 24) as u8;
     // Startup writes each AP entry before publishing CPUS and releases APs
     // after initializing the BSP entry. No published entry changes afterward.
@@ -541,14 +535,7 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     CACHE_TLB.acknowledge(0, request);
     let deadline = envelope::tsc().checked_add(hz).ok_or(Error::Uncertain)?;
     for i in 1..count {
-        while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
-            if envelope::tsc() >= deadline {
-                return Err(Error::Uncertain);
-            }
-            core::hint::spin_loop();
-        }
-        apic_write(LAPIC_ICR_HIGH, (APIC_IDS[i] as u32) << 24);
-        apic_write(LAPIC_ICR_LOW, 0xf1);
+        send_ipi(APIC_IDS[i], 0xf1, deadline)?;
     }
     while !CACHE_TLB.ready(count) {
         if envelope::tsc() >= deadline {
@@ -582,23 +569,11 @@ unsafe fn ap_idle(slot: u32) {
 /// The boot/owner core, after the APs are up. `core` is an online AP slot.
 pub unsafe fn wake(core: u32) -> crate::resources::Result<()> {
     use crate::resources::Error;
-    let slot = core as usize;
     let hz = envelope::ticks_per_second();
     let deadline = envelope::tsc()
         .checked_add(hz.max(1))
         .ok_or(Error::Uncertain)?;
-    while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
-        if envelope::tsc() >= deadline {
-            return Err(Error::Uncertain);
-        }
-        core::hint::spin_loop();
-    }
-    apic_write(
-        LAPIC_ICR_HIGH,
-        ((*core::ptr::addr_of!(APIC_IDS))[slot] as u32) << 24,
-    );
-    apic_write(LAPIC_ICR_LOW, 0xf1);
-    Ok(())
+    send_ipi((*core::ptr::addr_of!(APIC_IDS))[core as usize], 0xf1, deadline)
 }
 
 /// Stop this core with interrupts off.

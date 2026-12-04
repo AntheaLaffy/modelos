@@ -8,6 +8,8 @@ per existing startup owner pass and admits metadata after the same Step fence.
 The reread catalogue length must fit its retained header allocation before parsing. Array/header/Slot/extent storage is charged and pinned by
 the same global ObjectMemory; original boot RAM uses original Scope pins.
 Failures retain the same partial disk, metadata, Step and imported owners.
+`System::open` and `Initialize::new` always return that owner; preparation
+errors are reported by its first `poll`, using the same retained failure state.
 
 `take_parts` hands the original queue to existing ExtentQueue/DiskDevice.
 Entry advances `Initialize::poll` once per existing owner pass: original Move
@@ -32,9 +34,11 @@ activation require guest first-use, not type checking or ELF symbol presence.
 
 ## Test
 
-The sealed `Initialized::tokenizer` view uses the same checked Object generation
-and Scope pin as the bootstrap Program. It excludes sector padding and is
+The sealed `Initialized::tokenizer` view uses the catalogue's original physical
+destination and Scope pin, as the bootstrap Program does. It excludes sector padding and is
 passed to the selected default Native Image, without another disk read.
+The metadata handoff test also drives payload DMA and CRC through Initialize,
+then checks the sealed tokenizer bytes for both 512-byte and 4KiB namespaces.
 
 Small GPT/catalogue metadata reads share controller startup's existing
 five-second elapsed-time cancellation policy. There is no poll-count limit.

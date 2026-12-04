@@ -37,7 +37,7 @@ pub struct Initialize<'a, S: BlockQueue> {
 impl<'a, S: BlockQueue> Initialize<'a, S> {
     /// Charge exact metadata and prepare original immutable initialization
     /// Moves; this accepts no I/O and publishes no initialized payload.
-    /// On refusal every original Parts/partial metadata owner is returned.
+    /// A preparation failure stays here for poll, along with all partial owners.
     /// # Safety
     /// The SAME actual platform Memory/direct map and serialized owner as
     /// System::open. Original source, targets and metadata stay exclusively
@@ -47,7 +47,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
     pub unsafe fn new(
         parts: Parts<'a, S>,
         first_step: u64,
-    ) -> core::result::Result<Self, (Error, Self)> {
+    ) -> Self {
         let mut owner = Self {
             parts,
             metadata: None,
@@ -62,13 +62,8 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             done: false,
             failed: None,
         };
-        match owner.prepare() {
-            Ok(()) => Ok(owner),
-            Err(e) => {
-                owner.failed = Some(e);
-                Err((e, owner))
-            }
-        }
+        owner.failed = owner.prepare().err();
+        owner
     }
     unsafe fn prepare(&mut self) -> Result<()> {
         let scope = self.parts.scope;
@@ -184,8 +179,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
     }
     unsafe fn cells(object: Object) -> &'a [UnsafeCell<u8>] {
         core::slice::from_raw_parts(
-            (super::super::entry::zero_page::DIRECT + object.location.address)
-                as *const UnsafeCell<u8>,
+            (objects::map_base() + object.location.address) as *const UnsafeCell<u8>,
             object.bytes as usize,
         )
     }
@@ -210,49 +204,24 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
 impl<'a, S: BlockQueue> Initialized<'a, S> {
     /// Original initialized Program, retained by the same external Scope.
     pub fn program(&self) -> crate::gpu::Result<Program<'a>> {
-        let expected = self
-            .owner
-            .parts
-            .scope
-            .catalogue()
-            .bootstrap()
+        let expected = self.owner.parts.scope.catalogue().bootstrap()
             .map_err(|_| crate::gpu::Error::Invalid)?;
-        Program::parse(self.payload(expected)?)
+        Program::parse(self.payload(expected))
     }
     /// Default selected Image's exact tokenizer bytes, after every original
     /// disk Step and CRC. Sector padding is excluded; the same Scope retains
     /// its Object and immutable pin through the text component.
     pub fn tokenizer(&self) -> crate::gpu::Result<&'a [u8]> {
-        let expected = self
-            .owner
-            .parts
-            .scope
-            .catalogue()
-            .tokenizer()
+        let expected = self.owner.parts.scope.catalogue().tokenizer()
             .map_err(|_| crate::gpu::Error::Invalid)?;
-        self.payload(expected)
+        Ok(self.payload(expected))
     }
-    fn payload(&self, expected: crate::image::BootSegment) -> crate::gpu::Result<&'a [u8]> {
-        let i = (0..self.owner.count)
-            .find(|i| {
-                self.owner.load(*i).segment() == expected
-            })
-            .ok_or(crate::gpu::Error::Missing)?;
-        let object = unsafe {
-            objects::with_memory(|m| self.owner.parts.scope.object(m, self.owner.arenas + i))
-        }
-        .map_err(|_| crate::gpu::Error::Invalid)?;
-        let cells = unsafe { Initialize::<S>::cells(object) };
-        if expected.bytes > cells.len() as u64 {
-            return Err(crate::gpu::Error::Bounds);
-        }
-        // No writer remains: Initialize is sealed and the original target
-        // Scope pin prevents movement/retirement through 'a. The metadata
-        // frame also stays pinned with no automatic Drop release.
-        let bytes = unsafe {
-            core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), expected.bytes as usize)
-        };
-        Ok(bytes)
+    fn payload(&self, expected: crate::image::BootSegment) -> &'a [u8] {
+        // The same catalogue supplied every initialized destination. Sealing
+        // follows all disk fences and CRCs; Scope keeps those RAM Objects pinned.
+        unsafe { core::slice::from_raw_parts(
+            (objects::map_base() + expected.physical) as *const u8, expected.bytes as usize,
+        ) }
     }
     /// Same arena aliases. Immutable payloads never become writable RAM ports.
     pub fn ram(&self) -> &'a [Ram<'a>] {

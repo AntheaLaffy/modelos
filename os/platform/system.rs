@@ -46,7 +46,7 @@ pub struct System<S: BlockQueue = Disk> {
 impl<S: BlockQueue> System<S> {
     /// Begin reading the actual firmware namespace, then import original
     /// RAM extents/pins in the SAME platform ObjectMemory table. A failure
-    /// returns every accepted owner; no raw-disk/model-header fallback exists.
+    /// stays in the owner for poll to report, retaining every accepted resource.
     /// # Safety
     /// Boot/serialized owner only after actual RAM/direct-map/cache setup. The
     /// source is the actual retained, exclusively owned read-only system
@@ -58,7 +58,7 @@ impl<S: BlockQueue> System<S> {
         capacity: u64,
         block_bytes: u32,
         now: u64,
-    ) -> core::result::Result<Self, (crate::Error, Self)> {
+    ) -> Self {
         let mut system = Self {
             source: Some(DiskDevice::new(source, u32::MAX)),
             capacity, block_bytes, block: None, gpt: None, step: None,
@@ -71,10 +71,8 @@ impl<S: BlockQueue> System<S> {
             source_pin: None,
             extent: ptr::null_mut(),
         };
-        match system.begin() {
-            Ok(()) => Ok(system),
-            Err(e) => { system.failed = Some(e); Err((e, system)) },
-        }
+        system.failed = system.begin().err();
+        system
     }
     unsafe fn begin(&mut self) -> Result<()> {
         if !self.block_bytes.is_power_of_two() || !(512..=4096).contains(&self.block_bytes) {

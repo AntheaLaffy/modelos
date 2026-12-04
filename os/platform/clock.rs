@@ -52,14 +52,13 @@ impl Sample {
             return Err(Error::Invalid);
         }
         let y = century * 100 + year;
-        if second > 59 || minute > 59 || hour > 23 || y < 1970 {
+        if y < 1970 {
             return Err(Error::Invalid);
         }
         let month = Month::try_from(month as u8).map_err(|_| Error::Invalid)?;
         let date =
             Date::from_calendar_date(y as i32, month, day as u8).map_err(|_| Error::Invalid)?;
-        let hour = u8::try_from(hour).map_err(|_| Error::Invalid)?;
-        let time = Time::from_hms(hour, minute as u8, second as u8).map_err(|_| Error::Invalid)?;
+        let time = Time::from_hms(hour as u8, minute as u8, second as u8).map_err(|_| Error::Invalid)?;
         let seconds = PrimitiveDateTime::new(date, time)
             .assume_utc()
             .unix_timestamp();
@@ -111,9 +110,6 @@ unsafe impl crate::gpu::bootstrap::ports::Clock for Rtc {
             // around the fields. One call never spins or sleeps waiting for UIP.
             let start = super::envelope::tsc();
             let hz = super::envelope::ticks_per_second();
-            if hz == 0 {
-                return Err(Error::Missing);
-            }
             let second = Rtc::read(0);
             if Rtc::read(0x0a) & 0x80 != 0 || Rtc::read(0) != second {
                 return Err(Error::Busy);

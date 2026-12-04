@@ -32,6 +32,8 @@ and spurious entries count actual external interrupt deliveries on all cores.
 `execution_counts` observes acknowledged online permanent contexts, including
 parked APs; it is not a scheduler-thread count or the configured vCPU count.
 Host builds return missing hardware observations.
+Startup, worker wakes and cache/TLB rendezvous share one ordered APIC ICR
+sender. Firmware MADT entry lengths are checked before local APIC fields are read.
 
 The System disk is `disk::nvme_device::Disk`, created by its asynchronous
 `begin`/`Startup::poll` mechanism. System retains the namespace pin, Move cell
@@ -46,6 +48,7 @@ Moving these modules does not prove device completion or model readiness.
 The one Memory Object table, engine owners, firmware/CPU instructions and the
 common resource types. The TLS owner retains the std text component's charged
 backing; core startup and Expert workers do not share its thread-local state.
+Dynamic TLS uses the linked module's offset directly in that installed block.
 RAM DMA addresses are physical observations. CPU users obtain the validated
 current Object's direct-map alias through the existing RAM access port.
 

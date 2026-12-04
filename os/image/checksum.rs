@@ -23,7 +23,7 @@ impl Crc32 {
         !self.0
     }
 }
-pub(super) fn crc(bytes: &[u8]) -> u32 {
+pub(crate) fn crc(bytes: &[u8]) -> u32 {
     let mut c = Crc32::new();
     c.update(bytes);
     c.value()

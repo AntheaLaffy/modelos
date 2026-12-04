@@ -45,7 +45,6 @@ mod kernel {
     use crate::memory::{CoherentRam, MemoryRegion};
     use core::sync::atomic::{AtomicUsize, Ordering};
     static BASE: AtomicUsize = AtomicUsize::new(0);
-    static MEMORY_BYTES: AtomicUsize = AtomicUsize::new(0);
     // One retained serving owner. Its Object/pin is never freed while the std
     // component or any of its destructors could still access this TLS block.
     static mut STORAGE: Option<MemoryRegion<CoherentRam>> = None;
@@ -76,19 +75,15 @@ mod kernel {
         let base = held.pointer();
         let thread = template.initialize(core::slice::from_raw_parts_mut(base, bytes)) as u64;
         *core::ptr::addr_of_mut!(STORAGE) = Some(held);
-        MEMORY_BYTES.store(memory_bytes, Ordering::Release);
         BASE.store(base as usize, Ordering::Release);
         const IA32_FS_BASE: u32 = 0xc000_0100;
         core::arch::asm!("wrmsr",in("ecx") IA32_FS_BASE,in("eax") thread as u32,
             in("edx") (thread>>32) as u32,options(nostack,preserves_flags));
         Ok(())
     }
+    /// Offset comes from this Image's linked ELF TLS after installation.
     pub(crate) fn address(offset: usize) -> *mut u8 {
-        let base = BASE.load(Ordering::Acquire);
-        if base == 0 || offset >= MEMORY_BYTES.load(Ordering::Acquire) {
-            return core::ptr::null_mut();
-        }
-        (base + offset) as *mut u8
+        (BASE.load(Ordering::Acquire) + offset) as *mut u8
     }
 }
 #[cfg(all(feature = "kernel", not(test)))]

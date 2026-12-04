@@ -22,15 +22,7 @@ pub struct Owner {
     disk_startup:
         Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
     disk_done: bool,
-    initialization: Option<
-        core::result::Result<
-            crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>,
-            (
-                crate::engine::objects::Error,
-                crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>,
-            ),
-        >,
-    >,
+    initialization: Option<crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>>,
     payloads_done: bool,
     restore: Option<
         core::result::Result<
@@ -150,7 +142,7 @@ impl Owner {
                     let block_bytes = disk.block_bytes();
                     self.images.system_ptr.write(crate::platform::system::System::open(
                         disk, capacity, block_bytes, envelope::role_now_ns(),
-                    ).unwrap_or_else(|(_, failed)| failed));
+                    ));
                 }
             }
         }
@@ -197,7 +189,7 @@ impl Owner {
     /// Fence the System's own payloads and take its parts once.
     unsafe fn payloads(&mut self) {
         if !self.payloads_done {
-            if let Some(Ok(loads)) = self.initialization.as_mut() {
+            if let Some(loads) = self.initialization.as_mut() {
                 match loads.poll() {
                     Ok(true) => {
                         self.payloads_done = true;
@@ -205,8 +197,6 @@ impl Owner {
                         let initialized = self
                             .initialization
                             .take()
-                            .unwrap()
-                            .ok()
                             .unwrap()
                             .finish()
                             .ok()
@@ -229,10 +219,6 @@ impl Owner {
                         crate::log::note(b"ROLE_BOOT_PAYLOADS_ERROR code=", &[(b"", code as u64)]);
                     }
                 }
-            } else if self.initialization.is_some() {
-                self.payloads_done = true;
-                self.images.startup_failed = true;
-                crate::log::note(b"ROLE_BOOT_PAYLOADS prepare_error", &[]);
             }
         }
     }

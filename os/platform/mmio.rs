@@ -74,7 +74,6 @@ impl Registers for Mmio<'_> {
 /// page-table backing stays pinned until reboot; this is NOT a PCI claim.
 pub struct Mapping {
     physical: Range,
-    cpu: u64,
     cache: Cache,
 }
 impl Mapping {
@@ -85,7 +84,7 @@ impl Mapping {
     /// The direct-map CPU address. Dereferencing still requires actual device
     /// ownership, MMIO access width/order and retention through DMA/reset.
     pub fn pointer(&self) -> *mut u8 {
-        self.cpu as *mut u8
+        (crate::platform::entry::zero_page::DIRECT + self.physical.address) as *mut u8
     }
     /// Actual installed PAT mode, never inferred from physical BAR numbers.
     pub fn cache(&self) -> Cache {
@@ -233,7 +232,6 @@ pub unsafe fn map<B: Backend>(
             address: start,
             bytes,
         },
-        cpu: 0xffff_8880_0000_0000 + start,
         cache,
     })
 }
