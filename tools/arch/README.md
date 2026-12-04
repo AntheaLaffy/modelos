@@ -69,7 +69,10 @@ leaving their opaque banks and original files untouched.
 The hybrid graph holds every stage variant in one record. `arch::segment` names
 the segments and `arch::mask(prompt, mtp, sample)` selects the ones a round
 visits; the template key carries that mask. Buffer order is the fixed
-`Buffer::ALL` order, and each round's workspace extents arrive as facts.
+contiguous `Buffer` discriminant order. Buffer dimensions are Image data; facts
+0–6 hold sample rows, chunks, prompt rows, prompt head rows, attention splits,
+semaphore bytes and MTP workspace bytes. `Graph::layout` places the arena for
+both model views and composition.
 Hybrid Recipe resource inputs are graph operands: weights name Image tensor ordinals,
 Live ports name the bound metadata/state tables, and buffers name the shared arena.
 Only runtime scalar facts remain named Recipe inputs. Graph header word 7 stores

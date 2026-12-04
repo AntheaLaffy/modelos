@@ -57,7 +57,7 @@ impl<'a> Model<'a, Schema<'a>> {
     pub(crate) fn execution_layout(&self) -> Result<port::ExecutionLayout> {
         Ok(port::ExecutionLayout {
             frame: frame_layout(self)?.0,
-            workspace_bytes: workspace::Layout::maximum(self.schema())?
+            workspace_bytes: workspace::Layout::maximum(self.schema(), &self.architecture())?
                 .bytes(),
         })
     }

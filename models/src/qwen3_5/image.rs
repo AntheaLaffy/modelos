@@ -41,7 +41,6 @@ pub struct Schema<'a> {
     directory: NativeDirectory<'a>,
     compiled: super::specialization::Table<'a>,
     mtp: super::mtp::Descriptor<'a>,
-    pub(super) workspace: u64,
     pub recipe: modelos_core::gpu::program::Recipe<'a>,
     pub(crate) program: modelos_core::model::graph::Graph<'a>,
 }
@@ -66,13 +65,11 @@ impl<'a> Schema<'a> {
         }
         let at = header[15] as usize;
         let mut end = at + templates as usize * 28;
-        let mut workspace = 0;
         for i in 0..templates as usize {
             let at = at + i * 28;
             let first = word(data, at + 20)? as usize;
             let last = first.checked_add(word(data, at + 24)? as usize).ok_or(Error::Bounds)?;
-            let frame = data.get(first..last).ok_or(Error::Bounds)?;
-            if word(data, at)? == 2 { workspace = workspace.max(wide(frame, 76)?); }
+            data.get(first..last).ok_or(Error::Bounds)?;
             end = end.max(last);
         }
         let count = word(data, end.checked_add(12).ok_or(Error::Bounds)?)? as usize;
@@ -85,7 +82,7 @@ impl<'a> Schema<'a> {
         let recipe = modelos_core::gpu::program::Recipe::parse(bytes)?;
         let program = modelos_core::model::graph::Graph::parse(directory.tensor_inline_named(b"modelos.program")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
-        Ok(Self { data, header, directory, compiled, mtp, workspace, recipe, program })
+        Ok(Self { data, header, directory, compiled, mtp, recipe, program })
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()

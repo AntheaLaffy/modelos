@@ -3,7 +3,7 @@
 use super::image::Schema;
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::place;
+use modelos_core::model::graph::{Graph, MAX_BUFFERS};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Buffer {
@@ -60,61 +60,6 @@ pub enum Buffer {
     MtpWorkspace,
 }
 pub const COUNT: usize = Buffer::MtpWorkspace as usize + 1;
-impl Buffer {
-    pub const ALL: [Self; COUNT] = [
-        Self::MtpTarget,
-        Self::Residual,
-        Self::Hidden,
-        Self::Packed,
-        Self::QuantFp8,
-        Self::GateBa,
-        Self::Qkv,
-        Self::Z,
-        Self::A,
-        Self::B,
-        Self::Value,
-        Self::Normalized,
-        Self::Rstd,
-        Self::Query,
-        Self::Key,
-        Self::Gate,
-        Self::KeyDiv,
-        Self::ValueDiv,
-        Self::KeyFp8,
-        Self::ValueFp8,
-        Self::Attention,
-        Self::GateUp,
-        Self::Activation,
-        Self::QuantFp4,
-        Self::Logits,
-        Self::LogitsFloat,
-        Self::ScaleFp4,
-        Self::Fp8Workspace,
-        Self::GateWorkspace,
-        Self::AttentionPartial,
-        Self::AttentionLse,
-        Self::SamplePartial,
-        Self::Semaphores,
-        Self::Tokens,
-        Self::Zeros,
-        Self::PromptQ,
-        Self::PromptK,
-        Self::PromptV,
-        Self::PromptQNorm,
-        Self::PromptKNorm,
-        Self::PromptG,
-        Self::PromptBeta,
-        Self::PromptCumulative,
-        Self::PromptA,
-        Self::PromptW,
-        Self::PromptU,
-        Self::PromptVNew,
-        Self::PromptH,
-        Self::HeadHidden,
-        Self::MtpConcat,
-        Self::MtpWorkspace,
-    ];
-}
 /// Original available matrix shapes. Padded rows own no Request/state slot;
 /// metadata supplies the source kernels' negative GDN index and KV sink0.
 pub fn padded_rows(live: u32) -> Result<u32> {
@@ -134,11 +79,6 @@ pub fn prompt_rows(tokens: u32) -> Result<u32> {
         _ => Err(Error::Bounds),
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Span {
-    offset: u64,
-    bytes: u64,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     key: u64,
@@ -148,174 +88,64 @@ pub struct Layout {
     chunks: u32,
     prompt: bool,
     bytes: u64,
-    spans: [Span; COUNT],
+    offsets: [u64; COUNT],
+    sizes: [u64; COUNT],
+    facts: [[u8; 4]; 7],
 }
 
 
 impl Layout {
     /// One owner reserves the maximum arena once. Row/chunk views for a
     /// particular drained round never create another Mapping or allocation.
-    pub fn maximum(schema: &Schema<'_>) -> Result<Self> {
+    pub fn maximum(schema: &Schema<'_>, graph: &Graph<'_>) -> Result<Self> {
         let f = schema.facts();
         let chunk = schema.compiled().unique(super::Op::PrefillKkt)?.constants()[3];
-        Self::for_shape(schema, f.rows.min(PROMPT_WAVE_ROWS),
+        Self::for_shape(schema, graph, f.rows.min(PROMPT_WAVE_ROWS),
             Some((f.batch, f.rows.min(PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1)))
     }
     /// Original matrix rows, with a prompt's live Requests and chunk count.
-    pub fn for_shape(schema: &Schema<'_>, rows: u32, prompt: Option<(u32, u32)>) -> Result<Self> {
+    pub fn for_shape(schema: &Schema<'_>, graph: &Graph<'_>, rows: u32, prompt: Option<(u32, u32)>) -> Result<Self> {
         let (requests, chunks) = prompt.unwrap_or((rows, 0));
         let prompt = prompt.is_some();
-        let f = schema.facts();
         let sample_rows = if prompt { padded_rows(requests)? } else { rows };
-        let r = rows as u64;
-        let h = f.hidden as u64;
-        let i = f.intermediate as u64;
-        let q = f.query_heads as u64 * f.head_dim as u64;
-        let k = f.kv_heads as u64 * f.head_dim as u64;
-        let [kh, vh, kd, vd, _] = schema.linear_geometry().map(u64::from);
-        let v = vh * vd;
-        let channels = 2 * (kh * kd) + v;
-        let packed = (channels + v).max(2 * q + 2 * k);
-        let max_inner = h.max(q).max(v);
-        // Original PyTorch setReduceConfig's maximum vector4 CTA split count.
-        // Actual SM/thread geometry still selects the live call's split count.
-        let max_sample_splits = (f.vocab as u64).div_ceil(512).div_ceil(16);
-        let sf_rows = r.div_ceil(128) * 128;
-        let sf_columns = h.max(i).div_ceil(64) * 4;
-        let mut result = Self {
-            key: f.key,
-            rows,
-            sample_rows,
-            requests,
-            chunks,
-            prompt,
-            bytes: 0,
-            spans: [Span::default(); COUNT],
-        };
-        let mut sizes = [0; COUNT];
-        let mut take = |b: Buffer, elements: u64, width: u64| -> Result<()> {
-            sizes[b as usize] = elements * width;
-            Ok(())
-        };
-        // A drafter follows the target after its fence. Its 1/16-row
-        // scratch reuses this arena, so the true target rows come first
-        // and keep one offset across decode/prompt/draft shape changes.
-        take(
-            Buffer::MtpTarget,
-            f.rows.min(PROMPT_WAVE_ROWS) as u64 * h,
-            2,
-        )?;
-        for (b, columns, width) in [
-            (Buffer::Residual, h, 2),
-            (Buffer::Hidden, h, 2),
-            (Buffer::Packed, packed, 2),
-            (Buffer::QuantFp8, max_inner, 1),
-            (Buffer::GateBa, 2 * vh, 2),
-            (Buffer::Qkv, channels, 2),
-            (Buffer::Z, v, 2),
-            (Buffer::A, vh, 2),
-            (Buffer::B, vh, 2),
-            (Buffer::Value, v, 2),
-            (Buffer::Normalized, v.max(q), 2),
-            (Buffer::Rstd, vh, 4),
-            (Buffer::Query, q, 2),
-            (Buffer::Key, k, 2),
-            (Buffer::Gate, q, 2),
-            (Buffer::KeyDiv, k, 2),
-            (Buffer::ValueDiv, k, 2),
-            (Buffer::KeyFp8, k, 1),
-            (Buffer::ValueFp8, k, 1),
-            (Buffer::Attention, q, 2),
-            (Buffer::GateUp, 2 * i, 2),
-            (Buffer::Activation, i, 2),
-            (Buffer::QuantFp4, h.max(i), 1),
-        ] {
-            take(b, r * columns, width)?;
-        }
-        take(Buffer::Logits, sample_rows as u64 * f.vocab as u64, 2)?;
-        take(
-            Buffer::LogitsFloat,
-            sample_rows as u64 * f.vocab as u64,
-            4,
-        )?;
-        take(Buffer::ScaleFp4, sf_rows * sf_columns, 1)?;
-        take(Buffer::Fp8Workspace, schema.workspace, 1)?;
-        take(Buffer::GateWorkspace, (r * 2 * vh) * 16, 2)?;
-        // Prompt planning currently uses the original direct attention path.
-        // Do not reserve every decode split's large prompt intermediates.
-        let partial_rows = r * if prompt {
-            1
-        } else {
-            f.attention_maximum as u64
-        };
-        take(Buffer::AttentionPartial, partial_rows * q, 2)?;
-        take(
-            Buffer::AttentionLse,
-            partial_rows * f.query_heads as u64,
-            4,
-        )?;
-        let sampled = sample_rows as u64;
-        take(Buffer::SamplePartial, sampled * max_sample_splits, 16)?;
-        let mut semaphore_bytes = sampled * 4;
-        if prompt {
-            let mtp = schema.mtp();
-            let recipe = &schema.recipe;
-            for weight in super::mtp::Weight::ALL {
-                semaphore_bytes = semaphore_bytes
-                    .max(mtp.projection(weight, rows)?.semaphore_bytes(&recipe, rows)?);
-            }
-        }
-        take(Buffer::Semaphores, semaphore_bytes, 1)?;
-        if prompt {
-            let chunk = schema.compiled().unique(super::Op::PrefillKkt)?.constants()[3] as u64;
-            for (b, columns, width) in [
-                (Buffer::PromptQ, (kh * kd), 2),
-                (Buffer::PromptK, (kh * kd), 2),
-                (Buffer::PromptV, v, 2),
-                (Buffer::PromptQNorm, (kh * kd), 2),
-                (Buffer::PromptKNorm, (kh * kd), 2),
-                (Buffer::PromptG, vh, 4),
-                (Buffer::PromptBeta, vh, 4),
-                (Buffer::PromptCumulative, vh, 4),
-                (Buffer::PromptA, (vh * chunk), 2),
-                (Buffer::PromptW, (vh * kd), 2),
-                (Buffer::PromptU, v, 2),
-                (Buffer::PromptVNew, v, 2),
-            ] {
-                take(b, r * columns, width)?;
-            }
-            take(Buffer::PromptH, ((chunks as u64 * vh) * vd) * kd, 2)?;
-            take(Buffer::HeadHidden, sampled * h, 2)?;
-        }
+        let mut semaphores = u64::from(sample_rows) * 4;
+        let mut workspace = 1;
         let mtp = schema.mtp();
-        take(Buffer::MtpConcat, r * 2 * h, 2)?;
-        let mut bytes = 1;
         for weight in super::mtp::Weight::ALL {
-            bytes = bytes.max(
-                mtp.projection(weight, sample_rows)?
-                    .workspace_bytes(sample_rows)?,
-            );
-        }
-        if prompt {
-            for weight in super::mtp::Weight::ALL {
-                bytes = bytes.max(mtp.projection(weight, rows)?.workspace_bytes(rows)?);
+            workspace = workspace.max(mtp.projection(weight, sample_rows)?.workspace_bytes(sample_rows)?);
+            if prompt {
+                let projection = mtp.projection(weight, rows)?;
+                workspace = workspace.max(projection.workspace_bytes(rows)?);
+                semaphores = semaphores.max(projection.semaphore_bytes(&schema.recipe, rows)?);
             }
         }
-        take(Buffer::MtpWorkspace, bytes, 1)?;
-        let end = place(&sizes, |b, span| {
-            result.spans[b] = Span { offset: span.start, bytes: span.end - span.start }
-        })
-        .map_err(|_| Error::Bounds)?;
-        result.bytes = (end + 255) & !255;
-        Ok(result)
+        // Only round data crosses into the Image's buffer declarations:
+        // sample rows, chunks, prompt rows/head rows, attention splits, and
+        // the original projection recipes' dynamic workspaces.
+        let facts = [sample_rows, chunks, if prompt { rows } else { 0 },
+            if prompt { sample_rows } else { 0 },
+            if prompt { 1 } else { schema.facts().attention_maximum },
+            semaphores as u32, workspace as u32].map(u32::to_le_bytes);
+        let graph = graph.with_facts(&facts);
+        let mut offsets = [0; MAX_BUFFERS];
+        let bytes = graph.layout(rows, &mut offsets).map_err(Error::from)?;
+        let mut sizes = [0; COUNT];
+        for (i, bytes) in sizes.iter_mut().enumerate() {
+            *bytes = graph.buffer_bytes(i as u32, rows).map_err(Error::from)?;
+        }
+        Ok(Self { key: schema.facts().key, rows, sample_rows, requests, chunks,
+            prompt, bytes: (bytes + 255) & !255, sizes, facts,
+            offsets: core::array::from_fn(|i| offsets[i]) })
+    }
+    pub fn offsets(&self) -> &[u64; COUNT] {
+        &self.offsets
+    }
+    pub fn facts(&self) -> &[[u8; 4]; 7] {
+        &self.facts
     }
     pub fn shape(&self) -> (u32, Option<(u32, u32)>) {
         (self.rows, self.prompt.then_some((self.requests, self.chunks)))
     }
-    pub fn buffer_bytes(&self, buffer: Buffer) -> u64 {
-        self.spans[buffer as usize].bytes
-    }
-
     pub fn rows(&self) -> u32 {
         self.rows
     }
@@ -341,8 +171,8 @@ impl Layout {
         self.bytes
     }
     pub fn view<'a>(&self, range: MappedRange<'a>, buffer: Buffer) -> MappedRange<'a> {
-        let s = self.spans[buffer as usize];
-        range.sub(s.offset, s.bytes)
+        let index = buffer as usize;
+        range.sub(self.offsets[index], self.sizes[index])
     }
 }
 #[cfg(test)]

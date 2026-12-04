@@ -108,7 +108,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 64).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
-    let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
+    let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema(), &model.architecture()).unwrap().bytes());
     let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         65, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
@@ -490,7 +490,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 256).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
-    let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
+    let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema(), &model.architecture()).unwrap().bytes());
     let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         257, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();

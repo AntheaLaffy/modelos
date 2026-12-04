@@ -351,7 +351,9 @@ initial-state flags, per-sequence chunk pairs and 64-bit chunk offsets from
 retained Requests.
 These bytes grant no row lease, state visibility or Version publication.
 
-`workspace::Layout::for_shape` separates physical matrix rows (128/2,048),
+`modelos.arch` declares buffer shapes, sizes and order; `Graph::layout` places
+them at the kernels’ original 256-byte alignment. The workspace supplies only
+dynamic row/chunk counts and recipe-selected workspaces. It separates physical matrix rows (128/2,048),
 live Requests and padded head rows (1/16). FP32 gating/cumulative values, dense
 Q/K/V, chunk intermediates and BF16 history blocks share the owner's one
 scratch Mapping. Logits and sampler storage scale with head rows. The current

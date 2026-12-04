@@ -66,16 +66,14 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         ];
         let model =
             qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), &s).unwrap();
-        let layout = if kind == "q27-prompt" {
-            {
-                let chunk = model.schema().compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
-                Layout::for_shape(model.schema(), rows, Some((1, rows.div_ceil(chunk)))).unwrap()
-            }
-        } else {
-            Layout::for_shape(model.schema(), rows, None).unwrap()
-        };
-        let built = graph::hybrid(&model, &layout);
-        bytes = built;
+        bytes = graph::hybrid(&model);
+        let graph = Graph::parse(&bytes).unwrap();
+        let prompt = (kind == "q27-prompt").then(|| {
+            let chunk = model.schema().compiled().unique(qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
+            (1, rows.div_ceil(chunk))
+        });
+        let layout = Layout::for_shape(model.schema(), &graph, rows, prompt).unwrap();
+        for (out, fact) in bytes[32..].chunks_exact_mut(4).zip(layout.facts()) { out.copy_from_slice(fact); }
         let n = bytes.len();
         let f = model.schema().facts();
         (
@@ -132,8 +130,7 @@ fn main() {
                 image_record(image, &output.join("arch.bin"), |directory| {
                     let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
                     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &[]), schema).unwrap();
-                    let layout = modelos_models::qwen3_5::workspace::Layout::for_shape(model.schema(), 1, None).unwrap();
-                    graph::hybrid(&model, &layout)
+                    graph::hybrid(&model)
                 });
                 image_record(image, &output.join("recipe.bin"), recipe::hybrid);
                 image_record(image, &output.join("program.bin"), |d| graph::hybrid_program(d.metadata().batch));

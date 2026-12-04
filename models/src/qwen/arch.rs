@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Dense Qwen architecture data over the owner's existing Tensor ports.
 use crate::qwen3::native::model::ForwardConfig;
-use crate::qwen3_5::workspace::{Buffer as B, Layout, COUNT};
 use modelos_core::model::graph::ShapeClassId;
 
 /// One dense graph. Original scalar row/output and decode-prefix ABIs select
@@ -64,13 +63,3 @@ pub fn draft_mask(sample: bool) -> u32 {
     use segment::*;
     (1 << DRAFT) | (u32::from(sample) << DECODE_SAMPLE)
 }
-/// The graph's facts for one round: its workspace's buffer extents, then rows.
-pub fn hybrid_facts(layout: &Layout) -> [[u8; 4]; COUNT + 1] {
-    let mut facts = [[0; 4]; COUNT + 1];
-    for b in B::ALL {
-        facts[b as usize] = (layout.buffer_bytes(b) as u32).to_le_bytes();
-    }
-    facts[COUNT] = layout.rows().to_le_bytes();
-    facts
-}
-

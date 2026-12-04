@@ -390,7 +390,7 @@ impl<'a> Binding<'a> {
                 if let Some(layout) = layouts.iter().find(|l| l.shape() == (rows, prompt)) {
                     return Ok(*layout);
                 }
-                let layout = qwen3_5::workspace::Layout::for_shape(rounds.model.schema(), rows, prompt)?;
+                let layout = qwen3_5::workspace::Layout::for_shape(rounds.model.schema(), &rounds.model.architecture(), rows, prompt)?;
                 layouts.push(layout);
                 Ok(layout)
             };
@@ -566,16 +566,13 @@ impl<'a> Binding<'a> {
                     let requests = wave.inputs.requests;
                     let histories: usize = requests.iter().map(|q| q.tokens as usize).sum();
                     let layout = wave.scratch.layout();
-                    let facts = qwen::arch::hybrid_facts(&layout);
-                    let graph = rounds.model.architecture().with_facts(&facts);
+                    let graph = rounds.model.architecture().with_facts(layout.facts());
                     let mask = match wave.round {
                         qwen3_5::forward::Round::Draft { .. } => qwen::arch::draft_mask(sample),
                         _ => qwen::arch::mask(layout.is_prompt(), true, sample),
                     };
-                    let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
-                    graph.layout(layout.rows(), &mut offsets)?;
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
-                        0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), &offsets), gpu::Error::from,
+                        0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), layout.offsets()), gpu::Error::from,
                         |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
                             let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence)?;
                             if let Some(port) = port { copies[start+port].write(copied.unwrap()); }

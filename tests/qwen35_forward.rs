@@ -156,7 +156,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         if verify && rows == 1 {
             continue;
         }
-        let layout = Layout::for_shape(model.schema(), rows, None).unwrap();
+        let layout = Layout::for_shape(model.schema(), &model.architecture(), rows, None).unwrap();
         let workspace = owner.map(0x4000000000, layout.bytes());
         let scratch_range = MappedRange::new(&workspace, 0, layout.bytes());
         let scratch = Scratch::bind(layout, scratch_range, at(0, 4096), at(61440, 128));
@@ -489,7 +489,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         }
         owner.retire(workspace);
     }
-    assert!(Layout::for_shape(model.schema(), 2, None).is_ok());
+    assert!(Layout::for_shape(model.schema(), &model.architecture(), 2, None).is_ok());
     drop(model);
     owner.retire(state);
     owner.retire(metadata);
@@ -550,7 +550,8 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
     let (p, d, s) = input();
     let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
-    let maximum = Layout::maximum(&schema).unwrap();
+    let graph = modelos_core::model::graph::Graph::parse(h.bind(&d).unwrap().tensor_inline_named(b"modelos.arch").unwrap().unwrap()).unwrap();
+    let maximum = Layout::maximum(&schema, &graph).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, maximum.bytes());
     let range = MappedRange::new(&map, 0, maximum.bytes());
@@ -562,9 +563,9 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
     let prompt_rows = schema.facts().rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS);
     let chunk = schema.compiled().unique(Op::PrefillKkt).unwrap().constants()[3];
     for layout in [
-        Layout::for_shape(&schema, 1, None).unwrap(),
-        Layout::for_shape(&schema, 16, None).unwrap(),
-        Layout::for_shape(&schema, prompt_rows, Some((1, prompt_rows.div_ceil(chunk)))).unwrap(),
+        Layout::for_shape(&schema, &graph, 1, None).unwrap(),
+        Layout::for_shape(&schema, &graph, 16, None).unwrap(),
+        Layout::for_shape(&schema, &graph, prompt_rows, Some((1, prompt_rows.div_ceil(chunk)))).unwrap(),
     ] {
         let target = layout.view(range, B::MtpTarget);
         assert_eq!(

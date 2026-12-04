@@ -54,12 +54,12 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let cpu: Vec<_> = (0..metadata_layout.bytes() + 64).map(|_| UnsafeCell::new(0xa5u8)).collect();
     let output = owner.map_in(Tier::Ram, 0x7000000000, u64::from(Flight::readback_cells(metadata_layout.draft_bytes()).unwrap()) * 8);
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
-    let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
+    let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema(), &model.architecture()).unwrap().bytes());
     let rounds = unsafe { Rounds::after_mapping(
         &model, &layers, whole(&workspace), whole(&state), &metadata, 513,
         qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 },
     ) }.unwrap();
-    let mut scratch_layout = |rows, prompt| qwen3_5::workspace::Layout::for_shape(model.schema(), rows, prompt);
+    let mut scratch_layout = |rows, prompt| qwen3_5::workspace::Layout::for_shape(model.schema(), &model.architecture(), rows, prompt);
     let work = Work { handle: lease.handle(), request: 1, position: 4, count: 3, token: 100 };
     let batch = [work];
     let known: Vec<_> = (100..228).map(UnsafeCell::new).collect();

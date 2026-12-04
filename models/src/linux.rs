@@ -305,7 +305,7 @@ pub unsafe fn run(
     let mut pool = memory::KvPool::<{ objects::RANGES }>::from_backing(backing).map_err(|(e, _)| e)?;
     let metadata_layout = hybrid::metadata::Layout::for_model(model.schema(), capacity)?;
     let metadata_map = mapping(driver, &mut memory, metadata_layout.bytes())?;
-    let workspace_layout = hybrid::workspace::Layout::maximum(model.schema())?;
+    let workspace_layout = hybrid::workspace::Layout::maximum(model.schema(), &model.architecture())?;
     let workspace = mapping(driver, &mut memory, workspace_layout.bytes())?;
     let zeros = mapping(driver, &mut memory, 2 << 20)?;
     // cuMemAlloc does not initialize memory; the immutable zero bank is actual

@@ -97,16 +97,14 @@ pub fn walk_mask(
 ) -> modelos_core::gpu::Result<()> {
     use modelos_core::{gpu::Error, model::graph::compose};
     let layout = wave.scratch.layout();
-    let facts = modelos_models::qwen::arch::hybrid_facts(&layout);
-    let graph = wave.model.architecture().with_facts(&facts);
-    let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS]; graph.layout(layout.rows(), &mut offsets).unwrap();
+    let graph = wave.model.architecture().with_facts(layout.facts());
     compose(
         &graph,
         wave,
         0..wave.model.schema().facts().layers,
         mask,
         layout.rows(),
-        (wave.scratch.arena(), &offsets),
+        (wave.scratch.arena(), layout.offsets()),
         |_| Error::Invalid,
         |op, layer, _, o| lower(op, layer, o),
     )

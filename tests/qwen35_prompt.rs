@@ -171,7 +171,7 @@ fn exercise(record: bool, whole: bool) {
     let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes);
     // One owner reserves its maximum arena once. Replacing a smaller mapping
     // at this VA would leave its retired small-directory tail in the fixture.
-    let maximum = Layout::for_shape(model.schema(), 2048, Some((16, 47))).unwrap();
+    let maximum = Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((16, 47))).unwrap();
     let workspace = owner.map(0x4000000000, maximum.bytes());
     let layers: Vec<_> = model.layers().map(Result::unwrap)
         .collect();
@@ -298,7 +298,7 @@ fn exercise(record: bool, whole: bool) {
             chunk_offsets: &mut offsets,
         });
         let rows = prompt_rows(tokens).unwrap();
-        let layout = Layout::for_shape(model.schema(), rows, Some((requests, shape.chunks))).unwrap();
+        let layout = Layout::for_shape(model.schema(), &model.architecture(), rows, Some((requests, shape.chunks))).unwrap();
         let scratch = Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()), at(0, 4096), at(261120, 128));
         let head = scratch.sample();
         assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
@@ -433,7 +433,7 @@ fn exercise(record: bool, whole: bool) {
                 })
                 .collect();
             let plan = Plan::new(&mixed, 64);
-            let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
+            let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
             verify_prompt_copies(
                 &Wave {
                     scratch: mixed_scratch,
@@ -637,7 +637,7 @@ fn exercise(record: bool, whole: bool) {
             // MTP priming samples the last live hidden row, even when its
             // matrix has padded rows. It uses the same one-row head storage.
             let draft = forward::Wave {
-                scratch: Scratch::bind(Layout::for_shape(model.schema(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
+                scratch: Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
                 round: forward::Round::Draft {
                     ids: inputs.ids,
                     hidden: full.scratch.get(B::MtpTarget),
@@ -671,7 +671,7 @@ fn exercise(record: bool, whole: bool) {
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
     // unused head lanes. No dummy Request or token-row logits allocation.
-    let scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
+    let scratch = Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
     let head = scratch.sample();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();

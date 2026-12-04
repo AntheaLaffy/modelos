@@ -1008,7 +1008,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     assert_eq!(geometry.kv_plane_bytes(), 262145 * 1024);
     assert_eq!(geometry.layer_counts(), [48, 16]);
     let layout = Layout::for_model(&schema, 262144).unwrap();
-    let scratch = workspace::Layout::maximum(&schema).unwrap();
+    let scratch = workspace::Layout::maximum(&schema, &modelos_core::model::graph::Graph::parse(h.bind(&d).unwrap().tensor_inline_named(b"modelos.arch").unwrap().unwrap()).unwrap()).unwrap();
     assert_eq!(scratch.rows(), 2048);
     let mut owner = support::Owner::new();
     owner

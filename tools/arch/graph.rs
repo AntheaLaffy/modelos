@@ -4,7 +4,7 @@
 //! geometry: the embedding and metadata stages, the per-layer stages, then the
 //! final norm, select, head and sample. The runtime supplies each round's rows,
 //! requests and outputs as the graph's facts.
-use modelos_core::{gpu::{program::{zero_copies, StagingLayout}, Result}, model::graph::{Operand, PassShape, ShapeClassId, Term, Writer}};
+use modelos_core::{gpu::{program::{zero_copies, StagingLayout}, Result}, model::graph::{Operand, PassShape, Graph, ShapeClassId, Term, Writer}};
 use modelos_models::qwen::{arch::segment as seg, binding::Model};
 use modelos_models::qwen3_5::{
     image::Schema, workspace::{Buffer, Layout, COUNT},
@@ -91,26 +91,79 @@ pub fn dense(
     out
 }
 
-/// The hybrid graph holds every stage variant; a round's mask (`arch::mask`)
-/// selects the segments it visits. Buffer extents are facts: the owner-charged
-/// workspace of `layout`, which a round replaces with its own.
-pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
+/// The Image declares hybrid buffer geometry; only round dimensions and
+/// kernel-selected workspaces are facts. Graph::layout owns placement.
+pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
     use modelos_models::qwen3_5::{binding::Layer, image::Layer as Kind, mtp};
-    let mut facts = [0; COUNT + 1];
-    for b in Buffer::ALL { facts[b as usize] = layout.buffer_bytes(b) as u32; }
-    facts[COUNT] = layout.rows();
-    let mut w = Writer::<{ COUNT + 1 }, COUNT, 512, 16384>::new(facts);
-    for b in Buffer::ALL {
-        w.buffer(b as u32, &format!("{b:?}"), 1, [Term::fact(b as u32), Term::constant(1), Term::constant(1)]).unwrap();
+    let schema = model.schema();
+    let f = schema.facts();
+    let (h, i) = (f.hidden, f.intermediate);
+    let (q, k) = (f.query_heads * f.head_dim, f.kv_heads * f.head_dim);
+    let [kh, vh, kd, vd, _] = schema.linear_geometry();
+    let v = vh * vd;
+    let channels = 2 * kh * kd + v;
+    let chunk = schema.compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
+    let fp8_workspace = (0..schema.templates()).filter_map(|i| {
+        let (_, kind, frame) = schema.template_record(i).unwrap();
+        (kind == 2).then(|| u64::from_le_bytes(frame[76..84].try_into().unwrap()) as u32)
+    }).max().unwrap_or(0);
+    let mut w = Writer::<7, COUNT, 512, 16384>::new([0; 7]);
+    let (one, r, sample, prompt) = (Term::constant(1), Term::rows(), Term::fact(0), Term::fact(2));
+    for index in 0..COUNT {
+        // Buffer is repr(usize), contiguous from zero through COUNT - 1.
+        let b = unsafe { core::mem::transmute::<usize, Buffer>(index) };
+        use Buffer::*;
+        let (element, dims) = match b {
+            MtpTarget => (2, [Term::constant(f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS)), Term::constant(h), one]),
+            Residual | Hidden => (2, [r, Term::constant(h), one]),
+            Packed => (2, [r, Term::constant((channels + v).max(2 * q + 2 * k)), one]),
+            QuantFp8 => (1, [r, Term::constant(h.max(q).max(v)), one]),
+            GateBa => (2, [r, Term::constant(2 * vh), one]),
+            Qkv => (2, [r, Term::constant(channels), one]),
+            Z | Value => (2, [r, Term::constant(v), one]),
+            A | B => (2, [r, Term::constant(vh), one]),
+            Normalized => (2, [r, Term::constant(v.max(q)), one]),
+            Rstd => (4, [r, Term::constant(vh), one]),
+            Query | Gate | Attention => (2, [r, Term::constant(q), one]),
+            Key | KeyDiv | ValueDiv => (2, [r, Term::constant(k), one]),
+            KeyFp8 | ValueFp8 => (1, [r, Term::constant(k), one]),
+            GateUp => (2, [r, Term::constant(2 * i), one]),
+            Activation => (2, [r, Term::constant(i), one]),
+            QuantFp4 => (1, [r, Term::constant(h.max(i)), one]),
+            Logits => (2, [sample, Term::constant(f.vocab), one]),
+            LogitsFloat => (4, [sample, Term::constant(f.vocab), one]),
+            ScaleFp4 => (128 * h.max(i).div_ceil(64) * 4, [Term::blocks(128), one, one]),
+            Fp8Workspace => (1, [Term::constant(fp8_workspace), one, one]),
+            GateWorkspace => (64, [r, Term::constant(vh), one]),
+            AttentionPartial => (2, [r, Term::constant(q), Term::fact(4)]),
+            AttentionLse => (4, [r, Term::constant(f.query_heads), Term::fact(4)]),
+            SamplePartial => (16, [sample, Term::constant(f.vocab.div_ceil(512).div_ceil(16)), one]),
+            Semaphores => (1, [Term::fact(5), one, one]),
+            Tokens | Zeros => (0, [one; 3]),
+            PromptQ | PromptK | PromptQNorm | PromptKNorm => (2, [prompt, Term::constant(kh * kd), one]),
+            PromptV | PromptU | PromptVNew => (2, [prompt, Term::constant(v), one]),
+            PromptG | PromptBeta | PromptCumulative => (4, [prompt, Term::constant(vh), one]),
+            PromptA => (2, [prompt, Term::constant(vh), Term::constant(chunk)]),
+            PromptW => (2, [prompt, Term::constant(vh), Term::constant(kd)]),
+            PromptH => (2, [Term::fact(1), Term::constant(vh * vd), Term::constant(kd)]),
+            HeadHidden => (2, [Term::fact(3), Term::constant(h), one]),
+            MtpConcat => (2, [r, Term::constant(2 * h), one]),
+            MtpWorkspace => (1, [Term::fact(6), one, one]),
+        };
+        w.buffer(index as u32, &format!("{b:?}"), element, dims).unwrap();
     }
     let ports = super::recipe::record(Some(model.schema()), None).1;
     let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32, l: &Layer| {
         let (_, names) = ports.iter().find(|(name, _)| &name[..name.len()-4] == recipe.as_bytes()).unwrap();
         let mut operands: Vec<_> = names.iter().map(|&name| {
             if name.is_empty() { return Operand { kind: Operand::STATE, index: 0 }; }
-            if let Some(b) = Buffer::ALL.into_iter().find(|b| format!("{b:?}") == name) {
-                return match b { Buffer::Zeros => Operand::live(5), Buffer::Tokens => Operand::live(6),
-                    _ => Operand { kind: Operand::BUFFER, index: b as u32 } };
+            if let Some(index) = (0..COUNT).find(|&i| {
+                // The same contiguous discriminant range as the declarations.
+                format!("{:?}", unsafe { core::mem::transmute::<usize, Buffer>(i) }) == name
+            }) {
+                return if index == Buffer::Zeros as usize { Operand::live(5) }
+                    else if index == Buffer::Tokens as usize { Operand::live(6) }
+                    else { Operand { kind: Operand::BUFFER, index: index as u32 } };
             }
             if let Some(role) = ["ids","positions","gdn_indices","store_indices","expert_mask","Zeros","Tokens","table.indices",
                 "prompt.indices","prompt.has_initial","prompt.indptr","prompt.chunk_indices","prompt.chunk_offsets","draft_ids","draft_hidden",
@@ -186,7 +239,10 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
     stage("draft", "draft", seg::DRAFT, layers-1, &l);
     stage("sample", "sample", seg::DECODE_SAMPLE, layers-1, &l);
     stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1, &l);
-    let staging = hybrid_staging(model).unwrap();
+    let mut out = vec![0; 512 << 10];
+    let n = w.finish(&mut out).unwrap();
+    let maximum = Layout::maximum(schema, &Graph::parse(&out[..n]).unwrap()).unwrap();
+    let staging = hybrid_staging(model, maximum.bytes()).unwrap();
     let slots = 16;
     let has_mtp = modelos_models::qwen3_5::state::Layout::for_tokens(model.schema(), 1).unwrap().has_mtp();
     for (class, rows, mtp) in [(1, slots, true), (2, slots, false), (3, model.schema().facts().rows.min(64), true), (4, model.schema().facts().rows.min(64), false)] {
@@ -195,9 +251,10 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
             PassShape { id: 1, rows: 64, segments: 1 }, PassShape { id: 2, rows: 1, segments: 1 }];
         w.shape(ShapeClassId(class), slots, if has_mtp { 3 } else { 1 }, staging, &passes[..if mtp { 3 } else { 1 }]).unwrap();
     }
-    let mut out = vec![0; 512 << 10];
     let n = w.finish(&mut out).unwrap();
     out.truncate(n);
+    let layout = Layout::for_shape(schema, &Graph::parse(&out).unwrap(), 1, None).unwrap();
+    for (out, fact) in out[32..].chunks_exact_mut(4).zip(layout.facts()) { out.copy_from_slice(fact); }
     out
 }
 
@@ -223,7 +280,7 @@ pub fn hybrid_program(batch: u32) -> Vec<u8> {
 }
 
 // Command envelopes are published with the recipes, never inferred at runtime.
-fn hybrid_staging(model: &Model<'_, Schema<'_>>) -> Result<StagingLayout> {
+fn hybrid_staging(model: &Model<'_, Schema<'_>>, workspace_bytes: u64) -> Result<StagingLayout> {
     let bank = 0;
     let target = {
         let f = model.schema().facts();
@@ -271,7 +328,7 @@ fn hybrid_staging(model: &Model<'_, Schema<'_>>) -> Result<StagingLayout> {
         // Each projection may clear a semaphore plane, and attention may
         // clear its padded tail. Each plane is inside this actual workspace.
         // The other COPYs are metadata, last-hidden gather and sampler reset.
-        let clears = zero_copies(0, 0, modelos_models::qwen3_5::workspace::Layout::maximum(model.schema())?.bytes(), 4096).count();
+        let clears = zero_copies(0, 0, workspace_bytes, 4096).count();
         let copies = ((clears * 6) + 3);
         let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
         let count = ((model.schema().facts().batch as usize) * 2);
