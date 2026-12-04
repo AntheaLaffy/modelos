@@ -254,7 +254,10 @@ impl Wave<'_, '_> {
         let mut addresses = [0; modelos_core::model::graph::OPERANDS];
         for (at, r) in addresses.iter_mut().zip(o) { *at = r.value; }
         let rows = if name == b"sample" { self.scratch.layout().sample_rows() } else { self.scratch.rows() };
-        super::commands::stage(&self.model.schema().recipe, name, rows, self.device.compute_units, input, &addresses[..o.len()], sink)
+        let mut key = [0; 64];
+        key[..name.len()].copy_from_slice(name);
+        key[name.len()..name.len()+4].copy_from_slice(&rows.to_le_bytes());
+        self.model.schema().recipe.stage(&key[..name.len()+4], self.device.compute_units, input, &addresses[..o.len()], &mut |step, _| sink(step))
     }
 
 

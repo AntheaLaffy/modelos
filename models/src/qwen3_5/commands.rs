@@ -23,14 +23,3 @@ pub fn record(
         }
     }
 }
-/// Evaluate an Image stage and pass its borrowed Recipe Steps to the sink.
-pub(super) fn stage(
-    recipe: &modelos_core::gpu::program::Recipe<'_>, name: &[u8], rows: u32,
-    cores: u32, input: impl Fn(&[u8]) -> Result<i64>, operands: &[u64],
-    sink: &mut impl FnMut(Step<'_>) -> Result<()>,
-) -> Result<()> {
-    let mut key = [0; 64];
-    key[..name.len()].copy_from_slice(name);
-    key[name.len()..name.len()+4].copy_from_slice(&rows.to_le_bytes());
-    recipe.stage(&key[..name.len()+4], cores, input, operands, &mut |step, _| sink(step))
-}

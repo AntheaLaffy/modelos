@@ -800,18 +800,14 @@ fn actual_image_projection(
         .unwrap()
     } else {
         let arguments = arguments.unwrap();
-        let rounds = unsafe {
-            qwen3::execution::NativeRounds::after_mapping(
-                &selected,
-                registry,
-                MappedRange::new(&work_map, 0, work_map.bytes()),
-                arguments.layers,
-                &metadata,
-                kv_slots as u32,
-                simulated_compute_units,
-            )
-        }
-        .unwrap();
+        let rounds = qwen3::execution::NativeRounds {
+            model: &selected,
+            config: qwen3::native::workspace::WorkspaceLayout::for_model(&selected).unwrap()
+                .bind(&selected, work_map.virtual_address(), kv_slots as u32, simulated_compute_units,
+                    qwen3::native::workspace::norm_abi(registry).unwrap()).unwrap(),
+            layers: arguments.layers,
+            inputs: &metadata,
+        };
         let native = unsafe {
             qwen3::execution::Binding::after_model_activation(
                 channel_for_owner(),

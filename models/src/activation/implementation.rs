@@ -838,12 +838,21 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
             Ok(match &mut *self.model.get() {
                 Live::Dense { model: m, arguments } => {
+                    use qwen3::native::workspace::{self, WorkspaceLayout};
                     let a = arguments.take().ok_or(Error::State)?;
                     let metadata = (&*self.metadata.get()).as_ref().unwrap();
                     let slot = a.runtime;
-                    let rounds = qwen::NativeRounds::after_mapping(
-                        m, registry, scratch, a.layers, metadata, kv_slots, compute_units,
-                    )?;
+                    // Mapping fences have completed; weights, KV and private
+                    // argument records stay retained through reader drainage.
+                    let layout = WorkspaceLayout::for_model(m).map_err(|_| Error::Invalid)?;
+                    let rounds = qwen::NativeRounds {
+                        model: m,
+                        config: layout.bind(m, scratch.address(), kv_slots, compute_units,
+                            workspace::norm_abi(registry).map_err(|_| Error::Invalid)?)
+                            .map_err(|_| Error::Invalid)?,
+                        layers: a.layers,
+                        inputs: metadata,
+                    };
                     (slot, qwen::Source::Qwen(rounds), preparation, inputs)
                 }
                 Live::Hybrid { model: m, arguments } => {
