@@ -174,7 +174,7 @@ impl<'c> Code<'c> {
         if !admit(&asks) {
             return Ok(None);
         }
-        let id = body.step.as_ref().map(|step| step.id()).ok_or((Error::State, None))?;
+        let id = body.step.as_ref().map(|step| step.step.id()).ok_or((Error::State, None))?;
         let channel = (tensors.queue, tensors.rm_handle, tensors.compute);
         let instance = body.instance;
         let (queue, rm_handle, compute) = channel;
@@ -360,7 +360,7 @@ impl<'c> Code<'c> {
             let Some((device, step)) = body.take_gpu_step()? else {
                 return Ok(None);
             };
-            self.tensors_step = step.id();
+            self.tensors_step = step.step.id();
             self.device = Some(device);
             // The original Step is Complete; no replacement completion is made.
         }

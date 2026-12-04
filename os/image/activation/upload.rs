@@ -613,7 +613,7 @@ impl Upload<'static> {
                         node
                     }
                 };
-                let step = body.step.as_ref().ok_or(Error::State)?;
+                let step = &body.step.as_ref().ok_or(Error::State)?.step;
                 if let Some(error) = step.failure() {
                     return Err(error);
                 }

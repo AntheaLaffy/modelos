@@ -11,6 +11,7 @@ use crate::{
         FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
     },
     memory::{CoherentRam, MemoryRegion, Move, ObjectId, Tier},
+    model::program::StepTicket,
     platform::objects,
     Error, Result,
 };
@@ -56,14 +57,11 @@ struct Read {
     /// Native and disposable graph reads own their backing; retained graph
     /// reads land in an arena. Only one destination is set.
     pub(super) buffer: Option<MemoryRegion<CoherentRam>>,
-    bytes: u64,
     /// Which arena the destination lives in, and where inside it.
     arena: usize,
     destination: u64,
     source: FileRange,
-    pub(super) leading: usize,
-    pub(super) logical: usize,
-    pub(super) transfer: u64,
+    plan: Plan,
     /// Written here rather than read: no device is posted for it.
     zero: bool,
     /// Read through the weight source disk rather than the metadata disk.
@@ -130,11 +128,11 @@ impl Body {
     /// One staging piece's sector-aligned read and its RAM backing: the
     /// bytes before its first byte in its first sector, the transfer, the
     /// backing it is read into and that backing's alignment.
-    fn staging(source: FileRange) -> (usize, u64, u64, u64) {
-        let crate::disk::weights::Plan { leading, transfer, .. } = crate::disk::weights::Plan::of(source);
+    fn staging(source: FileRange) -> (Plan, u64, u64) {
+        let plan = Plan::of(source);
         let alignment = crate::gpu::page_tables::BACKING_ALIGNMENT;
-        let backing = (transfer + alignment - 1) & !(alignment - 1);
-        (leading, transfer, backing, alignment)
+        let backing = (plan.transfer + alignment - 1) & !(alignment - 1);
+        (plan, backing, alignment)
     }
     /// Reserve this Body's original staging geometry before accepting I/O.
     /// A byte-only hold does not protect aligned extents or Object records.
@@ -193,7 +191,7 @@ impl Body {
             asks.push((Tier::Ram, (layout.size() as u64, layout.align() as u64).into()));
         }
         for piece in Self::native_pieces(self.bag_header.unwrap()) {
-            let (_, _, bytes, alignment) = Self::staging(piece);
+            let (_, bytes, alignment) = Self::staging(piece);
             asks.push((Tier::Ram, (bytes, alignment).into()));
         }
         Ok(asks)
@@ -207,14 +205,13 @@ impl Body {
         sources: impl IntoIterator<Item = FileRange>,
     ) -> Result<bool> {
         for source in sources {
-            let (leading, transfer, bytes, alignment) = Self::staging(source);
+            let (plan, bytes, alignment) = Self::staging(source);
             let layout = core::alloc::Layout::from_size_align(bytes as usize, alignment as usize)
                 .map_err(|_| Error::Capacity)?;
             match MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment) {
                 Ok(buffer) => {
                     reads.add(*prepared).write(Read {
-                        source, buffer: Some(buffer), leading, logical: source.bytes as usize,
-                        transfer, bytes: transfer, arena: 0, destination: 0,
+                        source, buffer: Some(buffer), plan, arena: 0, destination: 0,
                         zero: false, weight: false, finished: false,
                     });
                     *prepared += 1;
@@ -308,7 +305,7 @@ impl Body {
             b"ROLE_GRAPH_BODY disk_steps_complete loads=",
             &[
                 (b"", self.count as u64),
-                (b" bytes=", (0..self.current).map(|i| (*self.reads.add(i)).logical as u64).sum::<u64>()),
+                (b" bytes=", (0..self.current).map(|i| (*self.reads.add(i)).plan.logical as u64).sum::<u64>()),
                 // Named by the Image's plan, refused here: their bytes
                 // are a logical offset into the weight source disk.
                 (b" zero_filled=", self.arenas.iter().map(|a| a.zeroed).sum::<u32>() as u64),
@@ -356,7 +353,7 @@ impl Body {
         Ok(Some(LoadedPart {
             source: read.source,
             owner: read.buffer.as_ref().ok_or(Error::State)?,
-            payload: read.buffer.as_ref().ok_or(Error::State)?.slice(read.leading as u64, read.logical as u64),
+            payload: read.buffer.as_ref().ok_or(Error::State)?.slice(read.plan.leading as u64, read.plan.logical as u64),
         }))
     }
     /// Original complete logical Image extent, independent of staging pieces.
@@ -495,7 +492,7 @@ impl Body {
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
         if let Some(step) = self.step.as_mut() {
             if self.gpu.is_none() && self.current == self.count {
-                step.seal();
+                step.step.seal();
             }
         }
         self.step = None;
@@ -626,7 +623,7 @@ pub struct Body {
     /// disk and DMA Ops"): every load is a node of it, appended once it is
     /// safe to post (`append_ready`). Device 0 is the Image's own disk and
     /// the weight disk's lanes follow.
-    pub(super) step: Option<Step<'static>>,
+    pub(super) step: Option<StepTicket<'static, ()>>,
     /// Loads appended to the Step, a prefix of the plan.
     appended: usize,
     /// The channel's copy engine while Upload's Moves are nodes of this
@@ -968,24 +965,14 @@ impl Body {
             let arena = slot(load.bank, tensor_banks);
             self.reads.add(count).write(Read {
                 buffer: None,
-                bytes: load.bytes,
                 arena,
                 destination: load.destination_offset,
                 source,
-                leading: 0,
-                logical: 0,
-                transfer: 0,
+                plan: Plan::of(source),
                 zero,
                 weight,
                 finished: false,
             });
-            let read = &mut *self.reads.add(count);
-            // The source is the disk this load comes from: the metadata disk
-            // for a payload span, the weight source for a logical one.
-            let planned = Plan::of(source);
-            read.leading = planned.leading;
-            read.logical = planned.logical;
-            read.transfer = planned.transfer;
             count += 1;
         }
         // No cache slot is visible until the deferred disk/CE stream fenced.
@@ -1014,14 +1001,14 @@ impl Body {
             let destination = if read.buffer.is_some() { 0 } else { read.destination };
             let arena = read.buffer.as_mut().or_else(|| self.arenas[read.arena].buffer.as_mut()).ok_or(Error::State)?;
             let start = self.zero_at;
-            let left = read.bytes.saturating_sub(start);
+            let left = read.source.bytes.saturating_sub(start);
             let chunk = left.min(ZERO_CHUNK as u64);
             if chunk != 0 {
                 let mut write = arena.slice_mut(destination + start, chunk);
                 core::ptr::write_bytes(write.cpu_mut(), 0, chunk as usize);
             }
             self.zero_at += chunk;
-            if self.zero_at >= read.bytes {
+            if self.zero_at >= read.source.bytes {
                 self.zero_at = 0;
                 (*self.reads.add(self.current)).finished = true;
                 self.current += 1;
@@ -1036,23 +1023,20 @@ impl Body {
             let id = self.next;
             let step = Step::open(id, &[]);
             self.next += 1;
-            self.step = Some(step);
+            self.step = Some(StepTicket::new(step, (), None));
             self.appended = self.appended.max(self.current);
         }
-        let answered = self.poll_lanes()?;
-        let in_flight =
-            self.disk.in_flight() || self.weight_disk.as_ref().is_some_and(|d| d.in_flight());
-        if answered || in_flight {
+        self.append_ready()?;
+        self.step_pass()?;
+        if self.current < self.appended && self.step.as_ref().unwrap().step.has_posted_work() {
             self.first_dma.get_or_insert(now);
             self.read_started.get_or_insert(now);
         }
         self.finish_fenced(now)?;
-        self.append_ready()?;
         // The Step stays open after the last load, for either Image kind:
         // the activation's GPU stages append their reads, copies and
         // Programs to it (`attach_gpu`) and the last of them seals it.
-        if self.step.as_ref().ok_or(Error::State)?.status() != Status::Complete {
-            self.post_lanes()?;
+        if self.step.as_ref().ok_or(Error::State)?.step.status() != Status::Complete {
             return Ok(false);
         }
         // Every load fenced and finished: the Step retires, and the next pass
@@ -1081,9 +1065,9 @@ impl Body {
                 if previous.weight != read.weight && !previous.finished && !previous.zero
                     && previous.buffer.is_none() && read.buffer.is_none() && previous.arena == read.arena
                 {
-                    let before = previous.destination - previous.leading as u64;
-                    let start = read.destination - read.leading as u64;
-                    if before < start + read.transfer && start < before + previous.transfer { break; }
+                    let before = previous.destination - previous.plan.leading as u64;
+                    let start = read.destination - read.plan.leading as u64;
+                    if before < start + read.plan.transfer && start < before + previous.plan.transfer { break; }
                 }
             }
             let disk = usize::from(read.weight);
@@ -1093,7 +1077,7 @@ impl Body {
             }
             let (source, offset) = if read.buffer.is_some() {
                 // Private staging keeps the whole transfer, including its padding.
-                (FileRange { offset: read.source.offset & !511, bytes: read.transfer }, 0)
+                (FileRange { offset: read.source.offset & !511, bytes: read.plan.transfer }, 0)
             } else { (read.source, read.destination) };
             let target = read.buffer.as_ref()
                 .or_else(|| self.arenas.get(read.arena)?.buffer.as_ref())
@@ -1102,45 +1086,16 @@ impl Body {
                 self.weight_disk.as_ref().unwrap()._pin.as_ref().ok_or(Error::State)?
             } else { self.source };
             if !self.read_lanes[disk].as_mut().unwrap().read(
-                self.step.as_mut().ok_or(Error::State)?, from, source, target, offset, index as u32,
+                &mut self.step.as_mut().ok_or(Error::State)?.step, from, source, target, offset, index as u32,
             )? { break; }
             self.appended += 1;
         }
         Ok(())
     }
-    /// Poll the Image's own disk (device 0) and each weight lane (1 on) once;
-    /// a completion is filed under the node its ticket names. True when any
-    /// answered. Every load of either disk is this one Step's, so no lane
-    /// can answer for another Step.
-    unsafe fn poll_lanes(&mut self) -> Result<bool> {
-        let mut answered = false;
-        let lanes = self.weight_disk.as_ref().map_or(0, |d| d.lanes);
-        if let Some(gpu) = self.gpu.as_mut() {
-            if let Some(completion) = gpu.poll().map_err(|_| Error::State)? {
-                answered = true;
-                let step = self.step.as_mut().ok_or(Error::State)?;
-                step.complete(1 + lanes, completion).map_err(|_| Error::State)?;
-            }
-        }
-        for device in 0..=lanes {
-            let disk = if device == 0 {
-                &mut self.disk
-            } else {
-                self.weight_disk.as_mut().ok_or(Error::State)?
-            };
-            let lane = disk.lane(if device == 0 { 0 } else { device - 1 })?;
-            let completion = lane.poll().map_err(|_| Error::State)?;
-            if let Some(completion) = completion {
-                answered = true;
-                let step = self.step.as_mut().ok_or(Error::State)?;
-                step.complete(device, completion).map_err(|_| Error::State)?;
-            }
-        }
-        Ok(answered)
-    }
-    /// Post the Step's ready loads to the Image's own disk (device 0) and
-    /// the weight disk's lanes (1 on).
-    unsafe fn post_lanes(&mut self) -> Result<()> {
+    /// Advance the original ticket with one device order: the Image disk,
+    /// weight lanes, then the GPU. ReadLanes restores landed neighbours in
+    /// the body's pass before their buffers can be reused.
+    pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
         let step = self.step.as_mut().ok_or(Error::State)?;
         let image = self.disk.lane(0)?;
         let mut ports: [MaybeUninit<&mut dyn Device>; 6] =
@@ -1158,7 +1113,7 @@ impl Body {
             count += 1;
         }
         let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), count);
-        step.post_ready(devices).map(drop).map_err(|_| Error::State)
+        step.poll(devices)
     }
     /// The channel's copy engine joins this Step for Upload's Moves. A body
     /// whose Step already retired opens a fresh one: a wake copies from the
@@ -1174,7 +1129,7 @@ impl Body {
             let id = self.next;
             let step = Step::open(id, &[]);
             self.next += 1;
-            self.step = Some(step);
+            self.step = Some(StepTicket::new(step, (), None));
         }
         self.gpu = Some(gpu);
         Ok(())
@@ -1182,22 +1137,15 @@ impl Body {
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
         let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes);
-        self.step.as_mut().ok_or(Error::State)?.append(Node {
+        self.step.as_mut().ok_or(Error::State)?.step.append(Node {
             device,
             op: Op::Move { plan },
             after: 0,
         })
     }
-    /// Advance this Step one pass for a stage that appended to it: poll
-    /// every device, file completions, post what is ready. A load's own
-    /// finish stays in the body's pass (`finish_fenced`).
-    pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
-        self.poll_lanes()?;
-        self.post_lanes()
-    }
     /// Close this Step to further nodes: the joined stage's last node is in.
     pub(crate) fn seal_gpu(&mut self) -> Result<()> {
-        self.step.as_mut().ok_or(Error::State)?.seal();
+        self.step.as_mut().ok_or(Error::State)?.step.seal();
         Ok(())
     }
     /// Once the sealed Step fenced every node and every load finished, the
@@ -1208,11 +1156,11 @@ impl Body {
     ) -> Result<
         Option<(
             crate::gpu::execution::GpuDevice<'static, 'static>,
-            Step<'static>,
+            StepTicket<'static, ()>,
         )>,
     > {
         let step = self.step.as_ref().ok_or(Error::State)?;
-        if step.status() != Status::Complete || self.current != self.count {
+        if step.step.status() != Status::Complete || self.current != self.count {
             return Ok(None);
         }
         let gpu = self.gpu.take().ok_or(Error::State)?;
@@ -1228,16 +1176,16 @@ impl Body {
     pub(crate) fn gpu_node_done(&self, node: u16) -> bool {
         self.step
             .as_ref()
-            .is_some_and(|step| step.completed_node(node).is_ok())
+            .is_some_and(|step| step.step.completed_node(node).is_ok())
     }
     /// Collect landed tags; `current` publishes the prefix of finished loads.
     unsafe fn finish_fenced(&mut self, now: u64) -> Result<()> {
         let step = self.step.as_ref().ok_or(Error::State)?;
         for lanes in self.read_lanes.iter_mut().flatten() {
-            while let Some((index, _)) = lanes.landed(step)? {
+            while let Some((index, _)) = lanes.landed(&step.step)? {
                 let read = &mut *self.reads.add(index as usize);
                 read.finished = true;
-                self.read_bytes += read.transfer;
+                self.read_bytes += read.plan.transfer;
                 if let Some(started) = self.read_started.take() {
                     self.read_ns += now.saturating_sub(started);
                 }
@@ -1288,7 +1236,7 @@ impl Body {
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {
             reader: self.read_lanes[1].as_mut().unwrap(),
-            step: self.step.as_mut().ok_or(Error::State)?,
+            step: &mut self.step.as_mut().ok_or(Error::State)?.step,
             source: disk._pin.as_ref().ok_or(Error::State)?,
         };
         self.resident.fill(
@@ -1305,7 +1253,7 @@ impl Body {
         let read = &mut *self.reads.add(index);
         if self.arenas[read.arena].buffer.is_none() && read.buffer.is_none() {
             if (0..self.prepared).filter(|&i| (*self.reads.add(i)).buffer.is_some()).count() == 2 { return Ok(false); }
-            read.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, read.transfer.next_multiple_of(BANK_ALIGN), BANK_ALIGN).map_err(|_| Error::Capacity)?);
+            read.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, read.plan.transfer.next_multiple_of(BANK_ALIGN), BANK_ALIGN).map_err(|_| Error::Capacity)?);
         }
         Ok(true)
     }
@@ -1335,7 +1283,7 @@ impl Body {
         let read = &*self.reads.add(index);
         if !read.finished { return None; }
         let owner = read.buffer.as_ref()?;
-        Some(LoadedPart { source: read.source, owner, payload: owner.slice(read.leading as u64, read.bytes) })
+        Some(LoadedPart { source: read.source, owner, payload: owner.slice(read.plan.leading as u64, read.source.bytes) })
     }
     pub(crate) unsafe fn release_read(&mut self, index: usize) -> Result<()> {
         MemoryRegion::retire_slot(&mut (*self.reads.add(index)).buffer).map_err(|_| Error::Engine)
@@ -1416,10 +1364,10 @@ unsafe fn code_at(
         let read = unsafe { &*reads.add(index) };
         // A zero fill has a destination but no source range, and a weight
         // load reads its own disk; neither names this module's bytes.
-        if read.zero || read.logical == 0 || read.weight {
+        if read.zero || read.plan.logical == 0 || read.weight {
             continue;
         }
-        let source_end = read.source.offset + read.logical as u64;
+        let source_end = read.source.offset + read.plan.logical as u64;
         if offset < read.source.offset || end > source_end {
             continue;
         }

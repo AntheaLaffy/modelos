@@ -1658,7 +1658,7 @@ impl<'c> Resources<'c> {
         body.step_pass()?;
         let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
         self.device = Some(device);
-        self.activation = Some(step.id());
+        self.activation = Some(step.step.id());
         self.attach_model_views()?;
         self.state_phase = StatePhase::Active;
         self.done = true;

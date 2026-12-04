@@ -28,7 +28,6 @@ fn streamed_reads_bound_ram_and_keep_backing_until_its_mapping_pin_leaves() {
             let mut read = one_read(buffer, 21, 700, 1024);
             MemoryRegion::retire_slot(&mut read.buffer).unwrap();
             read.arena = 1;
-            read.bytes = 700;
             read.destination = BANK_ALIGN + 17 + index * 700;
             reads.push(read);
         }
@@ -149,17 +148,16 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             if !owned {
                 body.arenas[0].buffer = read.buffer.take();
                 read.destination = 256 + leading as u64;
-                read.bytes = logical;
             }
             body.reads = &mut read;
             body.count = 1;
             body.prepared = 1;
-            body.step = Some(Step::open(29, &[]));
+            body.step = Some(StepTicket::new(Step::open(29, &[]), (), None));
             body.append_ready().unwrap();
             let mut disks: [Disk; 4] = core::array::from_fn(|_| Disk { ticket: None });
             let mut ports = disks.each_mut().map(|disk| disk as &mut dyn Device);
-            body.step.as_mut().unwrap().post_ready(&mut ports).unwrap();
-            assert_eq!(body.step.as_ref().unwrap().status(), Status::Running);
+            body.step.as_mut().unwrap().step.post_ready(&mut ports).unwrap();
+            assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Running);
             body.finish_fenced(10).unwrap();
             assert_eq!(body.current, 0);
             assert!(!read.finished);
@@ -169,19 +167,20 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
                 assert_ne!(*target.pointer().add(256), 0x5a,
                     "accepted data cannot restore alias neighbours before its fence");
             }
-            body.step.as_mut().unwrap().complete(usize::from(weight), ports[usize::from(weight)].poll().unwrap().unwrap()).unwrap();
+            body.step.as_mut().unwrap().poll(&mut ports).unwrap();
             body.finish_fenced(20).unwrap();
             assert_eq!(body.current, 1);
             assert!(read.finished);
             assert!(!body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
             assert_eq!(body.read_bytes, transfer);
+            if owned { assert_eq!(body.read_source(0).unwrap().bytes().len(), logical as usize); }
             body.finish_fenced(30).unwrap();
             assert_eq!(body.read_bytes, transfer, "a completion is consumed exactly once");
-            assert_eq!(body.step.as_ref().unwrap().status(), Status::Ready);
+            assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Ready);
             assert!(body.take_gpu_step().unwrap().is_none());
             body.seal_gpu().unwrap();
             body.seal_gpu().unwrap();
-            assert_eq!(body.step.as_ref().unwrap().status(), Status::Complete);
+            assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Complete);
             let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
             let payload = if owned { leading } else { 256 + leading };
             assert_eq!(
@@ -399,16 +398,13 @@ fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
     // tensor bank whose payload does not start at its own offset.
     let mut reads = [Read {
         buffer: None,
-        bytes: 4096,
         arena: TENSOR,
         destination: (2 << 20) + FRONT,
         source: FileRange {
             offset: 1000,
             bytes: 4096,
         },
-        leading: 24,
-        logical: 4096,
-        transfer: 4608,
+        plan: Plan::of(FileRange { offset: 1000, bytes: 4096 }),
         zero: false,
         weight: false,
         finished: false,
@@ -443,16 +439,13 @@ unsafe fn one_read(
 ) -> Read {
     Read {
         buffer: Some(buffer),
-        bytes: transfer,
         arena: PROGRAM,
         destination: 0,
         source: FileRange {
             offset: leading as u64,
             bytes: logical as u64,
         },
-        leading,
-        logical,
-        transfer,
+        plan: Plan { leading, logical, transfer },
         zero: false,
         weight: false,
         finished: false,
@@ -503,7 +496,7 @@ mod staging_reservation_tests {
             assert_eq!(prepared, 2);
             let held = core::slice::from_raw_parts_mut(reads, prepared);
             assert_eq!(held.iter().map(|r| r.buffer.as_ref().unwrap().bytes()).sum::<u64>(), 40 * M);
-            assert!(held.iter().all(|r| !r.finished && r.logical as u64 == r.transfer));
+            assert!(held.iter().all(|r| !r.finished && r.plan.logical as u64 == r.plan.transfer));
             assert!(matches!(
                 objects::with_memory(|m| m.allocate(
                     crate::memory::Kind::KvBlock,

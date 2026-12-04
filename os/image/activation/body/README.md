@@ -1,9 +1,11 @@
 # Original Native payload loading
 
 `Body::new` consumes `Activation::take_parts` once for either parsed Image
-format. The same original reader, source pin, DiskDevice and Move/Step load
-the native extents or graph banks into canonical pinned RAM. `poll` performs
-one bounded owner action. `program_payload` reads the native Program piece
+format. The same original reader, source pin and DiskDevice load native
+extents or graph banks into canonical pinned RAM. Body retains one StepTicket;
+its poll advances the Image disk, weight lanes and GPU in the same device order.
+Read records retain Plan directly: logical payload excludes sector padding,
+while disk transfers use Plan.transfer. `poll` performs one bounded owner action. `program_payload` reads the native Program piece
 through the same `fenced_part` lookup Upload uses; both borrow the original
 RAM owner after its disk fence. Graph payloads retain their admitted directory.
 
