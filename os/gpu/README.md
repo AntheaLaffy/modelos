@@ -70,7 +70,13 @@ DMA-ring mechanism, and `device::events` brings both rings up over the domain
 MMU's BAR0 port (the replayable fault ring at VF 0x3020, access counter 0's
 notify buffer at the published GB100 VF offsets 0x3108 to 0x311C) and services
 them every owner pass: faults are counted and handed to the owner, access notifications
-are counted. Access attribution returns a borrowed Mapping observation;
+are counted. Fault overflow retains valid entries: GET advances before a separate
+write clears overflow, allowing fault delivery to resume. Both writes and GET
+readback must succeed before the entry is returned; a failed clear keeps the
+pending CPU packet for retry. VALID is cleared only when taking that snapshot,
+so a retry cannot clear a new packet in a slot the GPU already reused. This follows NVIDIA's
+[`uvm_hal_turing_fault_buffer_write_get`](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia-uvm/uvm_turing_fault_buffer.c).
+Access attribution returns a borrowed Mapping observation;
 `memory::access::KvUsage` keeps versioned per-Object counts.
 `page_tables::demand` batches admitted KV first-touch mappings, waits all MMU
 fences and issues one replay; it serves a fault once an Image declares a demand

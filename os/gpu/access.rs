@@ -168,7 +168,7 @@ impl<'a> Buffer<'a> {
             return Err(Error::Busy);
         }
         let r = self.registers;
-        self.ring.take(io, (r.put, r.get), (r.index_mask, r.error_mask), decode)
+        self.ring.take(io, (r.put, r.get), (r.index_mask, r.error_mask, 0), decode)
     }
     pub fn stop(&mut self, io: &mut impl Registers) -> Result<bool> {
         if self.stopped {
