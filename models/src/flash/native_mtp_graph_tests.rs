@@ -603,7 +603,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let tokens: Vec<u32> = (0..rows).map(|row| 17 + row).collect();
                     let window = unsafe { NativeWindowFrame::initialize_rows(&window_layout,
                         inputs.stage(&tokens, input_layout.capacity, position..position + rows).unwrap(), rows == 1,
-                        core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size()),
+                        window_cpu,
                         MappedRange::new(&window_host, 0, window_host.bytes()),
                         MappedRange::new(&window_device, 0, window_device.bytes())) }.unwrap();
                     let mut fronts = Vec::new();

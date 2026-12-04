@@ -68,7 +68,7 @@ pub(super) fn exercise(
     let window = unsafe {
         NativeWindowFrame::initialize_rows(&layout.window,
             native.inputs.stage(&[17, 19, 23], layout.window.capacity, [30, 31, 7].iter().copied()).unwrap(), false,
-            native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+            native.cpu(layout.window_host).as_mut_ptr(), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
             native.workspace.sub(layout.window_device.offset, layout.window_device.bytes))
     }
     .unwrap();
@@ -409,7 +409,7 @@ pub(super) fn exercise(
         for part in 0..4 {
             let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
                 native.inputs.stage(&[17, 19, 23], layout.window.capacity, [30, 31, 7].iter().copied()).unwrap(), false,
-                native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                native.cpu(layout.window_host).as_mut_ptr(), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
                 native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
             unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
             let mut stage = vec![0; 1 << 20];
@@ -450,7 +450,7 @@ pub(super) fn exercise(
                 let banks = BankGroups::new(variant, rows);
                 let next = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
                     native.inputs.stage(&[29, 31, 37][..rows as usize], layout.window.capacity, [50, 51, 11][..rows as usize].iter().copied()).unwrap(), false,
-                    native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                    native.cpu(layout.window_host).as_mut_ptr(), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
                     native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
                 unsafe { next.prepare_banked_commit(banks, &variant.iter().map(|g| g.rows).collect::<Vec<_>>()) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
@@ -505,7 +505,7 @@ pub(super) fn exercise(
                   for known_seed in [None, Some(41)] {
                     let next = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
                         native.inputs.stage(&[17, 19, 23], layout.window.capacity, [30, 31, 32].iter().copied()).unwrap(), false,
-                        native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                        native.cpu(layout.window_host).as_mut_ptr(), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
                         native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
                     let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
                     seeds[0] = Some((full(&seed).sub(0,4), known_seed));

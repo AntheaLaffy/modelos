@@ -212,7 +212,7 @@ impl<'a> NativeExecutionArguments<'a> {
 pub struct NativeExecutionFrame<'a> {
     pub(super) inputs: NativeInputFrame<'a>,
     pub(super) layout: &'a NativeExecutionLayout<'a>,
-    cpu: &'a [UnsafeCell<u8>],
+    pub(super) cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
     pub(super) workspace: MappedRange<'a>,
     pub(super) preparation: &'a Preparation<'a>,

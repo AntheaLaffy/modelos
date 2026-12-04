@@ -117,7 +117,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let window =
         unsafe { NativeWindowFrame::initialize_rows(&execution.window,
             frame.inputs.stage(&plan.tokens[..3], execution.window.capacity, plan.positions[..3].iter().copied()).unwrap(), false,
-            frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+            frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
             .unwrap();
     assert!(slot.requests.iter().flatten().all(|r| r.reservation.version().valid == 0));
@@ -273,7 +273,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let window =
         unsafe { NativeWindowFrame::initialize_rows(&execution.window,
             frame.inputs.stage(&plan.tokens[..1], execution.window.capacity, plan.positions[..1].iter().copied()).unwrap(), false,
-            frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+            frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
             .unwrap();
     assert!(!window.self_commits());
@@ -350,7 +350,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         let tokens = if mode >= 2 { [17, 201] } else { [11, 12] };
         let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
             frame.inputs.stage(&tokens, execution.window.capacity, [position, position + 1].iter().copied()).unwrap(), false,
-            frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+            frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
         let planned = prepare_rows(&mut slot, batch, StepRound::Window, 2, 0);
@@ -407,7 +407,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let plan = prepare_rows(&mut slot, &works[..1], StepRound::Window, 2, 0);
     let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
         frame.inputs.stage(&plan.tokens[..2], execution.window.capacity, plan.positions[..2].iter().copied()).unwrap(), false,
-        frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
+        frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
         frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
     sample(&window, cpu, host_va, &[101, 102]);
     let mut r = round(maps, plan, &lease, window);

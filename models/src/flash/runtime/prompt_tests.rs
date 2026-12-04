@@ -165,7 +165,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
             let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
                 native.inputs.stage(&tokens, layout.window.capacity, position..position + rows).unwrap(), rows == 1,
-                native.cpu(layout.window_host), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+                native.cpu(layout.window_host).as_mut_ptr(), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
                 native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
             let mut fronts = [const { None }; MAX_WINDOW];
             let residual = window.inputs().residual().unwrap();
@@ -198,7 +198,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 draft: None, fronts,
             };
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State),
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None), &[BankGroup { bank: &bank, first: 0, rows }]).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), prelude.declared.list().1 as usize) };
@@ -251,7 +251,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State));
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None), &[BankGroup { bank: &bank, first: 0, rows }]).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
@@ -341,18 +341,18 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let mut lease = native.preparation.slots().reserve().unwrap();
             publish(0);
             slot.prepare_program_step(Phase::Decode, batch, intent, &mut lease).unwrap();
+            let selected = unsafe { &*lease.aliases().extra.as_ptr().cast::<u8>().add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'_>>() };
+            let key = selected.key;
+            assert_eq!(selected.window.unwrap().inputs().rows(), rows);
             publish(1);
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
-            assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
-            assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
+            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset && template_key(round) == key);
+            assert_eq!((round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address()), (shared_tokens.address(), shared_positions.address()));
             assert!(!round.device_plan, "seal reads the newly published Probe table");
-            assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
-            assert!(slot.device.as_ref().unwrap().prepared().is_some());
-            assert_eq!(slot.copy_lease.is_some(), drafts != 0, "only declared Moves retain COPY");
+            assert_eq!((round.native_tail.as_ref().unwrap().generated, slot.device.as_ref().unwrap().prepared().is_some(), slot.copy_lease.is_some()), (drafts, true, drafts != 0), "position={position}; only declared Moves retain COPY");
             let mut successor = native.preparation.slots().reserve().unwrap();
             let before = (round.inputs.tokens().to_vec(), round.groups[0].unwrap().work.position);
             let future = [Work { position: position + 1, count: 1, ..batch[0] }];

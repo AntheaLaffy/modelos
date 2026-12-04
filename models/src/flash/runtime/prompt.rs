@@ -34,7 +34,10 @@ pub(super) struct PreparedRound<'a> {
     pub(super) plan: native_batch::NativeBatch,
     pub(super) draft: Option<DraftRound<'a>>,
     pub(super) captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
-    pub(super) round: modelos_core::engine::policy::StepRound,
+    pub(super) window: Option<NativeWindowFrame<'a>>,
+    pub(super) key: modelos_core::model::graph::TemplateKey,
+    pub(super) templates: [Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>; 2],
+    pub(super) banks: [BankGroup<'a>; MAX_REQUESTS],
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// and their actual count, the flag raised by the declared Move, and the Move.
@@ -86,15 +89,14 @@ impl<'a> FlashSlot<'a> {
         &mut self, step: &mut Step<'a>, slot: os_model::program::SlotLease<'a, 'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
-        use modelos_core::engine::policy::StepRound;
         let cpu = unsafe { slot.aliases().extra.as_mut_ptr().cast::<u8>() };
-        let PreparedRound { plan, draft, captured, round } = unsafe {
+        let PreparedRound { plan, draft, captured, window, key, templates, banks } = unsafe {
             &mut *cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>()
         };
         let draft = draft.take();
         let captured = *captured;
-        let prompt = *round == StepRound::Prefill;
-        let solo = *round == StepRound::Window;
+        let prompt = key.shape == crate::flash::arch::PREFILL_CLASS;
+        let solo = key.shape == crate::flash::arch::EXECUTION_CLASS;
         let serial = step.id();
         let started = now_ns();
         for group in plan.groups.iter_mut().flatten().filter(|g| !prompt && !g.known) {
@@ -121,48 +123,30 @@ impl<'a> FlashSlot<'a> {
             && (0..self.model.experts().layers()).all(|layer| unsafe {
                 c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
             });
-        let generated = if solo && !plan.groups[0].unwrap().known && frame.layout.mtp.is_some() { plan.drafts } else { 0 };
-        let draft_shape = if solo { (generated, 0) } else { draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)) };
-        let mut key = modelos_core::model::graph::TemplateKey {
-            shape: if prompt { crate::flash::arch::PREFILL_CLASS } else if solo { crate::flash::arch::EXECUTION_CLASS } else { crate::flash::arch::SLOTS_CLASS },
-            mask: u32::MAX, dimensions: [0; 20],
-        };
-        key.dimensions[..4].copy_from_slice(&[u64::from(plan.rows),
-            u64::from(draft_shape.0) | (u64::from(draft_shape.1) << 32),
-            captured.map_or(0, |entry| u64::from(entry.0) + 1),
-            u64::from(solo && plan.rows == 1) | ((if prompt { 2 } else { u64::from(device_plan) }) << 1)
-                | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].unwrap().known) << 4)]);
+        let mut key = *key;
+        if device_plan { key.dimensions[3] |= 2; }
+        let template = templates[usize::from(device_plan)];
         let operands = c.operand_mappings();
-        let (inputs, window) = if !prompt {
-            let layout = frame.layout;
-            let window = unsafe {
-                NativeWindowFrame::initialize_rows(&layout.window,
-                    frame.inputs.stage(&plan.tokens[..plan.rows as usize], layout.window.capacity,
-                        plan.positions[..plan.rows as usize].iter().copied())?, solo && plan.rows == 1,
-                    frame.cpu(layout.window_host), frame.host.sub(layout.window_host.offset, layout.window_host.bytes),
-                    frame.workspace.sub(layout.window_device.offset, layout.window_device.bytes))
-            }?;
-            (*window.inputs(), Some(window))
+        let window = *window;
+        let inputs = if let Some(window) = window {
+            unsafe { window.inputs().stage(&plan.tokens[..plan.rows as usize], frame.layout.window.capacity,
+                plan.positions[..plan.rows as usize].iter().copied()) }?
         } else {
-            (unsafe { c.prompt_inputs(&retained.prompt[..retained.count], work.position, work.count) }?, None)
+            unsafe { c.prompt_inputs(&retained.prompt[..retained.count], work.position, work.count) }?
         };
         let rows = inputs.rows();
         let (ple_rows, ple_output) = unsafe { inputs.prepare_ple_with((0..rows).map(|row| if prompt {
             core::array::from_fn(|i| (work.position + row).checked_sub(2 - i as u32)
                 .map_or(-1, |p| retained.prompt[p as usize] as i32))
         } else { plan.previous[row as usize] })) };
-        let mut native_tail = if solo {
-            Some(window::NativeTail {
-                parts: [const { None }; MAX_WINDOW],
-                keep: rows,
-                generated: 0,
-                known: (work.position as usize) < retained.count,
-                lookup: plan.lookup,
-                started,
-            })
-        } else {
-            None
-        };
+        let mut native_tail = solo.then(|| window::NativeTail {
+            parts: [const { None }; MAX_WINDOW],
+            keep: rows,
+            generated: 0,
+            known: group.known,
+            lookup: plan.lookup,
+            started,
+        });
         if modelos_core::log::trace::ON && window.is_some() {
             modelos_core::log::trace::positions(
                 b"TRACE_STEP serial=",
@@ -228,9 +212,9 @@ impl<'a> FlashSlot<'a> {
         } else { ple_output };
         unsafe { filler.start_prompt_inputs(ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let prepared = self.prepare_prompt_program(&r, slot, key)
+        let bound = self.prepare_prompt_program(&r, slot, (key, template), banks)
             .and_then(|bound| {
-                let appended = self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
+                self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() {
                         // The walk waits for layer 0 and releases the last layer;
                         // it raises each intermediate layer's flag itself.
@@ -249,37 +233,26 @@ impl<'a> FlashSlot<'a> {
                         if !r.device_plan { self.assist(step)?; }
                         Ok(())
                     } else { self.prompt_body(r.inputs.rows(), step, layers, flag, checkout) }
-                });
-                match appended {
-                    Ok(()) => Ok(bound),
-                    Err(error) => {
-                        self.clear_program()?;
-                        Err(error)
-                    }
-                }
-            });
-        match prepared {
-            Ok(bound) => {
-                for group in r.groups.iter().flatten() {
-                    self.request(group.work)?.reservation.begin_write(serial, group.work.position);
-                }
-                self.native = Some(r);
-                if solo && !prompt {
-                    self.lookup = None;
-                }
+                })
+                .or_else(|error| { self.clear_program()?; Err(error) })?;
                 Ok(bound)
-            }
-            Err(error) => {
+            }).or_else(|error| {
                 let _ = self.release_copy();
                 unsafe { filler.finish_prompt_inputs() }?;
                 Err(error)
-            }
+            })?;
+        for group in r.groups.iter().flatten() {
+            self.request(group.work)?.reservation.begin_write(serial, group.work.position);
         }
+        self.native = Some(r);
+        if solo { self.lookup = None; }
+        Ok(bound)
     }
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, selected: (modelos_core::model::graph::TemplateKey, Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>), group_table: &[BankGroup<'a>]) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+        let (key, template) = selected;
         let c = self.composition;
         let positions = round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_STEPS)?.unwrap();
         let copied = c.prelude_copies(|copies| {
@@ -300,14 +273,7 @@ impl<'a> FlashSlot<'a> {
             }
             Ok(count)
         })?;
-        let bank = self.state_bank(round.groups[0].unwrap().bank).ok_or(Error::State)?;
-        let mut group_table = [BankGroup { bank, first: 0, rows: round.inputs.rows() }; MAX_REQUESTS];
         let count = round.groups.iter().flatten().count();
-        for (slot, group) in group_table.iter_mut().zip(round.groups.iter().flatten()) {
-            *slot = BankGroup {
-                bank: self.state_bank(group.bank).unwrap(), first: group.first, rows: group.rows,
-            };
-        }
         let banks = BankGroups::new(&group_table[..count], round.inputs.rows());
         let schema = self.model.slot_schema(0);
         let ranges = schema.ranges() as usize;
@@ -355,8 +321,10 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let copies = &copies[..copy_count];
-        let (cached, mut vendor_image) = unsafe { preparation.cached(&key,
-            #[cfg(target_os = "linux")] self.vendor.as_mut(), copied, copies) }?;
+        let (cached, mut vendor_image) = if template.is_some() { (template, None) } else {
+            unsafe { preparation.cached(&key,
+                #[cfg(target_os = "linux")] self.vendor.as_mut(), copied, copies) }?
+        };
         let installed = if let Some(installed) = cached {
             Some(installed)
         } else if vendor_image.as_ref().is_some_and(|(_, ready)| *ready) { None } else {

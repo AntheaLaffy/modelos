@@ -91,7 +91,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 &layout,
                                 input.stage(&tokens, inputs.capacity, 4096..4096 + rows).unwrap(),
                                 self_commit,
-                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                                cpu,
                                 full(&host),
                                 full(&device),
                             )
@@ -243,7 +243,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 let backed = unsafe {
                     NativeWindowFrame::initialize_rows(
                         &layout, input.stage(&[17], inputs.capacity, 0..1).unwrap(), false,
-                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                        cpu,
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )
                 }.unwrap();

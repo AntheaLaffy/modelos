@@ -142,25 +142,25 @@ struct Acceptance<'a> {
     tail: Option<(MappedRange<'a>, [Option<MappedRange<'a>>; super::MAX_WINDOW], super::NativeMtpInput<'a>)>,
 }
 impl<'a> NativeWindowFrame<'a> {
-    /// Original stage_batch positions, one per active row.
+    /// Bind the window's immutable geometry and shared input/COPY ranges.
     /// # Safety
-    /// CPU/host are exactly the same exclusive charged RAM and device is the
+    /// CPU/host are aliases of the same charged RAM and device is the
     /// charged workspace, all MMU-fenced. The layout belongs to this Model.
-    /// No prior reader, writer or state Commit is live. Retain the input frame, both Objects,
+    /// This creates views only; shared records are staged after prior readers drain.
+    /// Retain the input frame, both Objects,
     /// mappings and CPU storage through every accepted consumer, including
-    /// cancellation and error. Only CPU records are initialized here;
-    /// no upload, source publication, state Commit or execution is implied.
+    /// cancellation and error. No input records, upload, source publication,
+    /// state Commit or execution is implied.
     /// initialize and bind_mapping must have initialized this layout.
     /// `self_commit` is selected only for a single input row.
     pub unsafe fn initialize_rows(
         layout: &'a NativeWindowLayout<'a>,
         inputs: NativeInputFrame<'a>,
         self_commit: bool,
-        cpu: &'a mut [u8],
+        base: *mut u8,
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let words = |span: Span| core::slice::from_raw_parts(
             base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,

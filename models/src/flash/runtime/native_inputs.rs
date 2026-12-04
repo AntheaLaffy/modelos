@@ -152,6 +152,10 @@ impl<'a> NativeInputFrame<'a> {
         Self { shape: &shapes[0], shapes, rows: 0, cpu, host, device }
     }
 
+    /// Select immutable shape metadata without publishing input records.
+    pub(super) fn for_rows(&self, rows: u32, capacity: u32) -> Self {
+        Self { rows, shape: &self.shapes[usize::from(capacity != self.shapes[0].layout.capacity)], ..*self }
+    }
     /// # Safety
     /// Exclusive owner after all previous input readers have drained. Each
     /// admitted token has one position; retain the records through the Step.
@@ -161,8 +165,8 @@ impl<'a> NativeInputFrame<'a> {
         capacity: u32,
         positions: impl ExactSizeIterator<Item = u32>,
     ) -> Result<Self> {
-        let shape = &self.shapes[usize::from(capacity != self.shapes[0].layout.capacity)];
-        let layout = &shape.layout;
+        let frame = self.for_rows(tokens.len() as u32, capacity);
+        let layout = &frame.shape.layout;
         let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
         let rows = tokens.len() as u32;
         let words = core::slice::from_raw_parts_mut(
@@ -198,7 +202,7 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        Ok(Self { rows, shape, ..*self })
+        Ok(frame)
     }
     /// Immutable admitted CPU records; no device publication is implied.
     pub fn tokens(&self) -> &'a [u32] {

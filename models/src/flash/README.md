@@ -414,16 +414,18 @@ Directory once when binding the model. Immutable
 initializer and module reads use its original file offsets over retained data;
 Flash's tables and Request reset payloads remain resident under `keep_staging`.
 
-While the current Step runs, the owner prepares successor candidate identities
-and row capacities and reserves its next binding slot. Shape selection and
-dynamic worker, COPY and state ports remain in seal. Binding copies only the
-selected template, reusing commands already materialized in that slot.
+While the current Step runs, the owner prepares successor candidates, row
+capacities, window input/COPY views, bank-row bindings and the shape key in its
+next binding slot. It retains available native Program references for both Join
+outcomes. Seal selects the published Join outcome, stages final tokens and shared
+worker/COPY records, and acquires writer ownership. A missing shape uses the
+original recorder. Binding reuses commands already materialized in that slot.
 
-Flash declares its immutable Program templates and one writable command slot
+Flash declares its immutable Program templates and leased writable command slots
 through the shared preparation layout. C7 allocates, maps and retains those
-backings and hands their aliases to the activation context. Prepared rounds update
-the plan in the lease's extra CPU alias in place; seal and retirement borrow its
-groups through the same Step lease. Publication uses the accepted keep locally
+backings and hands their aliases to the activation context. Preparation writes
+the completed plan and binding metadata to the lease's extra CPU alias; seal and
+retirement borrow its groups through the same Step lease. Publication uses the accepted keep locally
 without rewriting the planned row count. QSA Commit prepares layer geometry,
 gamma and rotary mappings once before its bank-row loop. State initialization
 also counts access regions in its single visit. Worker ports
@@ -473,8 +475,8 @@ it does not serialize or assemble graph fragments. The publisher declares the
 shared workspace and counter port together with the graph.
 
 Request admission borrows its context-sized sequence directly from the pinned
-argument frame until release/detach. Program preparation fills the shared NativeBatch
-row table directly in its leased slot for window, prefill and slots rounds.
+argument frame until release/detach. Program preparation publishes its NativeBatch
+row table and immutable binding metadata in its leased slot for every round.
 Captured and composed windows consume the same NativeInputFrame token, step
 and position records. Window position planes use the declared window capacity;
 prompt planes use prompt capacity in the same charged storage after drainage.

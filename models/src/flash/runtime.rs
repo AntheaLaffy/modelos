@@ -622,25 +622,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let passes = intent.request_passes().next().unwrap();
         use prompt::native_batch::{Group, NativeBatch};
         // The Planner admitted these input intervals and total row capacity.
-        let prepared = unsafe {
-            let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
-            let prepared = cpu.add(crate::activation::preparation::StepStorage::new::<prompt::PreparedRound<'_>>().frame)
-                .cast::<prompt::PreparedRound<'a>>();
-            prepared.write(prompt::PreparedRound {
-                plan: NativeBatch {
-                    groups: [None; MAX_REQUESTS],
-                    rows: 0,
-                    tokens: [0; MAX_WINDOW],
-                    positions: [0; MAX_WINDOW],
-                    previous: [[-1; 2]; MAX_WINDOW],
-                    drafts: passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows),
-                    lookup: None,
-                },
-                draft: None, captured: None, round: intent.round,
-            });
-            &mut *prepared
+        let work = batch[0];
+        let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
+        let bank = self.state_bank(retained.bank).ok_or(Error::State)?;
+        let mut banks = [super::vocabulary::BankGroup { bank, first: 0, rows: 0 }; MAX_REQUESTS];
+        let mut plan = NativeBatch {
+            groups: [None; MAX_REQUESTS], rows: 0,
+            tokens: [0; MAX_WINDOW], positions: [0; MAX_WINDOW],
+            previous: [[-1; 2]; MAX_WINDOW],
+            drafts: passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows),
+            lookup: None,
         };
-        let plan = &mut prepared.plan;
         for (index, &work) in batch.iter().enumerate() {
             let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
@@ -668,6 +660,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     plan.tokens[row] = lookup.tokens[j as usize - 1];
                 }
             }
+            banks[index] = super::vocabulary::BankGroup { bank: self.state_bank(bank).unwrap(), first, rows };
             plan.groups[index] = Some(Group {
                 work,
                 bank,
@@ -682,16 +675,50 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 reset: r.reservation.version().valid == 0 && preceding.is_none(),
             });
         }
-        let work = batch[0];
-        let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
-        prepared.draft = if prompt && self.model.composed_draft_declared() {
+        let draft = if prompt && self.model.composed_draft_declared() {
             let window = self.model.window_cells;
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
             unsafe { self.composition.draft_round(self.model, work, first_needed) }?
         } else { None };
-        prepared.captured = if solo && retained.bank == 0 {
-            unsafe { &*self.native_execution.captured.get() }.get((prepared.plan.rows - 1) as usize).copied().flatten()
+        let captured = if solo && retained.bank == 0 {
+            unsafe { &*self.native_execution.captured.get() }.get((plan.rows - 1) as usize).copied().flatten()
         } else { None };
+        let frame = self.native_execution;
+        let window = if prompt { None } else { Some(unsafe {
+            NativeWindowFrame::initialize_rows(&frame.layout.window,
+                frame.inputs.for_rows(plan.rows, frame.layout.window.capacity), solo && plan.rows == 1,
+                frame.cpu.as_ptr().cast::<u8>().cast_mut(),
+                frame.host.sub(frame.layout.window_host.offset, frame.layout.window_host.bytes),
+                frame.workspace.sub(frame.layout.window_device.offset, frame.layout.window_device.bytes))
+        }?) };
+        let generated = if solo && !plan.groups[0].unwrap().known && frame.layout.mtp.is_some() { plan.drafts } else { 0 };
+        let draft_shape = if solo { (generated, 0) } else { draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)) };
+        let mut key = modelos_core::model::graph::TemplateKey {
+            shape: if prompt { super::arch::PREFILL_CLASS } else if solo { super::arch::EXECUTION_CLASS } else { super::arch::SLOTS_CLASS },
+            mask: u32::MAX, dimensions: [0; 20],
+        };
+        key.dimensions[..4].copy_from_slice(&[u64::from(plan.rows),
+            u64::from(draft_shape.0) | (u64::from(draft_shape.1) << 32),
+            captured.map_or(0, |entry| u64::from(entry.0) + 1),
+            u64::from(solo && plan.rows == 1) | (u64::from(prompt) << 2)
+                | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].unwrap().known) << 4)]);
+        // Join is published at seal. Retain either immutable native source now;
+        // boxed templates stay put even when the cache grows for another shape.
+        let mut templates = [None; 2];
+        for (shape, image) in unsafe { &*frame.preparation.template.cache.get() } {
+            let mut candidate = *shape;
+            candidate.dimensions[3] &= !2;
+            if candidate == key {
+                if let modelos_core::image::activation::resources::ProgramImage::Native(template) = image {
+                    templates[usize::from(shape.dimensions[3] & 2 != 0)] = Some(&**template);
+                }
+            }
+        }
+        unsafe {
+            let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
+            cpu.add(crate::activation::preparation::StepStorage::new::<prompt::PreparedRound<'_>>().frame)
+                .cast::<prompt::PreparedRound<'a>>().write(prompt::PreparedRound { plan, draft, captured, window, key, templates, banks });
+        }
         Ok(())
     }
     fn seal_program_step(
