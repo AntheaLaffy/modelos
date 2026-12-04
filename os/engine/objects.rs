@@ -1833,13 +1833,7 @@ impl<'a> Instance<'a> {
                 || self.requests.iter().flatten().any(|r| {
                     r.restoring.is_some()
                         || r.state == RequestState::Cancelling
-                        || (r.ready()
-                            && self.engine.native.as_ref().map_or(Ok(None), |native|
-                                native.committed_output(Work {
-                                    count: 1,
-                                    ..r.work()
-                                }))
-                                .map_or(true, |token| token.is_some()))
+                        || r.ready()
                 }))
     }
 }
