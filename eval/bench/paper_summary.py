@@ -54,7 +54,8 @@ def collect(root):
                         source=metric.get('source') or row.get('source') or row.get('job') or source,
                         report=report, date=row.get('date') or date))
 
-    for path in sorted((root/'results/bench').glob('*.json')):
+    for path in sorted([*(root/'results/bench').glob('*.json'),
+                        *(root/'results').glob('m2-w3-cpu-*/m2-w3.json')]):
         doc = json.loads(path.read_text())
         source = str(path.relative_to(root))
         documents.append((source, doc))
@@ -127,8 +128,16 @@ def collect(root):
         doc = json.loads(path.read_text())
         source = str(path.relative_to(root))
         for key, value, n in flatten({k: v for k, v in doc.items() if k not in ('recording', 'source')}):
+            sample_basis = None
+            if name == 'm3-agentx-state':
+                if key == 'kv_27b.sessions_over_room':
+                    n = doc['sessions']
+                elif key in ('kv_27b.full_context_bytes', 'kv_27b.instance_state_at_full_context_bytes',
+                             'kv_27b.room_bytes'):
+                    sample_basis = 'layout calculation (eval/m3_agentx_state.py); no sampling n'
             add(dict(scene=name, point=name, part='M2' if name.startswith('m2') else 'M3',
                 model='trace', baseline=True, commit=doc.get('recording', {}).get('commit'),
+                sample_basis=sample_basis,
                 metrics={key: dict(value=value, n=n, boundary=doc.get('kv_residency', {}).get('boundary'))}),
                 source, source, '')
     path = root/'results/m2-m3-cpu-20261204.json'
@@ -296,7 +305,7 @@ def cell(row):
     if row is None:
         return 'missing'
     value = json.dumps(row['value'], separators=(',', ':'))
-    return (f"{value} {row.get('unit') or ''}; n={row.get('n') if row.get('n') is not None else '?'}; "
+    return (f"{value} {row.get('unit') or ''}; n={row.get('n') if row.get('n') is not None else row.get('sample_basis') or '?'}; "
             f"commit={row.get('commit') or '?'}; {row.get('point')}; source={row.get('source')}; report={row['report']}")
 
 
@@ -323,11 +332,13 @@ def render(root):
         strongest = sorted(baselines, key=lambda r: r['value'], reverse=maximize)[0] if baselines else None
         missing = []
         if latest is None:
-            missing.append('measurement')
+            reason = next((r.get('missing') for _, doc in documents for r in doc.get('figure_numbers', [])
+                           if r.get('point') == point and metric in r.get('metrics', {}) and r.get('missing')), None)
+            missing.append('measurement'+(': '+reason if reason else ''))
         else:
             if latest.get('commit') is None:
                 missing.append('measurement commit')
-            if latest.get('n') is None:
+            if latest.get('n') is None and not latest.get('sample_basis'):
                 missing.append('n')
             if figure == 'RQ2 cold' and numeric(latest.get('n')) and latest['n'] < 5:
                 missing.append(f"fresh-guest samples: {latest['n']}/5 required by frozen plan")
@@ -346,6 +357,9 @@ def render(root):
         f'Coverage: recorded {recorded}/{total} ({recorded/total:.2%}); with required provenance and matching comparison {complete}/{total} ({complete/total:.2%}).', '',
         'The denominator is the explicit figure-coordinate × metric/statistic inventory below, including missing points. '
         'It is not a percentage of completed experiments. Baseline-only motivation has no ModelOS requirement. '
+        'For M2/M3/M4, the provenance and comparison column checks provenance only, with no paired comparator required. '
+        'M3 layout constants have no sampling n; sessions_over_room uses the recorded session count. '
+        'M4 UVM retains n=5 but lacks its original measurement commit; M4 copy lacks both n and the original commit. '
         'M1 named sleep modes and actions remain separate from stage receipts without those labels. '
         'RQ1 rate 0.5 and SLO 1 reuse the count-eight point. RQ3 controls are baseline candidates.', '',
         'Latest means latest recorded measurement by original job timestamp, not a later summary reusing it. '

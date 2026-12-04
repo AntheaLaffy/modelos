@@ -1,9 +1,27 @@
 import unittest
+import json
+from pathlib import Path
+import tempfile
 
 from eval import m2_model_idle as m2
 
 
 class ModelIdleTest(unittest.TestCase):
+    def test_w3_arrivals_without_completions_leave_all_idle_coordinates_missing(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            for name in ('azure-code', 'azure-conv', 'burst'):
+                (root / (name + '.jsonl')).write_text('\n'.join(json.dumps(dict(
+                    source_arrival_s=t, model_id='replay', input_tokens=10, output_tokens=10))
+                    for t in (0, 10, 30)))
+            receipt = m2.audit_w3(root)
+            self.assertEqual(len(receipt['figure_numbers']), 21)
+            self.assertFalse(receipt['gpu_started'])
+            self.assertEqual(receipt['source_statistics'][0]['source_span_s'], 30)
+            for row in receipt['figure_numbers']:
+                self.assertIsNone(next(iter(row['metrics'].values()))['value'])
+                self.assertIn('No request end time', row['missing'])
+
     def test_idle_fractions_over_a_short_day(self):
         rows = [
             # model a: two overlapping invocations, 0-30 s and 20-60 s

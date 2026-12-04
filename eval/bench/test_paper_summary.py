@@ -110,6 +110,34 @@ class PaperSummaryTests(unittest.TestCase):
             self.assertIn('0.0 s; n=1; commit='+original['commit'], fence)
             self.assertIn('report=results/bench/'+source, fence)
 
+    def test_m3_layout_constants_and_session_fraction_have_distinct_sample_bases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root/'eval/bench/evidence/m3-agentx-state.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(sessions=393, recording=dict(commit='trace-commit'),
+                kv_27b=dict(full_context_bytes=10, instance_state_at_full_context_bytes=20,
+                            room_bytes=30, sessions_over_room=.5))))
+            document, (recorded, complete, _) = render(root)
+            self.assertEqual((recorded, complete), (4, 4))
+            self.assertIn('0.5 ; n=393; commit=trace-commit', document)
+            self.assertIn('n=layout calculation', document)
+
+    def test_m4_recorded_values_do_not_supply_unknown_measurement_commit_or_n(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root/'results/rq5-m1-host-readiness-20261204.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(M4=dict(source_document_commit='recording-only',
+                observation='five-repeat 256/1024/4096 MiB; fault migration 73.0/241.8/1023.9 ms',
+                copy_overlap=dict(together_ms=20, separate_ms=31.97)))))
+            document, (recorded, complete, _) = render(root)
+            self.assertEqual((recorded, complete), (5, 0))
+            uvm = next(s for s in document.splitlines() if s.startswith('| M4 UVM | m4-uvm-256MiB | fault'))
+            copy = next(s for s in document.splitlines() if s.startswith('| M4 copy | m4-copy | together'))
+            self.assertTrue(uvm.endswith('| measurement commit |'))
+            self.assertTrue(copy.endswith('| measurement commit, n |'))
+
 
 if __name__ == '__main__':
     unittest.main()

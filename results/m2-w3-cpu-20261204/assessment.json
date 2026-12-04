@@ -1,0 +1,205 @@
+{
+ "source_commit": "b8262599305b754ec17abcad2cd163d46f8ea0c1",
+ "runner": "modelos-lab",
+ "gpu_started": false,
+ "cpu_affinity": [
+  20,
+  21,
+  22,
+  23
+ ],
+ "raw_receipt": "results/m2-w3-cpu-20261204/m2-w3.json",
+ "status": "M3 summary corrected; M2 idle calculations need missing inputs; retained M4 provenance gaps explained",
+ "M2": {
+  "recorded_idle": "0/3",
+  "recorded_idle_vram": "0/18",
+  "input_locations": [
+   "eval/traces/azure-code.jsonl:1",
+   "eval/traces/azure-conv.jsonl:1",
+   "eval/traces/burst.jsonl:1"
+  ],
+  "requests_per_trace": 256,
+  "missing": "Per-request measured completion/duration for W3 and per-RQ1-count model-to-footprint assignment. Existing Functions receipt is a separate trace and is retained."
+ },
+ "M3": {
+  "recorded": "24/24",
+  "provenance_complete": "24/24",
+  "correction": "sessions_over_room denominator is the recorded 393 sessions; three deterministic layout constants do not have a sampling repeat count."
+ },
+ "M4": {
+  "uvm_recorded": "12/12",
+  "uvm_provenance_complete": "0/12",
+  "copy_recorded": "2/2",
+  "copy_provenance_complete": "0/2",
+  "missing": "UVM original measurement commit, copy original measurement commit and repeat count; these motivation points do not require a ModelOS comparator.",
+  "source": "results/rq5-m1-host-readiness-20261204.json:M4",
+  "original_job": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+  "raw_job_access": "Not mounted in lab; existing g485 asset server returned HTTP 404 for jobs/m4-uvm-20261125/r2/"
+ },
+ "validation": {
+  "python_tests": 12,
+  "log_directory": "/workspaces/modelos/evidence/t-0719-lab-m2-cpu-motivation",
+  "rust_production_line_delta": 0,
+  "rust_test_line_delta": 0,
+  "frozen_plan_changed": false,
+  "build_checks": [
+   {
+    "check": "os-host",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "os/Cargo.toml"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "os-kernel",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "os/Cargo.toml",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "models-host",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "models/Cargo.toml"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "models-kernel",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "models/Cargo.toml",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "kernel-role",
+    "command": [
+     "cargo",
+     "build",
+     "--release",
+     "--target=x86_64-unknown-none",
+     "-Zbuild-std=core,alloc,compiler_builtins",
+     "-Zbuild-std-features=compiler-builtins-mem",
+     "--manifest-path",
+     "kernel/role/Cargo.toml"
+    ],
+    "exitcode": 0
+   }
+  ],
+  "production_rust_lines_before": 73567,
+  "production_rust_lines_after": 73567,
+  "rebased_python_tests": 13,
+  "rebased_build_checks": [
+   {
+    "check": "rebased-os-host",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "os/Cargo.toml"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "rebased-os-kernel",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "os/Cargo.toml",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "rebased-models-host",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "models/Cargo.toml"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "rebased-models-kernel",
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "models/Cargo.toml",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0
+   },
+   {
+    "check": "rebased-kernel-role",
+    "command": [
+     "cargo",
+     "build",
+     "--release",
+     "--target=x86_64-unknown-none",
+     "-Zbuild-std=core,alloc,compiler_builtins",
+     "-Zbuild-std-features=compiler-builtins-mem",
+     "--manifest-path",
+     "kernel/role/Cargo.toml"
+    ],
+    "exitcode": 0
+   }
+  ],
+  "final_parent_commit": "4d9e0cc81468377a65a644053d98bd39decdf2a2",
+  "final_production_rust_lines_before": 74141,
+  "final_production_rust_lines_after": 74141,
+  "production_python_line_delta": 59
+ },
+ "command": [
+  "python3",
+  "eval/m2_model_idle.py",
+  "--w3",
+  "eval/traces",
+  "--out",
+  "results/m2-w3-cpu-20261204"
+ ]
+}
