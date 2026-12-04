@@ -2,14 +2,14 @@
 
 Quote 667: “baselin 都得有, 只能有一次.” Reviewed the inventory introduced by `99732a2ff` against the unchanged `docs/osdi/experiments.md`. Original numeric observations, commits and raw receipt links below are retained. No baseline, guest or device test was started by this change.
 
-Current inventory: **已通过 10 / 排队一次跑 45 / 当前不可运行 15**. Counts are inventory entries: one runnable scene (a W2 scene has 18 windows), or one named unavailable model/workload control. They are not counts of engine brands. The optional MIG hardware control is listed separately and is not added to the frozen plan. This task completes wiring and component classification; pending device numbers remain unmeasured.
+Current inventory: **已通过 12 / 排队一次跑 43 / 当前不可运行 15**. Counts are inventory entries: one runnable scene (a W2 scene has 18 windows), or one named unavailable model/workload control. They are not counts of engine brands. The optional MIG hardware control is listed separately and is not added to the frozen plan. This task completes wiring and component classification; pending device numbers remain unmeasured.
 
 ## What changes in the original rotation
 
 - `device-bench.yml` keeps g485 :00 / lab :30 and the existing per-device serialization. Only g485 owns supplemental baselines. There is no manual dispatch or second device schedule.
 - `baseline_part` in the existing manifest is the single baseline queue. A complete passed receipt suppresses rerunning its scene. Failed, censored and missing-field historical receipts and legacy pre-launch markers are retained but do not satisfy completion. The kvcached count-2 600/600 record and llama.cpp 27B cold-start **36.241377345 s, n=1, efe643a4c** are skipped.
 - The `remaining-20261204` campaign consumes at most one supplemental launch per pending scene. Its durable marker under `/workspaces/modelos/evidence/baseline-once/remaining-20261204/` only prevents duplicate launches/retries in this campaign; it is never imported as a passed receipt. A failed supplemental run stays failed, with its own original commit and logs, and the next hour advances to the next scene.
-- One pending baseline owns its original RQ slot. Its unchanged whole-run cap is retained (normally 1200 seconds plus 60 seconds suite margin; RQ3 controls 840 seconds). The old 60–90 second baseline caps could terminate before the original readiness budget; they no longer suppress a missing measurement. Regular native jobs, configurations and limits resume unchanged after the supplemental queue for that part is consumed.
+- One pending baseline owns its original RQ slot. Its whole-run cap is retained (normally 1200 seconds plus 60 seconds suite margin; RQ3 controls 840 seconds), except the five W2 supplemental controls now use 1740 seconds plus 60 seconds margin as detailed below. The old 60–90 second baseline caps could terminate before the original readiness budget; they no longer suppress a missing measurement. Regular native jobs, configurations and limits resume unchanged after the supplemental queue for that part is consumed.
 - W2 uses one fresh guest per engine for 18 labelled windows: 1x/in2x/out2x at .125/.25/.5/1/2/4 rps. Every window has the same two-second source prefix, exact texts/input/output lengths, arrival scaling and SLO as the existing native hourly suite. Each keeps its own config, raw observations and summary. The boot/cache state is shared as for native consecutive windows. This needs five starts, rather than 90.
 - The two remaining legacy mixed baseline callers now use the same recorded-arrival client; the redundant async replay implementation is removed. No ModelOS scene is edited.
 
@@ -30,8 +30,8 @@ Current inventory: **已通过 10 / 排队一次跑 45 / 当前不可运行 15**
 
 | RQ | Scene | Status | Passed receipt / old attempts |
 | --- | --- | --- | --- |
-| RQ4 | `strata-sharegpt-1client` | 排队一次跑 | `bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794508298223340298` |
-| RQ4 | `strata-sharegpt-4clients` | 排队一次跑 | `bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794508388794707979` |
+| RQ4 | `strata-sharegpt-1client` | 已通过 | `bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794508298223340298` |
+| RQ4 | `strata-sharegpt-4clients` | 已通过 | `bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794508388794707979` |
 | RQ2 | `cold-start-criu` | 已通过 | `bench-cold-start-criu-1794495212022526566` |
 | RQ2 | `cold-start-sglang` | 已通过 | `bench-cold-start-sglang-1794495766669804514` |
 | RQ2 | `activation-vllm-sleep1` | 已通过 | `bench-activation-vllm-sleep1-1794497825108927189` |
@@ -208,3 +208,98 @@ Host-only verification and all selected baseline input/dry-run results are recor
 | RQ4 | `agentx-27b-sglang-mtp-hicache-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |
 | RQ4 | `agentx-27b-vllm-mtp-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |
 | RQ4 | `agentx-flash-llamacpp-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |
+
+## RQ4 launch and export audit, 2026-12-04
+
+Quote 670: “确保这些数据都能跑出来”. Audited source `4850ff527`; no GPU,
+engine or guest was started. The frozen plan and all native corpora, lengths,
+MTP/HiCache settings, SLOs, request deadlines and 540/900-second native job caps
+are unchanged. Configuration readiness below is separate from obtaining a
+complete serving receipt in the next scheduled rotation.
+
+Image inputs:
+
+- 27B: `models/qwen3_5/boot.json` selects
+  `/local-nvme/model-disks/qwen3.8-27b-nvfp4-image-v2/image.bin`.
+  Its first 16 bytes decode as `MOSNAT01`, version **2**, header **4096**;
+  the inspected manifest names producer `962d087ed` and directory v11.
+- Flash: `kernels/capture/image/inputs-qwen3-0.6b-and-flash.json` selects
+  `/local-nvme/model-disks/flash-live8/flash-parts.raw` and the original
+  `{data:strata_pack}` weight disk. Its first 16 bytes, read from g485's
+  read-only input transfer, decode as `MOSFLC01`, version **2**, header **512**.
+  Flash inputs remain on g485; lab's native RQ4 contains only 27B. The two
+  Linux Flash engines read their original GGUF pack, not a ModelOS Image.
+
+Repairs:
+
+- Recognize successful `values.strata_baseline.pass_` receipts. Both original
+  Strata floor controls are reused, with their original commits and rows;
+  they leave the pending queue. This corrects the current inventory to
+  **12 passed / 43 queued / 15 unavailable**, while the earlier JSON export
+  remains the historical inventory snapshot from its recorded source commit.
+- The pending SGLang fixed-shape floor now names the existing repository
+  `bench/corpora/eval-corpus/{cases,long-cases}.jsonl`, already declared in
+  its artifacts, instead of the absent `/workspaces/serve/eval-corpus-r1/`.
+- Preserve baseline `perf-done.json:windows` lists in figure export. The
+  previous dictionary-only extraction dropped all 18 W2 window rows.
+  Lifecycle windows also write their original point labels to the results
+  index. W2 completion reuse reads all its window receipts.
+- RQ4 figure export cites existing attempts for every named control, even
+  after its once-only launch marker has been consumed. The original RQ2-owned
+  Flash Strata sessions20 control is also available to the matching RQ4
+  sessions window, with `original_part=RQ2`; it is not scheduled a second time.
+- Preserve SSE `usage.prompt_tokens_details.cached_tokens` and SGLang
+  `meta_info.cached_tokens` in per-request/raw `cached_input_tokens` and
+  figure distributions. A missing server counter stays null. Existing native
+  engine `reused_input_bytes` remains a separate byte counter.
+- A W2 control retains its 1020-second readiness limit, 18 original
+  30-second request deadlines and all scaled arrivals. Their summed budget
+  is **1647.913686 seconds before host/setup/teardown overhead**, which exceeds
+  the former 1200-second total cap. Each of the five supplemental W2 jobs now
+  has **1740 seconds**, plus **60 seconds** suite margin in one **1800-second**
+  scheduled slot. This is a bound, not a serving-time prediction. The frozen
+  full-suite part budgets and native jobs stay unchanged. Every remaining
+  scene still consumes at most one supplemental launch; `deferred_jobs`
+  exposes the subsequent queue without treating attempts as passes.
+
+| RQ4 point / control | Configuration and output readiness | Scheduled owner / receipt |
+| --- | --- | --- |
+| 27B ModelOS W1 sample20 + sessions20 | v2 Image; original five requests + 42-turn/five-session window; TTFT/TPOT P50/P99, jobs/hour, original request accounting | Lab and g485 native RQ4; 540s native cap |
+| Flash ModelOS W1 sample20 + sessions20 | v2 parts + original pack; five requests + 76-turn/eight-session window; same metric fields | g485 native RQ4; 900s native cap |
+| ModelOS W2, each model | 18 windows: 1x/in2x/out2x at .125/.25/.5/1/2/4 rps; every row and SLO equals the baseline window | Same native boot per model; lab excludes Flash |
+| 27B W1 vLLM MTP | `agentx-27b-vllm-mtp-{sample20,sessions20}`; stock perf-vllm server, perf-sglang client; original trained context and MTP | Both queued once on g485; 1200s each |
+| 27B W1 SGLang MTP / MTP+HiCache | `agentx-27b-sglang-mtp[-hicache]-{sample20,sessions20}`; perf-sglang; original NEXTN and HiCache flags | Four scenes queued once on g485; 1200s each |
+| Flash W1 Strata | Original `agentx-flash-strata-sample20` is reused; sessions20 is shared from RQ2 without another queue owner | Sample receipt `bench-agentx-flash-strata-sample20-1795872335198779068`, `a51c9c973`; sessions queued in RQ2 |
+| Flash W1 llama.cpp | `agentx-flash-llamacpp-{sample20,sessions20}`; existing llama-server, original IQ3_S pack and slot settings | Both queued once on g485; 1200s each |
+| 27B W2 vLLM / SGLang / SGLang HiCache | `w2-27b-{vllm-mtp,sglang-mtp,sglang-mtp-hicache}`; 18 distinct TTFT/TPOT/SLO rows each, original corpus and cache state retained | Three scenes queued once; 1740s each, 1800s slot |
+| Flash W2 Strata / llama.cpp | `w2-flash-{strata,llamacpp}`; same 18 exact native windows, distinct labelled exports | Two scenes queued once; 1740s each, 1800s slot |
+| Flash KTransformers W1 / W2 | Current 0.7.2 package lacks the full qwen4exp GGUF/PLE model implementation; there is no runnable scene | Missing component: `archive/ktransformers/server/backend/interfaces/balance_serve.py:90` and installed `sglang/srt/models/qwen3_next.py:1148`; evidence `eval/bench/evidence/ktransformers-v0.7.2-architecture.json` |
+| Supplemental fixed-shape floors | Both Strata floors and vLLM MTP reuse their existing successful receipts; SGLang MTP retains its one queued scene with repaired corpus paths | Original receipts retained; no successful baseline is rerun |
+| Extra matched 27B llama.cpp sessions | Existing `agentx-27b-llamacpp-sessions20` retains its original config and observations | Queued once in RQ4; 1200s |
+
+Host evidence is under
+`/workspaces/modelos/evidence/t-0528-lab-rq4-all-data/`:
+`scene-dry-runs.json`, `image-headers.json`, `w2-budget-and-identity.json`,
+prepared native scene dry-runs and focused test logs. All 19 manifest RQ4
+baseline scenes plus both native sample scenes resolve with `--dry-run`.
+Prepared native configurations resolve all 20 windows per model. Lab's actual
+suite dry-run starts no GPU and resolves the native 27B job. A g485-named suite
+invocation in this lab pod records the absent local Flash pack instead of
+claiming it provisioned g485's disk; the pack and Flash parts remain g485 inputs.
+The five W2 controls have 90 labelled windows in total, whose complete original
+texts, lengths, arrivals and SLOs were compared with prepared native windows.
+
+Remaining observations: the next scheduled owners must produce their actual
+complete receipts. No CPU dry-run proves GPU readiness, long-context KV fit,
+full-session completion inside the unchanged native caps, or an unreported
+prefix counter. KTransformers' missing full-model implementation remains an
+explicit component gap; it cannot be filled by renaming another architecture
+or by submitting a command that cannot load this pack.
+
+Verification on the audited source plus these script/configuration changes:
+21 focused Python tests pass. The four `os`/`models` ordinary/kernel
+`cargo test --no-run --lib --tests` checks and the actual trace-enabled
+`x86_64-unknown-none` release role build pass. Rust production and test changes
+are both zero; the initial `origin/main` production count is **74,503 lines**.
+All verification logs and generated dry-run configurations remain in the
+host evidence directory above. No baseline performance observation was repeated.

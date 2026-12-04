@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from eval.bench.bench import report_witness
+from eval.bench import suite
 
 class ReplayReportTest(unittest.TestCase):
     def test_outer_failure_keeps_partial_and_zero_completion_rows(self):
@@ -39,3 +41,57 @@ class ReplayReportTest(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 report_witness(dict(pass_=False), Path(d))
         self.assertIn("no segment finished", output.getvalue())
+
+
+class SuiteReplayReportTest(unittest.TestCase):
+    def test_saved_strata_success_is_reused_without_another_launch(self):
+        name = 'strata-sharegpt-1client'
+        row = dict(id='original-floor', commit='original', values={
+            'pass': True, 'strata_baseline': dict(pass_=True, rows=[dict(output_tok_s=142.9)])})
+        with patch.dict('os.environ', RUNNER_NAME='modelos-g485'):
+            jobs, reused = suite.plan({name: [row]})
+        self.assertNotIn([name], [j['names'] for j in jobs['RQ4']])
+        self.assertEqual(next(r['receipt'] for r in reused if r.get('scene') == name), 'original-floor')
+        self.assertFalse(suite.passed(name, dict(row, censored=True)))
+
+    def test_baseline_window_lists_keep_each_rate_and_its_metrics(self):
+        name = 'w2-27b-vllm-mtp'
+        windows = suite.scene(name)['lifecycle']['windows']
+        with tempfile.TemporaryDirectory() as root:
+            job = Path(root)
+            saved = []
+            for n, window in enumerate(windows):
+                measured = dict(requests=1, complete=1, ttft_p50_ms=n+1, ttft_p99_ms=n+1,
+                    tpot_p50_ms=2, tpot_p99_ms=2, scaled_slo=dict(requests=1, attainment=1))
+                saved.append(dict(label=window['label'], measurements=measured))
+                (job/f'window-{n}.json').write_text(json.dumps(measured))
+                (job/f'window-{n}-observed.jsonl').write_text(json.dumps(dict(
+                    case_id=str(n), ttft_ms=n+1, tpot_ms=2, cached_input_tokens=n))+'\n')
+            (job/'perf-done.json').write_text(json.dumps(dict(windows=saved)))
+            report = dict(commit='current', reused=[], parts={'RQ4': dict(
+                jobs=[dict(points=[name], job=str(job), exitcode=0, censored=False, missing_outputs=[])],
+                planned_jobs=[dict(names=[name], vendor=True)])})
+            suite.figure_numbers(report)
+        rows = report['figure_numbers']
+        self.assertEqual([r['point'] for r in rows], [w['label'] for w in windows])
+        self.assertEqual([r['metrics']['ttft_ms']['p50'] for r in rows], list(range(1, 19)))
+        self.assertEqual([r['metrics']['cached_input_tokens']['p50'] for r in rows], list(range(18)))
+        self.assertTrue(all(r['metrics']['slo_attainment']['value'] == 1 for r in rows))
+
+    def test_rq4_cites_the_original_rq2_strata_session_control(self):
+        baseline = dict(part='RQ2', scene='agentx-flash-strata-sessions20',
+            point='agentx-flash-strata-sessions20', model='flash', commit='original',
+            job='/original/strata', corpus='bench/corpora/agentx-eval-flash-sessions20.jsonl',
+            metrics={'jobs_per_hour_per_gpu': dict(value=2, n=8)})
+        with tempfile.TemporaryDirectory() as root:
+            job = Path(root)
+            (job/'perf-done.json').write_text(json.dumps(dict(windows=[dict(
+                label='agentx-flash-modelos-sessions20', measurements=dict(
+                    requests=76, complete=76, jobs=dict(jobs_per_hour_per_gpu=3, offered=8)))])))
+            report = dict(commit='current', reused=[], parts={'RQ4': dict(
+                jobs=[dict(points=['agentx-flash-modelos-sample20'], job=str(job))], planned_jobs=[])})
+            suite.figure_numbers(report, [dict(baselines=[baseline])])
+        cited = report['figure_numbers'][0]['strongest_baseline']['jobs_per_hour_per_gpu']
+        self.assertEqual((cited['job'], cited['commit']), ('/original/strata', 'original'))
+        self.assertEqual(next(r['original_part'] for r in report['baselines']
+            if r.get('job') == '/original/strata'), 'RQ2')

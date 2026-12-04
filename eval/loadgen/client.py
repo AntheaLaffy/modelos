@@ -136,7 +136,7 @@ class Request:
     __slots__ = ("case", "due", "offset", "dispatched", "enqueued", "text",
                  "tokens", "events", "first", "last", "done", "output_count",
                  "known_count", "token_ids", "terminal", "done_marker",
-                 "single_events", "complete", "exact", "error", "status", "finished")
+                 "single_events", "complete", "exact", "error", "status", "finished", "cached_input_tokens")
 
     def __init__(self, case, offset):
         self.case = case
@@ -161,6 +161,7 @@ class Request:
         self.exact = False
         self.error = ""
         self.status = 0
+        self.cached_input_tokens = None
 
     def observed(self, count, stamp):
         """Record a server-reported token count; a jump is a coalesced event."""
@@ -206,6 +207,11 @@ def sse(request, line, protocol, engine):
         # this frame instead of stderr. Preserve it in the raw request receipt.
         request.error = "Server SSE error: " + payload
         return
+    cached = ((body.get('usage') or {}).get('prompt_tokens_details') or {}).get('cached_tokens')
+    if cached is None:
+        cached = (body.get('meta_info') or {}).get('cached_tokens')
+    if isinstance(cached, int) and cached >= 0:
+        request.cached_input_tokens = cached
     if protocol == "sglang":
         if isinstance(body.get("output_ids"), list):
             next_ids = ids(body["output_ids"])
@@ -498,6 +504,7 @@ def request_timings(requests):
     return [dict(case_id=r.case.id, session=r.case.prefix_group,
         input_tokens=r.case.input_tokens, recorded_output_tokens=r.case.budget,
         observed_output_tokens=r.output_count, submitted=bool(r.dispatched),
+        cached_input_tokens=r.cached_input_tokens,
         finished=bool(r.done), complete=r.complete,
         # Refusal/short-stream latency is not successful token generation.
         ttft_ms=r.ttft() if r.complete and r.first else None,
@@ -785,6 +792,7 @@ def write_observed(config, indexed_requests, base):
                     model_id=request.case.model_id,
                     prefix_group=request.case.prefix_group,
                     input_tokens=request.case.input_tokens,
+                    cached_input_tokens=request.cached_input_tokens,
                     arrival_ns=request.case.arrival,
                     due_offset_ns=request.offset,
                     done_offset_ns=request.done - base if request.done else None,

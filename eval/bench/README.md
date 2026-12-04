@@ -242,3 +242,16 @@ export matches the rate as well as model, corpus, SLO and timing boundary.
 Native model scenes and their caps are unchanged. Shared chat cold-start requests
 now forward the original auth headers and raw text, observe actual usage counts,
 and issue their untimed reference only after the first cold response.
+
+The five W2 supplemental baseline jobs have a 1740-second whole-run ceiling in
+an 1800-second hourly slot. Their 1020-second readiness allowance, eighteen
+30-second request deadlines and 87.914 seconds of summed planned arrivals no
+longer compete for the former 1200-second ceiling. This is an execution budget,
+not a completion prediction; setup or serving that exceeds it remains recorded.
+The native 540/900-second caps, frozen full-suite part budgets, corpora, lengths,
+SLOs and engine settings stay as specified. `deferred_jobs` names the rest of
+the once-only queue. Historical successful Strata floor receipts are recognized
+in their original `values.strata_baseline` block and are not launched again.
+Both native and baseline window receipts retain each labelled point in the
+index and figure export. Server-reported prefix hits appear as
+`cached_input_tokens`; an absent server counter stays absent.

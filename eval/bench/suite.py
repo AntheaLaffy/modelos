@@ -99,6 +99,8 @@ def passed(name, row):
         return False
     if row.get('missing_outputs') == [] and row.get('censored') is False:
         return True
+    if row['values'].get('strata_baseline', {}).get('pass_') is True:
+        return True
     measured = row['values'].get('measurements')
     if measured is None:
         path = paths['jobs']/row['id']/'perf-done.json'
@@ -108,7 +110,7 @@ def passed(name, row):
             return False
     if not isinstance(measured, dict):
         return False
-    if name in M1_SCENES or name.endswith('-sessions20'):
+    if name in M1_SCENES or name.endswith('-sessions20') or name.startswith('w2-'):
         return not outputs(scene(name), paths['jobs']/row['id'])
     samples = measured.get('cold_start') or measured.get('lifecycle')
     if samples:
@@ -576,7 +578,7 @@ def figure_numbers(report, history=()):
         windows = perf.get('windows') or perf.get('measurements') or {}
         while isinstance(windows, dict) and isinstance(windows.get('measurements'), dict):
             windows = windows['measurements']
-        windows = windows.get('windows', []) if isinstance(windows, dict) else []
+        windows = windows.get('windows', []) if isinstance(windows, dict) else windows
         # A batched job owns many point labels; never attribute another window to this point.
         selected = [w for w in windows if w.get('label') == name]
         if name.startswith(('agentx-', 'w2-')):
@@ -661,6 +663,9 @@ def figure_numbers(report, history=()):
                     median = (values[(len(values)-1)//2]+values[len(values)//2])/2 if values and len(values) == n else None
                     metrics[metric+'_ms'] = dict(median=median, p50=p50, p99=p99, n=n, unit='ms',
                         boundary=measured.get('dispatch_boundary', measured.get('boundary')), source=source)
+            samples('cached_input_tokens', [r['cached_input_tokens'] for r in observed
+                if r.get('cached_input_tokens') is not None], 'tokens',
+                'Server-reported prefix cache hits per request; absent is unreported', source)
             case_ids = {r.get('case_id') for r in observed}
             for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
                 samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in perf.get('request_breakdown') or []
@@ -715,16 +720,23 @@ def figure_numbers(report, history=()):
                for part, result in report['parts'].items() for job in result['jobs']
                if job.get('job') and job['points'] in [j['names'] for j in result['planned_jobs'] if j.get('vendor')]]
     baselines = [row for row in numbers if row['scene'] in [v['scene'] for v in vendors]]
-    for reused in [*report.get('reused', []), *vendors]:
+    references = [*report.get('reused', []), *vendors]
+    if 'RQ4' in report['parts']:
+        references.extend(dict(part='RQ4', scene=name) for name, entry in bench.manifest().items()
+            if (entry.get('baseline_part') == 'RQ4' or name == 'agentx-flash-strata-sessions20')
+            and not any(r.get('part') == 'RQ4' and r.get('scene') == name for r in references))
+    for reused in references:
         name = reused.get('scene') or reused.get('baseline')
         if not name or 'modelos' in name:
             continue
-        for receipt in indexed.get(name, []) or ([dict(id=reused.get('receipt') or reused.get('job'), commit=reused.get('commit'))] if name in bench.manifest() else []):
+        for receipt in indexed.get(name, []) or ([dict(id=reused.get('receipt') or reused.get('job'), commit=reused.get('commit'))]
+                if name in bench.manifest() and (reused.get('receipt') or reused.get('job')) else []):
             baselines.extend(summarize(reused['part'], name, str(paths['jobs']/receipt['id']),
-                receipt.get('commit'), (receipt.get('values') or {}).get('measurements'),
+                receipt.get('commit'), (receipt.get('values') or {}).get('together') or (receipt.get('values') or {}).get('measurements'),
                 ('results/index.jsonl#' if indexed.get(name) else '')+receipt['id']))
         for prior in history:
-            baselines.extend(row for row in prior.get('baselines', prior.get('figure_numbers', [])) if row.get('scene') == name and row.get('metrics'))
+            baselines.extend(dict(row, part=reused['part'], original_part=row.get('original_part', row['part']))
+                for row in prior.get('baselines', prior.get('figure_numbers', [])) if row.get('scene') == name and row.get('metrics'))
         if not any(row['scene'] == name for row in baselines):
             baselines.append(dict(reused, scene=name, point=name, model='27b' if '27b' in name else 'flash' if 'flash' in name else 'mixed',
                                   metrics={}, n=0))
@@ -815,7 +827,7 @@ def run_job(item, cfg, out, deadline, build):
     # Each consecutive window keeps the original figure's case key in the index.
     with (ROOT/'results/index.jsonl').open('a') as index:
         fcntl.flock(index, fcntl.LOCK_EX)
-        for n, window in enumerate(cfg.get('scene', {}).get('windows', [])):
+        for n, window in enumerate((cfg.get('scene') or cfg.get('lifecycle') or {}).get('windows', [])):
             raw = job/f'window-{n}.json'
             if not raw.exists():
                 continue
@@ -867,6 +879,7 @@ def main():
         if pending:
             items = pending[:1]
             seconds = max(seconds, items[0]['limit_s']+60)
+            items[0]['deferred_jobs'] = [j['names'][0] for j in pending[1:]]
         elif part == 'RQ1':
             cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
             if args.part == 'RQ1-small':

@@ -3,11 +3,24 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from eval.loadgen.client import Case, Request, summarize, sse
+from eval.loadgen.client import Case, Request, request_timings, summarize, sse
 from unittest.mock import patch
 from eval.result import save
 
 class SummaryTest(unittest.TestCase):
+    def test_prefix_cache_usage_keeps_server_counts_and_unreported_values(self):
+        case = Case(dict(case_id='one', text='hello', shape='4/2'),
+                    reference_engine='sglang', final_text_gate=False, url='http://local', model='m')
+        request = Request(case, 0)
+        self.assertIsNone(request.cached_input_tokens)
+        for protocol, body, expected in (
+            ('openai', dict(usage=dict(prompt_tokens_details=dict(cached_tokens=3))), 3),
+            ('openai', dict(usage=dict(completion_tokens=2)), 3),
+            ('sglang', dict(meta_info=dict(cached_tokens=0)), 0)):
+            sse(request, 'data: '+json.dumps(body), protocol, 'sglang-stock')
+            self.assertEqual(request.cached_input_tokens, expected)
+        self.assertEqual(request_timings([request])[0]['cached_input_tokens'], 0)
+
     def test_no_first_token_keeps_failed_offers_in_rank_and_slo(self):
         case = Case(dict(case_id="one", text="hello", shape="1/2"),
                     reference_engine="sglang", final_text_gate=False, url="http://local", model="m")

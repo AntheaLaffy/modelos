@@ -71,6 +71,10 @@ TensorRT-LLM keeps `detokenize=true`: installed 1.2.1 suppresses `token_ids` in
 that mode. Expected per-prompt completion counts decide inclusion; final text
 is compared against its original worker and mismatches are reported only.
 Continuous usage supplies actual token counts and token timing.
+SSE `usage.prompt_tokens_details.cached_tokens` and SGLang
+`meta_info.cached_tokens` are retained as `cached_input_tokens` in raw rows
+and per-request timings. Zero is a reported zero; an unreported counter stays
+null. Prefix reuse is never inferred from repeated input text or lower latency.
 No client-side re-tokenization substitutes for missing IDs. TRT references must
 include `output_text`; text differences are metrics, and short output is incomplete. Its production config
 has `kv_cache_config.enable_block_reuse=false`, except for a separate shared-prefix

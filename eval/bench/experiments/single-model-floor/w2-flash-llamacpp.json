@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
  "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
- "measurement_policy": "Report each labelled W2 window separately: complete original requests, TTFT/TPOT, per-model SLO and the full offered denominator. Text/ID differences remain observations. Original per-request/readiness limits apply inside one 1200-second whole-run cap; no incomplete window is a successful receipt.",
+ "measurement_policy": "Report each labelled W2 window separately: complete original requests, TTFT/TPOT, per-model SLO and the full offered denominator. Text/ID differences remain observations. Original per-request/readiness limits apply inside one 1740-second whole-run cap (1020s readiness + 18 original 30s request deadlines + 87.914s summed arrivals + host/teardown margin, inside a 1800s supplemental slot); no incomplete window is a successful receipt.",
  "open_repeats": 1,
  "open_rates": [],
  "open_duration": 20,
@@ -526,7 +526,7 @@
   },
   "bytes": 83617662656
  },
- "whole_run_timeout_s": 1200,
+ "whole_run_timeout_s": 1740,
  "slo": {
   "scale": 1.0,
   "source": "MLPerf long-context server TTFT6s/TPOT175ms",
