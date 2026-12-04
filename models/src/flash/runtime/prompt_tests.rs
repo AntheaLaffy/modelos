@@ -352,13 +352,16 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset && template_key(round) == key);
             assert_eq!((round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address()), (shared_tokens.address(), shared_positions.address()));
             assert!(!round.device_plan, "seal reads the newly published Probe table");
-            assert_eq!((round.native_tail.as_ref().unwrap().generated, slot.device.as_ref().unwrap().prepared().is_some(), slot.copy_lease.is_some()), (drafts, true, drafts != 0), "position={position}; only declared Moves retain COPY");
+            assert_eq!((round.native_tail.as_ref().unwrap().generated, slot.copy_lease.is_some()), (drafts, drafts != 0), "position={position}; only declared Moves retain COPY");
             let mut successor = native.preparation.slots().reserve().unwrap();
             let before = (round.inputs.tokens().to_vec(), round.groups[0].unwrap().work.position);
             let future = [Work { position: position + 1, count: 1, ..batch[0] }];
             slot.prepare_program_step(Phase::Decode, &future, intent, &mut successor).unwrap();
             assert_eq!((slot.native.as_ref().unwrap().inputs.tokens().to_vec(), slot.native.as_ref().unwrap().groups[0].unwrap().work.position), before);
             assert!(native.preparation.slots().reserve().is_none(), "the Step and its successor own both binding slots");
+            assert!(matches!(slot.device.as_mut().unwrap().post(Ticket { step: 100 + i as u64, op: 0 }, &Op::Gpu, batch), Ok(Posted::Accepted)));
+            unsafe { pending[0][0].release.write(pending[0][0].value) };
+            assert_eq!(slot.device.as_mut().unwrap().poll().unwrap().unwrap().ticket, Ticket { step: 100 + i as u64, op: 0 });
             drop(prepared);
             slot.device.as_mut().unwrap().clear_prepared();
             assert!(native.preparation.slots().reserve().is_some(), "an unposted ticket returns its slot");

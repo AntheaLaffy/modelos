@@ -293,7 +293,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     }
                     let operand = bank.range(base + seam - address - 4096, 8192).unwrap();
                     assert_eq!((operand.address(), operand.bytes()), (seam - 4096, 8192));
-                    assert_eq!(operand.more().len(), 1);
+                    assert_eq!(operand.mappings().count(), 2);
                     crossed += 1;
                     let partial =
                         unsafe { BankBinding::after_activation(schema, &live[..3], None) };

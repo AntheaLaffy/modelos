@@ -264,7 +264,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         if !record && !verify && rows == 1 {
             let mut checked = std::collections::BTreeSet::new();
             let mask = modelos_models::qwen::arch::mask(false, state_layout.has_mtp(), true);
-            hybrid_input::walk_mask(&wave, mask, |op, layer, operands| {
+            hybrid_input::walk_mask(&wave, &layout, scratch_range.address(), mask, |op, layer, operands| {
                 if matches!(op, "gated_delta" | "attention" | "feed_forward") && checked.insert(op.to_owned()) {
                     let mut rebound = operands.to_vec();
                     let input = usize::from(op == "feed_forward");
@@ -314,7 +314,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut copies = Vec::new();
         let mut last_copy = false;
         let mut kernels = 0;
-        hybrid_input::walk(&wave, true, |command| {
+        hybrid_input::walk(&wave, &layout, scratch_range.address(), true, |command| {
             if let Some(sequence) = sequence.as_mut() {
                 modelos_models::qwen3_5::commands::record(&command, directory, registry, sequence, None)?;
             }
@@ -358,7 +358,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             Ok(())
         })
         .unwrap();
-        hybrid_input::walk(&wave, false, |command| {
+        hybrid_input::walk(&wave, &layout, scratch_range.address(), false, |command| {
             if let Step::Kernel { role, .. } = command {
                 assert!(!matches!(hybrid_input::tag(role).1, Op::ArgMax | Op::LogitsFloat32));
             }
@@ -417,7 +417,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 }
                 Ok(())
             };
-            hybrid_input::walk_mask(&draft, modelos_models::qwen::arch::draft_mask(true), |op, layer, o| {
+            hybrid_input::walk_mask(&draft, &layout, scratch_range.address(), modelos_models::qwen::arch::draft_mask(true), |op, layer, o| {
                 hybrid_input::lower(&draft, op, layer, o, &mut sink)
             })
             .unwrap();

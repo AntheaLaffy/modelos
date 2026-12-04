@@ -218,7 +218,7 @@ impl Wave<'_, '_> {
             Round::Prompt(plan, _) => plan.shape().sequences,
             Round::Draft { .. } if !self.inputs.requests.is_empty() => self.inputs.requests.len() as u32,
             _ if self.inputs.verification.is_some() => self.inputs.requests.len() as u32,
-            _ => self.scratch.rows(),
+            _ => self.scratch.layout.rows(),
         };
         let input = |name: &[u8]| -> Result<i64> {
             let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
@@ -228,7 +228,7 @@ impl Wave<'_, '_> {
                 return Ok(match field { "tokens" => shape.tokens.into(), "sequences" => shape.sequences.into(), "chunks" => shape.chunks.into(), "maximum" => shape.maximum.into(), _ => return Err(Error::Invalid) });
             }
             Ok(match name {
-                "gathered" => i64::from(self.scratch.layout().is_prompt()),
+                "gathered" => i64::from(self.scratch.layout.is_prompt()),
                 "first_layer" => i64::from(layer == 0),
                 "max_threads_per_sm" => self.device.max_threads_per_sm.into(),
                 "tokens" => self.inputs.summary.rows.into(),
@@ -246,7 +246,7 @@ impl Wave<'_, '_> {
         };
         let mut addresses = [0; modelos_core::model::graph::OPERANDS];
         for (at, r) in addresses.iter_mut().zip(o) { *at = r.value; }
-        let rows = if name == b"sample" { self.scratch.layout().sample_rows() } else { self.scratch.rows() };
+        let rows = if name == b"sample" { self.scratch.layout.sample_rows() } else { self.scratch.layout.rows() };
         let mut key = [0; 64];
         key[..name.len()].copy_from_slice(name);
         key[name.len()..name.len()+4].copy_from_slice(&rows.to_le_bytes());
@@ -271,7 +271,7 @@ impl Wave<'_, '_> {
             "embedding" => { ports.emit(ports.initialize.clone(), sink)?; b"embedding" }
             "gated_delta" if matches!(self.round, Round::Prompt(..)) => b"gdn_prompt",
             "gated_delta" if self.inputs.verification.is_some() => return self.verify_gdn(layer, o, ports, sink),
-            "sample" => { if self.scratch.layout().is_prompt() { ports.emit(ports.head.clone(), sink)?; } b"sample" }
+            "sample" => { if self.scratch.layout.is_prompt() { ports.emit(ports.head.clone(), sink)?; } b"sample" }
             "input_norm" | "gated_delta" | "attention" | "feed_forward" | "final_norm" | "draft" => op.as_bytes(),
             _ => return Err(Error::Invalid),
         };

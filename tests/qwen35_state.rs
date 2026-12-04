@@ -440,8 +440,8 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         let (mut across, mut later) = (0, 0);
         for rank in 0..state.layer_counts()[0] {
             let (conv, recurrent) = state.gdn(rank, kv);
-            across += usize::from(!conv.more().is_empty());
-            across += usize::from(!recurrent.more().is_empty());
+            across += usize::from(conv.mappings().count() > 1);
+            across += usize::from(recurrent.mappings().count() > 1);
         }
         for rank in 0..state.layer_counts()[1] {
             let (key, value) = state.kv(rank, kv);

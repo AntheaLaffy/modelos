@@ -92,11 +92,10 @@ pub fn lower(
 /// Walk one round's composed stages without a Sequence; `lower` emits each.
 pub fn walk_mask(
     wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>,
-    mask: u32,
+    layout: &modelos_models::qwen3_5::workspace::Layout, arena: u64, mask: u32,
     mut lower: impl FnMut(&str, u32, &[modelos_core::model::graph::Resolved]) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     use modelos_core::{gpu::Error, model::graph::compose};
-    let layout = wave.scratch.layout();
     let graph = wave.model.architecture().with_facts(layout.facts());
     compose(
         &graph,
@@ -104,7 +103,7 @@ pub fn walk_mask(
         0..wave.model.schema().facts().layers,
         mask,
         layout.rows(),
-        (wave.scratch.arena(), layout.offsets()),
+        (arena, layout.offsets()),
         |_| Error::Invalid,
         |op, layer, _, o| lower(op, layer, o),
     )
@@ -112,15 +111,14 @@ pub fn walk_mask(
 }
 pub fn walk(
     wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>,
-    sample: bool,
+    layout: &modelos_models::qwen3_5::workspace::Layout, arena: u64, sample: bool,
     mut sink: impl FnMut(modelos_core::gpu::program::Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
-    let layout = wave.scratch.layout();
     let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), true, sample);
     let mut bytes = Vec::new();
     let mut storage = vec![core::mem::MaybeUninit::uninit(); 4096];
     let mut ports = wave.copy_ports(sample, &mut storage)?;
-    let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut ports, &mut |command, _, _| {
+    let result = walk_mask(wave, layout, arena, mask, |op, layer, o| wave.lower(op, layer, o, &mut ports, &mut |command, _, _| {
         match &command {
             Step::Copy { source, destination, bytes: count } => {
                 bytes.push(0); bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes()); bytes.extend(count.to_le_bytes());

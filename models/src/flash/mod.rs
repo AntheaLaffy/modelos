@@ -152,10 +152,6 @@ impl<'a> Model<'a> {
             origin: None,
         })
     }
-    /// The Image bytes every binding's offset is relative to.
-    pub fn payload(&self) -> modelos_core::image::ProgramPayload<'a> {
-        self.image.program_payload()
-    }
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         Self::from_directory(modelos_core::image::Directory::parse(data).map_err(|_| Error::Invalid)?)
     }

@@ -255,7 +255,7 @@ fn a_kv_range_retains_the_owners_ordered_extents() {
     let kv = MappedRange::over(live[0], &live[2..], 0, 40 << 20);
     assert_eq!((kv.address(), kv.bytes()), (4 << 30, 40 << 20));
     pool.release(&mut world.memory, reservation);
-    assert_eq!(kv.more().len(), 2);
+    assert_eq!(kv.mappings().count(), 3);
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
     let kv = MappedRange::over(&a, &more, 0, 32 << 20);
     assert_eq!((kv.address(), kv.bytes()), (a.virtual_address(), 32 << 20));
     assert!(core::ptr::eq(kv.mapping(), &a));
-    assert_eq!(kv.more().len(), 1);
+    assert_eq!(kv.mappings().count(), 2);
     // A region across the extents' seam resolves through both Mappings.
     let snapshot = world.map(10, 4 << 20, Tier::Ram);
     let regions = [Region {
@@ -334,7 +334,7 @@ fn subrange_crosses_retained_contiguous_extents() {
     assert!(core::ptr::eq(tail.mapping(), &second));
     let last = tail.sub(4096, 16);
     assert!(core::ptr::eq(last.mapping(), &third));
-    assert!(last.more().is_empty());
+    assert_eq!(last.mappings().count(), 1);
     let commands = tail.sub(4104, 8);
     assert!(core::ptr::eq(commands.mapping(), &third));
     assert_eq!((commands.address(), commands.bytes()), (start + 8200, 8));

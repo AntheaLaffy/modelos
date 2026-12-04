@@ -34,9 +34,6 @@ impl Layout {
     /// `kv` holds the KV's extent sizes in VA order (none for a RAM KV,
     /// which stays in place): they tile the KV's part of the backup.
     pub fn new_extents(local: &[u64], kv: &[u64], metadata: u64) -> Result<Self> {
-        if kv.len() > KV_EXTENTS || local.len() > LOCAL_EXTENTS {
-            return Err(Error::Capacity);
-        }
         let mut plan = Self {
             spans: [Span::default(); SPANS],
             count: 0,

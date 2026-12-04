@@ -520,7 +520,7 @@ impl<'a> Binding<'a> {
                     drafts[i][usize::from(!prime)] = Some((draft, input, first, variants, start, Some(draft_ports)));
                 }
             }
-            let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.rows())), target.inputs.summary.blocks);
+            let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.layout.rows())), target.inputs.summary.blocks);
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
             let (cached, mut vendor_image) = preparation.cached(&key,
@@ -573,15 +573,15 @@ impl<'a> Binding<'a> {
                     let mut convolution = 0;
                     let requests = wave.inputs.requests;
                     let histories: usize = requests.iter().map(|q| q.tokens as usize).sum();
-                    let layout = wave.scratch.layout();
+                    let layout = &wave.scratch.layout;
                     let graph = rounds.model.architecture().with_facts(layout.facts());
                     let mask = if matches!(wave.round, qwen3_5::forward::Round::Draft { .. }) {
                         qwen::arch::draft_mask(sample)
                     } else { qwen::arch::mask(layout.is_prompt(), true, sample) };
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
-                        0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), layout.offsets()), gpu::Error::from,
+                        0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.range.address(), layout.offsets()), gpu::Error::from,
                         |op, layer, _, operands| {
-                            if let Some((index, length)) = tail.filter(|_| op == "sample" && wave.scratch.layout().is_prompt()) {
+                            if let Some((index, length)) = tail.filter(|_| op == "sample" && wave.scratch.layout.is_prompt()) {
                                 let width = rounds.layout.hidden_row_bytes() as u32 / 2;
                                 gather(sequence, [1, width, wave.inputs.requests[0].tokens, 1, width], index,
                                     wave.scratch.get(Buffer::Hidden), wave.scratch.get(Buffer::HeadHidden), &[(664, length)])?;

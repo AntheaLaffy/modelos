@@ -134,12 +134,12 @@ impl<'a> Rounds<'a> {
             let tile = self.metadata.layout.attention_tiles[1];
             // The retained draft shape is padded once. Query tables and
             // sink StoreKV indices still contain only the accepted live rows.
-            wave.inputs.summary.rows = wave.scratch.rows();
+            wave.inputs.summary.rows = wave.scratch.layout.rows();
             wave.inputs.summary.blocks =
-                (wave.scratch.rows() * (f.query_heads / f.kv_heads)).div_ceil(tile);
+                (wave.scratch.layout.rows() * (f.query_heads / f.kv_heads)).div_ceil(tile);
         } else if wave.inputs.summary.partition {
             let tile = self.metadata.layout.attention_tiles[usize::from(wave.inputs.verification.is_some())];
-            let capacity = wave.scratch.rows() * f.attention_maximum * (f.query_heads / f.kv_heads).div_ceil(tile);
+            let capacity = wave.scratch.layout.rows() * f.attention_maximum * (f.query_heads / f.kv_heads).div_ceil(tile);
             wave.inputs.summary.blocks = wave.inputs.summary.blocks.next_power_of_two().min(capacity);
         }
         Ok((wave, b.written))

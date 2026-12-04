@@ -30,7 +30,7 @@ mod support;
 /// The original KKT's ten stored16x16 blocks are marked with a sentinel; no
 /// model arithmetic is emulated. Its consumer must see zero in every block
 /// that that original producer deliberately leaves unwritten.
-fn verify_prompt_copies(recipe: &Wave<'_, '_>, requests: &[Request]) {
+fn verify_prompt_copies(recipe: &Wave<'_, '_>, layout: &Layout, arena: u64, requests: &[Request]) {
     let chunk = recipe.model.schema().program.fact(0) as usize;
     let heads = recipe.model.schema().linear_geometry()[1] as usize;
     let a = recipe.scratch.get(B::PromptA);
@@ -45,7 +45,7 @@ fn verify_prompt_copies(recipe: &Wave<'_, '_>, requests: &[Request]) {
         data.fill(poison);
         let (mut producer, mut consumer) = (0, 0);
         let (mut gathered, mut tail) = (0, 0);
-        hybrid_input::walk(recipe, true, |command|{match command{
+        hybrid_input::walk(recipe, layout, arena, true, |command|{match command{
             Step::Copy{source,destination,bytes}if a.address()<=destination&&destination<a.address()+a.bytes()=>{
                 assert_eq!(producer,0,"only the first layer initializes shared KKT scratch");
                 let d=(destination-a.address())as usize;let n=bytes as usize;assert!(d+n<=live);
@@ -294,7 +294,7 @@ fn exercise(record: bool, whole: bool) {
         let rows = prompt_rows(tokens).unwrap();
         let layout = Layout::for_shape(model.schema(), &model.architecture(), rows, Some((requests, shape.chunks))).unwrap();
         let scratch = Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()), at(0, 4096), at(261120, 128));
-        let head_rows = scratch.layout().sample_rows();
+        let head_rows = layout.sample_rows();
         assert_eq!(head_rows, if requests == 1 { 1 } else { 16 });
         assert_eq!(
             scratch.get(B::Logits).bytes(),
@@ -417,7 +417,7 @@ fn exercise(record: bool, whole: bool) {
             initialize_slots: &fresh,
             round: forward::Round::Prompt(plan, tables),
         };
-        verify_prompt_copies(&full, &req);
+        verify_prompt_copies(&full, &layout, workspace.virtual_address(), &req);
         if requests == 16 {
             let mixed: Vec<_> = (0..16)
                 .map(|slot| Request {
@@ -427,14 +427,14 @@ fn exercise(record: bool, whole: bool) {
                 })
                 .collect();
             let plan = Plan::new(&mixed, 64);
-            let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
+            let mixed_layout = Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((16, plan.shape().chunks))).unwrap();
             verify_prompt_copies(
                 &Wave {
-                    scratch: mixed_scratch,
+                    scratch: Scratch::bind(mixed_layout, MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
                     round: forward::Round::Prompt(plan, tables),
                     ..full
                 },
-                &mixed,
+                &mixed_layout, workspace.virtual_address(), &mixed,
             );
         }
         let staging =
@@ -455,7 +455,7 @@ fn exercise(record: bool, whole: bool) {
             )
         });
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);
-        hybrid_input::walk_mask(&full, 1 << modelos_models::qwen::arch::segment::PROMPT_MIXING, |op, layer, operands| {
+        hybrid_input::walk_mask(&full, &layout, workspace.virtual_address(), 1 << modelos_models::qwen::arch::segment::PROMPT_MIXING, |op, layer, operands| {
             if layer != 0 { return Ok(()); }
             hybrid_input::lower(&full, op, layer, operands, &mut |command| {
                 if let Some(s) = sequence.as_mut() {
@@ -580,7 +580,7 @@ fn exercise(record: bool, whole: bool) {
             ) = (0, 0, 0, 0, 0, 0, 0);
             let mut final_norm = false;
             let mut gathered = 0;
-                hybrid_input::walk(&full, true, |command|{match command{
+                hybrid_input::walk(&full, &layout, workspace.virtual_address(), true, |command|{match command{
                 Step::Copy{source,destination,bytes:_bytes}=>{
                     let (_, recurrent) = state_layout.gdn(0, full.state);
                     assert!(destination < full.state.address() || destination >= recurrent.address(),
@@ -598,7 +598,7 @@ fn exercise(record: bool, whole: bool) {
                     _=>{},
                 }}
             }Ok(())}).unwrap();
-            hybrid_input::walk(&full, false, |command| {
+            hybrid_input::walk(&full, &layout, workspace.virtual_address(), false, |command| {
             if let Step::Copy { destination, .. } = command {
                 let head = full.scratch.get(B::HeadHidden);
                 assert!(destination < head.address() || destination >= head.address() + head.bytes());
@@ -630,8 +630,9 @@ fn exercise(record: bool, whole: bool) {
             println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers} original_TMA_quantizers={tma_quantizers}; metadata/math EMULATED",summary.blocks);
             // MTP priming samples the last live hidden row, even when its
             // matrix has padded rows. It uses the same one-row head storage.
+            let draft_layout = Layout::for_shape(model.schema(), &model.architecture(), rows, Some((1, 1))).unwrap();
             let draft = forward::Wave {
-                scratch: Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
+                scratch: Scratch::bind(draft_layout, MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
                 round: forward::Round::Draft {
                     ids: inputs.ids,
                     hidden: full.scratch.get(B::MtpTarget),
@@ -644,7 +645,7 @@ fn exercise(record: bool, whole: bool) {
             let mut gathers = Vec::new();
             let mut picks = 0;
             hybrid_input::walk_mask(
-                &draft, 1 << modelos_models::qwen::arch::segment::DECODE_SAMPLE,
+                &draft, &draft_layout, workspace.virtual_address(), 1 << modelos_models::qwen::arch::segment::DECODE_SAMPLE,
                 |op, layer, operands| hybrid_input::lower(&draft, op, layer, operands, &mut |command| {
                     match command {
                         Step::Copy { source, destination, bytes }
@@ -660,13 +661,13 @@ fn exercise(record: bool, whole: bool) {
                 }),
             ).unwrap();
             assert_eq!(gathers, [(hidden.address() + u64::from(tokens - 1) * 10240, head.address(), 10240)]);
-            assert_eq!((draft.scratch.layout().sample_rows(), picks), (1, 1));
+            assert_eq!((draft_layout.sample_rows(), picks), (1, 1));
         }
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
     // unused head lanes. No dummy Request or token-row logits allocation.
     let scratch = Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
-    let head_rows = scratch.layout().sample_rows();
+    let head_rows = scratch.get(B::Logits).bytes() / (u64::from(model.schema().facts().vocab) * 2);
     assert_eq!(head_rows, 16);
     let mut copies = Vec::new();
     prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], [64, 65, 192].into_iter(), &mut |c| {

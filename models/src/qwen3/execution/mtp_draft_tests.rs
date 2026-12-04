@@ -79,7 +79,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     // Record the full shape before any target sample is available.
     let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, 16, &mut scratch_layout) }.unwrap();
     assert_eq!((input.position, input.count, input.token), (4, 3, 101));
-    assert_eq!((recorded.scratch.rows(), recorded.scratch.layout().sample_rows()), (16, 1));
+    assert_eq!((recorded.scratch.layout.rows(), recorded.scratch.layout.sample_rows()), (16, 1));
     let retained_hidden = recorded.scratch.get(Buffer::Hidden).address();
     drop(recorded);
     for (samples, keep, next) in [([999, 102, 103], 1, 999), ([101, 999, 103], 2, 999), ([101, 102, 103], 3, 103)] {
@@ -90,7 +90,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         r.accept(&target);
         let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, 16, &mut scratch_layout) }.unwrap();
         assert_eq!((input.position, input.count), (4, keep));
-        assert_eq!((draft.scratch.rows(), draft.scratch.layout().sample_rows()), (16, 1));
+        assert_eq!((draft.scratch.layout.rows(), draft.scratch.layout.sample_rows()), (16, 1));
         assert_eq!(draft.inputs.summary.rows, 16);
         assert_eq!(draft.scratch.get(Buffer::Zeros).address(), metadata.zeros.address());
         assert!(cpu[metadata_layout.bytes() as usize..].iter()
@@ -129,7 +129,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     r.keep[0] = 125;
     r.next[0] = 555;
     let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
-    assert_eq!((input.count, draft.scratch.rows(), draft.scratch.layout().sample_rows()), (125, 128, 1));
+    assert_eq!((input.count, draft.scratch.layout.rows(), draft.scratch.layout.sample_rows()), (125, 128, 1));
     let Round::Draft { ids, .. } = draft.round else { panic!("draft") };
     assert_eq!(word(ids, 0, 4), 101);
     assert_eq!(word(ids, 123, 4), 224);

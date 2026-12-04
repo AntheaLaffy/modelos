@@ -61,10 +61,6 @@ impl<'a> MappedRange<'a> {
     pub fn mapping(&self) -> &'a Mapping {
         self.mapping
     }
-    /// The Mappings after the first, in VA order: empty for one Mapping.
-    pub fn more(&self) -> &'a [&'a Mapping] {
-        self.more
-    }
     /// Project the owner's constructed range onto its retained extents.
     pub fn sub(self, offset: u64, bytes: u64) -> Self {
         let start = self.address() + offset;

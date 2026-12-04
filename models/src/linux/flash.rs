@@ -149,7 +149,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
         }), None],
     })?;
     let programs = model.kernel_bindings();
-    let payload = original.payload();
+    let payload = original.image().program_payload();
     let mut modules = programs.iter().enumerate().map(|(i, &p)| modelos_core::image::modules::upload::ModuleInfo::new(p, i)).collect::<Vec<_>>();
     modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)?;
     let entries = load_modules(driver, &modules, payload)?;

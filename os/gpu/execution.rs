@@ -94,10 +94,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn channel(&self) -> &Channel<'c> {
         &self.channel
     }
-    /// The currently retained owner-built Program, before or after its post.
-    pub fn prepared(&self) -> Option<&Submission<'a>> {
-        self.prepared.as_ref()
-    }
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {

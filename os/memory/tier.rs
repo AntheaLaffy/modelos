@@ -221,7 +221,6 @@ pub struct RamTier {
     /// is the default because a sweep longer than the pool keeps nothing
     /// either way, and a random sample beats a scan's empty set there.
     lru: Cell<bool>,
-    evictions: Cell<u64>,
     /// Each pool chunk's GPU address once the activation mapped it (0: none).
     gpu: [AtomicU64; POOL_CHUNKS],
     sources: UnsafeCell<[u8; JOIN_BITS]>,
@@ -238,7 +237,6 @@ impl RamTier {
             layout: Cell::new(None),
             hand: Cell::new(0),
             lru: Cell::new(false),
-            evictions: Cell::new(0),
             held: AtomicU64::new(0),
             gpu: [const { AtomicU64::new(0) }; POOL_CHUNKS],
             sources: UnsafeCell::new([0; JOIN_BITS]),
@@ -267,7 +265,6 @@ impl RamTier {
         self.sizing.set(Sizing::NONE);
         self.hand.set(0);
         self.held.store(0, Ordering::Relaxed);
-        self.evictions.set(0);
         Ok(())
     }
     pub fn ready(&self) -> bool {
@@ -558,10 +555,6 @@ impl RamTier {
     pub fn set_lru(&self, lru: bool) {
         self.lru.set(lru);
     }
-    /// Actual occupied keys replaced, not cold slot allocations or hits.
-    pub fn evictions(&self) -> u64 {
-        self.evictions.get()
-    }
     /// The slot is the class `want` and holds `bytes`.
     fn takes(&self, clock: &[u8], at: usize, want: u8, bytes: u64) -> bool {
         clock[at] == want && self.sizing.get().slot_bytes(at) >= bytes
@@ -648,7 +641,6 @@ impl RamTier {
                 };
                 let old = keys[slot as usize];
                 if old != 0 {
-                    self.evictions.set(self.evictions.get().saturating_add(1));
                     map[old - 1] = 0;
                 }
                 keys[slot as usize] = key + 1;
@@ -752,7 +744,7 @@ mod tests {
             }
             tier.set_lru(true);
             assert_eq!(tier.assign([508].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 1)));
-            assert_eq!(tier.evictions(), 1);
+            assert_eq!((tier.slot_of(63, 508), [510, 509].into_iter().filter(|&expert| tier.slot_of(63, expert).is_none()).count()), (Some(slots[0].load(Ordering::Relaxed)), 1));
             tier.release(&slots, &need, false);
             for lru in [false, true] {
                 tier.set_lru(lru);

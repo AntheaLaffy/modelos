@@ -29,7 +29,7 @@ pub fn gather_head(
     tails: impl ExactSizeIterator<Item = u32>,
     sink: &mut impl FnMut(Step<'_>) -> Result<()>,
 ) -> Result<()> {
-    let layout = scratch.layout();
+    let layout = &scratch.layout;
     let sequences = tails.len() as u64;
     let row = (model.schema().facts().hidden as u64) * 2;
     for (i, tail) in tails.enumerate() {

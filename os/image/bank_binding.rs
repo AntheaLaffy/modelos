@@ -210,19 +210,17 @@ mod tests {
 
         let range = retained_range(&held, BASE + 8, 64).unwrap();
         assert_eq!(range.mapping().virtual_address(), BASE);
-        assert!(range.more().is_empty());
+        assert_eq!(range.mappings().count(), 1);
         // A range ending exactly at a Mapping's end still needs no continuation.
-        assert!(retained_range(&held, BASE + 4032, 64).unwrap().more().is_empty());
+        assert_eq!(retained_range(&held, BASE + 4032, 64).unwrap().mappings().count(), 1);
 
         let range = retained_range(&held, BASE + 4000, 200).unwrap();
         assert_eq!(range.mapping().virtual_address(), BASE);
         assert_eq!(range.address(), BASE + 4000);
-        assert_eq!(range.more().len(), 1);
-        assert_eq!(range.more()[0].virtual_address(), BASE + 4096);
+        assert_eq!(range.mappings().map(|m| m.virtual_address()).collect::<std::vec::Vec<_>>(), [BASE, BASE + 4096]);
 
         let range = retained_range(&held, BASE + 4000, 8288).unwrap();
-        assert_eq!(range.more().len(), 2);
-        assert_eq!(range.more()[1].virtual_address(), BASE + 8192);
+        assert_eq!(range.mappings().map(|m| m.virtual_address()).collect::<std::vec::Vec<_>>(), [BASE, BASE + 4096, BASE + 8192]);
         assert_eq!(range.bytes(), 8288);
         assert_eq!(retained_range(&held, BASE + 12288, 8).err(), Some(crate::gpu::Error::Missing));
     }

@@ -90,7 +90,7 @@ pub fn register<'a, 'image: 'a>(
         templates,
         frame,
         windows,
-        model.payload(),
+        model.image().program_payload(),
     )
 }
 /// The same original ELF admission over a materialized cold catalogue in
