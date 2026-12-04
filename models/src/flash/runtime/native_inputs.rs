@@ -117,12 +117,6 @@ impl<'a> NativeInputLayout<'a> {
         Ok(())
     }
 }
-/// Prepared row IDs and a destination for the round's PLE reads.
-/// This metadata is no source completion or initialized embedding receipt.
-pub(crate) struct NativePleInputs<'a> {
-    pub ple_rows: &'a [u32],
-    pub ple_output: &'a mut [f32],
-}
 struct NativeInputShape<'a> {
     layout: NativeInputLayout<'a>,
     graph: Graph<'a>,
@@ -287,7 +281,7 @@ impl<'a> NativeInputFrame<'a> {
     pub unsafe fn prepare_ple_with(
         &self,
         previous: impl Iterator<Item = [i32; 2]>,
-    ) -> NativePleInputs<'a> {
+    ) -> (&'a [u32], &'a mut [f32]) {
         use crate::flash::ple;
         let pointer = self.cpu.as_ptr().cast::<u8>();
         let tokens = core::slice::from_raw_parts(
@@ -311,12 +305,12 @@ impl<'a> NativeInputFrame<'a> {
             ple::rows(token as i32, previous, out);
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        NativePleInputs {
-            ple_rows: rows.as_flattened(),
-            ple_output: core::slice::from_raw_parts_mut(
+        (
+            rows.as_flattened(),
+            core::slice::from_raw_parts_mut(
                 pointer.add(self.shape.layout.ple.offset as usize).cast_mut().cast(),
                 self.shape.layout.ple.bytes as usize / 4),
-        }
+        )
     }
     /// The live range this frame holds for a role, or None for another frame's role.
     pub fn live(&self, role: u32) -> Result<Option<MappedRange<'a>>> {

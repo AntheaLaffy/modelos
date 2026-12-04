@@ -66,21 +66,19 @@ impl<'a> NativeLayerLayout<'a> {
 /// is initialized metadata; it grants no Expert lease or transfer receipt.
 pub(crate) struct NativeLayerFrame<'a> {
     pub(super) layout: &'a NativeLayerLayout<'a>,
-    pub(super) rows: u32,
-    pub(super) self_commit: bool,
     pub(super) offsets: [u64; MAX_BUFFERS],
     pub(super) host: MappedRange<'a>,
     pub(super) device: MappedRange<'a>,
 }
 impl<'a> NativeLayerFrame<'a> {
-    pub fn graph(&self) -> &Graph<'a> {
-        &self.layout.graphs[usize::from(self.self_commit)]
+    pub fn graph(&self, self_commit: bool) -> &Graph<'a> {
+        &self.layout.graphs[usize::from(self_commit)]
     }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device.sub(self.layout.arena.offset, self.layout.arena.bytes)
     }
-    pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        let bytes = self.graph().buffer_bytes(index, self.rows)?;
+    pub fn buffer(&self, index: u32, rows: u32, self_commit: bool) -> Result<MappedRange<'a>> {
+        let bytes = self.graph(self_commit).buffer_bytes(index, rows)?;
         Ok(self.arena().sub(self.offsets[index as usize], bytes))
     }
     pub fn keep(&self) -> MappedRange<'a> {

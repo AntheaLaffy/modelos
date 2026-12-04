@@ -190,7 +190,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 captured: None,
                 groups: core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
                     work: Work { position, count: rows, ..work }, bank: 0,
-                    first: 0, rows, known: generated == 0, answer: None, reset: false,
+                    first: 0, rows, known: generated == 0, answer: None, reset: position == 155 || position == 158,
                 })),
                 device_plan: false,
                 operands: &maps, inputs: *window.inputs(), window: Some(window),
@@ -202,10 +202,13 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let selected = template_key(&round);
             assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
+            let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+            let copies = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), prelude.declared.list().1 as usize) };
+            let resets = if round.groups[0].unwrap().reset { model.state_frame().unwrap().reset(0).collect::<Result<Vec<_>>>().unwrap() } else { Vec::new() };
+            assert_eq!(&copies[..resets.len()], &resets);
+            assert_eq!(copies.len(), resets.len() + usize::from(round.native_tail.as_ref().unwrap().parts[0].is_some()));
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
-                let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
-                let copy = unsafe { prelude.list.get().cast::<CopyOperands>()
-                    .add(prelude.declared.list().1 as usize - 1).read() };
+                let copy = *copies.last().unwrap();
                 let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
                 frame.graph().layout(1, &mut offsets).unwrap();
                 let counter = model.native_mtp_graph.unwrap().fact(4).unwrap();

@@ -5,22 +5,6 @@ use modelos_core::log::trace;
 use modelos_core::memory::state::{self, Commit};
 
 impl FlashSlot<'_> {
-    /// Collect fresh reservations' physical resets before binding compute.
-    pub(super) fn native_bank_state(&mut self, r: &PromptRound<'_>, copies: &mut [CopyOperands]) -> Result<usize> {
-        let mut copied = 0;
-        for group in r.groups.iter().flatten() {
-            if group.reset {
-                for copy in self.model.state_frame()?.reset(group.bank as u32) {
-                    copies[copied] = copy?;
-                    copied += 1;
-                }
-            }
-        }
-        Ok(copied)
-    }
-}
-
-impl FlashSlot<'_> {
     pub(super) fn publish_native_batch(&mut self, proof: &CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let r = self.native.as_ref().ok_or(Error::State)?;
         let targets = r

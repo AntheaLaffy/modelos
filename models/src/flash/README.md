@@ -245,7 +245,7 @@ its empty Version before Commit. Fenced Store restore adopts the copied Version
 into that same reservation. No bank occupancy scan or separate Version array remains.
 Execution failures reset the Instance after accepted work drains, without
 per-round recovery snapshots. Store SAVE/RESTORE remains the checkpoint path.
-A window keeps its layer views and head/PLE buffer offsets until the Program shape changes.
+Window rows and Commit selection determine each layer's graph and offsets; layer frames retain no separate shape record.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter. Bank row slices
 and mapped-i32 copies use the layout's declared offsets and element counts. QSA index,

@@ -464,7 +464,7 @@ pub(crate) struct Walk<'a> {
     dst2: *mut u64,
     seq: *const AtomicU32,
     flag: *const AtomicU32,
-    flag_a: *const AtomicU32,
+    pub(super) flag_a: *const AtomicU32,
     flag_b: *const AtomicU32,
     x: *const f32,
     ymiss: *mut f32,
@@ -885,11 +885,6 @@ impl<'a> Walk<'a> {
         } else {
             Poll::Pending
         }
-    }
-    /// Raise a prompt layer's `flag_a`: its groups' run is recorded.
-    pub(crate) fn prompt_groups_ready(&self, layer: u32) {
-        fence(Ordering::SeqCst);
-        unsafe { (*self.flag_a).store(layer + 1, Ordering::Release) };
     }
     fn walk_step(&mut self, step: u32, rows: Rows) -> Result<()> {
         self.mark(step, 1, 0);

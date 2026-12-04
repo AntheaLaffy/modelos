@@ -13,7 +13,7 @@ use crate::flash::{
 };
 use core::{
     cell::{Cell, UnsafeCell},
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{fence, AtomicU32, Ordering},
 };
 use modelos_core::{
     gpu::{
@@ -125,7 +125,8 @@ impl<'a> PromptBody<'a> {
         if self.pcie.get() && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
         self.groups.set(None);
         let cpu = &tables.order[summary.gpu_experts..summary.experts];
-        walk.prompt_groups_ready(layer);
+        fence(Ordering::SeqCst);
+        (*walk.flag_a).store(layer + 1, Ordering::Release);
         let share = Share {
             source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
             counts: tables.counts.as_ptr(), destinations: tables.identity.as_ptr(),

@@ -145,7 +145,7 @@ impl<'a> FlashSlot<'a> {
             (unsafe { c.prompt_inputs(self.model, &retained.prompt[..retained.count], work.position, work.count) }?, None)
         };
         let rows = inputs.rows();
-        let ple = unsafe { inputs.prepare_ple_with((0..rows).map(|row| if prompt {
+        let (ple_rows, ple_output) = unsafe { inputs.prepare_ple_with((0..rows).map(|row| if prompt {
             core::array::from_fn(|i| (work.position + row).checked_sub(2 - i as u32)
                 .map_or(-1, |p| retained.prompt[p as usize] as i32))
         } else { plan.previous[row as usize] })) };
@@ -223,8 +223,8 @@ impl<'a> FlashSlot<'a> {
         let ple_output = if captured.is_some() {
             unsafe { core::slice::from_raw_parts_mut(self.native_execution.readbacks.get()[0].cast(),
                 self.model.live().roles.ple.bytes as usize / 4) }
-        } else { ple.ple_output };
-        unsafe { filler.start_prompt_inputs(ple.ple_rows, ple_output) }?;
+        } else { ple_output };
+        unsafe { filler.start_prompt_inputs(ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&r, slot, key)
             .and_then(|bound| {
@@ -280,7 +280,13 @@ impl<'a> FlashSlot<'a> {
     fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let c = self.composition;
         let copied = c.prelude_copies(|copies| {
-            let mut count = self.native_bank_state(round, copies)?;
+            let mut count = 0;
+            for group in round.groups.iter().flatten().filter(|group| group.reset) {
+                for copy in self.model.state_frame()?.reset(group.bank as u32) {
+                    copies[count] = copy?;
+                    count += 1;
+                }
+            }
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
                 copies[count] = CopyOperands {
                     source: frame.host.sub(frame.layout.zero.offset, frame.layout.zero.bytes).address(),
@@ -398,7 +404,7 @@ impl<'a> FlashSlot<'a> {
                     Some(window) => {
                         let frame = window.layer(l as u32);
                         GroupWork {
-                            mixed: frame.buffer(frame.layout.ports.expert_q81)?,
+                            mixed: frame.buffer(frame.layout.ports.expert_q81, window.inputs().rows(), window.self_commits())?,
                             hidden: frame.device.sub(frame.layout.hidden.offset, frame.layout.hidden.bytes),
                             output: port(roles.ymiss.va, roles.ymiss.bytes)?,
                             staged: false, sub16: true,
@@ -505,7 +511,7 @@ impl<'a> FlashSlot<'a> {
                                 "inputs" => (Some(*window.inputs().graph()), (window.inputs().arena().address(), window.inputs().offsets()), Stage::Inputs),
                                 "layer" => {
                                     let frame = window.layer(layer);
-                                    (Some(*frame.graph()), (frame.arena().address(), &frame.offsets[..]), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
+                                    (Some(*frame.graph(window.self_commits())), (frame.arena().address(), &frame.offsets[..]), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
                                 }
                                 "ple" => (Some(*window.ple()), (window.ple_arena().address(), window.ple_offsets()), Stage::Head),
                                 "head" => (Some(*window.head()), (window.head_arena().address(), &head_offsets.as_ref().unwrap()[..]), Stage::Head),

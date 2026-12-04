@@ -89,7 +89,7 @@ impl<'a> NativeWindowLayout<'a> {
     /// Exclusive charged storage; retain this layout through every frame reader.
     pub(crate) unsafe fn initialize(&'a self, cpu: &mut [u8]) {
         cpu.fill(0);
-        // Layout references and the zero-row shape key precede MMU binding.
+        // Layout references precede MMU binding.
         let (prefix, mut layers) = cpu.split_at_mut((self.parsed.offset + self.parsed.bytes).next_multiple_of(256) as usize);
         let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
         for (part, bytes) in self.layer_layouts.iter().zip(frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>())) {
@@ -99,7 +99,6 @@ impl<'a> NativeWindowLayout<'a> {
             unsafe {
                 let frame = bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>();
                 core::ptr::addr_of_mut!((*frame).layout).write(part);
-                core::ptr::addr_of_mut!((*frame).rows).write(0);
             }
         }
     }
@@ -167,17 +166,10 @@ impl<'a> NativeWindowFrame<'a> {
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let graphs = &layout.graphs;
         let offsets = &mut *base.add(layout.parsed.offset as usize).cast::<[u64; MAX_BUFFERS]>();
-        // The retained Program uses these same frames and PLE offsets until its shape changes.
-        let last = frames.add(layout.layers as usize - 1);
-        if (*last).rows != inputs.rows() || (*last).self_commit != self_commit {
-            (*last).rows = 0;
-            graphs[0].layout(inputs.rows(), offsets)?;
-            for layer in 0..layout.layers {
-                let frame = frames.add(layer as usize);
-                (*frame).layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut (*frame).offsets)?;
-                core::ptr::addr_of_mut!((*frame).self_commit).write(self_commit);
-                core::ptr::addr_of_mut!((*frame).rows).write(inputs.rows());
-            }
+        graphs[0].layout(inputs.rows(), offsets)?;
+        for layer in 0..layout.layers {
+            let frame = &mut *frames.add(layer as usize);
+            frame.layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut frame.offsets)?;
         }
         let words = |span: Span| core::slice::from_raw_parts(
             base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,
@@ -424,7 +416,7 @@ impl NativeWindowFrame<'_> {
                     V::NATIVE_COMMIT_INDEX => ports.qsa_commit.unwrap()[0],
                     _ => ports.qsa_commit.unwrap()[1],
                 };
-                frame.buffer(buffer)?
+                frame.buffer(buffer, window.inputs.rows(), window.self_commit)?
             }
             (Stage::Commit { .. }, _) => return Ok(None),
             (Stage::Body { ids }, V::ROUTE_READBACK) => return Ok(Some(ids)),
@@ -434,7 +426,7 @@ impl NativeWindowFrame<'_> {
             (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION) if layer > 1 => {
                 let frame = window.layer(layer - 1);
                 let ports = frame.layout.ports;
-                frame.buffer(if role == V::NATIVE_BLOCK_OUTPUT { ports.combined } else { ports.injection })?
+                frame.buffer(if role == V::NATIVE_BLOCK_OUTPUT { ports.combined } else { ports.injection }, window.inputs.rows(), window.self_commit)?
             }
             (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION) =>
                 return Err(Error::Invalid),

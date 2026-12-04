@@ -90,14 +90,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
             .unwrap();
-    // All selected banks reset through one charged list, with no owner cursor.
-    let initial = round(maps, plan, window);
-    let expected = (0..2).map(|bank| model.native_state().unwrap().reset(bank).count()).sum::<usize>();
-    composition.prelude_copies(|copies| {
-        let count = slot.native_bank_state(&initial, copies)?;
-        assert_eq!(count, expected);
-        Ok(count)
-    }).unwrap();
     assert!(slot.requests.iter().flatten().all(|r| r.reservation.version().valid == 0));
     let first = slot.requests[0].as_ref().unwrap().reservation.version();
     // Ready-phase fixture supplies frozen head IDs only, never model output
@@ -148,13 +140,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(version(&slot, 1).unwrap().history, [-1, 21]);
     slot.native = None;
 
-    // Continuing Requests need no reset COPY; writers hide uncommitted output.
-    let mut continuing = plan;
-    for group in continuing.groups.iter_mut().flatten() { group.reset = false; }
-    let continuing = round(maps, continuing, window);
-    let mut copies = alloc::vec![CopyOperands { source: 0, destination: 0, bytes: 0 };
-        composition.layout().host(HostBuffer::CopyCommands).bytes as usize / 4];
-    assert_eq!(slot.native_bank_state(&continuing, &mut copies), Ok(0));
+    // Writers hide uncommitted output.
     for work in works {
         let reservation = &slot.request(work).unwrap().reservation;
         reservation.begin_write(2, work.position);
@@ -341,11 +327,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.reserve(next, &[21, 22], 1).unwrap();
     assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)).unwrap().unwrap().version, saved);
 
-    // An existing bank needs no state COPY and keeps its committed Version.
-    let mut chunk = round(maps, plan, window);
-    chunk.window = None;
-    for group in chunk.groups.iter_mut().flatten() { group.reset = false; }
-    assert_eq!(slot.native_bank_state(&chunk, &mut copies), Ok(0));
     assert_eq!(slot.requests[1].as_ref().unwrap().reservation.version().position, 0);
 
     // Prefix chunks, known windows and speculative windows all use the
@@ -410,13 +391,9 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         assert_eq!(slot.committed_output(batch[0]), Ok(None));
         unsafe { slot.requests[0].as_ref().unwrap().reservation.release_writer_after_fence() };
         assert_eq!(slot.committed_output(batch[0]), Ok(Some(expected)));
-        let mut reset = slot.native.take().unwrap();
-        reset.groups[0].as_mut().unwrap().reset = true;
+        slot.native = None;
         let sibling = version(&slot, 1);
         restore_version(slot.requests[0].as_ref().unwrap(), Version::default());
-        // The actual declared reset Move is prepared without posting hardware.
-        let count = slot.native_bank_state(&reset, &mut copies).unwrap();
-        assert!(count > 0);
         assert_eq!(slot.requests[0].as_ref().unwrap().reservation.version().valid, 0);
         assert!(version(&slot, 0).is_none());
         assert_eq!(version(&slot, 1), sibling);

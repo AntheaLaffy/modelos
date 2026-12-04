@@ -144,10 +144,10 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             let ports = frame.layout.ports;
                             let inputs: std::vec::Vec<_> = if let Some(ids) = ports.gdn_commit {
                                 gdn += 1;
-                                ids.into_iter().map(|id| frame.buffer(id).unwrap()).collect()
+                                ids.into_iter().map(|id| frame.buffer(id, rows, window.self_commits()).unwrap()).collect()
                             } else {
                                 qsa += 1;
-                                ports.qsa_commit.unwrap().into_iter().map(|id| frame.buffer(id).unwrap()).collect()
+                                ports.qsa_commit.unwrap().into_iter().map(|id| frame.buffer(id, rows, window.self_commits()).unwrap()).collect()
                             };
                             for input in inputs {
                                 assert!(input.address() >= arena.address());
@@ -171,13 +171,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             snapshots.address() + snapshots.bytes()
                                 <= window.ple_arena().address() + window.ple_arena().bytes()
                         );
-                        let ple_inputs =
+                        let (ple_rows, ple_output) =
                             unsafe { window.inputs().prepare_ple_with(core::iter::repeat([33, 22]).take(rows as usize)) };
-                        assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
+                        assert_eq!(ple_rows.len(), rows as usize * 16);
                         let places = V::PlanPlaces::window(&Base, &window, Stage::Head);
                         let source = places.live(1, V::PLE_INPUT).unwrap();
                         assert_eq!(
-                            ple_inputs.ple_output.as_ptr() as usize,
+                            ple_output.as_ptr() as usize,
                             cpu as usize + (source.0 - host.virtual_address()) as usize
                         );
                         assert!(

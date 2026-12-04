@@ -205,22 +205,22 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 *previous = [previous[1], token as i32];
                                 Some(row)
                             });
-                            let prepared = unsafe { frame.prepare_ple_with(history) };
+                            let (ple_rows, ple_output) = unsafe { frame.prepare_ple_with(history) };
                             assert_eq!(visits, rows as usize);
                             assert_eq!(
-                                prepared.ple_rows.len(),
+                                ple_rows.len(),
                                 rows as usize * crate::flash::ple::HEADS
                             );
-                            assert_eq!(prepared.ple_output.as_ptr() as *mut u8, unsafe {
+                            assert_eq!(ple_output.as_ptr() as *mut u8, unsafe {
                                 cpu.add(layout.ple.offset as usize)
                             });
-                            assert_eq!(prepared.ple_rows.as_ptr(), unsafe {
+                            assert_eq!(ple_rows.as_ptr(), unsafe {
                                 cpu.add(layout.ple_rows.offset as usize).cast::<u32>()
                             });
                             let mut previous = initial_previous;
                             for (&token, ids) in tokens
                                 .iter()
-                                .zip(prepared.ple_rows.chunks_exact(crate::flash::ple::HEADS))
+                                .zip(ple_rows.chunks_exact(crate::flash::ple::HEADS))
                             {
                                 let mut expected = [0; crate::flash::ple::HEADS];
                                 crate::flash::ple::rows(token as i32, previous, &mut expected);

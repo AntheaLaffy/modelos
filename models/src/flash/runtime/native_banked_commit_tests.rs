@@ -35,7 +35,7 @@ fn record_rows(
         0 => (window.ple(), (window.ple_arena().address(), window.ple_offsets()), Stage::Inputs, 0..2, 1 << arch::segment::ATTENTION),
         1 => (window.commit(), (window.inputs().arena().address(), &[][..]), Stage::Commit { banked: true },
             0..model.experts().layers(), 1 << arch::segment::COMMIT),
-        _ => (window.layer(layer).graph(), (window.layer(layer).arena().address(), &window.layer(layer).offsets[..]),
+        _ => (window.layer(layer).graph(window.self_commits()), (window.layer(layer).arena().address(), &window.layer(layer).offsets[..]),
             Stage::Body { ids: (window.inputs().arena().address(), 4096) }, layer..layer + 1, 1 << arch::segment::ATTENTION),
     };
     let banks = if part == 1 { banks.for_commit(window.layout().capacity) } else { banks };
