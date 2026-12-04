@@ -421,18 +421,18 @@ fn actual_image_projection(
     };
     let mut layers = Vec::new();
     for i in 0..facts.layers {
-        let w = model.layer(i).unwrap();
+        let tensor = |suffix: &str| model.binding.tensor_named(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap();
         layers.push(Layer {
-            input_norm: w.input_norm.address,
-            qkv_weight: w.qkv.address,
-            q_norm: w.query_norm.address,
-            k_norm: w.key_norm.address,
+            input_norm: tensor("input_layernorm.weight").address,
+            qkv_weight: tensor("self_attn.qkv_proj.weight").address,
+            q_norm: tensor("self_attn.q_norm.weight").address,
+            k_norm: tensor("self_attn.k_norm.weight").address,
             k: kv_scratch.take(kv_slots * kv * 2),
             v: kv_scratch.take(kv_slots * kv * 2),
-            output_weight: w.output.address,
-            post_norm: w.output_norm.address,
-            gate_up_weight: w.gate_up.address,
-            down_weight: w.down.address,
+            output_weight: tensor("self_attn.o_proj.weight").address,
+            post_norm: tensor("post_attention_layernorm.weight").address,
+            gate_up_weight: tensor("mlp.gate_up_proj.weight").address,
+            down_weight: tensor("mlp.down_proj.weight").address,
         });
     }
     let token_map = owner.map_in(memory::Tier::Ram, 0xb000000000, u64::from(facts.batch) * 8);

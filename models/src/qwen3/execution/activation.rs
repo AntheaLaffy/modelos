@@ -2,12 +2,12 @@
 //! Qwen activation recipes over caller-owned, charged storage.
 //! These layouts bind tensor/KV operands and live round arguments. They do not
 //! allocate, map, upload, post, poll or grant readiness to an Instance.
-use crate::qwen::binding::Model;
+use crate::qwen::binding::{layer_name, Model};
 use super::InputsLayout;
 use crate::qwen3::{
     native::{model::Layer, workspace::WorkspaceLayout},
 };
-use core::alloc::Layout;
+use core::{alloc::Layout, fmt::Write};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{model as port, Error, Result};
 
@@ -79,19 +79,27 @@ impl ExecutionLayout {
         let layers = cpu.cast::<Layer>();
         let count = model.binding.directory().metadata().layers as usize;
         for i in 0..count {
-            let l = model.layer(i as u32).map_err(|_| Error::Invalid)?;
+            let mut name = layer_name(i as u32).map_err(|_| Error::Invalid)?;
+            let prefix = name.len();
+            let mut tensor = |suffix: &str| -> Result<u64> {
+                name.truncate(prefix);
+                name.write_str(suffix).map_err(|_| Error::Invalid)?;
+                model.binding.tensor_named(name.as_bytes())
+                    .map(|tensor| tensor.address)
+                    .map_err(|_| Error::Invalid)
+            };
             let k = kv.address() + i as u64 * 2 * stride;
             layers.add(i).write(Layer {
-                input_norm: l.input_norm.address,
-                qkv_weight: l.qkv.address,
-                q_norm: l.query_norm.address,
-                k_norm: l.key_norm.address,
+                input_norm: tensor("input_layernorm.weight")?,
+                post_norm: tensor("post_attention_layernorm.weight")?,
+                q_norm: tensor("self_attn.q_norm.weight")?,
+                k_norm: tensor("self_attn.k_norm.weight")?,
+                output_weight: tensor("self_attn.o_proj.weight")?,
+                down_weight: tensor("mlp.down_proj.weight")?,
+                qkv_weight: tensor("self_attn.qkv_proj.weight")?,
+                gate_up_weight: tensor("mlp.gate_up_proj.weight")?,
                 k,
-                v: (k + stride),
-                output_weight: l.output.address,
-                post_norm: l.output_norm.address,
-                gate_up_weight: l.gate_up.address,
-                down_weight: l.down.address,
+                v: k + stride,
             });
         }
         let runtime = cpu

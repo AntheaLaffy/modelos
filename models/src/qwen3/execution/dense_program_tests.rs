@@ -57,10 +57,10 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let metadata = owner.map_in(Tier::Ram,0x8000000000,4096);
     let facts = directory.metadata();
     let layers:Vec<_> = (0..facts.layers).map(|i| {
-        let l=model.layer(i).unwrap();
-        model::Layer { input_norm:l.input_norm.address,qkv_weight:l.qkv.address,q_norm:l.query_norm.address,
-            k_norm:l.key_norm.address,k:0x9000000000+i as u64*0x20000,v:0x9000010000+i as u64*0x20000,
-            output_weight:l.output.address,post_norm:l.output_norm.address,gate_up_weight:l.gate_up.address,down_weight:l.down.address }
+        let tensor = |suffix: &str| model.binding.tensor_named(std::format!("model.layers.{i}.{suffix}").as_bytes()).unwrap();
+        model::Layer { input_norm:tensor("input_layernorm.weight").address,qkv_weight:tensor("self_attn.qkv_proj.weight").address,q_norm:tensor("self_attn.q_norm.weight").address,
+            k_norm:tensor("self_attn.k_norm.weight").address,k:0x9000000000+i as u64*0x20000,v:0x9000010000+i as u64*0x20000,
+            output_weight:tensor("self_attn.o_proj.weight").address,post_norm:tensor("post_attention_layernorm.weight").address,gate_up_weight:tensor("mlp.gate_up_proj.weight").address,down_weight:tensor("mlp.down_proj.weight").address }
     }).collect();
     let step_bytes = crate::activation::preparation::StepStorage::new::<model::ForwardConfig>().bytes;
     let mut staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());

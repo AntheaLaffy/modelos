@@ -159,12 +159,10 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
                 (model.binding.directory().metadata().hidden, model.binding.directory().metadata().layers),
                 (hidden, layers)
             );
-            assert_eq!(model.layer(layers - 1).unwrap().qkv.source.columns, hidden);
-            assert_ne!(
-                model.layer(0).unwrap().qkv.address,
-                model.layer(layers - 1).unwrap().qkv.address
-            );
-            assert!(model.layer(layers).is_err());
+            let qkv = |layer| model.binding.tensor_named(format!("model.layers.{layer}.self_attn.qkv_proj.weight").as_bytes());
+            assert_eq!(qkv(layers - 1).unwrap().source.columns, hidden);
+            assert_ne!(qkv(0).unwrap().address, qkv(layers - 1).unwrap().address);
+            assert!(qkv(layers).is_err());
             assert_eq!(model.binding.tensor_named(b"model.embed_tokens.weight").unwrap().source.rows, model.binding.directory().metadata().vocab);
             assert_eq!(owner.memory.free(id), Err(Error::Busy));
             for i in 0..directory.metadata().program_count {
