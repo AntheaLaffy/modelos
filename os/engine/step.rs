@@ -354,7 +354,7 @@ pub struct Gpu<'a> {
     pub(crate) wait_ns: u64,
     wait_since: u64,
     /// What the model's disk fills had counted when the Step posted.
-    fill_base: (u64, u64),
+    pub(super) fill_base: (u64, u64),
     pub(super) task: Option<ProgramStep<'a>>,
     pub(crate) training: Option<super::training::Job<'a>>,
     pub(crate) training_result: Option<(Status, u64)>,
@@ -529,12 +529,6 @@ impl<'a> Gpu<'a> {
             self.wait_ns = self.wait_ns.saturating_add(now.saturating_sub(self.wait_since));
             self.wait_since = 0;
         }
-    }
-
-    /// What the model's disk fills read and copied since the Step posted.
-    pub(crate) fn fill_since_post(&self) -> (u64, u64) {
-        let (read, copy) = self.native.as_ref().map_or((0, 0), |native| native.fill());
-        (read.saturating_sub(self.fill_base.0), copy.saturating_sub(self.fill_base.1))
     }
 
     /// Detach after Request/output work drained. None retains the runtime

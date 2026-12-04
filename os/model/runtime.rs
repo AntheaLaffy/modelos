@@ -93,9 +93,7 @@ pub trait Runtime<'a> {
         (&[0; crate::engine::policy::abi::JOIN_BITS], &[0; crate::engine::policy::abi::JOIN_BITS])
     }
     /// Read Join sizing for the same frozen plan used to prepare the Step.
-    fn read_join(&self, _join: &mut crate::engine::policy::abi::Join, _batch: &[Work], _plan: BatchIntent<'_>) -> Result<()> {
-        Ok(())
-    }
+    fn read_join(&self, _join: &mut crate::engine::policy::abi::Join, _batch: &[Work], _plan: BatchIntent<'_>) {}
     /// Model-declared physical state view for a complete sampled GPU span.
     /// A returned view borrows this runtime's retained selected-bank binding;
     /// it is not a live page-map, initialized-data or sampling-epoch receipt.

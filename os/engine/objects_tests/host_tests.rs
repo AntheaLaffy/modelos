@@ -268,9 +268,8 @@ impl Runtime<'static> for Host {
         let resident = &*self.join.as_ref().unwrap().resident;
         (resident, resident)
     }
-    fn read_join(&self, _out: &mut crate::engine::policy::abi::Join, _: &[Work], _: crate::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
+    fn read_join(&self, _out: &mut crate::engine::policy::abi::Join, _: &[Work], _: crate::engine::policy::batch::BatchIntent<'_>) {
         self.knobs.join_reads.set(self.knobs.join_reads.get() + 1);
-        Ok(())
     }
     fn seal_program_step(
         &mut self,

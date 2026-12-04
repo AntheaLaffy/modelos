@@ -12,7 +12,7 @@ fn cached(bounds: Envelope, store: Store) -> TestInstance {
     let mut c = load_instance(image(bounds), host::gpu(false, None), Policy::Deadline).unwrap();
     c.engine.prefix = store;
     c.refresh_prefix_charge();
-    c.set_prefix_ram(64 << 20).unwrap();
+    c.set_prefix_ram(64 << 20);
     c
 }
 

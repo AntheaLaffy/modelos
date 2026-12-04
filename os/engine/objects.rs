@@ -645,17 +645,10 @@ impl<'a> Instance<'a> {
     /// charge the Store has yet to give back, a Request admitted under a
     /// larger one, or the radix entry of a save already admitted. Image
     /// identity, declared Request slots and tensor geometry stay intact.
-    pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
-        let bytes = bytes
+    pub(crate) fn set_prefix_ram(&mut self, bytes: u64) {
+        self.prefix_ram_grant = bytes
             .max(self.prefix_charged)
             .max(self.accounting.host.saturating_sub(self.image.bounds.host));
-        self.image
-            .bounds
-            .host
-            .checked_add(bytes)
-            .ok_or(Error::Capacity)?;
-        self.prefix_ram_grant = bytes;
-        Ok(())
     }
     fn host_limit(&self) -> u64 {
         self.image
@@ -1726,7 +1719,9 @@ impl<'a> Instance<'a> {
             let elapsed_ns = now.saturating_sub(flight.posted_at);
             let busy = self.engine.busy;
             if crate::log::trace::ON {
-                let (read_ns, filled_ns) = self.engine.fill_since_post();
+                let (read, copy) = self.engine.native.as_ref().map_or((0, 0), |native| native.fill());
+                let read_ns = read.saturating_sub(self.engine.fill_base.0);
+                let filled_ns = copy.saturating_sub(self.engine.fill_base.1);
                 crate::log::trace::positions(
                     b"ROLE_ROUND_PROFILE instance=",
                     &[

@@ -298,7 +298,7 @@ impl Policy {
         join.pcie = 0;
         join.room = 0;
         join.publish = 0;
-        runtime.read_join(join, batch, plan)?;
+        runtime.read_join(join, batch, plan);
         let (resident, at_hand) = runtime.policy_sources();
         let mut context = abi::Context {
             hooks: abi::HOOK_JOIN,

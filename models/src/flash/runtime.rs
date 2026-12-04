@@ -486,7 +486,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn state_counts(&self) -> Option<&[modelos_core::memory::access::StateCounter]> {
         Some(self.composition.state_counts())
     }
-    fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
+    fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) {
         use modelos_core::engine::policy::StepRound;
         let prompt = plan.round == StepRound::Prefill;
         join.window = u32::from(plan.round == StepRound::Window);
@@ -498,7 +498,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         join.pcie_supported = u32::from(prompt || (join.window != 0 && request.bank == 0
             && unsafe { &*self.native_execution.captured.get() }.get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some)));
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
-        Ok(())
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
         let filler = self.filler;

@@ -75,7 +75,7 @@ impl Owner {
                 } else {
                     Ok(0)
                 };
-                let _ = instance.set_prefix_ram(room);
+                instance.set_prefix_ram(room);
                 if shed.is_err() || matches!(shed, Ok(freed) if freed != 0) {
                     // The serial line is the guest's; a host test has none.
                     #[cfg(all(target_os = "none", not(test)))]
