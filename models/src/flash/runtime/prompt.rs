@@ -76,12 +76,6 @@ impl<'a> Composition<'a> {
     }
 }
 impl<'a> FlashSlot<'a> {
-    pub(super) fn next_drafts(&self, work: Work) -> Option<u32> {
-        let r = self.native.as_ref()?;
-        let g = r.groups.iter().find(|g| g.work.handle == work.handle)?;
-        (work.position == g.work.position + if g.known { g.rows } else { 1 }).then(||
-            r.native_tail.as_ref().map_or(0, |tail| if tail.generated == self.model.live().draft.max_drafts { tail.generated } else { 0 }))
-    }
     /// Seal against the predecessor's committed tokens and the published Join table.
     pub(super) fn seal_round(
         &mut self, step: &mut Step<'a>, slot: os_model::program::SlotLease<'a, 'a>,
@@ -252,7 +246,7 @@ impl<'a> FlashSlot<'a> {
         let copied = c.prelude_copies(|copies| {
             let mut count = 0;
             for group in round.groups.iter().filter(|group| group.reset) {
-                for copy in self.model.state_frame()?.reset(group.bank.selected()) {
+                for copy in self.model.native_state().ok_or(Error::Invalid)?.reset(group.bank.selected()) {
                     copies[count] = copy?;
                     count += 1;
                 }

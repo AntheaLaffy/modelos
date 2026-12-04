@@ -208,9 +208,21 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         })
     }
     fn expert_requirements(&self, room: u64) -> Result<Option<modelos_core::model::experts::ExpertRequirements>> {
-        self.model.pool_sizing().ok().map(|sizing|
-            modelos_core::model::experts::ExpertRequirements::new(
-                self.model.live().plan.staging_cap, &sizing, room, Some(&self.filler.fills.source.tier))).transpose()
+        let live = self.model.live();
+        let mut blobs = [0u32; modelos_core::memory::tier::MAX_LAYERS];
+        for (layer, blob) in blobs.iter_mut().enumerate().take(live.residency.layers as usize) {
+            let Some(bytes) = self.model.experts().format(layer as u32).ok()
+                .and_then(|format| u32::try_from(format.bytes).ok()) else { return Ok(None) };
+            *blob = bytes;
+        }
+        let sizing = modelos_core::memory::tier::Sizing {
+            blobs,
+            layers: live.residency.layers,
+            experts: live.residency.experts,
+            minimum_slots: live.plan.cap,
+        };
+        modelos_core::model::experts::ExpertRequirements::new(
+            live.plan.staging_cap, &sizing, room, Some(&self.filler.fills.source.tier)).map(Some)
     }
     fn cache_ram(&self) -> bool {
         !self.model.experts().disk_initialization()

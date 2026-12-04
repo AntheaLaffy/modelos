@@ -347,34 +347,13 @@ impl<'a> Model<'a> {
     pub fn experts(&self) -> &Experts<'a> {
         &self.experts
     }
-    /// The pool this Image's Expert grid sizes: each layer's blob, at the
-    /// Live plan's maximum miss set. `Filler::adopt` takes
-    /// the same value, so a requirement published from it names the floor
-    /// that adoption never goes below.
-    pub fn pool_sizing(&self) -> Result<modelos_core::memory::tier::Sizing> {
-        let live = self.live();
-        let mut blobs = [0u32; modelos_core::memory::tier::MAX_LAYERS];
-        for (layer, blob) in blobs.iter_mut().enumerate().take(live.residency.layers as usize) {
-            *blob = u32::try_from(self.experts.format(layer as u32)?.bytes)
-                .map_err(|_| Error::Invalid)?;
-        }
-        Ok(modelos_core::memory::tier::Sizing {
-            blobs,
-            layers: live.residency.layers,
-            experts: live.residency.experts,
-            minimum_slots: live.plan.cap,
-        })
-    }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
     pub fn slot_schema(&self, slot: u32) -> modelos_core::image::bank_binding::Bank<'_> {
-        self.state_frame().expect("state declarations or activation binding").bank.select(slot)
+        self.native_state().expect("state declarations or activation binding").bank.select(slot)
     }
     /// Parsed declarations and activation bindings share one state view.
     pub(crate) fn state(&self) -> Result<&state::Shape<'a>> {
-        Ok(self.state_frame()?.shape())
-    }
-    pub(crate) fn state_frame(&self) -> Result<&state::allocation::StateFrame<'a>> {
-        self.native_state().ok_or(Error::Invalid)
+        Ok(self.native_state().ok_or(Error::Invalid)?.shape())
     }
     pub(crate) fn native_state(&self) -> Option<&state::allocation::StateFrame<'a>> {
         unsafe {

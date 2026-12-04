@@ -289,7 +289,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return drafts;
         }
         drafts.history = request.prompt.as_ptr();
-        match self.next_drafts(work) {
+        match self.native.as_ref().and_then(|r| {
+            let g = r.groups.iter().find(|g| g.work.handle == work.handle)?;
+            (work.position == g.work.position + if g.known { g.rows } else { 1 }).then(||
+                r.native_tail.as_ref().map_or(0, |tail| if tail.generated == self.model.live().draft.max_drafts { tail.generated } else { 0 }))
+        }) {
             Some(count) => drafts.mtp_len = count,
             None => drafts.history_len = (start + 1) as u32,
         }

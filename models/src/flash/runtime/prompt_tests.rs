@@ -202,7 +202,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 "position={position} rows={rows} drafts={generated}");
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), prelude.declared.list().1 as usize) };
-            let resets = if round.groups[0].reset { model.state_frame().unwrap().reset(0).collect::<Result<Vec<_>>>().unwrap() } else { Vec::new() };
+            let resets = if round.groups[0].reset { model.native_state().unwrap().reset(0).collect::<Result<Vec<_>>>().unwrap() } else { Vec::new() };
             assert_eq!(&copies[..resets.len()], &resets);
             assert_eq!(copies.len(), resets.len() + usize::from(round.native_tail.as_ref().unwrap().parts[0].is_some()));
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {

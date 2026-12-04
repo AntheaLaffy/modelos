@@ -5,7 +5,7 @@ use super::*;
 pub(in crate::flash::runtime) struct NativeTail<'a> {
     pub(super) parts: [Option<NativeMtpFrame<'a>>; MAX_WINDOW],
     pub(in crate::flash::runtime) keep: u32,
-    pub(super) generated: u32,
+    pub(in crate::flash::runtime) generated: u32,
     pub(in crate::flash::runtime) known: bool,
     pub(in crate::flash::runtime) lookup: Option<usize>,
     pub(in crate::flash::runtime) started: u64,

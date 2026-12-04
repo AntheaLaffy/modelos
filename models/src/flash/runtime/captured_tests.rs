@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as d:
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         arguments.host = Some(full(&host));
         let (composition, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
-        let resets: Vec<_> = model.state_frame().unwrap().reset(0).collect::<Result<_>>().unwrap();
+        let resets: Vec<_> = model.native_state().unwrap().reset(0).collect::<Result<_>>().unwrap();
         assert!(resets.iter().all(|copy| model.state().unwrap().visit_access_regions(|_, region| {
             if (5..=9).contains(&region.role) { assert!(copy.destination >= region.address + region.bytes || copy.destination + u64::from(copy.bytes) <= region.address); }
             Ok(())
