@@ -1893,6 +1893,7 @@ mod cold_tests {
         let small = wake(source + 1, 8192, &mut entries);
         let big_id = big.image.instance().unwrap();
         let small_id = small.image.instance().unwrap();
+        registry::set_vram_share(small_id, 4 << 30).unwrap();
         let request = big.request;
         let channel = big.channel.as_ref().unwrap().id;
         let next = big.next;
@@ -1924,6 +1925,10 @@ mod cold_tests {
             crate::image::activation::registration::CreationState::Vacant
         ));
         assert_eq!(registry::get(big_id).unwrap().placement_request(), original);
+        assert_eq!((registry::vram_share(big_id).unwrap(), registry::vram_share(small_id).unwrap()), (FREE, 4 << 30));
+        for id in [big_id, small_id] {
+            assert!(crate::platform::objects::with_memory(|m| m.ram_share(id)).is_some());
+        }
         if stage == Stage::Waking {
             assert_eq!(
                 registry::get(big_id).unwrap().state(),
@@ -1950,6 +1955,7 @@ mod cold_tests {
         assert!(crate::engine::image_activation::service_creation(
             &mut owner
         ));
+        assert_eq!((registry::vram_share(big_id).unwrap(), registry::vram_share(small_id).unwrap()), (FREE, 4 << 30));
         assert_eq!(
             owner
                 .native_image

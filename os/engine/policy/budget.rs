@@ -87,7 +87,7 @@ pub enum Reclaim {
     /// A live neighbour's RAM tier pool past its share, given back chunk
     /// by chunk at its Step boundary while its Instance keeps running.
     PoolSurplus,
-    /// One idle neighbour past its equal share of the requested tier yields,
+    /// One idle neighbour past its published share of the requested tier yields,
     /// least valuable per byte and coldest KV
     /// first: a parked one's RAM is evicted (its wake reads its body from
     /// disk), a Ready one parks first. A neighbour's park or eviction under
@@ -170,17 +170,7 @@ pub fn drain_pays(waiter: Option<u128>, cover: impl IntoIterator<Item = Option<u
     waiter > lost
 }
 
-/// The VRAM fixed shares give each of `bound` Instances: what the models can
-/// hold over their number, the cap of RQ1's fixed-share twins.
-pub fn equal_share(models_bytes: u64, bound: u64) -> u64 {
-    if bound == 0 {
-        models_bytes
-    } else {
-        models_bytes / bound
-    }
-}
-
-/// A tier's equal-share floor protects demanded and explicitly capped peers.
+/// A tier's published share protects demanded and explicitly capped peers.
 /// Real queued demand may borrow an idle dynamic peer's share (`borrow_idle`),
 /// through the same fenced park/eviction, never by draining its live Requests.
 /// Object-record pressure retains its VRAM escape independently of bytes.
@@ -283,10 +273,10 @@ pub struct Waiting {
     pub deadline: Option<u64>,
 }
 
-/// Wake Instances within their equal VRAM share before every one `over` it,
+/// Wake Instances within their published VRAM share before every one `over` it,
 /// then by on-time before late deadlines, posted order and Instance id.
 /// A request without a deadline follows every one that has one.
-/// Under the equal-share floor a wake over
+/// Under the published share a wake over
 /// its share can wait for room the in-share Instances keep, and as the head
 /// it held the in-share wakes behind it: RQ1 count-6 on a3895d9d4, an 8B's
 /// wake stood first while the 0.6B Images' growth re-activations waited
@@ -613,10 +603,7 @@ mod room_cover_tests {
     use super::*;
     #[test]
     fn only_unused_dynamic_shares_can_be_borrowed_below_the_floor() {
-        // RQ1's fixed twins: 33,755,758,592 bytes over eight models.
-        let share = equal_share(33_755_758_592, 8);
-        assert_eq!(share, 4_219_469_824);
-        assert_eq!(equal_share(7, 0), 7);
+        let share = 4_219_469_824;
         // An unused share can yield, but a zero-byte donor provides no room.
         for (held, borrow, expected) in [(0, true, false), (2 << 30, false, false), (share, true, true), (16 << 30, false, true)] {
             assert_eq!(may_displace(crate::memory::Tier::Vram, held, share, false, borrow), expected);
@@ -645,7 +632,7 @@ mod room_cover_tests {
     #[test]
     fn ram_pressure_preserves_in_share_neighbours_before_park_and_eviction() {
         use crate::memory::Tier;
-        let share = equal_share(120, 12);
+        let share = 10;
         // A large cold wake needs 60, but the free 4 and every small peer
         // within its 10 cannot supply it. A record shortage is immaterial
         // to this RAM demand, both before and after the peer parks.
@@ -675,8 +662,8 @@ mod room_cover_tests {
     #[test]
     fn displacement_uses_the_requested_tiers_share_at_any_scale() {
         use crate::memory::Tier;
-        let ram_share = equal_share(96, 6);
-        let vram_share = equal_share(48, 6);
+        let ram_share = 16;
+        let vram_share = 8;
         // Over VRAM, within RAM: a RAM wake cannot evict this body.
         assert!(!may_displace(Tier::Ram, 12, ram_share, false, false));
         assert!(may_displace(Tier::Vram, 12, vram_share, false, false));
@@ -685,12 +672,7 @@ mod room_cover_tests {
         assert!(!may_displace(Tier::Vram, 4, vram_share, false, false));
         assert!(may_displace(Tier::Vram, 4, vram_share, true, false));
         // No count, byte unit or model identity changes the boundary.
-        assert!(!may_displace(
-            Tier::Ram,
-            u64::MAX,
-            equal_share(u64::MAX, 1),
-            false, false
-        ));
+        assert!(!may_displace(Tier::Ram, u64::MAX, u64::MAX, false, false));
         assert!(may_displace(Tier::Ram, 1, ram_share, false, true));
     }
 }

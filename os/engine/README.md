@@ -18,7 +18,9 @@ scene on this path is pending; host proofs are not GPU results.
 The server owns admission/transport and calls it between input and output.
 Admission and fenced Step completion publish the retained owners' RAM/VRAM
 budgets through the same activation callback. Placement changes publish there
-too; waiting for a device leaves both share tables and wake holds in place.
+too; activating and suspended Instances remain in the same publication.
+Reclaim and wake read those published Instance shares; waiting for a device
+leaves both share tables and wake holds in place.
 Request lifecycle eligibility and circular slot traversal share the same helpers
 across admission, scheduling, deadlines and completion polling.
 Batch selection queries each Request's committed output once and records ready activity
