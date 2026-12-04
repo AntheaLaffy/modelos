@@ -1,0 +1,236 @@
+{
+  "observed_at": "2026-12-04T18:02:07.664496+00:00",
+  "run": "47387643911",
+  "diagnosis": "Both RQ1 workers fail while opening VFIO group 15, before QMP capabilities or guest execution. The same error occurs at ccc7cc802 before 09f9164b7; the 17:30 evidence does not identify a regression in that commit.",
+  "jobs": [
+    {
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796405411962650816",
+      "commit": "ba986508149d316892eda45868ea5f0e741fb18f",
+      "date": "2026-12-04T17:31:14.007682+00:00",
+      "error": "RuntimeError: ConnectionResetError(104, 'Connection reset by peer')",
+      "boot_log": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796405411962650816/guest/eval-boot.log",
+      "boot_error": "qemu-system-x86_64: -device vfio-pci,host=0000:02:00.0: vfio 0000:02:00.0: Could not open '/dev/vfio/15': Device or resource busy",
+      "guest_elapsed_s": 7.535099983215332,
+      "worker_returncode": 1,
+      "memory_admission": {
+        "kind": "guest",
+        "budget_basis": "explicit",
+        "lock": "/workspaces/modelos/host-memory.lock",
+        "ledger": "/workspaces/modelos/host-memory.lock.reservations.json",
+        "reservation": "/workspaces/modelos/host-memory.lock.reservations/6efe62bbff4549a984fbec1b3d91d758.lease",
+        "need_mib": 34816,
+        "margin_mib": 4096,
+        "available_bytes": 107698192384,
+        "capacity_bytes": 103403225088,
+        "reserved_bytes": 36507222016,
+        "wait_ns": 820204,
+        "held_through_lifetime": true
+      },
+      "peak_guest_rss_bytes": 34158305280,
+      "vcpus_pinned": 0
+    },
+    {
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-2-fixed-modelos-1796405481772266639",
+      "commit": "ba986508149d316892eda45868ea5f0e741fb18f",
+      "date": "2026-12-04T17:31:22.370251+00:00",
+      "error": "RuntimeError: ConnectionResetError(104, 'Connection reset by peer')",
+      "boot_log": "/workspaces/modelos/jobs/bench-rq1-count-2-fixed-modelos-1796405481772266639/guest/eval-boot.log",
+      "boot_error": "qemu-system-x86_64: -device vfio-pci,host=0000:02:00.0: vfio 0000:02:00.0: Could not open '/dev/vfio/15': Device or resource busy",
+      "guest_elapsed_s": 7.8987390995025635,
+      "worker_returncode": 1,
+      "memory_admission": {
+        "kind": "guest",
+        "budget_basis": "explicit",
+        "lock": "/workspaces/modelos/host-memory.lock",
+        "ledger": "/workspaces/modelos/host-memory.lock.reservations.json",
+        "reservation": "/workspaces/modelos/host-memory.lock.reservations/6809c9b407f34a7b88da24f0e5a0f304.lease",
+        "need_mib": 34816,
+        "margin_mib": 4096,
+        "available_bytes": 109542256640,
+        "capacity_bytes": 105247289344,
+        "reserved_bytes": 36507222016,
+        "wait_ns": 863067,
+        "held_through_lifetime": true
+      },
+      "peak_guest_rss_bytes": 34342387712,
+      "vcpus_pinned": 0
+    },
+    {
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796402137803863945",
+      "commit": "ccc7cc802da9bf8e11dca0c8d9b54eecbb830fd9",
+      "date": "2026-12-04T16:36:08.596999+00:00",
+      "error": "RuntimeError: ConnectionResetError(104, 'Connection reset by peer')",
+      "boot_log": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796402137803863945/guest/eval-boot.log",
+      "boot_error": "qemu-system-x86_64: -device vfio-pci,host=0000:02:00.0: vfio 0000:02:00.0: Could not open '/dev/vfio/15': Device or resource busy",
+      "guest_elapsed_s": 2.578841209411621,
+      "worker_returncode": 1,
+      "memory_admission": {
+        "kind": "guest",
+        "budget_basis": "explicit",
+        "lock": "/workspaces/modelos/host-memory.lock",
+        "ledger": "/workspaces/modelos/host-memory.lock.reservations.json",
+        "reservation": "/workspaces/modelos/host-memory.lock.reservations/21b0038f455c45e18b960a5149397685.lease",
+        "need_mib": 34816,
+        "margin_mib": 4096,
+        "available_bytes": 112807567360,
+        "capacity_bytes": 108512600064,
+        "reserved_bytes": 36507222016,
+        "wait_ns": 705233,
+        "held_through_lifetime": true
+      },
+      "peak_guest_rss_bytes": 34403123200,
+      "vcpus_pinned": 0
+    },
+    {
+      "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796402125069144622",
+      "commit": "ccc7cc802da9bf8e11dca0c8d9b54eecbb830fd9",
+      "date": "2026-12-04T16:35:25.952492+00:00",
+      "error": "RuntimeError: ConnectionResetError(104, 'Connection reset by peer')",
+      "boot_log": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796402125069144622/guest/eval-boot.log",
+      "boot_error": "qemu-system-x86_64: -device vfio-pci,host=0000:02:00.0: vfio 0000:02:00.0: Could not open '/dev/vfio/15': Device or resource busy",
+      "guest_elapsed_s": 11.687338590621948,
+      "worker_returncode": 1,
+      "memory_admission": {
+        "kind": "guest",
+        "budget_basis": "explicit",
+        "lock": "/workspaces/modelos/host-memory.lock",
+        "ledger": "/workspaces/modelos/host-memory.lock.reservations.json",
+        "reservation": "/workspaces/modelos/host-memory.lock.reservations/dad7755d0bdc485db7e5efb0afc601ee.lease",
+        "need_mib": 34816,
+        "margin_mib": 4096,
+        "available_bytes": 113686859776,
+        "capacity_bytes": 109391892480,
+        "reserved_bytes": 36507222016,
+        "wait_ns": 2827959,
+        "held_through_lifetime": true
+      },
+      "peak_guest_rss_bytes": 34425614336,
+      "vcpus_pinned": 0
+    },
+    {
+      "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796402255493344040",
+      "commit": "ccc7cc802da9bf8e11dca0c8d9b54eecbb830fd9",
+      "date": "2026-12-04T16:37:36.124089+00:00",
+      "error": "RuntimeError: ConnectionResetError(104, 'Connection reset by peer')",
+      "boot_log": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796402255493344040/guest/eval-boot.log",
+      "boot_error": "qemu-system-x86_64: -device vfio-pci,host=0000:02:00.0: vfio 0000:02:00.0: Could not open '/dev/vfio/15': Device or resource busy",
+      "guest_elapsed_s": 14.169851779937744,
+      "worker_returncode": 1,
+      "memory_admission": {
+        "kind": "guest",
+        "budget_basis": "explicit",
+        "lock": "/workspaces/modelos/host-memory.lock",
+        "ledger": "/workspaces/modelos/host-memory.lock.reservations.json",
+        "reservation": "/workspaces/modelos/host-memory.lock.reservations/e322044e3efd413a98223febc3ef0dba.lease",
+        "need_mib": 51200,
+        "margin_mib": 4096,
+        "available_bytes": 111613267968,
+        "capacity_bytes": 107318300672,
+        "reserved_bytes": 53687091200,
+        "wait_ns": 711203,
+        "held_through_lifetime": true
+      },
+      "peak_guest_rss_bytes": 51538423808,
+      "vcpus_pinned": 0
+    }
+  ],
+  "assets": [
+    {
+      "path": "/workspaces/mirror/images/image-q3g47wi5.raw",
+      "exists": true,
+      "bytes": 274008064
+    },
+    {
+      "path": "/workspaces/mirror/assets/qwen3-0.6b-native-image-recipe-r3/image.bin",
+      "exists": true,
+      "bytes": 1381498880
+    },
+    {
+      "path": "/workspaces/mirror/assets/qwen3-8b-native-image-recipe-r3/image.bin",
+      "exists": true,
+      "bytes": 16570827776
+    },
+    {
+      "path": "/workspaces/mirror/assets/qwen3guard-gen-0.6b-native-image-recipe-r3/image.bin",
+      "exists": true,
+      "bytes": 1377304576
+    },
+    {
+      "path": "/workspaces/mirror/assets/qwen3guard-gen-8b-native-image-recipe-r3/image.bin",
+      "exists": true,
+      "bytes": 16566633472
+    }
+  ],
+  "host_observation": {
+    "kvm_directories": [
+      "2570362-13"
+    ],
+    "visible_qemu_pids": [],
+    "pid_namespace": "pid:[4026534592]",
+    "libvirtd_cgroup_populated": "populated 1\nfrozen 0\n"
+  },
+  "remaining": "Identify the VFIO group owner in the host PID namespace and resolve that ownership through the existing device schedule. A host KVM directory is visible, but this pod cannot identify which process holds group 15. No unrelated VM has been stopped and no GPU run has been added.",
+  "code_changes": 0,
+  "test_line_delta": 0,
+  "production_line_delta": 0,
+  "validation": {
+    "python_tests": {
+      "passed": 8,
+      "failed": 0,
+      "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/python.log"
+    },
+    "dry_runs": [
+      {
+        "experiment": "rq1-count-2-modelos",
+        "returncode": 0,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/dry-rq1-count-2-modelos.log"
+      },
+      {
+        "experiment": "rq1-count-2-fixed-modelos",
+        "returncode": 0,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/dry-rq1-count-2-fixed-modelos.log"
+      }
+    ],
+    "rust_builds": [
+      {
+        "name": "os-host",
+        "returncode": 0,
+        "elapsed_s": 27.070757217006758,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/os-host.log"
+      },
+      {
+        "name": "os-kernel",
+        "returncode": 0,
+        "elapsed_s": 14.519397499010665,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/os-kernel.log"
+      },
+      {
+        "name": "models-host",
+        "returncode": 0,
+        "elapsed_s": 24.239520762988832,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/models-host.log"
+      },
+      {
+        "name": "models-kernel",
+        "returncode": 0,
+        "elapsed_s": 21.89965880798991,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/models-kernel.log"
+      },
+      {
+        "name": "role",
+        "returncode": 0,
+        "elapsed_s": 32.12573046199395,
+        "log": "/workspaces/.agent-state/coordinator/analysis/t-1757-lab-fix-1730z-rq1-small-exit1/role.log"
+      }
+    ],
+    "source_revision": "275e0465c6e13d7ea1750b80cca99c947d6e80d8"
+  },
+  "scheduled_g485": {
+    "run": "47392988090",
+    "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+    "created_at": "2026-12-04T18:00:02Z",
+    "observed_status": "in_progress",
+    "observation": "Existing hourly run; no dispatch added"
+  },
+  "remaining_code_location": "eval/guest.py:669-674: QMP initialization observes the VFIO startup exit; the underlying busy group owner is outside this pod process view."
+}
