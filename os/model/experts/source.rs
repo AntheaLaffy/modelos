@@ -11,7 +11,7 @@ use core::{
 };
 pub const MAX_MISSES: usize = 512;
 const EXPERT_PART: u32 = 2;
-/// CPU reader claim bit; the low bits retain the number of landed parts.
+/// All CPU row batches claimed; low two bits retain the landed part count.
 pub const READING: u32 = 1 << 31;
 
 impl SlotReads for crate::disk::weights::WeightReader {
@@ -44,7 +44,7 @@ pub struct Source {
     /// The pool slot that holds each entry's blob, once filled.
     pub slots: [AtomicU32; MAX_MISSES],
     /// Landed parts per entry (three means readable), also for warm slots;
-    /// READING marks the one helper that claimed the published entry.
+    /// Bits 2..30 hold the next CPU batch; READING marks all batches claimed.
     /// Entries and their slots stay fixed through this request's CPU readers.
     pub ready: [AtomicU32; MAX_MISSES],
     /// The request number once every requested blob is in the pool.
@@ -349,7 +349,7 @@ impl Source {
         self.tier.release(slots, &[], false);
         if failed {
             for &k in &need[..self.need_count.get() as usize] {
-                if self.ready[k].load(Ordering::Acquire) & !READING != 3 {
+                if self.ready[k].load(Ordering::Acquire) & 3 != 3 {
                     self.tier.release(&slots[k..k + 1], &[0], true);
                 }
             }

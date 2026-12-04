@@ -62,27 +62,28 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     // The earlier chunk's request for layer 1 reads Expert 3 into a slot
     // the clock may later hand to another key.
     let source = &filler.fills.source;
-    let (counts, offsets, pairs) = ([0; 8], [0; 9], [0; 1]);
+    let (counts, offsets, pairs, computed) = ([17, 0, 2, 3, 4, 5, 6, 0], [0; 9], [0; 1], &[const { AtomicU32::new(0) }; 8]);
     let (n, request, _) = filler.fills.begin_dispatch(1, &[0, 1, 2, 3, 4, 5, 6, 7], Share {
         counts: counts.as_ptr(), offsets: offsets.as_ptr(), source: pairs.as_ptr(),
         destinations: pairs.as_ptr(), x: core::ptr::null(), ymiss: core::ptr::null_mut(),
     }).unwrap();
     // The source request and helper board are published before collection.
-    assert_eq!((n, source.requested.load(Ordering::Acquire), filler.fills.board.load(Ordering::Acquire)), (8, request, 1 << 32 | 8 << 16));
+    assert_eq!((n, source.requested.load(Ordering::Acquire), filler.fills.board.load(Ordering::Acquire), filler.fills.board_jobs.load(Ordering::Relaxed)), (8, request, 1 << 32, 20));
     let mut need = [0; MAX_MISSES];
     let reads = source.tier.assign((0..8).map(|expert| source.tier.experts() + expert), &source.slots[..n], &mut need).unwrap();
     source.ready[7].store(3, Ordering::Release);
-    filler.fills.take(1, |_, _, _, _| panic!("unrouted rows do no arithmetic"));
-    filler.fills.take(0, |_, _, _, _| unreachable!());
+    filler.fills.take(1, |_, _, _, _, _| panic!("unrouted rows do no arithmetic"));
+    filler.fills.take(0, |_, _, _, _, _| unreachable!());
     assert_eq!((filler.fills.board_done.load(Ordering::Acquire), source.ready[0].load(Ordering::Acquire)), (1, 0));
     for ready in &source.ready[..7] { ready.store(3, Ordering::Release); }
     let board = &filler.fills as *const Fills as usize;
     let start = &std::sync::Barrier::new(4);
+    let compute = &|_: u32, _: usize, e: i32, _: Share, batch: Rows| { let bits = ((1 << batch.count) - 1) << batch.first; assert_eq!(computed[e as usize].fetch_or(bits, Ordering::Relaxed) & bits, 0); Ok(()) };
     std::thread::scope(|scope| {
-        for _ in 0..4 { scope.spawn(move || { start.wait(); unsafe { &*(board as *const Fills) }.take(1, |_, _, _, _| unreachable!()); }); }
+        for _ in 0..4 { scope.spawn(move || { start.wait(); unsafe { &*(board as *const Fills) }.take(1, compute); }); }
     });
-    filler.fills.take(1, |_, _, _, _| unreachable!());
-    assert_eq!(filler.fills.board_done.load(Ordering::Acquire), 8);
+    filler.fills.take(1, compute);
+    assert_eq!((filler.fills.board_done.load(Ordering::Acquire), core::array::from_fn::<_, 8, _>(|i| computed[i].load(Ordering::Relaxed))), (10, counts.map(|n| (1 << n) - 1)));
     assert!(source.ready[..n].iter().all(|entry| entry.load(Ordering::Acquire) == 3 | modelos_core::model::experts::source::READING));
     source.tier.release(&source.slots[..n], &need[..reads], false);
     source.filled.store(request, Ordering::Release);

@@ -41,7 +41,7 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     reader.ready = true;
     for _ in 0..2 { poll(&mut reader).unwrap(); }
     assert_eq!([0, 1].map(|k| source.ready[k].load(Ordering::Acquire)), [3, 1]);
-    source.ready[0].fetch_or(READING, Ordering::AcqRel);
+    source.ready[0].fetch_or(8 << 2, Ordering::AcqRel);
     assert_ne!(source.filled.load(Ordering::Acquire), request);
     poll(&mut reader).unwrap();
     assert_eq!(source.filled.load(Ordering::Acquire), request);
@@ -58,7 +58,7 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     poll(&mut reader).unwrap();
     reader.ready = true;
     assert_eq!(poll(&mut reader), Err(Error::Engine));
-    source.ready[0].fetch_or(READING, Ordering::AcqRel);
+    source.ready[0].fetch_or(8 << 2, Ordering::AcqRel);
     assert_eq!(source.filled.load(Ordering::Acquire), failed);
     assert_ne!(source.quiet.load(Ordering::Acquire), failed);
     assert_eq!(unsafe { source.tier.retire() }, Err(Error::State));

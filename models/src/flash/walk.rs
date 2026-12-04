@@ -69,16 +69,15 @@ const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
 /// The walk's request for missed Experts' blobs, and the owner's answer.
 pub(crate) struct Fills {
     pub(crate) source: modelos_core::model::experts::source::Source,
-    /// The CPU share's board: the fence (bits 32 up), its exclusive end
-    /// (bits 16 to 31) and the next entry to take (bits 0 to 15), the step,
-    /// entries of that fence, how many are computed,
-    /// and whether one failed. The walk sets it per step; it and its helpers
-    /// take entries from it.
+    /// The CPU share's board: the fence (bits 32 up) and claimed row batches
+    /// (bits 0 to 31), the step, its rows and completed batches. `board_jobs`
+    /// holds the total shifted by one and a failure bit. The walk and helpers
+    /// share only disjoint batches; every credit completes before reuse.
     board: AtomicU64,
     board_step: AtomicU32,
     board_rows: UnsafeCell<core::mem::MaybeUninit<Share>>,
     board_done: AtomicU32,
-    board_error: AtomicU32,
+    board_jobs: AtomicU32,
     /// Completed layers of the current Step; reset by the drained owner.
     pub(crate) walked: AtomicU32,
     /// The completed Step ID, and failure signal, observed by helpers.
@@ -122,48 +121,59 @@ impl Fills {
     pub(crate) fn begin_dispatch(&self, step: u32, experts: &[u32], rows: Share) -> Result<(usize, u32, u64)> {
         let n = self.source.tier.claimable_prefix(step, experts)?;
         if n == 0 { return Err(Error::Capacity); }
+        // Close old claims before replacing the separate goal or row view.
+        let fence = (self.board.load(Ordering::Relaxed) >> 32) + 1;
+        self.board.store(fence << 32 | u64::from(u32::MAX), Ordering::Release);
         let request = self.source.begin(step, &experts[..n])?;
         let started = super::runtime::now_ns();
         self.board_step.store(step, Ordering::Relaxed);
         unsafe { (*self.board_rows.get()).write(rows); }
         self.board_done.store(0, Ordering::Relaxed);
-        self.board_error.store(0, Ordering::Relaxed);
-        // Publish count and fence together: an old helper cannot claim a new
-        // entry while still holding the previous batch's row view.
-        let fence = (self.board.load(Ordering::Relaxed) >> 32) + 1;
-        self.board.store(fence << 32 | (n as u64) << 16, Ordering::Release);
+        let jobs: u32 = experts[..n].iter().map(|&expert| unsafe {
+            rows.counts.add(expert as usize).read().max(1).div_ceil(MAX_ROWS as u32)
+        }).sum();
+        self.board_jobs.store(jobs << 1, Ordering::Relaxed);
+        // Publish the cursor and fence together: an old helper cannot claim
+        // a new batch through the preceding row view.
+        self.board.store(fence << 32, Ordering::Release);
         Ok((n, request, started))
     }
-    /// Claim ready sources under the board fence, leaving unfinished reads
-    /// to the owner while helpers compute later sources that already landed.
-    pub(crate) fn take(&self, fence: u64, mut compute: impl FnMut(u32, usize, i32, Share) -> Result<()>) {
+    /// Claim original eight-row batches of landed sources under the board
+    /// fence. Helpers share one Expert without sharing output rows.
+    pub(crate) fn take(&self, fence: u64, mut compute: impl FnMut(u32, usize, i32, Share, Rows) -> Result<()>) {
         use modelos_core::model::experts::source::READING;
         loop {
             let cursor = self.board.load(Ordering::Acquire);
             if cursor >> 32 != fence { return; }
-            let count = (cursor >> 16) as usize & 0xffff;
-            let claimed = cursor as usize & 0xffff;
+            let count = (self.board_jobs.load(Ordering::Relaxed) >> 1) as usize;
+            let claimed = cursor as u32 as usize;
             if claimed >= count { return; }
-            let mask = if self.source.failed.load(Ordering::Acquire) == 0 { u32::MAX } else { READING };
-            let Some((entry, value)) = (claimed..count).chain(0..claimed).find_map(|entry| {
+            let mask = if self.source.failed.load(Ordering::Acquire) == 0 { READING | 3 } else { READING };
+            let entries = self.source.count.load(Ordering::Relaxed) as usize;
+            let start = claimed.min(entries);
+            let Some((entry, value)) = (start..entries).chain(0..start).find_map(|entry| {
                 let value = self.source.ready[entry].load(Ordering::Acquire);
                 (value & mask == 3 & mask).then_some((entry, value))
             }) else { return; };
             // Reserve fence credit before touching a claim bit: a late helper
             // cannot claim from a new batch through the previous row view.
             if self.board.compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire).is_err() { continue; }
-            if self.source.ready[entry].compare_exchange(value, value | READING, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            let rows = unsafe { (*self.board_rows.get()).assume_init() };
+            let expert = (self.source.entries[entry].load(Ordering::Relaxed) % self.source.tier.experts()) as i32;
+            let total = unsafe { rows.counts.add(expert as usize).read() };
+            let first = (value >> 2) * MAX_ROWS as u32;
+            let count = (total - first).min(MAX_ROWS as u32);
+            let next = if first + count == total { value & 3 | READING } else { value + 4 };
+            if self.source.ready[entry].compare_exchange(value, next, Ordering::AcqRel, Ordering::Acquire).is_err() {
                 self.board.fetch_sub(1, Ordering::AcqRel);
                 continue;
             }
             let step = self.board_step.load(Ordering::Relaxed);
-            let expert = (self.source.entries[entry].load(Ordering::Relaxed) % self.source.tier.experts()) as i32;
             self.progress.store(step << 16 | 4 << 8 | entry as u32 & 0xff, Ordering::Relaxed);
-            let rows = unsafe { (*self.board_rows.get()).assume_init() };
-            if unsafe { rows.counts.add(expert as usize).read() } != 0 {
+            if count != 0 {
                 let slot = self.source.slots[entry].load(Ordering::Relaxed) as usize;
-                if mask == READING || compute(step, slot, expert, rows).is_err() {
-                    self.board_error.store(1, Ordering::Release);
+                if mask == READING || compute(step, slot, expert, rows, Rows { first, count }).is_err() {
+                    self.board_jobs.fetch_or(1, Ordering::Release);
                 }
             }
             self.board_done.fetch_add(1, Ordering::AcqRel);
@@ -226,7 +236,7 @@ impl Filler {
                 board_step: AtomicU32::new(0),
                 board_rows: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
                 board_done: AtomicU32::new(0),
-                board_error: AtomicU32::new(0),
+                board_jobs: AtomicU32::new(0),
                 walked: AtomicU32::new(0),
                 completed: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
@@ -721,17 +731,18 @@ impl<'a> Walk<'a> {
             let (n, request, started) = prepared.take()
                 .map_or_else(|| fills.begin_dispatch(step, experts, rows), Ok)?;
             self.mark(step, 3, n);
-            let fence = fills.board.load(Ordering::Acquire) >> 32;
-            while fills.board_done.load(Ordering::Acquire) < n as u32 {
-                fills.take(fence, |step, slot, expert, rows| self.compute(step, slot, expert, rows));
-                unsafe { modelos_core::platform::wait::mos_role_wait_word(fills.board_done.as_ptr(), n as u32, 4096); }
+            let board = fills.board.load(Ordering::Acquire);
+            let jobs = fills.board_jobs.load(Ordering::Relaxed) >> 1;
+            while fills.board_done.load(Ordering::Acquire) < jobs {
+                fills.take(board >> 32, |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
+                unsafe { modelos_core::platform::wait::mos_role_wait_word(fills.board_done.as_ptr(), jobs, 4096); }
             }
             fills.pool_ns.fetch_add(super::runtime::now_ns().saturating_sub(started), Ordering::Relaxed);
             fills.pool_jobs.fetch_add(experts[..n].iter().filter(|&&e| unsafe { rows.counts.add(e as usize).read() } != 0).count() as u64, Ordering::Relaxed);
             while source.quiet.load(Ordering::Acquire) != request {
                 unsafe { modelos_core::platform::wait::mos_role_wait_word(source.quiet.as_ptr(), request, 4096); }
             }
-            if source.failed.load(Ordering::Acquire) != 0 || fills.board_error.load(Ordering::Acquire) != 0 {
+            if source.failed.load(Ordering::Acquire) != 0 || fills.board_jobs.load(Ordering::Acquire) & 1 != 0 {
                 return Err(Error::Engine);
             }
             experts = &experts[n..];
@@ -739,10 +750,10 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
-    /// through the layer's CPU half (`cpu_layer::routed`).
+    /// One original eight-row CPU batch of Expert `expert` (pool slot `slot`).
+    /// The complete group's cardinality still selects the singleton kernel.
     #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
-    fn compute(&self, step: u32, slot: usize, expert: i32, rows: Share) -> Result<()> {
+    fn compute(&self, step: u32, slot: usize, expert: i32, rows: Share, batch: Rows) -> Result<()> {
         let (format, layout) = self.formats[step as usize].unwrap();
         let blob = unsafe {
             let blob = (*self.tier)
@@ -750,15 +761,21 @@ impl<'a> Walk<'a> {
                 .ok_or(Error::Invalid)?;
             core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
-        unsafe { super::cpu_layer::routed(
-            format, layout, blob, rows.rows(expert as usize),
-            rows.x, rows.ymiss, &mut *self.scratch,
-        ) };
+        let mut pairs = [(0, 0); MAX_ROWS];
+        unsafe {
+            for (pair, row) in pairs.iter_mut().zip(rows.rows(expert as usize).skip(batch.first as usize).take(batch.count as usize)) {
+                *pair = row;
+            }
+            let scratch = &mut *self.scratch;
+            modelos_core::engine::cpu::expert(format, layout, blob, rows.x, rows.ymiss,
+                &pairs[..batch.count as usize], rows.counts.add(expert as usize).read() == 1,
+                &mut scratch.activation, &mut scratch.quantized, &mut scratch.hidden);
+        };
         Ok(())
     }
     /// Host fixtures without the production math binding cannot compute Experts.
     #[cfg(not(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor")))]
-    fn compute(&self, _step: u32, _slot: usize, _expert: i32, _rows: Share) -> Result<()> {
+    fn compute(&self, _step: u32, _slot: usize, _expert: i32, _rows: Share, _batch: Rows) -> Result<()> {
         Err(Error::Engine)
     }
     /// The window and helpers borrow the same charged grouping tables.
@@ -780,7 +797,7 @@ impl<'a> Walk<'a> {
                 return core::task::Poll::Ready(Ok(()));
             }
             fills.take(fills.board.load(Ordering::Acquire) >> 32,
-                |step, slot, expert, rows| self.compute(step, slot, expert, rows));
+                |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
             return core::task::Poll::Pending;
         }
         let result = match kernel {
@@ -1020,3 +1037,6 @@ impl Filler {
 mod test_sources;
 #[cfg(test)]
 mod round_tests;
+
+#[cfg(test)]
+mod row_tests;

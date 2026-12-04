@@ -72,7 +72,7 @@ The catalogue supplies the activation's packed chunks and slot offsets directly;
 the largest blob's large-page period bounds each chunk's payload.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
-and routed CPU Expert execution (`cpu_layer`). Bank binding requires retained
+and routed CPU Expert execution in the OS backend. Bank binding requires retained
 Object leases and actual fenced Mappings; nominal addresses grant no copy or Commit proof. Operand and Live
 flag addresses use the OS retained-range resolver, including contiguous Mapping
 extents. Full Flash GPU
@@ -150,11 +150,18 @@ its entries name a source batch, leaving kept PCIe sources to the GPU. Each
 Expert's three landed parts release its CPU rows while later reads continue;
 unrouted Scan keys prepare sources without arithmetic. The walk drains both
 CPU readers and source writers before reusing entries, slots or row tables.
-CPU Experts consume those grouped intervals directly, preserving the complete
-Expert's singleton choice across scratch batches. Quantization reads the routed
-input rows and the down kernel writes `ymiss` directly; only quantized rows and
-hidden activations use scratch. The walk derives CPU layouts
-and checks capabilities at binding; each batch borrows the admitted layout.
+Workers claim the original eight-row CPU batches independently after each
+Expert source lands. A long Expert can use several workers without changing
+its batch boundaries, pair order, output intervals or singleton selection.
+The source ready word retains the next batch and the final claim bit; the board
+counts every batch completion before its source slots can be reused. Scan keys
+without rows still take one drainage credit. The existing source quiet fence
+retains all accepted disk writers.
+CPU Experts consume grouped intervals directly through the OS backend.
+Quantization reads the routed input rows and the down kernel writes `ymiss`
+directly; only quantized rows and hidden activations use per-worker scratch.
+The walk derives CPU layouts and checks capabilities at binding. Each batch
+borrows that admitted layout and retains its complete group's singleton choice.
 Residency coverage changes with the owner's slot replacements, so native
 windows read the maintained count rather than scanning the dictionary. Join
 reads kept sources from the tier owner's fenced GPU address publication;

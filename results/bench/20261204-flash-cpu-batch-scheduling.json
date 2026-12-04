@@ -1,0 +1,853 @@
+{
+  "date_utc": "2026-12-04T12:53:49.093708+00:00",
+  "source_baseline_commit": "bd444535b7c06ae0fd53da4f1296a3a19601de2a",
+  "recorded_receipt": "results/bench/20261204T110008Z-1024d9fe4-modelos-g485.json",
+  "recording_commit": "f276a083e212807e153a6e9fc6e2d679762baa9e",
+  "recorded_points": [
+    {
+      "part": "RQ4",
+      "point": "w2-flash-1x-rate-0.125",
+      "scene": "agentx-flash-strata-sample20",
+      "model": "flash",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion. Consecutive windows share the boot and cache state.",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 1742.396066,
+          "p50": 1742.396066,
+          "p99": 1742.396066,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "tpot_ms": {
+          "median": 14.530245474103586,
+          "p50": 14.530245474103586,
+          "p99": 14.530245474103586,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 5402.972861,
+          "p99": 5402.972861,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "cached_input_tokens": {
+          "median": 0.0,
+          "p50": 0,
+          "p99": 0,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "slo_attainment": {
+          "value": 1.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "slo_models": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "capacity_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        }
+      },
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+          "models": {
+            "qwen3.8-flash-next-iq3_s": {
+              "ttft_ms": 6000,
+              "tpot_ms": 175
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 1,
+        "tpot_ms": 1,
+        "complete_latency_ms": 1,
+        "cached_input_tokens": 1,
+        "slo_attainment": 1,
+        "slo_models": 1,
+        "slo_models_at_90pct": 1,
+        "capacity_at_90pct": 1
+      }
+    },
+    {
+      "part": "RQ4",
+      "point": "w2-flash-in2x-rate-0.125",
+      "scene": "agentx-flash-strata-sample20",
+      "model": "flash",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion. Consecutive windows share the boot and cache state.",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-in2x-rate-0.125.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 1100.020282,
+          "p50": 1100.020282,
+          "p99": 1100.020282,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "tpot_ms": {
+          "median": 6.238422725099602,
+          "p50": 6.238422725099602,
+          "p99": 6.238422725099602,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 2666.14722,
+          "p99": 2666.14722,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "cached_input_tokens": {
+          "median": 0.0,
+          "p50": 0,
+          "p99": 0,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "slo_attainment": {
+          "value": 1.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "slo_models": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "capacity_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        }
+      },
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+          "models": {
+            "qwen3.8-flash-next-iq3_s": {
+              "ttft_ms": 6000,
+              "tpot_ms": 175
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 1,
+        "tpot_ms": 1,
+        "complete_latency_ms": 1,
+        "cached_input_tokens": 1,
+        "slo_attainment": 1,
+        "slo_models": 1,
+        "slo_models_at_90pct": 1,
+        "capacity_at_90pct": 1
+      }
+    },
+    {
+      "part": "RQ4",
+      "point": "w2-flash-out2x-rate-0.125",
+      "scene": "agentx-flash-strata-sample20",
+      "model": "flash",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion. Consecutive windows share the boot and cache state.",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-out2x-rate-0.125.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 1189.986263,
+          "p50": 1189.986263,
+          "p99": 1189.986263,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "tpot_ms": {
+          "median": 6.266533264413519,
+          "p50": 6.266533264413519,
+          "p99": 6.266533264413519,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 4344.964798,
+          "p99": 4344.964798,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "cached_input_tokens": {
+          "median": 0.0,
+          "p50": 0,
+          "p99": 0,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "slo_attainment": {
+          "value": 1.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "slo_models": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "capacity_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        }
+      },
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+          "models": {
+            "qwen3.8-flash-next-iq3_s": {
+              "ttft_ms": 6000,
+              "tpot_ms": 175
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 1,
+        "tpot_ms": 1,
+        "complete_latency_ms": 1,
+        "cached_input_tokens": 1,
+        "slo_attainment": 1,
+        "slo_models": 1,
+        "slo_models_at_90pct": 1,
+        "capacity_at_90pct": 1
+      }
+    },
+    {
+      "part": "RQ4",
+      "point": "w2-flash-out2x-rate-1",
+      "scene": "agentx-flash-strata-sample20",
+      "model": "flash",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion. Consecutive windows share the boot and cache state.",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-out2x-rate-1.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 80.735257,
+          "p50": 80.735257,
+          "p99": 80.735257,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "tpot_ms": {
+          "median": 13.454595749502984,
+          "p50": 13.454595749502984,
+          "p99": 13.454595749502984,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 6848.705159,
+          "p99": 6848.705159,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "cached_input_tokens": {
+          "median": 69.0,
+          "p50": 69,
+          "p99": 69,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "slo_attainment": {
+          "value": 1.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "slo_models": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        },
+        "capacity_at_90pct": {
+          "value": 1,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "models",
+          "boundary": "Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-16.json"
+        }
+      },
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+          "models": {
+            "qwen3.8-flash-next-iq3_s": {
+              "ttft_ms": 6000,
+              "tpot_ms": 175
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 1,
+        "tpot_ms": 1,
+        "complete_latency_ms": 1,
+        "cached_input_tokens": 1,
+        "slo_attainment": 1,
+        "slo_models": 1,
+        "slo_models_at_90pct": 1,
+        "capacity_at_90pct": 1
+      }
+    }
+  ],
+  "receipt_scope": "These four W2 records name agentx-flash-strata-sample20 at benchmark revision 1024d9fe4. They do not supply native ModelOS Flash stage timings. No existing measurement, scene, corpus, kernel or budget was changed.",
+  "source_finding": "A helper claimed one entire landed Expert, then serially executed all of its original eight-row CPU batches. A large prompt group could therefore occupy one worker after the other workers finished their Experts.",
+  "implementation": [
+    "Workers now claim each original eight-row batch independently in the same source work board. Source order, grouped pair order, output destinations and each complete Expert singleton decision are retained.",
+    "The source ready word retains landed-part bits, the next batch cursor and the final claim bit. The existing board counts every batch completion and retains the original source quiet fence. Zero-row Scan sources retain one drainage credit.",
+    "The old board is closed before replacing its goal, ready words or row view. Its existing fence rejects late claims; a closed cursor admits no reader while metadata is staged. The completion/error word carries the job total and failure bit without adding state storage.",
+    "The single-caller CPU batch loop is removed. Walk calls the unchanged OS Expert backend directly with the same scratch width and original kernel arguments. Its row/cardinality test moves beside the work board.",
+    "Failed source drainage checks only the landed-part bits, retaining a complete source even while its CPU batch cursor is nonzero."
+  ],
+  "retained": [
+    "Original CPU/GPU kernels and singleton selection",
+    "GPU grouping and source read order",
+    "COPY, worker, Step, source and PLE fences",
+    "Design section 5 hardware mechanisms",
+    "Benchmark settings, Image and paper"
+  ],
+  "host_probe": {
+    "boundary": "Host CPU only: production Fills::begin_dispatch/Fills::take, RAM tier and original CPU production object. Synthetic finite IQ3_S/IQ4_NL weights (byte pattern 0x11), synthetic float inputs, width 2560, hidden 640, four workers, 16 Expert groups, 20 rounds. Expert sources are landed before timing the workers; no NVMe, COPY, GPU, HTTP, cold-prefix TTFT or device TPOT is measured. Worker timing includes thread creation and joining. Each variant was measured once; all observations are retained.",
+    "cpu_affinity": "20-23",
+    "cargo_build_jobs": 2,
+    "profile": "release opt-level=2",
+    "arithmetic_object": "/workspaces/core/mtp-build/offload/cpu-production/production.o",
+    "prompt_group_rows": [
+      1,
+      1,
+      2,
+      2,
+      3,
+      3,
+      4,
+      4,
+      6,
+      6,
+      8,
+      8,
+      16,
+      16,
+      32,
+      128
+    ],
+    "decode_group_rows": [
+      1,
+      1,
+      2,
+      2,
+      3,
+      3,
+      4,
+      4,
+      4,
+      4,
+      6,
+      6,
+      8,
+      8,
+      8,
+      8
+    ],
+    "variants": {
+      "baseline": [
+        {
+          "case": "decode",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 72,
+          "total_ns": 140541846,
+          "preparation_ns": 16818,
+          "mean_round_ms": 7.0270923
+        },
+        {
+          "case": "prompt",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 240,
+          "total_ns": 673543302,
+          "preparation_ns": 19623,
+          "mean_round_ms": 33.6771651
+        }
+      ],
+      "priority": [
+        {
+          "case": "decode",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 72,
+          "total_ns": 198944848,
+          "preparation_ns": 27733,
+          "mean_round_ms": 9.9472424
+        },
+        {
+          "case": "prompt",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 240,
+          "total_ns": 849372555,
+          "preparation_ns": 29562,
+          "mean_round_ms": 42.46862775
+        }
+      ],
+      "chunks-initial": [
+        {
+          "case": "decode",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 72,
+          "total_ns": 165402029,
+          "preparation_ns": 14067,
+          "mean_round_ms": 8.27010145
+        },
+        {
+          "case": "prompt",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 240,
+          "total_ns": 387392012,
+          "preparation_ns": 15549,
+          "mean_round_ms": 19.369600600000002
+        }
+      ],
+      "chunks": [
+        {
+          "case": "decode",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 72,
+          "total_ns": 108820042,
+          "preparation_ns": 12744,
+          "mean_round_ms": 5.4410020999999995
+        },
+        {
+          "case": "prompt",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 240,
+          "total_ns": 289892222,
+          "preparation_ns": 13898,
+          "mean_round_ms": 14.4946111
+        }
+      ],
+      "final": [
+        {
+          "case": "decode",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 72,
+          "total_ns": 144769670,
+          "preparation_ns": 10001,
+          "mean_round_ms": 7.2384835
+        },
+        {
+          "case": "prompt",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 240,
+          "total_ns": 374226119,
+          "preparation_ns": 16070,
+          "mean_round_ms": 18.71130595
+        }
+      ],
+      "closed": [
+        {
+          "case": "decode",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 72,
+          "total_ns": 136712946,
+          "preparation_ns": 13925,
+          "mean_round_ms": 6.8356473,
+          "output_floats": 184320,
+          "output_bytes": 737280,
+          "mismatched_floats": 0,
+          "mean_round_reduction_pct": 2.724384308997907
+        },
+        {
+          "case": "prompt",
+          "workers": 4,
+          "groups": 16,
+          "rounds": 20,
+          "rows": 240,
+          "total_ns": 361747073,
+          "preparation_ns": 16335,
+          "mean_round_ms": 18.087353649999997,
+          "output_floats": 614400,
+          "output_bytes": 2457600,
+          "mismatched_floats": 0,
+          "mean_round_reduction_pct": 46.291935213988666
+        }
+      ]
+    },
+    "selected_implementation": "closed",
+    "priority_candidate": "Not selected: whole-Expert priority ordering increased both host timing observations. The shipped implementation retains original source order.",
+    "source_files": [
+      "schedule_probe.rs",
+      "chunks_probe.rs",
+      "closed-change.patch"
+    ],
+    "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-1219-lab-perf-flash-w2-cold-and-tail/evidence"
+  },
+  "host_verification": {
+    "checks": [
+      {
+        "name": "compile-os-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.051
+      },
+      {
+        "name": "compile-os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.05
+      },
+      {
+        "name": "compile-models-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 18.251
+      },
+      {
+        "name": "compile-models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "returncode": 0,
+        "elapsed_s": 14.055
+      },
+      {
+        "name": "walk-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.071
+      },
+      {
+        "name": "walk-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::walk",
+          "--features",
+          "kernel",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.055
+      },
+      {
+        "name": "source",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "model::experts::source",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.046
+      },
+      {
+        "name": "kernel-role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "returncode": 0,
+        "elapsed_s": 4.69
+      }
+    ],
+    "focused_passes": {
+      "walk-plain": 16,
+      "walk-kernel": 13,
+      "source": 1
+    },
+    "temporary_failure_checks": "17 checks passed, including concurrent disjoint coverage of a 17-row Expert, out-of-order zero-row source readiness, compute errors, partial failed sources, 600001-row credit accounting and closed-board late claims. The temporary check stays in Workspace evidence.",
+    "fixture_failures": {
+      "before": {
+        "tests": [
+          "flash::runtime::prompt::tests::empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency",
+          "flash::runtime::prompt::tests::native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values"
+        ],
+        "missing_files": []
+      },
+      "after": {
+        "tests": [
+          "flash::runtime::prompt::tests::empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency",
+          "flash::runtime::prompt::tests::native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values"
+        ],
+        "missing_files": [
+          "FileNotFoundError: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/data.json'",
+          "FileNotFoundError: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/data.json'"
+        ]
+      }
+    },
+    "fixture_scope": "Both extra prompt fixture cases fail before and after. Initially the configured Flash parts fixture was absent; the later check reaches the retained original capture and reports missing item9-flash-agent-8k-20261123/family/data.json. These logs and conditions are retained; the 30 focused host checks pass.",
+    "production_line_delta": -38,
+    "test_line_delta": -3
+  },
+  "device_measurement_after_change": null,
+  "device_followup": "Next existing frozen native Flash prompt/decode and CPU/PCIe Join slot only, including native cold-prefix and long-output coverage. Record native request/stage times, coherent output, completion and TTFT/TPOT under the existing scene. No additional GPU/guest job or Strata replay was started."
+}
