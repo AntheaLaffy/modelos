@@ -110,15 +110,8 @@ fn wide(out: &mut [u8], at: u64, value: u64) {
     out[at..at + 8].copy_from_slice(&value.to_le_bytes());
 }
 impl Metadata<'_> {
-    /// Encode known prompt IDs and row metadata; decode IDs are written at seal.
-    /// No transfer or readiness publication occurs here. GPU split/uneven
-    /// metadata stays the original kernel's output, never a CPU heuristic.
-    pub fn write(&self, out: &mut [u8]) -> Layout {
-        Self::write_inputs(self.work, self.decode_rows, self.prompt_words, self.prompt_stride,
-            self.assignments.iter().map(KvAssignment::reservation), out)
-    }
     /// Encode reserved row IDs without borrowing the predecessor's assignment table.
-    pub(crate) fn write_inputs<'a>(
+    pub fn write_inputs<'a>(
         work: &[Work], decode_rows: u32, prompt_words: &[u32], prompt_stride: u32,
         reservations: impl Iterator<Item = &'a modelos_core::memory::KvReservation>, out: &mut [u8],
     ) -> Layout {

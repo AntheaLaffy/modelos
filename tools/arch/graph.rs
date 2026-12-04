@@ -105,7 +105,7 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
     let channels = 2 * kh * kd + v;
     let chunk = Table::parse(schema.original).unwrap().unique(modelos_models::qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
     let fp8_workspace = (0..schema.templates()).filter_map(|i| {
-        let (_, kind, frame) = schema.template_record(i).unwrap();
+        let (_, kind, frame) = schema.template_record(i);
         (kind == 2).then(|| u64::from_le_bytes(frame[76..84].try_into().unwrap()) as u32)
     }).max().unwrap_or(0);
     let mut w = Writer::<7, COUNT, 512, 16384>::new([0; 7]);

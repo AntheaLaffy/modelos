@@ -10,15 +10,9 @@ use modelos_core::{
     },
     Handle, Work,
 };
-use modelos_models::qwen3::native::metadata::{KvAssignment, Layout, Metadata};
+use modelos_models::qwen3::native::metadata::{Layout, Metadata};
 #[path = "support/gpu_program.rs"]
 mod support;
-/// The KV's whole Mapping as the one range a model binds.
-fn whole(
-    m: &modelos_core::gpu::page_tables::Mapping,
-) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes())
-}
 fn work(slot: u32, request: u32, position: u32, count: u32) -> Work {
     Work {
         handle: Handle {
@@ -70,22 +64,11 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         .unwrap();
     advance(&a, 2);
     advance(&b, 1);
-    let assignments = [
-        KvAssignment::from_memory(&a, whole(&pool)),
-        KvAssignment::from_memory(&b, whole(&pool)),
-    ];
     let mut prompts = vec![0; 32];
     prompts[8..16].copy_from_slice(&[10, 11, 12, 13, 14, 15, 16, 17]);
-    let m = Metadata {
-        work: &w,
-        decode_rows: 1,
-        prompt_words: &prompts,
-        prompt_stride: 8,
-        assignments: &assignments,
-    };
     let l = Layout::for_work(&w, 1);
     let mut out = vec![0xa5; l.bytes as usize + 8];
-    assert_eq!(m.write(&mut out), l);
+    assert_eq!(Metadata::write_inputs(&w, 1, &prompts, 8, [&a, &b].into_iter(), &mut out), l);
     assert_eq!(l.rows, 4);
     assert_eq!(
         (0..4)
@@ -119,8 +102,6 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         owner.memory.free(pool.object()),
         Err(modelos_core::memory::Error::Busy)
     );
-    drop(m);
-    drop(assignments);
     broker.release(&mut owner.memory, a);
     broker.release(&mut owner.memory, b);
     owner.unmap(pool);
@@ -142,26 +123,13 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
             r
         })
         .collect();
-    let assignments: Vec<_> = reservations
-        .iter()
-        .map(|r| KvAssignment::from_memory(r, whole(&pool)))
-        .collect();
-    let metadata = Metadata {
-        work: &w,
-        decode_rows: 257,
-        prompt_words: &[],
-        prompt_stride: 8,
-        assignments: &assignments,
-    };
     let l = Layout::for_work(&w, 257);
     let mut out = vec![0xa5; l.bytes as usize];
-    assert_eq!(metadata.write(&mut out), l);
+    assert_eq!(Metadata::write_inputs(&w, 257, &[], 8, reservations.iter(), &mut out), l);
     assert_eq!(l.rows, 257);
     assert_eq!(word(&out, l.indptr + 257 * 4), 257);
     assert_eq!(wide(&out, l.slots + 256 * 8), 513);
     assert!(out[l.lengths as usize + 257 * 4..l.indptr as usize].iter().all(|&b| b == 0xa5));
-    drop(metadata);
-    drop(assignments);
     for r in reservations {
         broker.release(&mut owner.memory, r);
     }
@@ -179,18 +147,10 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         .reserve(&mut owner.memory, prefill[0].handle, KvDemand { request: 17, tokens: 128 + 2 })
         .unwrap();
     advance(&reservation, 0); // Pool initialization/visibility is simulated.
-    let assignments = [KvAssignment::from_memory(&reservation, whole(&mapped))];
     let prompt: Vec<_> = (0..256).map(|i| i % 50).collect();
     let bytes = Layout::capacity(128, 1, 1024) as usize;
     let mut output = vec![0xa5; bytes + 16];
-    let metadata = Metadata {
-        work: &prefill,
-        decode_rows: 0,
-        prompt_words: &prompt,
-        prompt_stride: 256,
-        assignments: &assignments,
-    };
-    let layout = metadata.write(&mut output[..bytes]);
+    let layout = Metadata::write_inputs(&prefill, 0, &prompt, 256, core::iter::once(&reservation), &mut output[..bytes]);
     assert_eq!(layout.rows, 128);
     assert_eq!(
         (
@@ -200,21 +160,11 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         (0, 27)
     );
     assert!(output[bytes..].iter().all(|&b| b == 0xa5));
-    drop(metadata);
-    drop(assignments);
     let consumed: Vec<_> = prompt[..128].iter().map(|&t| t as i32).collect();
     support::publish_kv(&reservation, 0, &consumed, 128);
     assert_eq!(reservation.version().position, 128);
     let decode = [work(0, 17, 128, 1)];
-    let assignments = [KvAssignment::from_memory(&reservation, whole(&mapped))];
-    let metadata = Metadata {
-        work: &decode,
-        decode_rows: 1,
-        prompt_words: &prompt,
-        prompt_stride: 256,
-        assignments: &assignments,
-    };
-    let layout = metadata.write(&mut output[..bytes]);
+    let layout = Metadata::write_inputs(&decode, 1, &prompt, 256, core::iter::once(&reservation), &mut output[..bytes]);
     assert_eq!(layout.rows, 1);
     assert_eq!(
         (wide(&output, layout.ids), wide(&output, layout.positions)),
@@ -222,8 +172,6 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     );
     assert!(layout.bytes as usize <= bytes);
     assert!(output[bytes..].iter().all(|&b| b == 0xa5));
-    drop(metadata);
-    drop(assignments);
     broker.release(&mut owner.memory, reservation);
     owner.unmap(mapped);
     broker.retire(&mut owner.memory).ok().unwrap();

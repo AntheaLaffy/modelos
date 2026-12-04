@@ -145,15 +145,12 @@ impl<'a> Schema<'a> {
         self.mtp
     }
     /// Original address-free template record, also consumed by the Image publisher.
-    pub fn template_record(&self, index: u32) -> Result<(u32, u32, &'a [u8])> {
-        if index >= self.templates() {
-            return Err(Error::Bounds);
-        }
+    pub fn template_record(&self, index: u32) -> (u32, u32, &'a [u8]) {
         let at = self.header[15] as usize + index as usize * 28;
-        let program = word(self.data, at + 4)?;
-        let offset = word(self.data, at + 20)? as usize;
-        let bytes = word(self.data, at + 24)? as usize;
-        let frame = &self.data[offset..offset + bytes];
-        Ok((program, word(self.data, at)?, frame))
+        let p = &self.data[at..at + 28];
+        let program = u32::from_le_bytes(p[4..8].try_into().unwrap());
+        let offset = u32::from_le_bytes(p[20..24].try_into().unwrap()) as usize;
+        let bytes = u32::from_le_bytes(p[24..28].try_into().unwrap()) as usize;
+        (program, u32::from_le_bytes(p[..4].try_into().unwrap()), &self.data[offset..offset + bytes])
     }
 }

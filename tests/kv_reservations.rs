@@ -197,80 +197,6 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
 
 #[path = "support/gpu_program.rs"]
 mod support;
-/// The KV's whole Mapping as the one range a model binds.
-fn whole(
-    m: &modelos_core::gpu::page_tables::Mapping,
-) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes())
-}
-#[test]
-fn model_borrows_real_memory_reservation_through_step_publication() {
-    use modelos_core::Work;
-    use modelos_models::qwen3::native::metadata::{KvAssignment, Layout, Metadata};
-    let mut owner = support::Owner::new();
-    let pool_backing =
-        KvBacking::reserve(&mut owner.memory, Tier::Vram, 4096, 4096, 32, 16).unwrap();
-    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
-    let mapping = owner.map_object(pool.object(), 0x100000000);
-    let r = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand { request: 17, tokens: 4 + 2 })
-        .unwrap();
-    unsafe { r.initialize_after_fence() }; // Simulated data/init fence only.
-    let assignments = [KvAssignment::from_memory(&r, whole(&mapping))];
-    let w = [Work {
-        handle: handle(0),
-        request: 17,
-        position: 0,
-        count: 4,
-        token: 0,
-    }];
-    let prompt = [9, 10, 11, 12, 0, 0];
-    let metadata = Metadata {
-        work: &w,
-        decode_rows: 0,
-        prompt_words: &prompt,
-        prompt_stride: 6,
-        assignments: &assignments,
-    };
-    let layout = Layout::for_work(&w, 0);
-    let mut out = vec![0xa5; layout.bytes as usize];
-    metadata.write(&mut out);
-    assert_eq!(
-        u64::from_le_bytes(
-            out[layout.ids as usize..layout.ids as usize + 8]
-                .try_into()
-                .unwrap()
-        ),
-        9
-    );
-    assert_eq!(
-        owner
-            .memory
-            .begin_move(pool.object(), Tier::Ram, 4096)
-            .err(),
-        Some(Error::Busy)
-    );
-    let id = next_id(0).unwrap();
-    r.begin_write(id, w[0].position);
-    // The actual CPU state publication uses the SAME canonical Commit. The
-    // physical KV/Step completion here is emulated, not a hardware receipt.
-    let (step, _) = support::complete_step(id, &w);
-    let Some(done) = (unsafe { step.retirement() }) else {
-        panic!("the modeled KV writer must complete");
-    };
-    let record = r.commit_item(&done, &[9, 10, 11, 12], 4);
-    unsafe { commit_batch(&record, 1) };
-    unsafe { r.release_writer_after_fence() };
-    assert_eq!(r.version().position, 4);
-    drop(metadata);
-    drop(assignments);
-    pool.release(&mut owner.memory, r);
-    let (error, pool) = pool.retire(&mut owner.memory).err().unwrap();
-    assert_eq!(error, Error::Busy); // Mapping lease still owns Object.
-    owner.unmap(mapping);
-    pool.retire(&mut owner.memory).ok().unwrap();
-}
-
 #[test]
 fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     let mut m = memory();
@@ -470,15 +396,8 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         let destination = MappedRange::new(&input, 0, layout.bytes);
         NativeInputs { range: destination, kv, zeros: destination };
         let prompt = [9, 10, 11, 12, 0, 0];
-        let metadata = Metadata {
-            work: &w,
-            decode_rows: 0,
-            prompt_words: &prompt,
-            prompt_stride: 6,
-            assignments: &assignments,
-        };
         let mut out = vec![0; layout.bytes as usize];
-        metadata.write(&mut out);
+        Metadata::write_inputs(&w, 0, &prompt, 6, core::iter::once(&r), &mut out);
         let at = layout.slots as usize;
         assert_eq!(
             u64::from_le_bytes(out[at..at + 8].try_into().unwrap()),

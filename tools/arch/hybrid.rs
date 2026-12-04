@@ -108,7 +108,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         }
         let mut templates = vec![];
         for i in 0..schema.templates() {
-            let (program, kind, raw) = schema.template_record(i).unwrap();
+            let (program, kind, raw) = schema.template_record(i);
             let Original { frame, shape, patches, reset } = original(kind, raw).unwrap();
             let entry = entries.len() as u32;
             entries.push(Entry { name: Box::leak(format!("template/{i}").into_boxed_str()), frame: frames.len() as u32, consts: vec![] });

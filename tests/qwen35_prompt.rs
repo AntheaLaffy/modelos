@@ -621,7 +621,7 @@ fn exercise(record: bool, whole: bool) {
             );
             assert_eq!(
                 tma_quantizers,
-                if (0..model.schema().templates()).any(|i| { let (_,kind,raw) = model.schema().template_record(i).unwrap(); kind == 4 && u32::from_le_bytes(raw[16..20].try_into().unwrap()) == rows }) {
+                if (0..model.schema().templates()).any(|i| { let (_,kind,raw) = model.schema().template_record(i); kind == 4 && u32::from_le_bytes(raw[16..20].try_into().unwrap()) == rows }) {
                     128
                 } else {
                     0
