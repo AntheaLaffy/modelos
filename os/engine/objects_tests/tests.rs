@@ -332,29 +332,26 @@ fn delayed() -> TestInstance {
 }
 #[test]
 fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole() {
-    let mut c = instance(Policy::Deadline, 4);
-    let mut handles = self::std::vec::Vec::new();
-    for i in 0..6 {
-        handles.push(c.admit(Admission { session: 10 + i as u64, sharing_scope: 0,
-            ..admission(i + 1, 6 - i as u64) }, &[1; 8][..(i + 2) as usize]).unwrap());
-    }
-    c.cancel(11, handles[1]).unwrap();
-    let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
-    c.acknowledge(11, handles[1], 0).unwrap();
-    c.cursor = 4;
-    assert_eq!(c.submit_step(0), Ok(true));
-    let expected = [5, 0, 2, 3];
-    let intent = c.engine.program_planner.as_ref().unwrap().intent();
-    for (entry, &i) in intent.entries.iter().zip(&expected) {
-        assert_eq!(entry.request, handles[i]);
-        assert_eq!(entry.useful_tokens, i as u32 + 2);
-    }
-    assert_eq!(intent.entries.len(), expected.len());
-    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(4)));
-    for (event, &i) in events.iter().flatten().zip(&expected) {
-        assert_eq!(event.handle, handles[i]);
-        assert_eq!(event.session, 10 + i as u64);
+    for mixed in [false, true] {
+        let mut c = load_instance(image(envelope(4)), host::gpu(mixed, None), Policy::Deadline).unwrap();
+        let mut handles = self::std::vec::Vec::new();
+        for i in 0..6 {
+            handles.push(c.admit(Admission { session: 10 + i as u64, sharing_scope: 0,
+                ..admission(i + 1, 6 - i as u64) }, &[1; 8][..(i + 2) as usize]).unwrap());
+        }
+        c.cancel(11, handles[1]).unwrap();
+        let mut events = [None; TEST_ROWS];
+        assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
+        c.acknowledge(11, handles[1], 0).unwrap();
+        c.cursor = 4;
+        assert_eq!(c.submit_step(0), Ok(true));
+        let expected = [5, 4, 3, 2];
+        let intent = c.engine.program_planner.as_ref().unwrap().intent();
+        assert_eq!(intent.entries.iter().map(|e| (e.request, e.useful_tokens)).collect::<self::std::vec::Vec<_>>(),
+            expected.map(|i| (handles[i], i as u32 + 2)));
+        assert_eq!(c.poll_step(&mut events, 0), Ok(Some(4)));
+        assert_eq!(events.iter().flatten().map(|e| (e.handle, e.session)).collect::<self::std::vec::Vec<_>>(),
+            expected.map(|i| (handles[i], 10 + i as u64)));
     }
 }
 #[test]
@@ -634,15 +631,9 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     assert_eq!(c.knobs.committed_reads.get(), 2, "one eligibility query per Request");
     assert_eq!(drive_step(&mut c, &mut events), Ok(2));
     let rows = c.knobs.steps.borrow()[1].1.clone();
-    assert_eq!(
-        (c.knobs.steps.borrow()[1].0, rows),
-        (Phase::Prefill, self::std::vec![(1, 2), (2, 0)])
-    );
-    let tokens: self::std::vec::Vec<_> = events
-        .iter()
-        .flatten()
-        .map(|e| (e.request, e.sequence, e.terminal))
-        .collect();
+    assert_eq!((c.knobs.steps.borrow()[1].0, rows), (Phase::Prefill, self::std::vec![(1, 2), (2, 0)]));
+    let tokens: self::std::vec::Vec<_> = events.iter().flatten()
+        .map(|e| (e.request, e.sequence, e.terminal)).collect();
     assert!(tokens.contains(&(1, 2, true)) && tokens.contains(&(2, 1, false)));
     c.acknowledge(1, first, 2).unwrap();
     c.acknowledge(1, second, 2).unwrap();
@@ -866,12 +857,12 @@ fn block_placement_holds_admission_and_steps_until_the_owner_finishes() {
     let mut c = instance(Policy::Deadline, 1);
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
     c.kv_placement = true;
-    assert_eq!((c.needs_poll(), c.holds_requests(), c.submit_step(0).unwrap(), c.park_idle().unwrap()), (false, true, false, false));
+    assert_eq!((c.needs_poll(), c.holds_requests(), c.submit_step(0).unwrap(), c.park_idle().unwrap(), c.deadlines(0)), (false, true, false, false, (None, None)));
     assert_eq!(c.admit(admission(2, 10), &[3, 4]), Err(Error::State));
     c.kv_placement = false;
-    assert_eq!((c.needs_poll(), c.submit_step(0).unwrap()), (true, true));
+    assert_eq!((c.needs_poll(), c.submit_step(0).unwrap(), c.deadlines(0)), (true, true, (Some(10), Some(10))));
     c.kv_placement = true;
-    assert!(c.cancel(1, h).is_ok() && c.holds_requests() && c.needs_poll());
+    assert!(c.deadlines(0) == (Some(10), Some(10)) && c.cancel(1, h).is_ok() && c.holds_requests() && c.needs_poll());
 }
 
 #[test]

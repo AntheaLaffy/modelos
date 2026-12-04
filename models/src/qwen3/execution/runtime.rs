@@ -113,7 +113,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let w = request.work;
             let prompt = self.inputs.prompt(w).len() as u32;
             request.ready_tokens = if (hybrid || phase == Phase::Prefill) && w.position < prompt {
-                request.ready_tokens.min(prompt - w.position).min(ceiling)
+                request.ready_tokens.min(prompt - w.position).min(ceiling.saturating_sub(rows))
             } else { 1 };
             rows += request.ready_tokens;
             let capacity = self.inputs.reservation(w).capacity();

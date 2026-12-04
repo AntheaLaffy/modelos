@@ -140,17 +140,17 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         Entry::after_module_upload(&support::module_info(source, payload), code, template, frame.virtual_address(), &windows).unwrap()
     }).collect();
     let registry = Registry { entries: &entries };
-    let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 64).unwrap();
-    let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 64, 1).unwrap();
+    let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 256).unwrap();
+    let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
     let mut pool = KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(backing).unwrap();
     let state = owner.map_object(pool.object(), 0x2000000000);
-    let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 64).unwrap();
+    let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 256).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema(), &model.architecture()).unwrap().bytes());
     let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
-        65, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
+        257, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
     let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize, 4).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
@@ -163,7 +163,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     inputs.reserve(Work { position: 0, count: 2, ..sibling }, &[1, 2], 16).unwrap();
     inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
-    let state_layout = model.state_layout(64).unwrap();
+    let state_layout = model.state_layout(256).unwrap();
     let layout = model.preparation_layout(
         model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
         registry.largest_constant_bank().unwrap()).unwrap();
@@ -292,8 +292,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         drop(bound);
         drop(held);
     }
-    native.inputs.release(work).unwrap();
-    native.inputs.release(sibling).unwrap();
+    for w in [work, sibling] { native.inputs.release(w).unwrap(); }
     let prefill = Work { request: 2, position: 0, count: 8, token: 1, ..work };
     let fresh = [prefill,
         Work { handle: modelos_core::Handle { slot: 1 }, request: 3, ..prefill },
@@ -434,12 +433,22 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let (count, budget) = runtime.program_facts(phase, &mut ready, &mut demands, &mut limits).unwrap();
         let graph = runtime.model.architecture();
         let shape = graph.shape_class(modelos_core::model::graph::ShapeClassId(if phase == Phase::Prefill { if request_count == 1 { 3 } else { 4 } } else { 2 })).unwrap();
-        assert_eq!(budget.passes.len(), shape.passes().len());
-        assert_eq!(ready[0].ready_tokens, 2);
+        assert_eq!((budget.passes.len(), count), (shape.passes().len(), request_count * shape.passes().len()));
+        assert_eq!(ready.iter().map(|r| r.ready_tokens).collect::<Vec<_>>(),
+            (0..request_count).map(|i| shape.passes().next().unwrap().rows.saturating_sub(2 * i as u32).min(2)).collect::<Vec<_>>());
         assert_eq!(budget.useful_tokens, u64::from(shape.passes().next().unwrap().rows.min(runtime.model.facts().rows)));
-        assert_eq!(count, request_count * shape.passes().len());
-        assert!(demands[..count].iter().all(|d| d.target_rows == if d.pass == 2 { 1 } else { 2 }));
+        assert!(demands[..count].chunks(shape.passes().len()).zip(&ready).all(|(passes, r)|
+            passes.iter().all(|d| d.target_rows == r.ready_tokens.min(if d.pass == 2 { 1 } else { 2 }))));
     }
+    let prompt = Work { position: 0, count: 128, ..sibling };
+    runtime.inputs.reserve(prompt, &[1; 128], 1).unwrap();
+    let mut mixed = [ready[0], ReadyRequest { work: prompt, ready_tokens: 128, ..ready[0] }];
+    let mut demands = [PassDemand::default(); 18];
+    let mut limits = [PassLimit::default(); 3];
+    let (count, budget) = runtime.program_facts(Phase::Prefill, &mut mixed, &mut demands, &mut limits).unwrap();
+    let intent = planner.plan_next(&ReadySnapshot { ready_requests: &mixed, pass_demands: &demands[..count] }, budget).unwrap();
+    assert_eq!(intent.entries.iter().map(|e| e.useful_tokens).collect::<Vec<_>>(), [1, budget.passes[0].physical_rows - 1]);
+    runtime.inputs.release(prompt).unwrap();
     runtime.inputs.set_speculation(work, Speculation {
         drafts_at: work.position, draft_input: work.token, drafts: [101, 102], draft_count: 2,
         ..Speculation::EMPTY

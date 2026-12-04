@@ -1,0 +1,132 @@
+{
+  "source_parent": "bd444535b7c06ae0fd53da4f1296a3a19601de2a",
+  "required_ancestors": [
+    "1024d9fe4",
+    "525dac552",
+    "bd444535b"
+  ],
+  "historical_receipts": [
+    "results/bench/20261204-rq1-count-2-activation-diagnosis.json",
+    "results/bench/20261204-rq1-count-8-allocation-diagnosis.json",
+    "results/bench/20261204-rq1-reclaim-diagnosis.json"
+  ],
+  "scope": "Default loaded batch policy, native Qwen row facts and cross-Instance dispatch deadlines for the frozen RQ1 count-2/count-8 scenes.",
+  "named_bugs": [
+    {
+      "name": "Deadline ordering ended after the first batch candidate",
+      "path": "os/policy-default/src/lib.rs:mos_policy HOOK_PLAN",
+      "trigger": "A deadline-policy batch has more ready Requests than its Image batch slots; the anchor was chosen by deadline but the remaining rows rotated by slot. Mixed prompt anchors also ignored deadlines.",
+      "change": "Order every phase by deadline, then the existing slot cursor for ties; retain phase rotation and the causal mixed decode prefix.",
+      "host_regression": {
+        "capacity": 4,
+        "cancelled_slot": 1,
+        "cursor": 4,
+        "deadlines_by_original_slot": [
+          6,
+          5,
+          4,
+          3,
+          2,
+          1
+        ],
+        "before_selected_slots": [
+          5,
+          0,
+          2,
+          3
+        ],
+        "after_selected_slots": [
+          5,
+          4,
+          3,
+          2
+        ],
+        "modes": [
+          "separate phases",
+          "mixed phases"
+        ]
+      }
+    },
+    {
+      "name": "A whole prompt chunk did not fit behind the decode prefix",
+      "path": "models/src/qwen3/execution/runtime.rs:Binding::program_facts",
+      "trigger": "A ready decode consumes one target row, while a prompt still asks for the full target-pass ceiling. Planner skips that mandatory prompt action instead of taking a smaller chunk.",
+      "change": "Clamp each prompt chunk to the selected shape remaining target rows after earlier ready candidates. The original Planner retains pass, query-work and batch allocation.",
+      "host_regression": {
+        "prompt_tokens": 128,
+        "image_target_rows": 64,
+        "before_useful_tokens": [
+          1
+        ],
+        "after_useful_tokens": [
+          1,
+          63
+        ],
+        "conditions": "Actual hybrid Image modules plus current Image metadata from MODELOS_HYBRID_PREVIEW; GPU/MMU/fences are emulated."
+      }
+    },
+    {
+      "name": "Paused KV rows still competed for compute dispatch",
+      "path": "os/engine/objects.rs:Instance::deadlines",
+      "trigger": "A KV placement hold pauses ready Requests after accepted compute drains, but their earlier deadlines can still pace another Instance or select a high compute runlist.",
+      "change": "Paused rows publish no dispatch deadline after accepted work drains. Their admitted Requests and deadlines remain retained; an accepted Flight keeps its deadline while draining, and clearing the hold resumes dispatch.",
+      "host_regression": {
+        "paused_before": [
+          10,
+          10
+        ],
+        "paused_after": [
+          null,
+          null
+        ],
+        "accepted_flight_or_resumed": [
+          10,
+          10
+        ]
+      }
+    }
+  ],
+  "preserved": "Benchmark settings, paper, raw results, request output budgets, actual device fences and all design section 5 hardware mechanisms. No fixed quota is introduced.",
+  "measurement_boundary": "These are host behavior regressions. No post-change device TTFT, SLO attainment or throughput is claimed. Request the next existing frozen count-2/count-8 rotation.",
+  "host_validation": {
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1219-lab-perf-rq1-count2-and-count8/evidence",
+    "production_line_delta": 0,
+    "test_line_delta": 0,
+    "baseline_engine": {
+      "passed": 205,
+      "failed": 0
+    },
+    "changed_engine": {
+      "plain_passed": 205,
+      "kernel_passed": 205,
+      "failed": 0
+    },
+    "qwen_execution": {
+      "plain_passed": 11,
+      "kernel_passed": 11,
+      "include_ignored": true,
+      "failed": 0
+    },
+    "test_threads": 2,
+    "build_jobs": 2,
+    "cpu_affinity": [
+      20,
+      21,
+      22,
+      23
+    ],
+    "dense_native_program": {
+      "plain_passed": 21,
+      "kernel_passed": 21,
+      "failed": 0
+    },
+    "no_run": [
+      "os plain",
+      "os kernel",
+      "models plain",
+      "models kernel"
+    ],
+    "role": "x86_64-unknown-none release; core, alloc and compiler_builtins; passed",
+    "focused_tests_passed": 474
+  }
+}

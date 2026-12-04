@@ -278,7 +278,7 @@ mod tests {
         let batch = policy.order(&mut ready, &mut work, order).unwrap().unwrap();
         planner.row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];
         assert_eq!((batch.len, batch.first), (5, 3));
-        assert_eq!(ready.map(|r| r.work.handle.slot), [4, 0, 2, 3, 1]);
+        assert_eq!(ready.map(|r| r.work.handle.slot), [4, 2, 0, 3, 1]);
         assert_eq!(ready.map(|r| r.ready_tokens), [1, 1, 1, 2, 2]);
         let demands = ready.map(|r| PassDemand {
             request: r.work.handle, pass: 0, target_rows: r.ready_tokens, target_query_work: 0,
@@ -287,7 +287,7 @@ mod tests {
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 4, passes: &limits, batch_slots: 5 }).unwrap();
         assert_eq!(intent.select(&mut work, &mut ready), 3);
-        assert_eq!(work.map(|w| w.handle.slot)[..3], [4, 0, 3]);
+        assert_eq!(work.map(|w| w.handle.slot)[..3], [4, 2, 3]);
         for r in &ready { work[r.work.handle.slot as usize] = r.work; }
         let batch = policy.order(&mut ready, &mut work, RowPolicy { mixed: false, ..order }).unwrap().unwrap();
         assert_eq!((batch.len, batch.first), (2, 3));

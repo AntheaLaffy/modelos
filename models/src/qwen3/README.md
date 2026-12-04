@@ -50,6 +50,8 @@ the retained target records only whether sampling ran. MTP keeps its output bank
 Both Qwen families use `qwen::binding::Model` and `qwen::arch`.
 Hybrid recurrent snapshots use `qwen::checkpoint::Checkpoint`.
 Dense and hybrid pass budgets borrow the Image graph's shape declarations.
+Prompt chunks use the target pass's remaining rows after earlier candidates,
+so a mixed decode prefix leaves a smaller prompt chunk in the same Step.
 The same records carry batch slots, pass rows and command staging capacity;
 activation reads the selected shape directly from the architecture graph. Code adds
 its actual constant-bank stride to the published `StagingLayout`.

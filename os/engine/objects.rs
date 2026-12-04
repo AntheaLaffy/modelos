@@ -746,7 +746,7 @@ impl<'a> Instance<'a> {
         self.requests
             .iter()
             .flatten()
-            .filter(|r| r.ready())
+            .filter(|r| r.ready() && (!self.kv_placement || self.step_in_flight()))
             .map(|r| r.deadline)
             .fold((None, None), |(first, on_time), deadline| {
                 (

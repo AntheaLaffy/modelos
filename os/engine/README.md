@@ -160,7 +160,9 @@ its original scheduling/occupancy meaning.
 During a KV placement hold, runnable rows alone do not request polling: their
 next Step is paused until the Move finishes. Accepted Steps, prefix restores
 and cancellations still request service, so placement drains their actual work
-without waiting for the runnable requests it has paused.
+without waiting for the runnable requests it has paused. Paused rows publish no
+dispatch deadline once accepted compute has drained; they resume competition
+when the hold clears.
 
 RAM-pool mappings may advance while a Step runs. Their publication replaces
 the model's borrowed operand list only at the existing Step boundary, after
@@ -176,6 +178,8 @@ The loaded object's HOOK_PLAN publishes admission sizing and the ready batch
 order. Each ReadyRequest carries Work, deadline and progress; Work gives phase.
 The object orders that table, and Planner allocates pass capacity in that order.
 Phase rotation, deadlines and the mixed decode prefix stay in the default object.
+Deadline order applies to every row within each phase, including mixed prompts;
+equal deadlines retain the slot cursor's rotation.
 One slot-indexed boundary check admits policy output; selection projects Work
 once, without suffix searches or another reordered table. Image bounds limit Steps.
 Restore, cancellation, policy changes and acknowledgements that reorder rows

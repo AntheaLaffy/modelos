@@ -86,7 +86,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
             let first = ready.iter().filter(|r| r.ready_tokens != 0).min_by_key(|r| {
                 let priority = if order.mixed { r.work.position >= r.work.count }
                     else { order.max_batch > 1 && order.last_phase == u32::from(r.work.position >= r.work.count) };
-                let deadline = if order.policy == 1 && !(order.mixed && r.work.position < r.work.count) { r.deadline } else { 0 };
+                let deadline = if order.policy == 1 { r.deadline } else { 0 };
                 (priority, deadline, rank(r.work.handle.slot))
             }).copied();
             batch.len = 0;
@@ -97,7 +97,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
                 ready.sort_unstable_by_key(|r| {
                     (r.ready_tokens == 0 || !mixing && (r.work.position < r.work.count) != (first.work.position < first.work.count),
                      mixing && r.work.position < r.work.count,
-                     (r.work.handle.slot < first.work.handle.slot, r.work.handle.slot))
+                     if order.policy == 1 { r.deadline } else { 0 }, rank(r.work.handle.slot))
                 });
                 batch.len = ready.iter().take_while(|r| r.ready_tokens != 0 && (mixing || (r.work.position < r.work.count) == (first.work.position < first.work.count))).count() as u32;
                 order.budget.decode_batch = order.budget.decode_batch.min(if mixing { order.max_batch.saturating_sub(1) } else { order.max_batch });
