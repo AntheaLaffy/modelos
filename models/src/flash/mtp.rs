@@ -6,8 +6,6 @@ use modelos_core::gpu::{Error, Result};
 #[cfg(test)]
 #[path = "mtp_tests.rs"]
 mod kernel_tests;
-#[path = "mtp_kernels.rs"]
-mod kernels;
 
 /// Drafter tensor roles, independently of the main layers' weight roles.
 /// The first ten are the stable Prefill::draft_kv (E-9) prefix.

@@ -293,10 +293,6 @@ impl Shape<'_> {
             index_block: self.index_block,
         }
     }
-    /// Index geometry is also present in captures without positional checkpoints.
-    pub(crate) fn index_shape(&self, layer: u32) -> (u32, u32, u32) {
-        (self.index_block, self.index_width, self.qsa[layer as usize].pooled_rows)
-    }
     /// The drafter's positional pool follows the main QSA layers.
     pub fn draft_pool(&self) -> Q8 {
         self.positional_record(self.qsa_layers)

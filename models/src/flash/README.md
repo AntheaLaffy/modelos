@@ -13,6 +13,10 @@ and Expert operations into the shared GPU recorder. Prompt GDN projection order
 is declared in the Image graph; convolution selection, recurrence tiles and state
 writes use its launch recipe. Shared/combine and native GDN/QSA stages lower
 directly in the vocabulary without temporary operand records.
+E-9 identity/add, native HC boundary writes and resident plan launches lower
+directly there too. Dense MMQ owns its matrix launch and split-K fixup;
+it has no intermediate Expert product adapter. Commit roles select their buffer
+directly from the parsed layer ports, without a second mapped-input enum.
 HC read and output share one operand binding and the common HC encoder. Builders resolve Image kernel
 ordinals to full Program sources, including the module extent and original symbol,
 then match the activation Registry exactly. `models/flash/programs.py` fixes

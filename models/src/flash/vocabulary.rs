@@ -482,15 +482,16 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_hc_write" => self.model.native_hc_write_calls(self.registry,
-                &super::native_hc::Write {
-                    rows,
-                    residual: range(0)?,
-                    value: range(1)?,
-                    injection: range(2)?,
-                },
-                &mut sink,
-            ),
+            "native_hc_write" => {
+                let g = self.model.prompt().weights().geometry();
+                let residual = range(0)?.address();
+                let args = super::native_hc::Post {
+                    residual, value: range(1)?.address(), injection: range(2)?.address(),
+                    output: residual, width: g.n, streams: g.hc, scale: 0.25f32.to_bits(),
+                }.parameters();
+                sink(Call::new(&args, role(super::native_hc::POST_KEY)?,
+                    [(g.n * g.hc).div_ceil(256), rows, 1]))
+            }
             "native_combine" => {
                 let p = super::native_moe::CombineInput {
                     rows,
@@ -625,8 +626,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "mtp_identity" => {
-                self.model
-                    .mtp_identity_calls(scalar(0)?, range(1)?, role(mtp::IOTA)?, &mut sink)
+                let rows = scalar(0)?;
+                let args = Recipe::arguments::<256>([(8, range(1)?.address()), (8, u64::from(rows))]);
+                sink(Call::new(&args, role(mtp::IOTA)?, [rows.div_ceil(256), 1, 1]))
             }
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
@@ -741,14 +743,20 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "resident_plan" if self.plans.get(layer as usize).is_some_and(|p| !p.device_plan) => Ok(()),
-            "resident_plan" => self.model.resident_plan_calls(self.registry,
-                &super::native_moe::PlanInput {
-                    layer,
-                    rows,
-                    ids: range(0)?,
-                },
-                &mut sink,
-            ),
+            "resident_plan" => {
+                let g = self.model.prompt().weights().geometry();
+                let live = self.model.live();
+                let args = super::native_moe::ResidentPlan {
+                    ids: range(0)?.address(), entries: rows * g.top_k, top_k: g.top_k,
+                    residency: live.residency.va + u64::from(layer) * u64::from(g.experts) * 4,
+                    experts: g.experts, cache_base: live.plan.cache_base,
+                    offsets: live.residency.offsets_va(), blob: live.plan.cache_blob,
+                    plan: live.roles.plan.va, capacity: u64::from(live.plan.cap),
+                    plan_err: live.roles.plan_err.va,
+                }.parameters();
+                sink(Call::with(&args, role(super::native_moe::RESIDENT_PLAN_KEY)?,
+                    [1, 1, 1], [128, 1, 1], 0))
+            }
             "native_qsa_index_projection" => self.model.native_mmvf_calls(self.registry,
                 &super::native_mmvf::Read {
                     weight: WeightId::Layer { layer, role: scalar(2)? },
@@ -1143,13 +1151,15 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "mtp_add" => self.model.mtp_add_calls(rows,
-                range(0)?,
-                range(1)?,
-                range(2)?,
-                role(mtp::ADD_STREAMS)?,
-                &mut sink,
-            ),
+            "mtp_add" => {
+                let g = self.model.prompt().weights().geometry();
+                let args = Recipe::arguments::<256>([
+                    (8, range(0)?.address()), (8, range(1)?.address()), (8, range(2)?.address()),
+                    (8, u64::from(g.n)), (4, u64::from(g.hc)),
+                ]);
+                sink(Call::new(&args, role(mtp::ADD_STREAMS)?,
+                    [(g.n * g.hc).div_ceil(256), rows, 1]))
+            }
             "mtp_hc" => {
                 let g = self.model.prompt().weights().geometry();
                 if (g.n, g.hc, g.lr) != (2560, 4, 320) {

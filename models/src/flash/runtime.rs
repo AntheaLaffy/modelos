@@ -42,7 +42,7 @@ pub(crate) use native_inputs::{
 pub use native_mtp::NativeMtpLayout;
 pub(crate) use native_mtp::{NativeMtpFrame, NativeMtpInput};
 pub use native_window::NativeWindowLayout;
-pub(crate) use native_window::{NativeCommitInputs, NativeWindowFrame, Stage};
+pub(crate) use native_window::{NativeWindowFrame, Stage};
 use modelos_core::model::experts::resident::ResidentSources;
 
 /// The prompt is copied at admission, retaining tokens across rounds.

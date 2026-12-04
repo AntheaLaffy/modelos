@@ -141,27 +141,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 V::PlanPlaces::window(&Base, &window, Stage::Inputs)
                                     .live(layer, V::QSA_INDEX_STEPS)
                             );
-                            let inputs = match window.commit_inputs(layer).unwrap() {
-                                NativeCommitInputs::Gdn {
-                                    qkv,
-                                    convolved,
-                                    gate,
-                                    beta,
-                                    z,
-                                    value,
-                                } => {
-                                    gdn += 1;
-                                    assert!(frame.layout.ports.gdn_commit.is_some());
-                                    [qkv, convolved, gate, beta, z, value].to_vec()
-                                }
-                                NativeCommitInputs::Qsa {
-                                    index_key,
-                                    snapshot,
-                                } => {
-                                    qsa += 1;
-                                    assert!(frame.layout.ports.qsa_commit.is_some());
-                                    [index_key, snapshot].to_vec()
-                                }
+                            let ports = frame.layout.ports;
+                            let inputs: std::vec::Vec<_> = if let Some(ids) = ports.gdn_commit {
+                                gdn += 1;
+                                ids.into_iter().map(|id| frame.buffer(id).unwrap()).collect()
+                            } else {
+                                qsa += 1;
+                                ports.qsa_commit.unwrap().into_iter().map(|id| frame.buffer(id).unwrap()).collect()
                             };
                             for input in inputs {
                                 assert!(input.address() >= arena.address());

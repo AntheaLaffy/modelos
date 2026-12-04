@@ -42,7 +42,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                     let matrix_bytes =
                         u64::from(columns) * u64::from(g.n / block.elements) * u64::from(block.bytes);
                     let plan = model
-                        .select_mmq_shape(kind, columns, 1, rows, 170, matrix_bytes)
+                        .select_mmq_shape(kind, columns, rows, 170)
                         .unwrap();
                     let buffers = ProductBuffers {
                         weights: take(matrix_bytes + 4096),

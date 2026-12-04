@@ -31,7 +31,7 @@ pub(crate) struct NativeInputLayout<'a> {
 impl<'a> NativeInputLayout<'a> {
     pub fn new(model: &Model<'a>, capacity: u32) -> Result<Self> {
         let g = model.prompt().weights().geometry();
-        let block = model.state.shape().index_shape(0).0;
+        let block = model.state.shape().index_block;
         let heads = [g.heads, g.kv_heads, g.idx_heads];
         let mut planes = [Span::default(); 3];
         let mut positions = Layout::new::<[i32; 0]>();

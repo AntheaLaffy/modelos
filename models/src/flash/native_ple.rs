@@ -125,7 +125,6 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let projection_key = native_mmvf::key(p.rows)?;
         let w = self.prompt().weights();
         let g = self.prompt().weights().geometry();
         let n = u64::from(g.n);
@@ -153,8 +152,6 @@ impl<'image> Model<'image> {
             role(ADVANCE_KEY)?,
             role(crate::flash::native_qsa::SNAPSHOT_KEY)?,
         ];
-        // Resolve the shared projection entry before any descriptor is emitted.
-        role(projection_key)?;
         for (weight, output) in [(32, p.key), (33, p.value)] {
             self.native_mmvf_calls(registry,
                 &native_mmvf::Read {

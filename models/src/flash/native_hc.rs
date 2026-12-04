@@ -203,40 +203,6 @@ impl Post {
         ])
     }
 }
-/// Original boundary write; exact residual/output alias is intentional.
-pub(in crate::flash) struct Write<'a> {
-    pub rows: u32,
-    pub residual: MappedRange<'a>,
-    pub value: MappedRange<'a>,
-    pub injection: MappedRange<'a>,
-}
-impl Model<'_> {
-    pub(in crate::flash) fn native_hc_write_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &Write<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let role = self.entry(registry, POST_KEY)?;
-        let args = Post {
-            residual: p.residual.address(),
-            value: p.value.address(),
-            injection: p.injection.address(),
-            output: p.residual.address(),
-            width: g.n,
-            streams: g.hc,
-            scale: 0.25f32.to_bits(),
-        }
-        .parameters();
-        sink(Call::with(&args,
-            role,
-            [(g.n * g.hc).div_ceil(256), p.rows, 1],
-            [256, 1, 1],
-            0,
-        ))
-    }
-}
 #[cfg(test)]
 #[path = "native_hc_write_tests.rs"]
 mod write_tests;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual retained bank/frame mappings and original ABIs, without device math.
 use super::*;
-use crate::flash::runtime::{NativeCommitInputs, NativeWindowFrame, Stage};
+use crate::flash::runtime::{NativeWindowFrame, Stage};
 use crate::flash::{
     arch, native_commit as c, native_ple as ple, native_qsa as qsa,
     vocabulary::{self as v, BankGroup, BankGroups},
@@ -299,101 +299,98 @@ pub(super) fn exercise(
                 calls.push(call.parameters.to_vec());
                 Ok(())
             };
-            match window.commit_inputs(layer).unwrap() {
-                NativeCommitInputs::Gdn {
-                    qkv,
-                    convolved,
-                    gate,
-                    beta,
-                    ..
-                } => {
-                    let records =
-                        modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
-                            .unwrap();
-                    model
-                        .native_gdn_banked_commit_calls(&c::GdnInput {
-                                layer,
-                                records,
-                                qkv,
-                                convolved,
-                                gate,
-                                beta
-                            }, groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut |_| Ok(()))
+            let range = |role| {
+                let (address, bytes) = window.live(Stage::Commit { banked: true }, layer, role).unwrap().unwrap();
+                modelos_core::image::retained_range(&maps, address, bytes).unwrap()
+            };
+            if window.layer(layer).layout.ports.gdn_commit.is_some() {
+                let [qkv, convolved, gate, beta] = [
+                    v::NATIVE_COMMIT_QKV, v::NATIVE_COMMIT_CONVOLVED,
+                    v::NATIVE_COMMIT_GATE, v::NATIVE_COMMIT_BETA,
+                ].map(range);
+                let records =
+                    modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
                         .unwrap();
-                    model
-                        .native_gdn_banked_commit_calls(&c::GdnInput {
-                                layer,
-                                records,
-                                qkv,
-                                convolved,
-                                gate,
-                                beta,
-                            }, commit_groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
-                        .unwrap();
-                    assert_eq!(calls.len(), 6);
-                    let (a, bytes) = model.state().unwrap().gdn_layer(layer - layer / g.attention_interval);
-                    for group in groups.groups() {
-                        let i = group.first as usize;
-                        let conv = args::<[u64; 6]>(&calls[i * 2]);
-                        let step = args::<[u64; 10]>(&calls[i * 2 + 1]);
-                        let selected = group.bank.range(a, bytes).unwrap().address();
-                        let record =
-                            record_device + i as u64 * stride as u64 * 4;
-                        assert_eq!(conv, [
-                            selected + model.prompt().weights().state().unwrap().gdn_conv_offset,
-                            0, qkv.address() + u64::from(group.first) * 10240 * 4, 0, 10240, record,
-                        ]);
-                        assert_eq!(step, [
-                            selected, 0, convolved.address() + u64::from(group.first) * 10240 * 4, 0,
-                            10240, gate.address() + u64::from(group.first) * u64::from(g.hv) * 4,
-                            beta.address() + u64::from(group.first) * u64::from(g.hv) * 4, 0,
-                            u64::from(g.hk) | (u64::from(g.hv) << 32), record,
-                        ]);
-                    }
+                model
+                    .native_gdn_banked_commit_calls(&c::GdnInput {
+                            layer,
+                            records,
+                            qkv,
+                            convolved,
+                            gate,
+                            beta
+                        }, groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut |_| Ok(()))
+                    .unwrap();
+                model
+                    .native_gdn_banked_commit_calls(&c::GdnInput {
+                            layer,
+                            records,
+                            qkv,
+                            convolved,
+                            gate,
+                            beta,
+                        }, commit_groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
+                    .unwrap();
+                assert_eq!(calls.len(), 6);
+                let (a, bytes) = model.state().unwrap().gdn_layer(layer - layer / g.attention_interval);
+                for group in groups.groups() {
+                    let i = group.first as usize;
+                    let conv = args::<[u64; 6]>(&calls[i * 2]);
+                    let step = args::<[u64; 10]>(&calls[i * 2 + 1]);
+                    let selected = group.bank.range(a, bytes).unwrap().address();
+                    let record =
+                        record_device + i as u64 * stride as u64 * 4;
+                    assert_eq!(conv, [
+                        selected + model.prompt().weights().state().unwrap().gdn_conv_offset,
+                        0, qkv.address() + u64::from(group.first) * 10240 * 4, 0, 10240, record,
+                    ]);
+                    assert_eq!(step, [
+                        selected, 0, convolved.address() + u64::from(group.first) * 10240 * 4, 0,
+                        10240, gate.address() + u64::from(group.first) * u64::from(g.hv) * 4,
+                        beta.address() + u64::from(group.first) * u64::from(g.hv) * 4, 0,
+                        u64::from(g.hk) | (u64::from(g.hv) << 32), record,
+                    ]);
                 }
-                NativeCommitInputs::Qsa {
-                    index_key,
-                    snapshot,
-                } => {
-                    let records =
-                        modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
-                            .unwrap();
-                    model
-                        .native_qsa_banked_commit_calls(&c::IndexInput {
-                                layer,
-                                records,
-                                key: index_key,
-                                snapshot,
-                            }, commit_groups, role(c::index_key(true)), &maps, &mut sink)
+            } else {
+                let [index_key, snapshot] = [v::NATIVE_COMMIT_INDEX, v::NATIVE_COMMIT_SNAPSHOT].map(range);
+                let records =
+                    modelos_core::image::retained_range(&maps, record_device, 3 * stride as u64 * 4)
                         .unwrap();
-                    assert_eq!(calls.len(), 3);
-                    let state = model.state().unwrap().qsa_layer(layer / g.attention_interval);
-                    let tail = u64::from(state.index_block - 1) * u64::from(state.index_width) * 4;
-                    for group in groups.groups() {
-                        let i = group.first as usize;
-                        let p = args::<c::IndexAppendLayers>(&calls[i]);
-                        assert_eq!(
-                            p.positions,
-                            record_device
-                                + i as u64 * stride as u64 * 4
-                                + 8
-                        );
-                        assert_eq!(p.steps, group.rows);
-                        assert_eq!(
-                            p.input,
-                            index_key.address() + u64::from(group.first) * u64::from(g.idx_dim) * 4
-                        );
-                        assert_eq!(
-                            p.layers.tail_source[0],
-                            snapshot.address() + u64::from(group.first) * tail
-                        );
-                        assert_eq!(
-                            p.layers.tail[0],
-                            group.bank.range(state.running.tail, tail)
-                                .unwrap()
-                                .address()
-                        );
-                    }
+                model
+                    .native_qsa_banked_commit_calls(&c::IndexInput {
+                            layer,
+                            records,
+                            key: index_key,
+                            snapshot,
+                        }, commit_groups, role(c::index_key(true)), &maps, &mut sink)
+                    .unwrap();
+                assert_eq!(calls.len(), 3);
+                let state = model.state().unwrap().qsa_layer(layer / g.attention_interval);
+                let tail = u64::from(state.index_block - 1) * u64::from(state.index_width) * 4;
+                for group in groups.groups() {
+                    let i = group.first as usize;
+                    let p = args::<c::IndexAppendLayers>(&calls[i]);
+                    assert_eq!(
+                        p.positions,
+                        record_device
+                            + i as u64 * stride as u64 * 4
+                            + 8
+                    );
+                    assert_eq!(p.steps, group.rows);
+                    assert_eq!(
+                        p.input,
+                        index_key.address() + u64::from(group.first) * u64::from(g.idx_dim) * 4
+                    );
+                    assert_eq!(
+                        p.layers.tail_source[0],
+                        snapshot.address() + u64::from(group.first) * tail
+                    );
+                    assert_eq!(
+                        p.layers.tail[0],
+                        group.bank.range(state.running.tail, tail)
+                            .unwrap()
+                            .address()
+                    );
                 }
             }
         }

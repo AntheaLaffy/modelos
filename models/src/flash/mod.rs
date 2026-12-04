@@ -297,10 +297,6 @@ impl<'a> Model<'a> {
     /// and context, its weights' geometry, and its Live port's token and slot
     /// counts — so a caller comparing an admitted `Image` against this is
     /// comparing it against the Image, not against a formula.
-    /// The prompt chunk and native window share one execution binding.
-    fn widest_round(&self) -> u32 {
-        self.live.max_tokens.max(self.prompt.chunk())
-    }
     pub fn facts(&self) -> modelos_core::image::Header {
         let description = self.image.description();
         let g = self.prompt.weights().geometry();
@@ -335,7 +331,7 @@ impl<'a> Model<'a> {
             // Charge the widest supported prompt graph/template or window.
             // The Instance bounds each Step's rows by this capacity; the
             // runtime offers its currently usable shape to the policy.
-            rows: self.widest_round(),
+            rows: self.live.max_tokens.max(self.prompt.chunk()),
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,
             attention_maximum: g.idx_top_k,

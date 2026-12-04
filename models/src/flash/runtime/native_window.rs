@@ -120,21 +120,6 @@ impl<'a> NativeWindowLayout<'a> {
     }
 }
 
-pub(crate) enum NativeCommitInputs<'a> {
-    Gdn {
-        qkv: MappedRange<'a>,
-        convolved: MappedRange<'a>,
-        gate: MappedRange<'a>,
-        beta: MappedRange<'a>,
-        z: MappedRange<'a>,
-        value: MappedRange<'a>,
-    },
-    Qsa {
-        index_key: MappedRange<'a>,
-        snapshot: MappedRange<'a>,
-    },
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct NativeWindowFrame<'a> {
     layout: &'a NativeWindowLayout<'a>,
@@ -381,26 +366,6 @@ impl<'a> NativeWindowFrame<'a> {
         }
         Ok(())
     }
-    /// Shadow inputs retained for the existing state owner. This is no Commit.
-    pub fn commit_inputs(&self, layer: u32) -> Result<NativeCommitInputs<'a>> {
-        let frame = self.layer(layer);
-        let ports = frame.layout.ports;
-        match (ports.gdn_commit, ports.qsa_commit) {
-            (Some([q, c, g, b, z, v]), None) => Ok(NativeCommitInputs::Gdn {
-                qkv: frame.buffer(q)?,
-                convolved: frame.buffer(c)?,
-                gate: frame.buffer(g)?,
-                beta: frame.buffer(b)?,
-                z: frame.buffer(z)?,
-                value: frame.buffer(v)?,
-            }),
-            (None, Some([k, s])) => Ok(NativeCommitInputs::Qsa {
-                index_key: frame.buffer(k)?,
-                snapshot: frame.buffer(s)?,
-            }),
-            _ => Err(Error::Invalid),
-        }
-    }
     /// # Safety
     /// The exact head/readback Program and its system fences completed, with
     /// every writer/reset excluded until this returned CPU borrow ends. Token
@@ -436,96 +401,52 @@ impl NativeWindowFrame<'_> {
     pub(crate) fn live(&self, stage: Stage, layer: u32, role: u32) -> Result<Option<(u64, u64)>> {
         use crate::flash::vocabulary as V;
         let window = self;
-        let view = match stage {
-            Stage::Commit { banked } => match window.commit_live(layer, role, banked)? {
+        let view = match (stage, role) {
+            (Stage::Commit { banked }, V::NATIVE_COMMIT_HOST | V::NATIVE_COMMIT_RECORDS) => {
+                let bytes = if banked { window.commit_host.bytes() }
+                    else { (u64::from(window.inputs.rows()) + 2) * 4 };
+                if role == V::NATIVE_COMMIT_HOST { window.commit_host.head(bytes) }
+                else { window.commit_device.head(bytes) }
+            }
+            (Stage::Commit { .. }, V::NATIVE_COMMIT_PLE) =>
+                window.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)?,
+            (Stage::Commit { .. }, V::NATIVE_COMMIT_QKV | V::NATIVE_COMMIT_CONVOLVED
+                | V::NATIVE_COMMIT_GATE | V::NATIVE_COMMIT_BETA
+                | V::NATIVE_COMMIT_INDEX | V::NATIVE_COMMIT_SNAPSHOT) => {
+                let frame = window.layer(layer);
+                let ports = frame.layout.ports;
+                // The parsed layer graph names its own backend's Commit ports.
+                let buffer = match role {
+                    V::NATIVE_COMMIT_QKV => ports.gdn_commit.unwrap()[0],
+                    V::NATIVE_COMMIT_CONVOLVED => ports.gdn_commit.unwrap()[1],
+                    V::NATIVE_COMMIT_GATE => ports.gdn_commit.unwrap()[2],
+                    V::NATIVE_COMMIT_BETA => ports.gdn_commit.unwrap()[3],
+                    V::NATIVE_COMMIT_INDEX => ports.qsa_commit.unwrap()[0],
+                    _ => ports.qsa_commit.unwrap()[1],
+                };
+                frame.buffer(buffer)?
+            }
+            (Stage::Commit { .. }, _) => return Ok(None),
+            (Stage::Body { ids }, V::ROUTE_READBACK) => return Ok(Some(ids)),
+            (Stage::Head, V::NATIVE_TARGET_IDS) =>
+                window.target_host.head(u64::from(window.inputs.rows()) * 4),
+            (Stage::Body { .. }, V::GDN_KEEP) => window.layer(layer).keep(),
+            (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION) if layer > 1 => {
+                let frame = window.layer(layer - 1);
+                let ports = frame.layout.ports;
+                frame.buffer(if role == V::NATIVE_BLOCK_OUTPUT { ports.combined } else { ports.injection })?
+            }
+            (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION) =>
+                return Err(Error::Invalid),
+            _ => match window.inputs.live(role)? {
                 Some(view) => view,
                 None => return Ok(None),
             },
-            Stage::Body { ids } if role == V::ROUTE_READBACK => return Ok(Some(ids)),
-            Stage::Head if role == V::NATIVE_TARGET_IDS => {
-                let rows = u64::from(window.inputs.rows());
-                return Ok(Some((window.target_host.address(), rows * 4)));
-            }
-            stage => {
-                let view = match (stage, role) {
-                    (Stage::Body { .. }, V::GDN_KEEP) => Some(window.layer(layer).keep()),
-                    (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION)
-                        if layer > 1 =>
-                    {
-                        let frame = window.layer(layer - 1);
-                        let ports = frame.layout.ports;
-                        Some(frame.buffer(if role == V::NATIVE_BLOCK_OUTPUT {
-                            ports.combined
-                        } else {
-                            ports.injection
-                        })?)
-                    }
-                    (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION) => {
-                        return Err(Error::Invalid)
-                    }
-                    _ => window.inputs.live(role)?,
-                };
-                match view {
-                    Some(view) => view,
-                    None => return Ok(None),
-                }
-            }
         };
         Ok(Some((view.address(), view.bytes())))
     }
-
-    fn commit_live(&self, layer: u32, role: u32, banked: bool) -> Result<Option<MappedRange<'_>>> {
-        use crate::flash::vocabulary as V;
-        let window = self;
-        let bytes = if banked {
-            window.commit_host.bytes()
-        } else {
-            (u64::from(window.inputs.rows()) + 2) * 4
-        };
-        let view = match role {
-            V::NATIVE_COMMIT_HOST => window.commit_host.sub(0, bytes),
-            V::NATIVE_COMMIT_RECORDS => window.commit_device.sub(0, bytes),
-            V::NATIVE_COMMIT_PLE => window.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)?,
-            V::NATIVE_COMMIT_QKV
-            | V::NATIVE_COMMIT_CONVOLVED
-            | V::NATIVE_COMMIT_GATE
-            | V::NATIVE_COMMIT_BETA => {
-                let NativeCommitInputs::Gdn {
-                    qkv,
-                    convolved,
-                    gate,
-                    beta,
-                    ..
-                } = window.commit_inputs(layer)?
-                else {
-                    return Err(Error::Invalid);
-                };
-                match role {
-                    V::NATIVE_COMMIT_QKV => qkv,
-                    V::NATIVE_COMMIT_CONVOLVED => convolved,
-                    V::NATIVE_COMMIT_GATE => gate,
-                    _ => beta,
-                }
-            }
-            V::NATIVE_COMMIT_INDEX | V::NATIVE_COMMIT_SNAPSHOT => {
-                let NativeCommitInputs::Qsa {
-                    index_key,
-                    snapshot,
-                } = window.commit_inputs(layer)?
-                else {
-                    return Err(Error::Invalid);
-                };
-                if role == V::NATIVE_COMMIT_INDEX {
-                    index_key
-                } else {
-                    snapshot
-                }
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(view))
-    }
 }
+
 #[cfg(test)]
 #[path = "native_window_tests.rs"]
 mod tests;

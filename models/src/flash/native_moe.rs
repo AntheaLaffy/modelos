@@ -62,11 +62,6 @@ impl ResidentPlan {
         ])
     }
 }
-pub(in crate::flash) struct PlanInput<'a> {
-    pub layer: u32,
-    pub rows: u32,
-    pub ids: MappedRange<'a>,
-}
 pub(in crate::flash) struct RouterInput<'a> {
     pub rows: u32,
     pub logits: MappedRange<'a>,
@@ -92,35 +87,6 @@ impl super::Model<'_> {
         sink(
             Call::with(&args, role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
         )
-    }
-}
-impl super::Model<'_> {
-    pub(in crate::flash) fn resident_plan_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &PlanInput<'_>,
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let live = self.live();
-        let entries = p.rows * g.top_k;
-        let role = self.entry(registry, RESIDENT_PLAN_KEY)?;
-        let row = u64::from(g.experts) * 4;
-        let args = ResidentPlan {
-            ids: p.ids.head(u64::from(entries) * 4).address(),
-            entries,
-            top_k: g.top_k,
-            residency: live.residency.va + u64::from(p.layer) * row,
-            experts: g.experts,
-            cache_base: live.plan.cache_base,
-            offsets: live.residency.offsets_va(),
-            blob: live.plan.cache_blob,
-            plan: live.roles.plan.va,
-            capacity: u64::from(live.plan.cap),
-            plan_err: live.roles.plan_err.va,
-        }
-        .parameters();
-        sink(Call::with(&args, role, [1, 1, 1], [128, 1, 1], 0))
     }
 }
 #[cfg(test)]
