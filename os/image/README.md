@@ -78,6 +78,7 @@ service once per owner pass. Prefix RAM frames use
 Image Allocation/Retirement capabilities; a prefix transfer does not create
 a second activation path or free old mappings before its Request drains.
 
-Source catalogues admit their declared table offsets before projection; extent
-output buffers match the admitted count. Boot metadata permits an empty external
-Program record and rejects empty initializers. RAM kind admission precedes imports.
+Source catalogues recognize the format at parsing and bound each extent or object
+record when read, without deriving a required table layout. Extent output buffers
+match the declared count. Boot metadata permits an empty external Program record
+and rejects empty initializers. RAM kind admission precedes imports.

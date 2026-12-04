@@ -51,15 +51,6 @@ pub fn rows(token: i32, prev: [i32; 2], out: &mut [u32; HEADS]) {
     }
 }
 
-/// IEEE half to single, subnormals kept (the original's `f32_from_f16`).
-///
-/// All 65,536 encodings convert to the same f32 bits the original's
-/// `f32_from_f16` computes, except a signaling NaN, which `half` returns
-/// quieted: the same payload with the f32 quiet bit set.
-pub fn f32_from_f16(h: u16) -> f32 {
-    half::f16::from_bits(h).to_f32()
-}
-
 const IQ4_NL: [i8; 16] = [
     -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113,
 ];
@@ -69,7 +60,11 @@ const IQ4_NL: [i8; 16] = [
 pub fn dequant(row: &[u8], out: &mut [f32]) {
     for b in 0..HEAD_DIM / 32 {
         let block = &row[b * 18..b * 18 + 18];
-        let d = f32_from_f16(u16::from_le_bytes([block[0], block[1]]));
+        // IEEE half to single, subnormals kept (the original's `f32_from_f16`).
+        // All 65,536 encodings convert to the same f32 bits the original's
+        // `f32_from_f16` computes, except a signaling NaN, which `half` returns
+        // quieted: the same payload with the f32 quiet bit set.
+        let d = half::f16::from_bits(u16::from_le_bytes([block[0], block[1]])).to_f32();
         for j in 0..16 {
             out[b * 32 + j] = d * f32::from(IQ4_NL[usize::from(block[2 + j] & 15)]);
             out[b * 32 + j + 16] = d * f32::from(IQ4_NL[usize::from(block[2 + j] >> 4)]);
@@ -139,11 +134,11 @@ mod tests {
     }
     #[test]
     fn halves_keep_subnormals() {
-        assert_eq!(f32_from_f16(0x3c00), 1.0);
-        assert_eq!(f32_from_f16(0xc000), -2.0);
-        assert_eq!(f32_from_f16(0x0001), 2f32.powi(-24));
-        assert_eq!(f32_from_f16(0x0000), 0.0);
-        assert_eq!(f32_from_f16(0x7bff), 65504.0);
+        let mut row = [0u8; ROW_BYTES as usize];
+        row[..2].copy_from_slice(&0x0001u16.to_le_bytes());
+        let mut out = [0f32; HEAD_DIM];
+        dequant(&row, &mut out);
+        assert_eq!(out[0], -127.0 * 2f32.powi(-24));
     }
     #[test]
     fn a_row_dequantizes_by_halves() {

@@ -84,10 +84,7 @@ impl<Q: BlockQueue> Reader<Q> {
     pub fn fork(&self) -> Self {
         self.fork_port(self.lane)
     }
-    pub fn fork_lane(&self, lane: usize) -> Self {
-        self.fork_port(Some(lane))
-    }
-    fn fork_port(&self, lane: Option<usize>) -> Self {
+    pub(crate) fn fork_port(&self, lane: Option<usize>) -> Self {
         let mut shared = self.shared.borrow_mut();
         let id = shared.next;
         shared.next += 1;

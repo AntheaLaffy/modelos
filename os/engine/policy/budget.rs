@@ -180,17 +180,14 @@ pub fn equal_share(models_bytes: u64, bound: u64) -> u64 {
     }
 }
 
-/// Whether an Instance holding `held` bytes of VRAM keeps them against any
-/// waiter: one within its equal share does, so the budget moves only VRAM
+/// An Instance holding `held` bytes of VRAM keeps them against any
+/// waiter when within its equal share, so the budget moves only VRAM
 /// that fixed shares would leave unused and serves no model worse than they
 /// would. RQ1 count-8 on cac574c8d: the 8Bs' wakes parked the six 0.6B
 /// Images one to four times each and 460 of 2400 requests completed (SLO
 /// attainment 9%), while the fixed-share twin, which never serves the 8Bs,
 /// completed 1769 with six of eight models at 90% (71%).
-pub fn keeps_share(held: u64, share: u64) -> bool {
-    held <= share
-}
-
+///
 /// Whether pressure may displace a neighbour in `tier`. The equal-share
 /// floor applies before either a Ready park or a Retained body eviction:
 /// RAM pressure must not bypass the VRAM floor by evicting the same small
@@ -199,7 +196,7 @@ pub fn keeps_share(held: u64, share: u64) -> bool {
 /// owner releases records even when its device bytes are within its share.
 /// It never turns a RAM shortfall into permission to take an in-share body.
 pub fn may_displace(tier: crate::memory::Tier, held: u64, share: u64, records_short: bool) -> bool {
-    !keeps_share(held, share) || (tier == crate::memory::Tier::Vram && records_short)
+    held > share || (tier == crate::memory::Tier::Vram && records_short)
 }
 
 /// One idle Instance that could park.
@@ -300,7 +297,7 @@ pub struct Waiting {
 /// Wake Instances within their equal VRAM share before every one `over` it,
 /// then by earliest deadline, oldest posted request and lower Instance id.
 /// A request without a deadline follows every one that has one.
-/// Under the floor (`keeps_share`) a wake over
+/// Under the equal-share floor a wake over
 /// its share can wait for room the in-share Instances keep, and as the head
 /// it held the in-share wakes behind it: RQ1 count-6 on a3895d9d4, an 8B's
 /// wake stood first while the 0.6B Images' growth re-activations waited
@@ -631,9 +628,9 @@ mod room_cover_tests {
         assert_eq!(share, 4_219_469_824);
         assert_eq!(equal_share(7, 0), 7);
         // A 0.6B Image's weights and KV stay; an 8B's 16 GiB is over.
-        assert!(keeps_share(2 << 30, share));
-        assert!(keeps_share(share, share));
-        assert!(!keeps_share(16 << 30, share));
+        assert!(!may_displace(crate::memory::Tier::Vram, 2 << 30, share, false));
+        assert!(!may_displace(crate::memory::Tier::Vram, share, share, false));
+        assert!(may_displace(crate::memory::Tier::Vram, 16 << 30, share, false));
     }
     #[test]
     fn an_in_share_wake_goes_before_an_over_share_one() {

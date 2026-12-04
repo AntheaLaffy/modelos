@@ -180,7 +180,7 @@ impl SourceDisk {
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
         let lanes = port.queues.min(LANES);
         let mut disk = Self::over(
-            (0..lanes).map(|lane| port.reader.fork_lane(lane)),
+            (0..lanes).map(|lane| port.reader.fork_port(Some(lane))),
             extents,
             capacity,
         )?;

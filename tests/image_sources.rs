@@ -130,19 +130,17 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     );
 }
 #[test]
-fn invalid_catalogues_and_tensor_overflow_are_refused_without_output_mutation() {
+fn invalid_headers_and_out_of_bounds_record_reads_are_refused() {
     let raw = normal();
-    for (at, value, width) in [
-        (48, 136, 8),
-        (56, 184, 8),
-    ] {
+    for at in [48, 56] {
         let mut bad = raw.clone();
-        if width == 8 {
-            word(&mut bad, at, value);
+        word(&mut bad, at, raw.len() as u64);
+        let sources = Sources::parse(&bad).unwrap();
+        if at == 48 {
+            assert!(sources.extent(0).is_err());
         } else {
-            dword(&mut bad, at, value as u32);
+            assert!(sources.object(0).is_err());
         }
-        assert!(Sources::parse(&bad).is_err(), "offset{at}");
     }
     for len in [0, 127, raw.len() - 1] {
         assert!(Sources::parse(&raw[..len]).is_err());

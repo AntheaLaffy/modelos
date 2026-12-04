@@ -274,8 +274,8 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     let mut queues = [disk(&mut a, 8), disk(&mut b, 8)];
     let root = crate::disk::Reader::new(disks(&mut queues));
     let mut whole = root.fork();
-    let mut first = root.fork_lane(0);
-    let mut second = root.fork_lane(1);
+    let mut first = root.fork_port(Some(0));
+    let mut second = root.fork_port(Some(1));
     let mut same = first.fork();
     assert_eq!(first.max_in_flight(), 2);
     assert_eq!(whole.max_in_flight(), 4);
