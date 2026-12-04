@@ -365,22 +365,6 @@ impl<'a> Composition<'a> {
     pub fn operand_mappings(&self) -> &'a [&'a Mapping] {
         self.operands.get()
     }
-    /// Stage the common input rows.
-    ///
-    /// # Safety
-    /// Exclusive owner after all prior readers drain. Keep this frame pinned
-    /// and these metadata buffers unchanged through the next Step's drainage,
-    /// including failure/cancel. The Instance admitted the sequence and the
-    /// Planner selected these rows.
-    pub(super) unsafe fn prompt_inputs(
-        &self,
-        sequence: &[u32],
-        position: u32,
-        rows: u32,
-    ) -> NativeInputFrame<'a> {
-        let end = (position + rows) as usize;
-        self.inputs.stage(&sequence[position as usize..end], self.layout().capacity, position..position + rows)
-    }
     /// # Safety
     /// CPU accesses only this buffer's initialized bytes, with no GPU/worker
     /// writer until its own Op completion, and no access during retirement.

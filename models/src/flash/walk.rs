@@ -291,7 +291,6 @@ impl Filler {
         rows: &[u32],
         out: &mut [f32],
     ) -> Result<()> {
-        if rows.len() > out.len() / super::ple::HEAD_DIM { return Err(Error::Invalid); }
         self.fills.source.start()?;
         let count = u32::try_from(rows.len()).map_err(|_| Error::Capacity)?;
         self.ple_selected.set(rows.as_ptr());

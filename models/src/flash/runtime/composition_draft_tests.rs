@@ -90,7 +90,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     token: 17,
                     count: 260,
                 };
-                unsafe { c.prompt_inputs(&sequence, original.position, original.count) };
+                unsafe { c.inputs.stage(&sequence[original.position as usize..(original.position + original.count) as usize], layout.capacity, original.position..original.position + original.count) };
                 let g = model.prompt().weights().geometry();
                 let mut offset = 0;
                 for heads in [g.heads, g.kv_heads, g.idx_heads] {
@@ -230,7 +230,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 }
                 // Shift the source interval: records stay put; residuals move.
                 let shifted_work = Work { count: original.count + 1, ..original };
-                unsafe { c.prompt_inputs(&sequence, shifted_work.position, shifted_work.count) };
+                unsafe { c.inputs.stage(&sequence[shifted_work.position as usize..(shifted_work.position + shifted_work.count) as usize], layout.capacity, shifted_work.position..shifted_work.position + shifted_work.count) };
                 let shifted = unsafe { c.draft_round(&model, shifted_work, 19) }.unwrap().unwrap();
                 assert_eq!((shifted.capacity, shifted.rows), (draft.capacity, draft.rows));
                 assert_eq!(facts, arch::draft_facts(&model, shifted.capacity, layout.units).unwrap());
@@ -252,7 +252,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 drop(retained);
                 drop(draft);
                 for rows in [1, 7, 63, 64, 65, 127, 128] {
-                    unsafe { c.prompt_inputs(&sequence, original.position, rows) };
+                    unsafe { c.inputs.stage(&sequence[original.position as usize..(original.position + rows) as usize], layout.capacity, original.position..original.position + rows) };
                     let mut tail = unsafe {
                         c.draft_round(
                             &model,

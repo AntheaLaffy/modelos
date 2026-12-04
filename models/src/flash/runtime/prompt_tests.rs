@@ -228,7 +228,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut prompt_installed = None;
         for position in [17, 33] {
             let rows = 260;
-            let inputs = unsafe { composition.prompt_inputs(&sequence, position, rows) };
+            let inputs = unsafe { composition.inputs.stage(&sequence[position as usize..(position + rows) as usize], composition.layout().capacity, position..position + rows) };
             let work = Work { position, count: rows, token: sequence[position as usize],
                 handle: modelos_core::Handle { slot: 0 }, request: 1 };
             let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1)) }.unwrap().unwrap();

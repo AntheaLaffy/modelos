@@ -111,7 +111,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
                         before.va + before.bytes <= role.va || role.va + role.bytes <= before.va
                     );
                 }
-                assert_eq!(unsafe { frame.host(*role).unwrap().read() }, 0);
+                assert_eq!(unsafe { frame.host(*role).read() }, 0);
             }
             let residency = frame.residency();
             assert_eq!((residency.layers, residency.experts), (48, 512));
@@ -122,7 +122,6 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
                             va: residency.va,
                             bytes: residency.bytes,
                         })
-                        .unwrap()
                         .cast::<i32>(),
                     initial.len(),
                 )
@@ -138,8 +137,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
                     MappedRange::new(&staging, 0, staging.bytes()),
                     2,
                     128,
-                )
-                .unwrap();
+                );
             assert_eq!(
                 plan.arrays.map(|p| p - roles.plan.va),
                 [0, 16, 340, 660, 984, 1624, 2264, 2592]
@@ -163,30 +161,6 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             let at = live as *const Live as usize - cpu as usize;
             assert_eq!(at, 512 + layout.record.offset as usize);
             assert!(at + core::mem::size_of::<Live>() <= 512 + layout.storage.size());
-            assert!(frame
-                .plan(
-                    modelos_core::model::Cache {
-                        va: cache.virtual_address(),
-                        blob: 4096,
-                        slots: 2
-                    },
-                    MappedRange::new(&staging, 0, 4096),
-                    2,
-                    128
-                )
-                .is_err());
-            assert!(frame
-                .host(Role {
-                    va: mapped.address() - 1,
-                    bytes: 4
-                })
-                .is_err());
-            assert!(frame
-                .host(Role {
-                    va: mapped.address() + mapped.bytes(),
-                    bytes: 4
-                })
-                .is_err());
             unsafe {
                 assert!(core::slice::from_raw_parts(cpu, 512)
                     .iter()

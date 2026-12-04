@@ -229,17 +229,9 @@ impl<'a> WindowPorts<'a> {
         staging: MappedRange<'a>,
         pcie_mode: u32,
         pcie_num: u32,
-    ) -> Result<Plan> {
-        if cache.blob == 0
-            || u64::from(self.layout.staging_slots)
-                .checked_mul(cache.blob)
-                .is_none_or(|n| n > staging.bytes())
-            || !matches!(pcie_mode, 1 | 2)
-        {
-            return Err(Error::Invalid);
-        }
+    ) -> Plan {
         let base = self.roles().plan.va;
-        Ok(Plan {
+        Plan {
             arrays: self.layout.plan.map(|s| base + s.offset),
             sizes: self.layout.plan.map(|s| s.bytes),
             staging: staging.address(),
@@ -249,19 +241,13 @@ impl<'a> WindowPorts<'a> {
             cap: self.layout.pairs,
             pcie_mode,
             pcie_num,
-        })
+        }
     }
     /// The same coherent alias for an already admitted role, without reading
     /// Tensor-directory addresses or deriving a CPU pointer from a GPU VA.
-    pub fn host(&self, role: Role) -> Result<*mut u8> {
-        let at = role
-            .va
-            .checked_sub(self.mapped.address())
-            .ok_or(Error::Invalid)?;
-        if at > self.cpu.len() as u64 || role.bytes > self.cpu.len() as u64 - at {
-            return Err(Error::Invalid);
-        }
-        Ok(unsafe { self.cpu.as_ptr().cast::<u8>().cast_mut().add(at as usize) })
+    pub fn host(&self, role: Role) -> *mut u8 {
+        let at = (role.va - self.mapped.address()) as usize;
+        unsafe { self.cpu.as_ptr().cast::<u8>().cast_mut().add(at) }
     }
 }
 

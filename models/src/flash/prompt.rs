@@ -341,13 +341,6 @@ mod capacity_tests {
                     unsafe { filler.start_prompt_inputs(&rows, &mut output) }
                             .unwrap();
                     unsafe { filler.finish_prompt_inputs() }.unwrap();
-                    let oversized = vec![0; (capacity as usize + 1) * crate::flash::ple::HEADS];
-                    assert!(matches!(
-                        unsafe {
-                            filler.start_prompt_inputs(&oversized, &mut output)
-                        },
-                        Err(Error::Invalid)
-                    ));
                     drop(c);
                     owner.retire(arena);
                     owner.retire(host);

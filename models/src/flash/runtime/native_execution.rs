@@ -268,7 +268,7 @@ impl<'a> NativeExecutionFrame<'a> {
                     .host(crate::flash::Role {
                         va: residency.va,
                         bytes: residency.bytes,
-                    })?
+                    })
                     .cast::<i32>(),
                 residency.bytes as usize / 4,
             );
@@ -281,7 +281,7 @@ impl<'a> NativeExecutionFrame<'a> {
                 composition.stream_ring(0),
                 original.plan.pcie_mode,
                 original.plan.pcie_num,
-            )?;
+            );
             ports.bind_live(original, plan)
         } else {
             let record = self.cpu(self.layout.ports_host).as_mut_ptr().cast::<crate::flash::Live>();

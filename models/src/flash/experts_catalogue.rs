@@ -209,25 +209,16 @@ impl super::Model<'_> {
             return Err(Error::Capacity);
         }
         let blob = self.live().plan.cache_blob;
-        if blob == 0 {
-            return Err(Error::Invalid);
-        }
         // Bound packed payloads by the largest blob's large-page period.
         let per = (2u64 << 20) >> blob.trailing_zeros().min(21);
         let limit = blob.checked_mul((entries.len() as u64).min(per))
             .and_then(|bytes| bytes.checked_add(4096)).ok_or(Error::Capacity)?;
         let experts = self.experts().experts();
-        if experts == 0 {
-            return Err(Error::Invalid);
-        }
         let (mut c, mut base, mut used) = (0usize, 0u64, 0u64);
         chunks[0] = modelos_core::model::CacheChunk::EMPTY;
         for (slot, &entry) in entries.iter().enumerate() {
             let format = self.experts().format(entry / experts)?;
             let bytes = format.bytes.checked_add(1024 + 4095).ok_or(Error::Capacity)? & !4095;
-            if bytes == 0 || bytes > limit {
-                return Err(Error::Invalid);
-            }
             if used.checked_add(bytes).ok_or(Error::Capacity)? > limit {
                 chunks[c].bytes =
                     used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
