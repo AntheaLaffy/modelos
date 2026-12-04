@@ -717,11 +717,14 @@ def figure_numbers(report, history=()):
                         scalar('agent_requests_per_hour', model_row['complete']*3600e9/span,
                             'requests/hour', model_row.get('requests'),
                             'Completed independent agent requests over the replay arrival window plus response drain; not full sessions', source)
-            case_ids = {r.get('case_id') for r in observed}
+            requests = {(r.get('case_id'), r.get('request_index')): r for r in observed}
+            breakdown = [r for r in perf.get('request_breakdown') or []
+                if r.get('source', str(raw)) == str(raw)
+                and (r.get('case_id'), r.get('request_index')) in requests]
+            phase_boundary = perf.get('request_phase_boundary', 'Per-request owner stage duration')
             for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
-                samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in perf.get('request_breakdown') or []
-                    if r.get('source', str(raw)) == str(raw) and r.get('case_id') in case_ids and r.get(key) is not None], 's',
-                    'Per-request owner stage duration', row['source'])
+                samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in breakdown if r.get(key) is not None],
+                    's', phase_boundary, row['source'])
             slo = measured.get('scaled_slo') or {}
             if label.startswith('rq1-'):
                 row['measurements'] = {key: measured.get(key) for key in
@@ -759,6 +762,22 @@ def figure_numbers(report, history=()):
                            1, stages.get('boundary'), row['source'])
             if metrics:
                 rows.append(row)
+            # The breakdown figure has one coordinate per model, while the
+            # SLO figure above retains the whole mixed-model window.
+            if re.fullmatch(r'rq1-large-count-\d+-modelos-sample20', label):
+                for model in ('27b', 'flash'):
+                    model_ids = {key for key, name in mode.get('model_names', {}).items() if model in name.lower()}
+                    members = [r for r in observed if r.get('model_id') in model_ids]
+                    phases = [r for r in breakdown
+                        if requests[r.get('case_id'), r.get('request_index')].get('model_id') in model_ids]
+                    metrics = {}
+                    for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
+                        samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in phases if r.get(key) is not None],
+                            's', phase_boundary, row['source'])
+                    if metrics:
+                        rows.append(dict({k: v for k, v in row.items() if k not in ('measurements', 'jobs')},
+                            point=label.replace('-modelos-sample20', '-'+model), model=model,
+                            metrics=metrics, requests=dict(offered=len(members), complete=sum(bool(r.get('complete')) for r in members))))
         return rows
 
     numbers = []

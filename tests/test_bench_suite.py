@@ -234,6 +234,74 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(len(report['parts']['RQ3']['planned_jobs']), 4)
 
 
+class StageFigures(unittest.TestCase):
+    def extract(self, root, part, jobs, configs):
+        report = dict(commit='stage-commit', parts={part: dict(jobs=jobs, planned_jobs=[])}, reused=[])
+        with patch.object(suite, 'receipts', return_value={}), patch.object(suite, 'scene', side_effect=configs.__getitem__):
+            suite.figure_numbers(report)
+        output = root/'results/bench/stages.json'
+        output.parent.mkdir(parents=True)
+        output.write_text(json.dumps(report))
+        from eval.bench.paper_summary import render
+        return report['figure_numbers'], render(root)[0]
+
+    def test_rq1_breakdown_keeps_model_request_and_window_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            name = 'rq1-large-count-2-modelos-sample20'
+            folder = root/'job'
+            folder.mkdir()
+            raw = folder/'window-0-observed.jsonl'
+            observed = [dict(case_id='repeated', request_index=i, model_id=model, complete=i != 2)
+                for i, model in enumerate(('dense', 'moe', 'dense'))]
+            raw.write_text(''.join(json.dumps(r)+'\n' for r in observed))
+            phases = [dict(case_id='repeated', request_index=i, source=str(raw),
+                queue_ns=i*10**9, activation_ns=0, prefill_ns=(i+1)*10**9,
+                decode_ns=None if i == 2 else 10**9) for i in range(3)]
+            phases.append(dict(phases[0], source=str(folder/'window-1-observed.jsonl'), queue_ns=999*10**9))
+            (folder/'perf-done.json').write_text(json.dumps(dict(
+                windows=[dict(label=name, measurements=dict(requests=3, complete=2))],
+                request_breakdown=phases, request_phase_boundary='recorded owner intervals')))
+            cfg = dict(engine='modelos', corpus='mixed.jsonl', scene=dict(model_names={
+                'dense': 'Qwen3.8-27B-NVFP4', 'moe': 'Qwen3.8-Flash-Next'}))
+            rows, document = self.extract(root, 'RQ1', [dict(points=[name], job=str(folder))], {name: cfg})
+            dense = next(r for r in rows if r['point'] == 'rq1-large-count-2-27b')
+            flash = next(r for r in rows if r['point'] == 'rq1-large-count-2-flash')
+            self.assertEqual(dense['metrics']['queue_s']['p99'], 2)
+            self.assertEqual(dense['metrics']['queue_s']['n'], 2)
+            self.assertEqual(dense['metrics']['decode_s']['n'], 1)
+            self.assertEqual(dense['requests'], dict(offered=2, complete=1))
+            self.assertEqual(flash['metrics']['queue_s']['p99'], 1)
+            self.assertEqual(flash['metrics']['activation_s']['p99'], 0)
+            self.assertEqual(flash['metrics']['activation_s']['boundary'], 'recorded owner intervals')
+            self.assertEqual(flash['commit'], 'stage-commit')
+            self.assertEqual(flash['metrics']['queue_s']['source'], str(folder/'perf-done.json'))
+            self.assertIn('| RQ1 breakdown | 8 | 0 | 8 |', document)
+
+    def test_rq2_profiles_fill_both_models_and_keep_zeroes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            jobs, configs = [], {}
+            for model in ('27b', 'flash'):
+                name = 'activation-modelos-'+model
+                folder = root/name
+                folder.mkdir()
+                profile = {action+'_'+stage+'_ns': i*10**9 for action in ('park', 'wake')
+                    for i, stage in enumerate(('submit', 'copy', 'map', 'fence', 'ready'))}
+                (folder/'perf-done.json').write_text(json.dumps(dict(activation=dict(
+                    samples=[dict(wake_profile=profile), dict(initial=True, wake_profile={'wake_submit_ns': 999*10**9})],
+                    parks=[dict(park_profile=profile)], phase_boundary='overlapping owner intervals'))))
+                configs[name] = dict(engine='modelos', corpus=model+'.jsonl')
+                jobs.append(dict(points=[name], job=str(folder)))
+            rows, document = self.extract(root, 'RQ2', jobs, configs)
+            self.assertIn('| RQ2 stage CDF | 20 | 0 | 20 |', document)
+            for row in rows:
+                for action in ('park', 'wake'):
+                    self.assertEqual(row['metrics'][action+'_submit_s']['p99'], 0)
+                    self.assertEqual(row['metrics'][action+'_submit_s']['n'], 1)
+                    self.assertEqual(row['metrics'][action+'_ready_s']['p99'], 4)
+
+
 class Rq3Figures(unittest.TestCase):
     def report(self, root, observations):
         jobs, planned = [], []

@@ -93,6 +93,23 @@ class PaperSummaryTests(unittest.TestCase):
         self.assertTrue(any(p[1] == 'rq1-large-count-8-modelos-sample20' for p in points))
         self.assertTrue(any(p[1] == 'm1-flash-strata-stages-sample20' and p[0] == 'M1' for p in points))
 
+    def test_recorded_lab_stage_receipt_enters_summary(self):
+        source = '20261204T063009Z-ce0bd8447-modelos-lab.json'
+        original = json.loads((Path(__file__).resolve().parents[2]/'results/bench'/source).read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write(root, source, original)
+            records, _ = collect(root)
+            park = next(r for r in records if r['metric'] == 'park_s' and r['statistic'] == 'p99')
+            self.assertEqual(park['value'], .057952823)
+            self.assertEqual(park['commit'], original['commit'])
+            document, _ = render(root)
+            self.assertIn('| RQ2 stage CDF | 10 | 0 | 20 |', document)
+            fence = next(line for line in document.splitlines()
+                if line.startswith('| RQ2 stage CDF | activation-modelos-27b | park_fence_s:p99 |'))
+            self.assertIn('0.0 s; n=1; commit='+original['commit'], fence)
+            self.assertIn('report=results/bench/'+source, fence)
+
 
 if __name__ == '__main__':
     unittest.main()
