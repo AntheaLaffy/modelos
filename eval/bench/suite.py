@@ -1198,6 +1198,9 @@ def main():
         code = 0 if report['batch_complete'] else 1
     save(args.out/"suite.json", report)
     print(json.dumps(report, indent=1))
+    if args.dry_run:
+        return int(any(j.get('status') != 'resolved'
+            for part in report['parts'].values() for j in part['jobs']))
     return code
 
 

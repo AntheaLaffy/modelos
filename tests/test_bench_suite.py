@@ -72,7 +72,7 @@ class HourlySuite(unittest.TestCase):
             out = root/'out'
             stack.enter_context(patch.object(sys, 'argv', ['suite', '--out', str(out), '--part', part]
                                               + (['--dry-run'] if dry else [])))
-            self.assertEqual(suite.main(), 1)
+            self.assertEqual(suite.main(), 0 if dry and failure is None else 1)
             report = json.loads((out/'suite.json').read_text())
             self.assertFalse(report['batch_complete'])
             return report, launched
@@ -95,6 +95,14 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(launched, [])
         self.assertFalse(report['gpu_started'])
         self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs'][1:]], ['resolved']*3)
+
+    def test_resolved_dry_run_succeeds_without_claiming_measurements(self):
+        report, launched = self.batch(dry=True)
+        self.assertEqual(launched, [])
+        self.assertFalse(report['gpu_started'])
+        self.assertFalse(report['complete'])
+        self.assertIn('Dry run resolves configurations; no new measurements produced', report['missing_outputs'])
+        self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs']], ['resolved']*4)
 
     def test_rotating_small_points_run_independently(self):
         report, launched = self.batch(part='RQ1-small', failure='independent')

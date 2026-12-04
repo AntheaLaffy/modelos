@@ -27,6 +27,7 @@ def provision(root, configs, out, fetch=False):
                   (('assets', 'modelos-assets'), ('references', 'references'),
                    ('toolchain', 'toolchain'), ('baselines', 'baselines'))})
     roots.update({'/workspaces/venvs': 'venvs', '/workspaces/models': 'models',
+                  '/local-nvme/timing/inputs/baselines/xsched': 'assets/xsched-corpora',
                   '/workspaces/core/mtp-build': 'mtp-build',
                   '/workspaces/core/vllm-8b-capture-tool-r7': 'modelos-assets/timeline-observer'})
     inventory, errors, parsed, attempted, links = {}, {}, set(), set(), {}
