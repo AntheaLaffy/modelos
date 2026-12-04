@@ -44,7 +44,7 @@ impl<'a> Preparation<'a> {
     ) -> Result<(&ProgramTemplate<'a>, &[CopyOperands])> {
         let config = &plan.config;
         let mut key = TemplateKey {
-            image: self.image, shape: crate::qwen::arch::DENSE_SAMPLE_CLASS,
+            shape: crate::qwen::arch::DENSE_SAMPLE_CLASS,
             mask: if sampled { 0b11 } else { 0b01 }, dimensions: [0; 20],
         };
         // Original dense kernels embed row/output counts and the decode-prefix

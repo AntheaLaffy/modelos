@@ -122,7 +122,6 @@ impl<'a> FlashSlot<'a> {
         let generated = if solo && !plan.groups[0].unwrap().known && frame.layout.mtp.is_some() { plan.drafts } else { 0 };
         let draft_shape = if solo { (generated, 0) } else { draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)) };
         let mut key = modelos_core::model::graph::TemplateKey {
-            image: frame.preparation().image,
             shape: if prompt { crate::flash::arch::PREFILL_CLASS } else if solo { crate::flash::arch::EXECUTION_CLASS } else { crate::flash::arch::SLOTS_CLASS },
             mask: u32::MAX, dimensions: [0; 20],
         };

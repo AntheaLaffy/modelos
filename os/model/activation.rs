@@ -394,7 +394,6 @@ pub trait Model<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         _owner: u64,
-        _image: crate::memory::ObjectId,
         _preparation: crate::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         Err(Error::Invalid)

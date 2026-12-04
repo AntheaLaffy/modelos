@@ -137,7 +137,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let slot = allocate(driver, (16 + extra) as u64, true)?;
     bytes(&slot).fill(0);
     let unused = MappedRange::new(&slot, 0, 0);
-    model.initialize_program_preparation(0, slot.object(), PreparationHandoff {
+    model.initialize_program_preparation(0, PreparationHandoff {
         template: Rc::new(modelos_core::image::activation::resources::TemplateSources::new(
             gpu::program::TemplateStorage { descriptors: &mut [], push_words: &mut [], relocations: &mut [] })),
         slots: [Some(PreparationSlot {

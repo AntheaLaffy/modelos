@@ -247,7 +247,7 @@ fn with_committed_slot(model: &Model<'_>, test: impl FnOnce(&mut FlashSlot<'_>))
     let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
     let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
     let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-    let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
+    let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
     let mut arguments = unsafe {
         NativeExecutionArguments::initialize(
             &layout,
@@ -365,7 +365,7 @@ fn flash_declares_and_retains_the_c7_preparation_handoff() {
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &mapping, &mut bytes) };
         assert_eq!(handoff.slots[0].as_ref().unwrap().storage.rows.bytes(), 0);
         assert_eq!(handoff.slots[0].as_ref().unwrap().storage.readback.bytes(), 0);
-        unsafe { context.initialize_program_preparation(1, mapping.object(), handoff) }.unwrap();
+        unsafe { context.initialize_program_preparation(1, handoff) }.unwrap();
         // Retire the typed views before the original owner releases its Mapping.
         unsafe { context.retire(); std::alloc::dealloc(cpu, layout); }
         owner.retire(mapping);

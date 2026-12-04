@@ -69,7 +69,6 @@ pub(crate) fn preparation_layout(
 /// A bound Program borrows the installed entry and the leased slot here
 /// through its device fence.
 pub struct Preparation<'a> {
-    pub(crate) image: modelos_core::resources::ObjectId,
     pub(crate) template: alloc::rc::Rc<modelos_core::image::activation::resources::TemplateSources<'a>>,
     slots: BindingSlots<'a>,
     // One layout per shape for this model, retained with its command source.
@@ -91,11 +90,10 @@ impl StepStorage {
     }
 }
 impl<'a> Preparation<'a> {
-    pub fn new(image: modelos_core::resources::ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
+    pub fn new(preparation: PreparationHandoff<'a>) -> Result<Self> {
         let PreparationHandoff { template, slots } = preparation;
         let [first, second] = slots;
         Ok(Self {
-            image,
             template,
             slots: BindingSlots::new(first.ok_or(Error::Invalid)?, second),
             hybrid_layouts: UnsafeCell::new(Vec::new()),

@@ -116,7 +116,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             ],
         }
     };
-    let preparation = Preparation::new(slot_a_map.object(), handoff).unwrap();
+    let preparation = Preparation::new(handoff).unwrap();
     let first = preparation.slots().reserve().unwrap();
     let second = preparation.slots().reserve().unwrap();
     assert_ne!(first.storage().rows.address(), second.storage().rows.address());
@@ -768,7 +768,6 @@ fn actual_image_projection(
             modelos_core::model::activation::Model::initialize_program_preparation(
                 os_model,
                 owner_id,
-                weights.object(),
                 preparation,
             )
         }
@@ -777,7 +776,7 @@ fn actual_image_projection(
     } else {
         Some(
             modelos_models::activation::preparation::Preparation::new(
-                weights.object(), preparation,
+                preparation,
             )
             .unwrap(),
         )

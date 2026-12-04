@@ -148,7 +148,7 @@ impl<'a> MtpRound<'a> {
         )?;
         Ok((draft, input))
     }
-    fn template_key(&self, image: modelos_core::resources::ObjectId, prime_rows: &[u32; ROWS]) -> modelos_core::model::graph::TemplateKey {
+    fn template_key(&self, prime_rows: &[u32; ROWS]) -> modelos_core::model::graph::TemplateKey {
         let mut dimensions = [0; 20];
         for i in 0..self.count {
             dimensions[i] = u64::from(if self.pass(i, true) { prime_rows[i] } else { 0 })
@@ -161,7 +161,6 @@ impl<'a> MtpRound<'a> {
             | (u64::from(self.work[..self.count].iter().map(|w| w.count).sum::<u32>()) << 8)
             | ((self.work[..self.count].iter().filter(|w| w.position == 0).count() as u64) << 40);
         modelos_core::model::graph::TemplateKey {
-            image,
             shape: match (self.phase == Phase::Decode, self.passes != 0) {
                 (true, true) => crate::qwen::arch::HYBRID_DECODE_CLASS,
                 (true, false) => crate::qwen::arch::HYBRID_FULL_TARGET_CLASS,
@@ -520,7 +519,7 @@ impl<'a> Binding<'a> {
                     drafts[i][usize::from(!prime)] = Some((draft, input, first, variants, start, Some(draft_ports)));
                 }
             }
-            let mut key = round.template_key(preparation.image, &core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.rows())));
+            let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.rows())));
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             let cached = preparation.cached(&key, {
                 #[cfg(target_os = "linux")] { self.vendor.is_some() }
@@ -764,7 +763,6 @@ mod program_tests;
 
 #[cfg(test)]
 mod tests {
-    const IMAGE: modelos_core::resources::ObjectId = modelos_core::resources::ObjectId { namespace: 0, slot: 0 };
     use super::*;
     fn round<'a>(batch: &'a [Work], count: u32, prompt: u32, capacity: u32) -> MtpRound<'a> {
         let mut work = [EMPTY; ROWS];
@@ -833,17 +831,17 @@ mod tests {
         assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
         assert_eq!(first.states[0].cached(5, 999), None);
         // Request state bases are bound through the same argument manifest.
-        let original = first.template_key(IMAGE, &[16; ROWS]);
+        let original = first.template_key(&[16; ROWS]);
         first.work[0].handle.slot = 5;
-        assert_eq!(first.template_key(IMAGE, &[16; ROWS]), original);
+        assert_eq!(first.template_key(&[16; ROWS]), original);
         first.states[0].previous = 3;
-        assert_eq!(first.template_key(IMAGE, &[16; ROWS]), original);
+        assert_eq!(first.template_key(&[16; ROWS]), original);
         let mut fresh = round(&batch, 1, 2, 9);
         fresh.work[0].position = 0;
         fresh.passes = 1;
-        let initialized = fresh.template_key(IMAGE, &[16; ROWS]);
+        let initialized = fresh.template_key(&[16; ROWS]);
         fresh.work[0].handle.slot = 5;
-        assert_eq!(fresh.template_key(IMAGE, &[16; ROWS]), initialized, "fresh clears bind their physical rows");
+        assert_eq!(fresh.template_key(&[16; ROWS]), initialized, "fresh clears bind their physical rows");
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {
@@ -855,7 +853,7 @@ mod tests {
         let ready = round(&batch, 1, 2, 9);
         assert!(ready.prime_sample(0));
         assert!(ready.pass(0, false));
-        assert_ne!(ready.template_key(IMAGE, &[16; ROWS]), r.template_key(IMAGE, &[16; ROWS]));
+        assert_ne!(ready.template_key(&[16; ROWS]), r.template_key(&[16; ROWS]));
         let mut full = round(&batch, 3, 2, 7);
         full.passes = 1;
         assert!(full.prime_sample(0));
@@ -869,9 +867,9 @@ mod tests {
     fn draft_shapes_follow_the_frozen_pass_instead_of_target_counts() {
         let batch = [input(0)];
         let r = round(&batch, 3, 2, 16);
-        assert_ne!(r.template_key(IMAGE, &[128; ROWS]), r.template_key(IMAGE, &[2048; ROWS]));
-        assert_ne!(r.template_key(IMAGE, &[1; ROWS]), r.template_key(IMAGE, &[16; ROWS]));
-        assert_ne!(r.template_key(IMAGE, &[16; ROWS]), r.template_key(IMAGE, &[128; ROWS]));
+        assert_ne!(r.template_key(&[128; ROWS]), r.template_key(&[2048; ROWS]));
+        assert_ne!(r.template_key(&[1; ROWS]), r.template_key(&[16; ROWS]));
+        assert_ne!(r.template_key(&[16; ROWS]), r.template_key(&[128; ROWS]));
     }
 
     #[test]
@@ -888,7 +886,7 @@ mod tests {
                 r.work[i] = Work { count, ..batch[i] };
                 r.prompt[i] = 128;
             }
-            r.template_key(IMAGE, &[16; ROWS])
+            r.template_key(&[16; ROWS])
         };
         assert_ne!(shape(&pair, &[2, 2]), shape(&triple, &[1, 1, 2]));
         assert_eq!(shape(&[input(0), input(1)], &[2, 2]), shape(&[input(1), input(0)], &[2, 2]));
@@ -902,9 +900,9 @@ mod tests {
         r.passes = 1;
         r.verify = false;
         r.sampled = true;
-        let sampled = r.template_key(IMAGE, &[16; ROWS]);
+        let sampled = r.template_key(&[16; ROWS]);
         r.prompt[0] = 128;
-        assert_eq!(r.template_key(IMAGE, &[16; ROWS]), sampled);
+        assert_eq!(r.template_key(&[16; ROWS]), sampled);
         r.prompt[0] = 129; r.sampled = false; r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.pass(0, false));

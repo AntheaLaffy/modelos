@@ -419,10 +419,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         ).map(Some)
     }
     unsafe fn initialize_program_preparation(
-        &self, _: u64, image: modelos_core::memory::ObjectId,
+        &self, _: u64,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
-        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
+        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(preparation)?);
         Ok(())
     }
     unsafe fn initialize_inputs(
@@ -843,10 +843,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         _owner: u64,
-        image: modelos_core::memory::ObjectId,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
-        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
+        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

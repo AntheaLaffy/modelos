@@ -105,7 +105,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-        let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
+        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
         let mut arguments = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         arguments.host = Some(MappedRange::new(&host, 0, layout.frame.size() as u64));
@@ -155,7 +155,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             bytes_per_thread: max_local, tpc_slots: 512 };
         let template_key = |round: &PromptRound<'_>| {
             let draft = round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)), |t| (t.generated, 0));
-            let mut key = modelos_core::model::graph::TemplateKey { image: native.preparation().image, shape: if round.window.is_none() { crate::flash::arch::PREFILL_CLASS } else { crate::flash::arch::EXECUTION_CLASS }, mask: u32::MAX, dimensions: [0; 20] };
+            let mut key = modelos_core::model::graph::TemplateKey { shape: if round.window.is_none() { crate::flash::arch::PREFILL_CLASS } else { crate::flash::arch::EXECUTION_CLASS }, mask: u32::MAX, dimensions: [0; 20] };
             key.dimensions[..4].copy_from_slice(&[u64::from(round.inputs.rows()), u64::from(draft.0) | (u64::from(draft.1) << 32),
                 round.captured.map_or(0, |e| u64::from(e.0) + 1), u64::from(round.window.is_some_and(|w| w.self_commits()))
                 | ((if round.window.is_none() { 2 } else { u64::from(round.device_plan) }) << 1) | (u64::from(round.native_tail.is_some()) << 3)
@@ -431,7 +431,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-        let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
+        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
         let mut frame = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         frame.host = Some(MappedRange::new(&host, 0, layout.frame.size() as u64));
@@ -486,7 +486,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert_eq!(&recorded.push_words[acquire_at..acquire_at + 6],
                 modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true));
             let key = modelos_core::model::graph::TemplateKey {
-                image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
+                shape: crate::flash::arch::EXECUTION_CLASS,
                 mask: u32::MAX, dimensions: [0; 20],
             };
             let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key) }.unwrap();

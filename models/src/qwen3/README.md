@@ -56,7 +56,7 @@ fixtures can select current metadata through `MODELOS_NATIVE_IMAGE_<model>`
 or `MODELOS_HYBRID_PREVIEW`, retaining the original module bytes.
 
 Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
-contains the Image identity and fixed command dimensions; slot-local readback,
+contains fixed command dimensions within its Image-owned cache; slot-local readback,
 COPY sources and bound state addresses remain in the binding manifest. Hybrid
 workspace layouts are retained once per shape in model preparation; the C7
 owner retains native command sources and their shape index. `Source` carries the selected backend's rounds and

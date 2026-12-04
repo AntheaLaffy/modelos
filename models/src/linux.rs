@@ -352,7 +352,7 @@ pub unsafe fn run(
     let readback = core::slice::from_raw_parts_mut(output.virtual_address() as *mut UnsafeCell<i64>, slot_layout.readback.size() / 8);
     let extra = core::slice::from_raw_parts_mut(extra_map.virtual_address() as *mut UnsafeCell<u64>, slot_layout.extra.size() / 8);
     let unused = MappedRange::new(&output, 0, 0);
-    let preparation = crate::activation::preparation::Preparation::new(weights.object(), PreparationHandoff {
+    let preparation = crate::activation::preparation::Preparation::new(PreparationHandoff {
         template: Rc::new(modelos_core::image::activation::resources::TemplateSources::new(
             gpu::program::TemplateStorage { descriptors: &mut [], push_words: &mut [], relocations: &mut [] })),
         slots: [Some(PreparationSlot {

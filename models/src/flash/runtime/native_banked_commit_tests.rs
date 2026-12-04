@@ -445,7 +445,7 @@ pub(super) fn exercise(
             };
             let preparation = native.preparation();
             let key = modelos_core::model::graph::TemplateKey {
-                image: preparation.image, shape: arch::EXECUTION_CLASS, mask: u32::MAX,
+                shape: arch::EXECUTION_CLASS, mask: u32::MAX,
                 dimensions: core::array::from_fn(|i| match i { 0 => 3, 1 => u64::from(part), _ => 0 }),
             };
             let frame_slot = preparation.slots().reserve().unwrap();

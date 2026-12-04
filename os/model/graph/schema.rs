@@ -10,7 +10,7 @@
 //!   trailing shape appendix length in u32 words in its upper bits. Each
 //!   shape names its class, batch slots, candidate count, StagingLayout at
 //!   a zero-byte bank and pass count, then (id, rows, segments) u32 records.
-use crate::{gpu::program::StagingLayout, resources::ObjectId, Error, Result};
+use crate::{gpu::program::StagingLayout, Error, Result};
 use core::mem::{size_of, size_of_val};
 
 pub(super) const MAGIC: [u8; 8] = *b"MOSARC01";
@@ -322,11 +322,9 @@ impl ShapeClass<'_> {
     }
 }
 
-/// Identity of the reusable program before any Instance binding.
+/// Command shape within one Image-owned cache, before any Instance binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TemplateKey {
-    /// The Image-owned object in whose lifetime the template is installed.
-    pub image: ObjectId,
     pub shape: ShapeClassId,
     /// The segments of the graph the recording visits.
     pub mask: u32,

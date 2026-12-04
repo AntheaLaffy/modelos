@@ -26,7 +26,7 @@ pub enum ProgramImage<'a> {
     Vendor(Vec<CopySlot>),
 }
 
-/// CPU template sources owned and charged by C7, independent of device slots.
+/// Image-local CPU template sources owned and charged by C7, independent of device slots.
 /// Only the serialized preparation owner allocates; retirement follows drainage.
 pub struct TemplateSources<'a> {
     free: core::cell::UnsafeCell<TemplateStorage<'a>>,

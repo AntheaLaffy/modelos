@@ -324,7 +324,7 @@ impl Acceptance {
         };
         if let Some(handoff) = preparation {
             if let Err(error) =
-                model.initialize_program_preparation(activation, self.image_object, handoff)
+                model.initialize_program_preparation(activation, handoff)
             {
                 self.refused_channel = Some(resources.original_channel(channel));
                 return Err(error);

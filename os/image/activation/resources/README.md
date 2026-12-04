@@ -109,7 +109,8 @@ join the Instance's execution RAM floor; an optional cache's surplus share does
 not gate a new execution shape. The physical allocator still supplies or refuses
 the backing. Only the selected
 source is copied into the fixed binding slot. Existing sources survive capacity
-refusals. C7 owns the shape index as well as the immutable bytes, so dense
+refusals. C7 owns the Image-local shape index as well as the immutable bytes; its keys
+carry only command shape and dimensions. Dense
 park/wake reissues only the binding slots and keeps those sources and their
 allocator position. Models whose bindings still embed fixed addresses clear
 their index on detach and retain the original empty-cache reset. Final C7
