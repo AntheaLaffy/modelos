@@ -8,7 +8,6 @@ use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     image::activation::resources::ProgramImage,
     gpu::{
-        self,
         entry::DriverWindows,
         launch::LocalStorage,
         program::{
@@ -179,15 +178,3 @@ impl<'a> Preparation<'a> {
         Ok(program)
     }
 }
-
-pub(crate) fn retention_error(error: gpu::Error) -> Error {
-    match error {
-        gpu::Error::Bounds => Error::Capacity,
-        gpu::Error::Busy => Error::State,
-        gpu::Error::Invalid
-        | gpu::Error::Unsupported
-        | gpu::Error::Missing
-        | gpu::Error::Arguments => Error::Invalid,
-    }
-}
-

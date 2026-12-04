@@ -35,8 +35,13 @@ impl From<super::Error> for Error {
     }
 }
 impl From<crate::gpu::Error> for Error {
-    fn from(_: crate::gpu::Error) -> Self {
-        Self::Invalid
+    fn from(error: crate::gpu::Error) -> Self {
+        match error {
+            crate::gpu::Error::Bounds => Self::Capacity,
+            crate::gpu::Error::Busy => Self::State,
+            crate::gpu::Error::Invalid | crate::gpu::Error::Unsupported
+            | crate::gpu::Error::Missing | crate::gpu::Error::Arguments => Self::Invalid,
+        }
     }
 }
 impl From<core::num::TryFromIntError> for Error {
@@ -271,17 +276,15 @@ mod conversion_tests {
     use crate::memory::Error as Memory;
     #[test]
     fn a_failure_crosses_the_boundary_as_its_class() {
-        for (memory, call) in [
-            (Memory::Invalid, Call::Invalid),
-            (Memory::Missing, Call::Invalid),
-            (Memory::Capacity, Call::Capacity),
-            (Memory::NoSpace, Call::Capacity),
-            (Memory::Busy, Call::State),
-            (Memory::Uncertain, Call::Engine),
-        ] {
-            assert_eq!(Call::from(memory), call, "{memory:?}");
-        }
-        assert_eq!(Call::from(crate::gpu::Error::Bounds), Call::Invalid);
+        use crate::gpu::Error as Gpu;
+        assert_eq!(
+            [Memory::Invalid, Memory::Missing, Memory::Capacity, Memory::NoSpace, Memory::Busy, Memory::Uncertain].map(Call::from),
+            [Call::Invalid, Call::Invalid, Call::Capacity, Call::Capacity, Call::State, Call::Engine],
+        );
+        assert_eq!(
+            [Gpu::Bounds, Gpu::Busy, Gpu::Invalid, Gpu::Unsupported, Gpu::Missing, Gpu::Arguments].map(Call::from),
+            [Call::Capacity, Call::State, Call::Invalid, Call::Invalid, Call::Invalid, Call::Invalid],
+        );
         assert_eq!(Call::from(u8::try_from(300u32).unwrap_err()), Call::Capacity);
         let mut huge = alloc::vec::Vec::<u64>::new();
         assert_eq!(Call::from(huge.try_reserve(usize::MAX).unwrap_err()), Call::Capacity);

@@ -3,7 +3,6 @@
 //! live here: every GPU Program uses the OS composer, and a prompt chunk's
 //! routing-dependent work is its worker's (`prompt_body`).
 use super::*;
-use crate::activation::preparation::retention_error;
 use crate::flash::{
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
@@ -489,13 +488,12 @@ impl<'a> FlashSlot<'a> {
                 #[cfg(not(target_os = "linux"))]
                 { unreachable!() }
             } else { commands.record(relocations, workers) };
-            if let Some(flag) = copied { sequence.wait_external(flag).map_err(retention_error)?; }
+            if let Some(flag) = copied { sequence.wait_external(flag)?; }
             if let (Some((_, template, _)), Some(window)) = (round.captured, round.window) {
                 sequence.import_captured(template, |role| {
                     window.inputs().live(role).map_err(|_| modelos_core::gpu::Error::Invalid)?
                         .map(|range| range.address()).ok_or(modelos_core::gpu::Error::Missing)
-                }, |sequence| window.captured_outputs(model, registry, operands, sequence))
-                    .map_err(retention_error)?;
+                }, |sequence| window.captured_outputs(model, registry, operands, sequence))?;
             }
             let mut compiled = Vec::new();
             sequence.append(|sequence| modelos_core::model::graph::compose_program(
@@ -557,13 +555,13 @@ impl<'a> FlashSlot<'a> {
                             .emit(sequence, op, layer, rows, operands, &mut compiled)
                     }
                 },
-            )).map_err(retention_error)?;
+            ))?;
             if let Some((bindings, _)) = vendor_image.as_mut() {
-                sequence.finish_stream().map_err(retention_error)?;
+                sequence.finish_stream()?;
                 bindings.extend_from_slice(&compiled[..copies.len()]);
                 None
             } else {
-                let recorded = sequence.finish_template().map_err(retention_error)?;
+                let recorded = sequence.finish_template()?;
                 Some(unsafe { preparation.retain_and_install(&recorded,
                     &compiled[..copies.len()], key) }?)
             }

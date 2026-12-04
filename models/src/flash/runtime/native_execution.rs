@@ -6,7 +6,7 @@ use super::{
     NativeInputFrame, Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowLayout, MAX_WINDOW,
 };
-use crate::{activation::preparation::{retention_error, Preparation}, flash::Model};
+use crate::{activation::preparation::Preparation, flash::Model};
 use crate::flash::state::allocation::{array, Span};
 use core::{
     alloc::Layout,
@@ -238,7 +238,7 @@ impl<'a> NativeExecutionFrame<'a> {
         let refs = self.cpu(self.layout.workers[1]).as_mut_ptr().cast::<&gpu::program::CoherentFlag<'a>>();
         let mut count = start;
         for flag in flags {
-            flags_ptr.add(count).write(flag.map_err(retention_error)?);
+            flags_ptr.add(count).write(flag?);
             refs.add(count).write(&*flags_ptr.add(count));
             count += 1;
         }

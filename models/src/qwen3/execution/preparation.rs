@@ -2,7 +2,7 @@
 //! Qwen's declared shapes and original dense lowering over charged Program storage.
 use crate::qwen::binding::Model;
 use crate::{
-    activation::preparation::{retention_error, Preparation},
+    activation::preparation::Preparation,
     qwen3::native::model,
 };
 use modelos_core::{
@@ -87,7 +87,7 @@ impl<'a> Preparation<'a> {
         let plan = model::Forward { config, layers: &layers };
         let mut sequence = storage.record(relocations, &[]);
         for (i, copy) in copies.iter().take(upload_count).enumerate() {
-            (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None).map_err(retention_error).map_err(super::stage(61))?);
+            (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None)?);
         }
         let facts = crate::qwen::arch::dense_facts(&config, config.outputs);
         let graph = model.architecture().with_facts(&facts);
@@ -114,8 +114,8 @@ impl<'a> Preparation<'a> {
                     Ok(())
                 },
             })
-        }).map_err(retention_error).map_err(super::stage(62))?;
-        let recorded = sequence.finish_template().map_err(retention_error).map_err(super::stage(63))?;
+        })?;
+        let recorded = sequence.finish_template()?;
         let program = self.retain_and_install(&recorded, core::slice::from_raw_parts(ports.cast(), copy_count), key).map_err(super::stage(64))?;
         Ok((program, copies))
     }
