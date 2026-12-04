@@ -65,11 +65,8 @@ pub struct Code<'c> {
     pub(crate) compute: Option<crate::gpu::bootstrap::topology::Compute>,
     device: Option<GpuDevice<'static, 'c>>,
     failed: Option<Error>,
-    done: bool,
     tensors_step: u64,
-    /// The fresh code bytes have been published through BAR1.
-    appended: bool,
-    /// The fence the next stage continues after.
+    /// Published only after the fresh BAR1 writes have drained.
     fence: Option<u64>,
 }
 /// Metadata and temporary relocation scratch allocated before Code binding.
@@ -102,33 +99,6 @@ impl RamLayout {
         })
     }
 }
-/// Atomic reservation of unposted owners. A refusal returns every earlier
-/// grant; no Code view, Mapping or accepted Code Step has been created.
-fn reserve_ram<T>(
-    held: &mut [Option<T>; 2],
-    asks: [(u64, u64); 2],
-    mut allocate: impl FnMut(u64, u64) -> memory::Result<T>,
-    mut release: impl FnMut(&mut Option<T>) -> Result<()>,
-) -> Result<bool> {
-    for (index, (bytes, alignment)) in asks.into_iter().enumerate() {
-        match allocate(bytes, alignment) {
-            Ok(owner) => held[index] = Some(owner),
-            Err(error) => {
-                // Keep every refused release in the caller's original field,
-                // including earlier pieces when a later rollback is Busy.
-                for owner in held.iter_mut() {
-                    release(owner)?;
-                }
-                return match error {
-                    memory::Error::Capacity | memory::Error::NoSpace => Ok(false),
-                    _ => Err(Error::Engine),
-                };
-            }
-        }
-    }
-    Ok(true)
-}
-
 impl<'c> Code<'c> {
     pub(crate) fn device_requests<'image>(
         modules: &mut [ModuleInfo<'image>],
@@ -159,10 +129,8 @@ impl<'c> Code<'c> {
         factory: &'static dyn Factory,
         admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
-        let native = body.is_native().then(|| body.directory().native.ok_or(Error::State))
-            .transpose().map_err(|e| (e, None))?;
         let (layout, requests, modules) = body.code_requests().map_err(|e| (e, None))?;
-        let native = native.map(|directory| {
+        let native = body.directory().native.map(|directory| {
             factory.native_layout(&directory).map(|layout| (directory, layout))
         }).transpose().map_err(|e| (e, None))?;
         let model_layout = native.map_or(core::alloc::Layout::new::<u8>(), |(_, layout)| layout);
@@ -201,9 +169,7 @@ impl<'c> Code<'c> {
             compute,
             device: None,
             failed: None,
-            done: false,
             tensors_step: 0,
-            appended: false,
             fence: None,
         };
         match code.prepare(space, ram, &asks[2..]) {
@@ -220,19 +186,18 @@ impl<'c> Code<'c> {
         ram: RamLayout,
         modules: &[(Tier, memory::Ask)],
     ) -> Result<()> {
-        let mut held = [
-            self.metadata.take(),
-            self.source.take(),
-        ];
-        let admitted = reserve_ram(
-            &mut held,
-            ram.asks,
-            |bytes, alignment| MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment),
-            |owner| MemoryRegion::retire_slot(owner).map_err(|_| Error::Engine),
-        );
-        [self.metadata, self.source] = held;
-        if !admitted? {
-            return Err(Error::Capacity);
+        let held = [&mut self.metadata, &mut self.source];
+        for (index, (bytes, alignment)) in ram.asks.into_iter().enumerate() {
+            match MemoryRegion::allocate(Kind::Program, bytes, alignment) {
+                Ok(owner) => *held[index] = Some(owner),
+                Err(error) => {
+                    // Refused rollback stays in its original field for recovery.
+                    for owner in held {
+                        MemoryRegion::retire_slot(owner).map_err(|_| Error::Engine)?;
+                    }
+                    return Err(room(error));
+                }
+            }
         }
         let count = self.layout.modules;
         let [_, bound, tensor_refs, slots, refs, uploaded] = ram.offsets;
@@ -265,11 +230,9 @@ impl<'c> Code<'c> {
     /// and Resources, and called Model::retire before releasing any tensor
     /// mapping.
     pub(crate) fn park(&mut self) -> Result<()> {
-        if !self.done
+        if self.fence.is_none()
             || self.failed.is_some()
             || self.device.is_some()
-
-            || self.completed_step().is_err()
         {
             return Err(Error::State);
         }
@@ -280,12 +243,12 @@ impl<'c> Code<'c> {
     /// Parked: done, with the model views ended (`park`); a live Code
     /// always holds its model.
     pub(crate) fn parked(&self) -> bool {
-        self.done && self.model.is_none()
+        self.fence.is_some() && self.model.is_none()
     }
     /// Bytes of the charged module objects kept in VRAM; shared module slots
     /// are empty and counted once.
     pub(crate) unsafe fn resident_module_bytes(&self) -> Result<u64> {
-        if !self.done || self.failed.is_some() {
+        if self.fence.is_none() || self.failed.is_some() {
             return Err(Error::State);
         }
         let mut bytes = 0u64;
@@ -293,9 +256,6 @@ impl<'c> Code<'c> {
             if let Some(id) = (*self.slots.add(i)).id {
                 let object = crate::platform::objects::with_memory(|m| m.get(id))
                     .map_err(|_| Error::Invalid)?;
-                if object.location.tier != Tier::Vram {
-                    return Err(Error::State);
-                }
                 bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
             }
         }
@@ -313,14 +273,14 @@ impl<'c> Code<'c> {
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.
     pub fn model(&self) -> Result<&'static dyn Model<'static>> {
-        if !self.done || self.failed.is_some() {
+        if self.fence.is_none() || self.failed.is_some() {
             return Err(Error::State);
         }
         self.model.ok_or(Error::State)
     }
     /// Only the owner's completed BAR1 writes issue this upload capability.
     pub fn uploaded(&self) -> Result<&'static Uploaded<'static, 'static>> {
-        if !self.done || self.failed.is_some() {
+        if self.fence.is_none() || self.failed.is_some() {
             return Err(Error::State);
         }
         unsafe { (&*self.uploaded).as_ref().ok_or(Error::State) }
@@ -329,12 +289,11 @@ impl<'c> Code<'c> {
     /// The fence the next stage continues after: the module upload's Step,
     /// or a joined native Code's own id once the body's Step drained.
     pub fn completed_step(&self) -> Result<u64> {
-        if !self.done { return Err(Error::State); }
         self.fence.ok_or(Error::State)
     }
     /// Exact retained code mappings after the original upload.
     pub fn mappings(&self) -> Result<&'static [&'static gpu::page_tables::Mapping]> {
-        if !self.done || self.failed.is_some() {
+        if self.fence.is_none() || self.failed.is_some() {
             return Err(Error::State);
         }
         unsafe {
@@ -345,7 +304,7 @@ impl<'c> Code<'c> {
         }
     }
     pub(crate) fn unposted_capacity(&self) -> bool {
-        self.failed == Some(Error::Capacity) && !self.appended
+        self.failed == Some(Error::Capacity) && self.fence.is_none()
     }
     /// Close only the already accepted Body/Upload Step, then recover its
     /// actual channel. Constructor refusal accepted no Code work.
@@ -396,7 +355,6 @@ impl<'c> Code<'c> {
         if self.device.is_some() {
             return Err(Error::State);
         }
-        self.done = false;
         self.model = None;
         // End uploaded views before moving any original Mapping.
         if !self.uploaded.is_null() {
@@ -404,9 +362,10 @@ impl<'c> Code<'c> {
         }
         // prepare may have allocated later slots before the first poll:
         // a failed Code retires its unposted reservations too.
-        if self.failed.is_some() && !self.slots.is_null() && !self.appended {
+        if self.failed.is_some() && !self.slots.is_null() && self.fence.is_none() {
             self.mapped = self.layout.modules;
         }
+        self.fence = None;
         if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }
@@ -474,7 +433,7 @@ impl<'c> Code<'c> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        if self.done {
+        if self.fence.is_some() {
             return Ok(true);
         }
         let result = unsafe { self.advance(body, tensors, space) };
@@ -517,9 +476,7 @@ impl<'c> Code<'c> {
         // The CPU BAR writes have drained; the existing tensor Step/channel
         // continues to Resources, which still owns its initialization Move.
         MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
-        self.appended = true;
         self.fence = Some(self.id);
-        self.done = true;
         Ok(true)
     }
 }

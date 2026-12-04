@@ -214,6 +214,8 @@ those mappings beside the original preparation mappings. Acceptance calculates
 its metadata offsets and workspace ask before room admission, then passes the
 same layout into allocation without deriving it again. A room wait constructs
 no partial Acceptance; allocation failures keep the original partial owner.
+Acceptance borrows the resource mappings directly and initializes preparation
+once after its MMU fences; completion or failure ends that binding attempt.
 Flash records into
 its argument frame's preparation slot; its timestamp reports occupy the same
 slot's charged extra span. Driver windows and shader-local geometry pass

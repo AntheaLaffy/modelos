@@ -61,17 +61,13 @@ pub(crate) struct Acceptance {
     pub(crate) compute_units: u32,
     mapped: usize,
     map: SlotStep,
-    preparation_initialized: bool,
-    upstream: &'static [&'static Mapping],
     pub(crate) execution: ExecutionLayout,
     pub(crate) binding: Option<&'static mut dyn Runtime<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
     pub(crate) instance: u64,
     pub(crate) image_key: u64,
-    image_object: crate::memory::ObjectId,
     done: bool,
-    weights_done: bool,
     input: Option<crate::gpu::page_tables::demand::Input>,
     input_va: Option<crate::gpu::device::space::Reservation>,
 }
@@ -112,7 +108,6 @@ impl Acceptance {
         resources: &Resources<'static>,
         execution: Result<ExecutionLayout>,
         space: &mut Space<'_>,
-        image_object: crate::memory::ObjectId,
         admit: impl FnOnce([(Tier, Ask); 2]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let upstream = resources.mappings();
@@ -133,17 +128,13 @@ impl Acceptance {
             compute_units,
             mapped: 0,
             map: SlotStep::default(),
-            preparation_initialized: false,
-            upstream,
             execution,
             binding: None,
             refused_channel: None,
             failed: None,
             instance: resources.instance,
             image_key: resources.model.facts().key,
-            image_object,
             done: false,
-            weights_done: false,
             input: None,
             input_va: None,
         };
@@ -234,10 +225,7 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
-            if !self.weights_done {
-                self.weights_done = resources.model.poll_weights()?;
-            }
-            if !self.weights_done {
+            if !resources.model.poll_weights()? {
                 return Ok(false);
             }
             self.advance(resources, space)
@@ -259,10 +247,11 @@ impl Acceptance {
             }
             self.mapped = count;
         }
-        for (i, m) in self.upstream.iter().enumerate() {
+        let upstream = resources.mappings();
+        for (i, m) in upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
         }
-        let mut map_count = self.upstream.len();
+        let mut map_count = upstream.len();
         for i in 0..MAPS {
             if let Some(mapping) = (*self.slots.add(i)).mapped.as_ref() {
                 self.refs.add(map_count).write(mapping.mapping());
@@ -282,7 +271,7 @@ impl Acceptance {
                     self.execution.frame.size() as u64,
                 );
             resources.model.bind_argument_mapping(arguments)?;
-            if !cfg!(feature = "no-demand-paging") && self.input.is_none() {
+            if !cfg!(feature = "no-demand-paging") {
                 if let Some(range) = resources.model.argument_demand() {
                     let source = arguments.sub(range.address, range.bytes);
                     let reserved = space.reserve(range.bytes, 4096)?;
@@ -302,19 +291,9 @@ impl Acceptance {
         let registry = resources.registry();
         let model = resources.model;
         let kv_slots = resources.kv_layout.state.kv_tokens + 1;
-        let preparation = if self.preparation_initialized {
-            None
-        } else {
-            resources.prepare_backings.as_mut().map(|owner| owner.handoff()).transpose()?
-        };
+        let preparation = resources.prepare_backings.as_mut().map(|owner| owner.handoff()).transpose()?;
+        let activation = resources.completed_step()?;
         let Taken { id, channel, .. } = resources.take_channel()?;
-        let activation = match resources.completed_step() {
-            Ok(activation) => activation,
-            Err(error) => {
-                self.refused_channel = Some(resources.original_channel(channel));
-                return Err(error);
-            }
-        };
         if let Some(handoff) = preparation {
             if let Err(error) =
                 model.initialize_program_preparation(activation, handoff)
@@ -322,7 +301,6 @@ impl Acceptance {
                 self.refused_channel = Some(resources.original_channel(channel));
                 return Err(error);
             }
-            self.preparation_initialized = true;
         }
         match model.bind_execution(
             channel,

@@ -64,7 +64,10 @@ Already admitted native backing is included in current free VRAM. The same
 charged graph Program table serves demand preview and Code construction.
 
 Graph bank copies are ordinary Object Moves, using the same target intersections
-as native pieces. The publisher's bank `keep_staging` bit retains Flash banks
+as native pieces. Intersections stream directly from the fenced Mapping table
+into charged COPY storage, without temporary target or Move lists. The completed
+serial is Upload's completion state and clears on retirement.
+The publisher's bank `keep_staging` bit retains Flash banks
 for residency tables and Request restoration; Qwen weights and rotary clear it.
 Only retained banks have permanent staging mappings. Other bank reads map one
 source at a time, copy at their original bank offset, wait for Copy and MMU

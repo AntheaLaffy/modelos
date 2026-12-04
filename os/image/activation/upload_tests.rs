@@ -167,12 +167,18 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let alias_va = addresses.reserve(12288, 4096).unwrap();
     let alias = tables.map(&mut memory, &mut hw, source, alias_va.range.address, &quiet)
         .unwrap().finish(&mut tables, &mut hw).ok().unwrap();
-    assert!(target_moves(&memory, &MemoryRegion::mapped(&source_map, 4096, 8192),
-        &mut [MemoryRegion::mapped(&alias, 0, alias.bytes())], 4096).unwrap().is_empty());
+    assert!(target_spans(MemoryRegion::mapped(&source_map, 4096, 8192), &[&alias], 4096)
+        .all(|(source, mut target)| {
+            let movement = unsafe { memory.copy_range(&source, &mut target) };
+            movement.object().location == movement.destination()
+        }));
     tables.unmap(&mut memory, &mut hw, alias, &quiet).ok().unwrap()
         .finish(&mut tables, &mut hw).ok().unwrap().release(&mut memory);
-    let mut targets = maps[..ids.len()].iter().map(|m| MemoryRegion::mapped(m, 0, m.bytes())).collect::<alloc::vec::Vec<_>>();
-    let mut moves = target_moves(&memory, &MemoryRegion::mapped(&source_map, 4096, 8192), &mut targets, largest - 4096).unwrap();
+    let targets = [&maps[0], &maps[1]];
+    let mut moves = target_spans(MemoryRegion::mapped(&source_map, 4096, 8192), &targets, largest - 4096)
+        .map(|(source, mut target)| (unsafe { memory.copy_range(&source, &mut target) },
+            CopyOperands::chunks(source.address(), target.address(), source.bytes(), u32::MAX as u64)))
+        .collect::<alloc::vec::Vec<_>>();
     assert_eq!(moves.len(), 2);
     assert_eq!(moves.iter().map(|m| m.0.object().bytes).sum::<u64>(), 8192);
     let input: std::vec::Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();

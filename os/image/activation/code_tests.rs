@@ -84,10 +84,8 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             compute: None,
             device: None,
             failed: None,
-            done: false,
             tensors_step: 0,
-            appended: false,
-            fence: Some(7),
+            fence: None,
         };
         let targets = crate::image::activation::upload::MAX_TARGETS + 1;
         let ram = RamLayout::new(code.layout, core::alloc::Layout::new::<u8>(), targets).unwrap();
@@ -110,7 +108,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             },
         )
         .unwrap();
-        code.done = true;
+        code.fence = Some(step.id());
         code.park().unwrap();
         code.park().unwrap();
         assert!(code.parked());

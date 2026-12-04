@@ -2,7 +2,7 @@
 //! Original immutable tensors -> fenced GPU mappings through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
 use crate::memory::{CoherentRam, MemoryRegion};
-use super::body::{LoadedPart, Body};
+use super::body::Body;
 use super::{region, retirement::Allocation};
 use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
@@ -29,32 +29,26 @@ pub(crate) const MAX_TARGETS: usize = 2 * memory::state::kv::KV_EXTENTS;
 const LARGE: u64 = 2 << 20;
 /// Intersections of one fenced staging piece with the original target
 /// extents. Both the source and target are pinned by the caller's Move.
-fn target_moves<const O: usize, const R: usize>(
-    memory: &memory::ObjectMemory<O, R>,
-    source: &MemoryRegion<&Mapping>,
-    targets: &mut [MemoryRegion<&Mapping>],
+fn target_spans<'a, 'm: 'a>(
+    source: MemoryRegion<&'m Mapping>,
+    targets: &'a [&'m Mapping],
     destination: u64,
-) -> memory::Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
+) -> impl Iterator<Item = (MemoryRegion<&'m Mapping>, MemoryRegion<&'m Mapping>)> + 'a {
     let end = destination + source.bytes();
     let mut base = 0;
-    let mut moves = alloc::vec::Vec::new();
-    moves.try_reserve_exact(targets.len()).map_err(|_| memory::Error::Capacity)?;
-    for target in targets {
-        let target_end = base + target.bytes();
+    targets.iter().filter_map(move |mapping| {
+        let target_end = base + mapping.bytes();
         let start = destination.max(base);
         let stop = end.min(target_end);
-        if start < stop {
-            let movement = unsafe { memory.copy_range(
-                &source.slice(start - destination, stop - start),
-                &mut target.slice_mut(start - base, stop - start),
-            ) };
-            if movement.object().location != movement.destination() {
-                moves.push((movement, CopyOperands::chunks(source.address() + start - destination, target.address() + start - base, stop - start, u32::MAX as u64)));
-            }
-        }
+        let offset = start - base;
         base = target_end;
-    }
-    Ok(moves)
+        if start >= stop { return None; }
+        Some((
+            MemoryRegion::mapped(source.mapping(), source.address() - source.mapping().virtual_address()
+                + start - destination, stop - start),
+            MemoryRegion::mapped(mapping, offset, stop - start),
+        ))
+    })
 }
 
 /// The cursor of the graph's deferred expert payload in the same uploader.
@@ -138,7 +132,6 @@ pub struct Upload<'c> {
     failed: Option<Error>,
     pub(crate) map_waiting: Option<Tier>,
     map: SlotStep,
-    done: bool,
     first_post: Option<u64>,
     posted: bool,
     bytes_uploaded: u64,
@@ -289,7 +282,6 @@ impl<'c> Upload<'c> {
             failed: None,
             map_waiting: None,
             map: SlotStep::default(),
-            done: false,
             first_post: None,
             posted: false,
             bytes_uploaded: 0,
@@ -462,27 +454,6 @@ impl<'c> Upload<'c> {
     pub fn completed_step(&self) -> Result<u64> {
         self.fence.ok_or(Error::State)
     }
-    /// Return the same inherited Channel only after all actual accepted work.
-    pub fn take_channel(&mut self) -> Result<Taken<'c>> {
-        if self.cache.is_some() && self.device.is_none() {
-            return self.taken.take().ok_or(Error::State);
-        }
-        let device = self.device.take().ok_or(Error::State)?;
-        let rm_handle = self.rm_handle;
-        let compute = self.compute;
-        match device.into_channel() {
-            Ok(channel) => Ok(Taken {
-                id: self.queue,
-                rm_handle,
-                compute,
-                channel,
-            }),
-            Err(d) => {
-                self.device = Some(d);
-                Err(Error::State)
-            }
-        }
-    }
     /// Retire original allocation/mapping owners after the model detached.
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
@@ -495,7 +466,7 @@ impl<'c> Upload<'c> {
             if !source.retire(space)? { return Ok(false); }
             self.cache.as_mut().unwrap().source = None;
         }
-        self.done = false;
+        self.fence = None;
         if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }
@@ -525,8 +496,7 @@ impl Upload<'static> {
         taken: Taken<'static>,
     ) -> core::result::Result<(), (Error, Option<Taken<'static>>)> {
         let id = match body.next_step_id() {
-            Ok(id) if id != 0 => id,
-            Ok(_) => return Err((Error::Capacity, Some(taken))),
+            Ok(id) => id,
             Err(error) => return Err((error, Some(taken))),
         };
         self.id = id;
@@ -561,11 +531,12 @@ impl Upload<'static> {
                 if !residency.poll(space)? { return Ok(false); }
                 let target = super::residency::bank_mapping(body, cache.mappings, slot);
                 let staging = residency.mappings()?[0];
-                let movement = objects::with_memory(|m| target_moves(m,
-                    &MemoryRegion::mapped(staging, source.offset(), source.payload.bytes()),
-                    &mut [MemoryRegion::mapped(target, 0, target.bytes())], offset))
-                    .map_err(|_| Error::Invalid)?.pop().unwrap();
-                let movement = self.bind_copies(movement);
+                let (source, mut target) = target_spans(
+                    MemoryRegion::mapped(staging, source.offset(), source.payload.bytes()),
+                    &[target], offset).next().unwrap();
+                let movement = objects::with_memory(|m| m.copy_range(&source, &mut target));
+                let movement = self.bind_copies((movement,
+                    CopyOperands::chunks(source.address(), target.address(), source.bytes(), u32::MAX as u64)));
                 let node = self.append_move(body, movement)?;
                 self.cache.as_mut().unwrap().node = Some(node);
                 body.step_pass()?;
@@ -655,7 +626,7 @@ impl Upload<'static> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        if self.done {
+        if self.fence.is_some() {
             return Ok(true);
         }
         let result = unsafe { self.advance(body, space, now) };
@@ -722,8 +693,18 @@ impl Upload<'static> {
                 let kind = u32::from(index >= self.weights_count);
                 let piece = index - if kind == 0 { 0 } else { self.weights_count };
                 let Some(part) = body.piece(kind, piece)?.1 else { break };
-                for movement in self.piece_moves(index, &part)? {
-                    let movement = self.bind_copies(movement);
+                let target = kind as usize;
+                let start = if target == 0 { 0 } else { self.target_counts[0] };
+                let targets = core::slice::from_raw_parts(self.refs.add(start), self.target_counts[target]);
+                let source = (*self.slots.add(self.base_maps() + index)).mapped.as_ref().unwrap().mapping();
+                for (source, mut target) in target_spans(
+                    MemoryRegion::mapped(source, part.offset(), part.source.bytes),
+                    targets, part.source.offset - self.ranges[target].offset,
+                ) {
+                    let movement = objects::with_memory(|m| m.copy_range(&source, &mut target));
+                    if movement.object().location == movement.destination() { continue; }
+                    let movement = self.bind_copies((movement,
+                        CopyOperands::chunks(source.address(), target.address(), source.bytes(), u32::MAX as u64)));
                     self.append_move(body, movement)?;
                 }
                 self.source_appended += 1;
@@ -745,7 +726,6 @@ impl Upload<'static> {
         // The channel's copy engine stays in the body's Step: Code appends
         // its module upload there and takes the device back after it.
         self.fence = Some(self.id);
-        self.done = true;
         if self.cache.is_some() {
             return Ok(true);
         }
@@ -807,25 +787,6 @@ impl Upload<'static> {
             GpuDevice::new(channel),
             mapping,
         ))
-    }
-    /// Piece `index` as a Memory Move: from its RAM backing at the piece's
-    /// own offset into its VRAM target at the staged destination.
-    unsafe fn piece_moves(&self, index: usize, part: &LoadedPart) -> Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
-        let target = usize::from(index >= self.weights_count);
-        let base = part.source.offset - self.ranges[target].offset;
-        let source = (*self.slots.add(self.base_maps() + index)).mapped.as_ref().unwrap().mapping();
-        let start = if target == 0 { 0 } else { self.target_counts[0] };
-        let count = self.target_counts[target];
-        objects::with_memory(|memory| {
-            let mut targets = alloc::vec::Vec::new();
-            targets.try_reserve_exact(count).map_err(|_| memory::Error::Capacity)?;
-            for i in 0..count {
-                let target = (*self.slots.add(start + i)).mapped.as_ref().unwrap().mapping();
-                targets.push(MemoryRegion::mapped(target, 0, target.bytes()));
-            }
-            target_moves(memory, &MemoryRegion::mapped(source, part.offset(), part.source.bytes), &mut targets, base)
-        })
-        .map_err(|_| Error::Invalid)
     }
 }
 

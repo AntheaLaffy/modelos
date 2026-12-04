@@ -467,10 +467,6 @@ impl Activation {
         })
     }
 
-    /// Canonical charged metadata identity, for accounting only.
-    pub fn metadata_object(&self) -> ObjectId {
-        self.metadata.object()
-    }
 }
 
 /// `bytes` rounded up to the 2 MiB large page every device allocation uses.

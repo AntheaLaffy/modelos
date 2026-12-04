@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-fn acceptance_requires_binding_completion_after_weight_fences() {
+fn acceptance_keeps_binding_handoff_separate_from_prepared_state() {
     let mut stage = Acceptance {
         metadata: None,
         arguments: 0,
@@ -13,8 +13,6 @@ fn acceptance_requires_binding_completion_after_weight_fences() {
         compute_units: 0,
         mapped: 0,
         map: Default::default(),
-        preparation_initialized: false,
-        upstream: &[],
         execution: ExecutionLayout {
             frame: core::alloc::Layout::new::<()>(),
             workspace_bytes: 0,
@@ -24,20 +22,12 @@ fn acceptance_requires_binding_completion_after_weight_fences() {
         failed: None,
         instance: 1,
         image_key: 1,
-        image_object: crate::memory::ObjectId {
-            namespace: 11,
-            slot: 2,
-        },
         done: false,
-        weights_done: false,
         input: None,
         input_va: None,
     };
-    for weights_done in [false, true] {
-        stage.weights_done = weights_done;
-        assert!(!stage.is_prepared());
-        assert!(matches!(stage.take_binding(), Err(Error::State)));
-    }
+    assert!(!stage.is_prepared());
+    assert!(matches!(stage.take_binding(), Err(Error::State)));
     stage.done = true;
     assert!(stage.is_prepared());
     stage.failed = Some(Error::Engine);

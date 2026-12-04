@@ -17,6 +17,8 @@ One ordered RAM layout computes the offsets and maximum alignment. Native
 binding keeps those exact part/reference offsets for first activation and wake.
 Failed and pending objects, map tickets, channel and work are retained.
 Templates, local/KV/input resources and the final Instance binding follow.
+The completed upload serial is Code's sole completion state. Retirement clears
+it before unmapping; park retains it with the original uploaded modules.
 
 Native park retains the immutable module VRAM Objects, mappings/VA and
 Uploaded capability. Acceptance, state and weight mappings retire normally.

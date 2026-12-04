@@ -1261,15 +1261,10 @@ impl Owner {
                         self.body.as_mut().and_then(|body| body.as_mut().ok()).ok_or(crate::Error::State)?
                             .execution_layout(resources.model, bank, resources.compute_units()?)
                     })();
-                    let image_object = match self.native_image.as_ref() {
-                        Some(Ok(image)) => image.metadata_object(),
-                        _ => return,
-                    };
                     let result = image::activation::acceptance::Acceptance::new(
                         resources,
                         execution,
                         space,
-                        image_object,
                         |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                             Stage::AcceptanceStarted, 0, Ok(asks.into_iter()), resources.instance),
                     );
