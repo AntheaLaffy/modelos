@@ -12,9 +12,8 @@ models or placement, allocates Objects, submits work, or polls devices.
 Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
 Worker ports borrow the retained `CoherentFlag` slice in declaration order and
-resolve by Mapping address and flag value, including rebuilt flags. Recipe launches require the declared argument count and parameter storage
-bounds, while retaining scalar bit patterns without rechecking entry/frame
-constant counts or rejecting the selected shape through requires.
+resolve by Mapping address and flag value, including rebuilt flags. Recipe launches
+use the constructed arguments and ABI directly, retaining scalar bit patterns.
 Recipe parsing retains bounded record, launch and input-name slices; evaluation
 reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
@@ -30,7 +29,7 @@ offset, so existing pointer and packed-scalar ABIs share the same relocation pat
 Recipe stages expose their declared pointer field offsets beside each kernel;
 recorders use these declarations without inspecting opaque scalar bytes. A COPY
 may declare affine source/destination ports from the same binding table.
-Relocation capacity and encoding errors remain reported when sealing.
+One failure record prevents sealing after relocation capacity or encoding errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.
 

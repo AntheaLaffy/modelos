@@ -119,18 +119,17 @@ pub struct Sequence<'a> {
     final_value: u32,
     next: u32,
     run_value: u32,
-    failed: bool,
+    failed: Option<Error>,
     workers: &'a [CoherentFlag<'a>],
     descriptor_upload: Option<u32>,
     slots: &'a mut [RelocationSlot],
     relocations: usize,
     relocation_tail: usize,
     parameter_base: Option<usize>,
-    relocation_error: Option<Error>,
 }
 impl<'a> Sequence<'a> {
     fn note(&mut self, site: RelocationSite) {
-        if self.relocation_error.is_none() {
+        if self.failed.is_none() {
             if let Some(slot) = self.slots.get_mut(self.relocations) {
                 *slot = RelocationSlot(Some(site));
                 if let RelocationSite::Kernel(kernel) = site {
@@ -138,7 +137,7 @@ impl<'a> Sequence<'a> {
                 }
                 self.relocations += 1;
             } else {
-                self.relocation_error = Some(Error::Bounds);
+                self.failed = Some(Error::Bounds);
             }
         }
     }
@@ -163,7 +162,7 @@ impl<'a> Sequence<'a> {
         for (raw, word) in self.stage[qmd..qmd + 384].as_chunks_mut::<4>().0.iter_mut().zip(words) {
             *raw = word.to_le_bytes();
         }
-        if self.last.is_some() && self.relocation_error.is_none() {
+        if self.last.is_some() && self.failed.is_none() {
             let next = match &mut self.slots[self.relocation_tail].0 {
                 Some(RelocationSite::Kernel(site)) => &mut site.next,
                 Some(RelocationSite::Captured { next, .. }) => next,
@@ -216,14 +215,13 @@ impl<'a> Sequence<'a> {
             final_value: value,
             next: 1,
             run_value: 0,
-            failed: false,
+            failed: None,
             workers,
             descriptor_upload: None,
             slots,
             relocations: 0,
             relocation_tail: 0,
             parameter_base: None,
-            relocation_error: None,
         };
         if descriptor_source.is_some() {
             let value = sequence.value();
@@ -244,14 +242,14 @@ impl<'a> Sequence<'a> {
     }
     /// Driver recording has no native descriptor/template to install.
     pub fn finish_stream(self) -> Result<()> {
-        if self.failed { Err(Error::Invalid) } else { Ok(()) }
+        self.failed.map_or(Ok(()), Err)
     }
     /// Extend this recording with an operation that can fail outside the GPU
     /// encoder, such as resolving a later graph operand.
     pub fn append<T>(&mut self, record: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         let result = record(self);
         if result.is_err() {
-            self.failed = true;
+            self.failed.get_or_insert(Error::Invalid);
         }
         result
     }
@@ -501,7 +499,7 @@ impl<'a> Sequence<'a> {
     /// Declare address ports for the preceding COPY's symbolic source and destination.
     /// Their low 32 bits retain the recorded offsets within those ports.
     pub fn copy_arguments(&mut self, ports: [u16; 2]) {
-        if self.stream.is_some() || self.relocation_error.is_some() { return; }
+        if self.stream.is_some() || self.failed.is_some() { return; }
         let Some(RelocationSite::Copy { arguments, .. }) = &mut self.slots[self.relocations - 1].0 else { unreachable!() };
         *arguments = Some(ports);
     }
@@ -544,7 +542,8 @@ impl<'a> Sequence<'a> {
     }
     /// Seal a Program and its complete relocation manifest for retention.
     pub fn finish_template(mut self) -> Result<ProgramTemplate<'a>> {
-        if self.failed || (self.recording.kernels == 0 && self.recording.copies == 0) {
+        if let Some(error) = self.failed { return Err(error); }
+        if self.recording.kernels == 0 && self.recording.copies == 0 {
             return Err(Error::Invalid);
         }
         if let Some(value) = self.descriptor_upload {
@@ -575,7 +574,7 @@ impl<'a> Sequence<'a> {
                 words: self.recording.words, value: self.final_value,
             })?;
         }
-        if let Some(error) = self.relocation_error { return Err(error); }
+        if let Some(error) = self.failed { return Err(error); }
         Ok(ProgramTemplate {
             addresses: self.addresses,
             recording: self.recording,

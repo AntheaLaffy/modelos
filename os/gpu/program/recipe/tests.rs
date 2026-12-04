@@ -148,10 +148,9 @@ fn a_launch_evaluates_the_frame_and_writes_fields_and_addresses() {
 }
 
 #[test]
-fn a_launch_checks_frame_capacity_and_writes_the_declared_field_width() {
+fn a_launch_writes_the_declared_field_width() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
-    assert!(matches!(recipe.launch_frame::<8>(0, &[1, 9], &[0]), Err(Error::Invalid)));
     assert_eq!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[200, 9], &[0]).unwrap().parameters[4], 200);
 }
 
