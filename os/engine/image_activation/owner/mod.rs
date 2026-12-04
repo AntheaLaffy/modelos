@@ -325,15 +325,6 @@ impl Owner {
                     crate::log::note(b"ROLE_NATIVE_RESOURCES channels_ready count=", &[
                         (b"", channels.len() as u64),
                     ]);
-                    // The same selected reader opened
-                    // before the GPU is the one the
-                    // activation consumes; a second
-                    // open would claim the function
-                    // twice.
-                    // The source cursor was started by the sealed payload stage.
-                    // The source cursor was started by the sealed
-                    // payload stage. Never open a second reader
-                    // for that source as a GPU fallback.
                 }
                 Err((code, _)) => {
                     self.startup_failed = true;
@@ -395,7 +386,10 @@ impl Owner {
             .retained_activations
             .as_ref()
             .ok_or(crate::Error::State)?;
-        let image = retained.fork_source(source, self.next_activation_step);
+        let image = retained.slots.iter()
+            .find(|owner| owner.source == source)
+            .ok_or(crate::Error::Invalid)?
+            .image.fork(self.next_activation_step);
         if let Err((error, None)) = &image {
             return Err(*error);
         }
@@ -731,7 +725,7 @@ impl Owner {
         } else {
             self.native_catalogue_done = true;
             crate::log::note(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[
-                (b"", self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64),
+                (b"", self.retained_activations.as_ref().map_or(0, |r| r.slots.len()) as u64),
             ]);
         }
         Ok(())
@@ -1048,54 +1042,39 @@ impl Owner {
 
     /// Poll the upload to its fence, or its error.
     unsafe fn native_upload(&mut self) {
-        if !self.stages.has(Stage::Uploaded) {
-            if let (Some(upload), Some(Ok(body)), Some(Ok(space))) = (
-                self.native_upload.as_mut(),
-                self.body.as_mut(),
-                self.gpu_space.as_mut(),
-            ) {
-                match upload {
-                    Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
-                        Ok(true) => {
-                            self.stages.set(Stage::Uploaded);
-                            if !body.is_native() {
-                                return;
-                            }
-                            let parts = upload.tensor_parts().unwrap();
-                            crate::log::note(
-                                b"ROLE_NATIVE_UPLOAD tensors_fenced queue=",
-                                &[
-                                    (b"", upload.queue as u64),
-                                    (b" weights_bytes=", parts[0].source.bytes),
-                                    (b" rotary_bytes=", parts[1].source.bytes),
-                                    (b" weights_extents=", (1 + parts[0].more.len()) as u64),
-                                    (b" rotary_extents=", (1 + parts[1].more.len()) as u64),
-                                ],
-                            );
-                        }
-                        Ok(false) => {
-                            if let Some(tier) = upload.map_waiting {
-                                if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, body.instance)) {
-                                    self.pending_room = Some((Stage::Uploaded, suspended::Room::changed(tier)));
-                                }
-                            }
-                        }
-                        Err(code) => {
-                            self.stages.set(Stage::Uploaded);
-                            self.startup_failed = true;
-                            crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR code=", &[
-                                (b"", code as u64),
-                            ]);
-                        }
-                    },
-                    Err((code, _, _)) => {
-                        self.stages.set(Stage::Uploaded);
-                        self.startup_failed = true;
-                        crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR prepare_code=", &[
-                            (b"", *code as u64),
-                        ]);
+        if self.stages.has(Stage::Uploaded) { return; }
+        let (Some(upload), Some(Ok(body)), Some(Ok(space))) = (
+            self.native_upload.as_mut(), self.body.as_mut(), self.gpu_space.as_mut(),
+        ) else { return; };
+        let (result, label): (_, &[u8]) = match upload {
+            Ok(upload) => (upload.poll(body, space, envelope::role_now_ns()), b"ROLE_NATIVE_UPLOAD_ERROR code="),
+            Err((code, _, _)) => (Err(*code), b"ROLE_NATIVE_UPLOAD_ERROR prepare_code="),
+        };
+        match result {
+            Ok(true) => {
+                self.stages.set(Stage::Uploaded);
+                if !body.is_native() { return; }
+                let upload = upload.as_ref().ok().unwrap();
+                let parts = upload.tensor_parts().unwrap();
+                crate::log::note(b"ROLE_NATIVE_UPLOAD tensors_fenced queue=", &[
+                    (b"", upload.queue as u64),
+                    (b" weights_bytes=", parts[0].source.bytes),
+                    (b" rotary_bytes=", parts[1].source.bytes),
+                    (b" weights_extents=", (1 + parts[0].more.len()) as u64),
+                    (b" rotary_extents=", (1 + parts[1].more.len()) as u64),
+                ]);
+            }
+            Ok(false) => {
+                if let Some(tier) = upload.as_ref().ok().unwrap().map_waiting {
+                    if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, body.instance)) {
+                        self.pending_room = Some((Stage::Uploaded, suspended::Room::changed(tier)));
                     }
                 }
+            }
+            Err(code) => {
+                self.stages.set(Stage::Uploaded);
+                self.startup_failed = true;
+                crate::log::note(label, &[(b"", code as u64)]);
             }
         }
     }
@@ -1175,111 +1154,90 @@ impl Owner {
 
     /// Start resources once code fenced.
     unsafe fn native_resources_start(&mut self) {
+        if !self.stages.has(Stage::Coded) || self.stages.has(Stage::ResourcesStarted) { return; }
         // A parked state restores into the same Step (`Resources::resume_state`).
-        if self.stages.has(Stage::Coded)
-            && !self.stages.has(Stage::ResourcesStarted)
-            && self
-                .native_resources
-                .as_ref()
-                .is_some_and(|r| r.as_ref().is_ok_and(|r| r.parked_state()))
-        {
-            let result = match (
-                self.native_code.as_mut(),
-                self.native_resources.as_mut(),
-                self.gpu_space.as_mut(),
-            ) {
-                (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
-                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        Stage::ResourcesStarted, 0, resources.restore_room_requests(), code.instance) {
-                        return;
-                    }
-                    self.stages.set(Stage::ResourcesStarted);
-                    resources.resume_state(code, space)
-                }
-                _ => return,
-            };
-            if let Err(error) = result {
-                if let Some(Ok(resources)) = self.native_resources.take() {
-                    self.native_resources = Some(Err((error, Some(resources))));
-                }
-            }
-            return;
-        }
-        if self.stages.has(Stage::Coded) && !self.stages.has(Stage::ResourcesStarted) {
-            let graph_body = self.graph_body();
-            if let (Some(Ok(code)), Some(Ok(space))) =
-                (self.native_code.as_mut(), self.gpu_space.as_mut())
-            {
-                let pending = if self.restoring.is_some() && !graph_body {
-                    crate::engine::owner::registry::get(code.instance)
-                        .map_or(0, |instance| instance.pending_state_tokens())
-                } else { 0 };
-                // Admission and construction consume the same calculated
-                // state, metadata and preparation geometry, before taking
-                // any of the caller's reserved backing.
-                let instance = code.instance;
-                let result = image::activation::resources::Resources::new_for_tokens(
-                    code,
-                    space,
-                    self.restore_tokens,
-                    pending,
-                    &mut self.restore_growth,
-                    |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        Stage::ResourcesStarted, 0,
-                        Ok(asks.room_asks()), instance),
-                );
-                if let Ok(None) = result {
+        if let (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) = (
+            self.native_code.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut(),
+        ) {
+            if resources.parked_state() {
+                if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                    Stage::ResourcesStarted, 0, resources.restore_room_requests(), code.instance) {
                     return;
                 }
                 self.stages.set(Stage::ResourcesStarted);
-                self.native_resources = Some(result.map(|owner| owner.unwrap()));
+                if let Err(error) = resources.resume_state(code, space) {
+                    let Some(Ok(resources)) = self.native_resources.take() else { unreachable!() };
+                    self.native_resources = Some(Err((error, Some(resources))));
+                }
+                return;
             }
+        }
+        let graph_body = self.graph_body();
+        if let (Some(Ok(code)), Some(Ok(space))) =
+            (self.native_code.as_mut(), self.gpu_space.as_mut())
+        {
+            let pending = if self.restoring.is_some() && !graph_body {
+                crate::engine::owner::registry::get(code.instance)
+                    .map_or(0, |instance| instance.pending_state_tokens())
+            } else { 0 };
+            // Admission and construction consume the same calculated
+            // state, metadata and preparation geometry, before taking
+            // any of the caller's reserved backing.
+            let instance = code.instance;
+            let result = image::activation::resources::Resources::new_for_tokens(
+                code,
+                space,
+                self.restore_tokens,
+                pending,
+                &mut self.restore_growth,
+                |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                    Stage::ResourcesStarted, 0,
+                    Ok(asks.room_asks()), instance),
+            );
+            if let Ok(None) = result {
+                return;
+            }
+            self.stages.set(Stage::ResourcesStarted);
+            self.native_resources = Some(result.map(|owner| owner.unwrap()));
         }
     }
 
     /// Poll resources to their fence, or their error.
     unsafe fn native_resources(&mut self) {
-        // Parked Resources also remain owned here before resume_state starts.
-        if self.stages.has(Stage::ResourcesStarted) && !self.stages.has(Stage::Resourced) {
-            if let (Some(resources), Some(Ok(body)), Some(Ok(space))) =
-                (self.native_resources.as_mut(), self.body.as_mut(), self.gpu_space.as_mut())
-            {
-                match resources {
-                    Ok(resources) => match resources.poll(body, space) {
-                        Ok(true) => {
-                            self.stages.set(Stage::Resourced);
-                            let registry = resources.registry().unwrap();
-                            let windows = resources.windows().unwrap();
-                            crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
-                                (b"", resources.instance as u64), (b" entries=", registry.entries.len() as u64), (b" local_bytes=", resources.local_bytes as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes as u64), (b" kv_slots=", u64::from(resources.kv_layout.state.kv_tokens + 1)),
-                            ]);
-                            crate::log::note(b"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=", &[
-                                (b"", resources.instance as u64),
-                            ]);
-                        }
-                        Ok(false) => {
-                            if let Some(tier) = resources.map_waiting {
-                                if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, resources.instance)) {
-                                    self.pending_room = Some((Stage::Resourced, suspended::Room::changed(tier)));
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            self.stages.set(Stage::Resourced);
-                            self.startup_failed = true;
-                            crate::log::note(b"ROLE_NATIVE_RESOURCES init_error code=", &[
-                                (b"", error as u64),
-                            ]);
-                        }
-                    },
-                    Err((error, _)) => {
-                        self.stages.set(Stage::Resourced);
-                        self.startup_failed = true;
-                        crate::log::note(b"ROLE_NATIVE_RESOURCES init_error prepare_code=", &[
-                            (b"", *error as u64),
-                        ]);
+        // Parked Resources remain owned here before resume_state starts.
+        if !self.stages.has(Stage::ResourcesStarted) || self.stages.has(Stage::Resourced) { return; }
+        let (Some(resources), Some(Ok(body)), Some(Ok(space))) = (
+            self.native_resources.as_mut(), self.body.as_mut(), self.gpu_space.as_mut(),
+        ) else { return; };
+        let (result, label): (_, &[u8]) = match resources {
+            Ok(resources) => (resources.poll(body, space), b"ROLE_NATIVE_RESOURCES init_error code="),
+            Err((error, _)) => (Err(*error), b"ROLE_NATIVE_RESOURCES init_error prepare_code="),
+        };
+        match result {
+            Ok(true) => {
+                self.stages.set(Stage::Resourced);
+                let resources = resources.as_ref().ok().unwrap();
+                let registry = resources.registry().unwrap();
+                let windows = resources.windows().unwrap();
+                crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
+                    (b"", resources.instance as u64), (b" entries=", registry.entries.len() as u64), (b" local_bytes=", resources.local_bytes as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes as u64), (b" kv_slots=", u64::from(resources.kv_layout.state.kv_tokens + 1)),
+                ]);
+                crate::log::note(b"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=", &[
+                    (b"", resources.instance as u64),
+                ]);
+            }
+            Ok(false) => {
+                let resources = resources.as_ref().ok().unwrap();
+                if let Some(tier) = resources.map_waiting {
+                    if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, resources.instance)) {
+                        self.pending_room = Some((Stage::Resourced, suspended::Room::changed(tier)));
                     }
                 }
+            }
+            Err(error) => {
+                self.stages.set(Stage::Resourced);
+                self.startup_failed = true;
+                crate::log::note(label, &[(b"", error as u64)]);
             }
         }
     }
@@ -1397,27 +1355,19 @@ impl Owner {
         u64,
         crate::Result<crate::image::activation::registration::PreparedBinding<'_>>,
     )> {
-        if !self.stages.has(Stage::Accepted) {
-            if let Some(Ok(acceptance)) = self.native_acceptance.as_mut() {
-                if acceptance.is_prepared() && acceptance.binding.is_some() {
-                    let instance = acceptance.instance;
-                    let result = match self.native_resources.as_ref() {
-                        Some(Ok(resources)) => {
-                            resources.completed_step().map(|step| {
-                                crate::image::activation::registration::PreparedBinding {
-                                    acceptance,
-                                    step,
-                                    reactivation: self.restoring.map(|r| r.ticket),
-                                }
-                            })
-                        }
-                        _ => Err(crate::Error::State),
-                    };
-                    return Some((instance, result));
-                }
-            }
-        }
-        None
+        if self.stages.has(Stage::Accepted) { return None; }
+        let acceptance = self.native_acceptance.as_mut()?.as_mut().ok()?;
+        if !acceptance.is_prepared() || acceptance.binding.is_none() { return None; }
+        let instance = acceptance.instance;
+        let result = self.native_resources.as_ref()
+            .and_then(|r| r.as_ref().ok()).ok_or(crate::Error::State)
+            .and_then(|resources| resources.completed_step())
+            .map(|step| crate::image::activation::registration::PreparedBinding {
+                acceptance,
+                step,
+                reactivation: self.restoring.map(|r| r.ticket),
+            });
+        Some((instance, result))
     }
     pub(crate) unsafe fn binding_completed(
         &mut self,
@@ -1738,7 +1688,7 @@ mod cold_tests {
                     ),
                     "a deferred copy must return the common pipeline"
                 );
-                assert_eq!(owner.retained_activations.as_ref().unwrap().len(), 2);
+                assert_eq!(owner.retained_activations.as_ref().unwrap().slots.len(), 2);
                 assert_eq!(owner.runtime_operation, None);
                 assert_eq!(queue.get(op.operation).unwrap().state, State::Loading);
                 assert_eq!(queue.get(op.operation).unwrap().instance, id);
@@ -2184,7 +2134,7 @@ mod cold_tests {
             assert_eq!(owner.wake(ids[0], nonresident), Err(crate::Error::State));
             assert_eq!(owner.wake(u64::MAX, tickets[0]), Err(crate::Error::Invalid));
             assert_eq!(
-                owner.retained_activations.as_ref().unwrap().len(),
+                owner.retained_activations.as_ref().unwrap().slots.len(),
                 2,
                 "refused Engine inputs leave both original Frames and channels retained"
             );
@@ -2206,7 +2156,7 @@ mod cold_tests {
             assert_eq!(owner.restoring, Some(tickets[0]));
             assert_eq!(owner.restore_tokens, 32768);
             assert_eq!(owner.restore_channel.as_ref().unwrap().id, 901);
-            assert_eq!(owner.retained_activations.as_ref().unwrap().len(), 1);
+            assert_eq!(owner.retained_activations.as_ref().unwrap().slots.len(), 1);
             assert_eq!(
                 owner.wake(ids[1], tickets[1]),
                 Err(crate::Error::State),
@@ -2217,7 +2167,7 @@ mod cold_tests {
                 !crate::engine::image_activation::service_creation(&mut owner),
                 "busy cold pipeline cannot consume a second Image"
             );
-            assert_eq!(owner.retained_activations.as_ref().unwrap().len(), 1);
+            assert_eq!(owner.retained_activations.as_ref().unwrap().slots.len(), 1);
             for id in ids {
                 assert_eq!(
                     crate::engine::owner::registry::get(id).unwrap().state(),

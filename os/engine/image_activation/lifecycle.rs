@@ -44,8 +44,6 @@ fn native_vram_claim(
     }
 }
 
-/// All original stage owners after binding. Their references target pinned
-/// charged frames, never the address of this movable collection of handles.
 /// Free Object records below which the VRAM floor yields (`yield_idle`):
 /// about two Images' code, one record per module.
 const RECORD_RESERVE: usize = 64;
@@ -80,17 +78,14 @@ pub struct Resident {
     /// Channel metadata the retired stages held, for the rebuild after an
     /// `unload`, whose detached channel is bare (`Gpu::released`).
     pub(super) released_meta: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
-    /// A first activation the RAM budget deferred (`Retained::keep`): no
-    /// stage ever ran and no channel was taken; its wake takes a fresh one,
-    /// as a first activation does.
+    /// A deferred first activation takes a fresh channel on wake.
     pub(super) unbound: bool,
     pub(crate) growth: Option<ReservedState>,
     pub(super) growing: bool,
     pub(crate) state_tokens: u32,
     pub(super) growth_attempt: Option<(u64, u64, u64, u64, u64)>,
-    /// A growth whose KV found no backing: the tokens and bytes it asks
-    /// the one reclaim path for (`Retained::grow_room`) until a retry,
-    /// once the free memory or the demand changed, reserves it.
+    /// Tokens and bytes a growth asks the reclaim path for until memory
+    /// or demand changes and its reservation retries.
     pub(super) growth_wait: Option<(u32, u64)>,
     pub(super) operation: Option<crate::step::PlacementRequest>,
     pub(crate) next: u64,
@@ -149,19 +144,6 @@ impl Resident {
             instance,
         }
     }
-    fn park_needs_ram(&self) -> bool {
-        if matches!(self.down, Some(Down::Pressure | Down::Evicting))
-            || self.growing
-            || self.acceptance.is_some()
-            || !self.operation.is_some_and(|request| !request.resident)
-            || self.body.is_none()
-        {
-            return false;
-        }
-        self.resources
-            .as_ref()
-            .is_some_and(Resources::park_needs_ram)
-    }
     /// Whether a growth keeps the weights mapped for its wake
     /// (`Upload::rejoin`): when it extends the held KV in place (`ReservedState::in_place`), whose grown
     /// state was reserved beside them. A park that drops them lets another
@@ -217,7 +199,8 @@ impl Resident {
             }
         }
         if matches!(self.down, None | Some(Down::Draining)) {
-            let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
+            let boundary = !instance.step_in_flight()
+                && matches!(instance.state(), crate::InstanceState::Ready | crate::InstanceState::Retained);
             if boundary && instance.state() == crate::InstanceState::Ready
                 && self.shrinking.is_none() && self.operation.is_none() && !self.growing {
                 if let Some(resources) = self.resources.as_mut() { budget |= resources.grow_experts(instance.engine.serial)?; }
@@ -280,7 +263,7 @@ impl Resident {
                                 instance.quiesce()?;
                                 self.log(b"ROLE_IMAGE state_growth_reserved instance=");
                             }
-                            // `Retained::grow_room` asks for what it lacks.
+                            // `Retained::poll` asks for what it lacks.
                             Growth::Lacking { tokens, bytes } => {
                                 self.growth_wait = Some((tokens, bytes));
                             }
@@ -405,14 +388,13 @@ impl Resident {
         let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else {
             return;
         };
-        let chunks = body.ram_tier_chunks();
+        let count = body.ram_tier_chunks();
         let model = body.model();
         let memory = &mut body.banks;
         if memory.pool_settled {
             return;
         }
         if memory.pool.is_none() {
-            let count = chunks;
             let Some(tier) = model.ram_tier().filter(|_| count != 0) else {
                 memory.pool_settled = true;
                 return;
@@ -430,16 +412,12 @@ impl Resident {
                 }
             }
         }
-        let Some(pool) = memory.pool.as_mut() else {
-            return;
-        };
+        let pool = memory.pool.as_mut().unwrap();
         match pool.poll(space) {
             // The mapped aliases replace the owner's retained operand list;
             // publish only after the current Step's readers have drained.
             Ok(true) if boundary => {
-                let Ok(mappings) = pool.mappings() else {
-                    return;
-                };
+                let mappings = pool.mappings().unwrap();
                 if let Some(tier) = model.ram_tier() {
                     for (index, mapping) in mappings.iter().enumerate() {
                         tier.set_gpu(index, mapping.virtual_address());
@@ -456,38 +434,9 @@ impl Resident {
             }
         }
     }
-    /// Begin giving back a live pool's chunks past its share of RAM now
-    /// (`RamTier::surplus`), once its maps settled; true when one began.
-    fn start_shrink(&mut self) -> bool {
-        if self.shrinking.is_some()
-            || matches!(self.down, Some(Down::Pressure | Down::Evicting | Down::Retiring))
-            || self.growing
-            || self.operation.is_some()
-        {
-            return false;
-        }
-        let Some(body) = self.body.as_ref().filter(|body| !body.is_native()) else {
-            return false;
-        };
-        if !body.banks.pool_settled
-            || body
-                .banks
-                .pool
-                .as_ref()
-                .is_some_and(|pool| pool.mappings().is_err())
-        {
-            return false;
-        }
-        let Some(resources) = self.resources.as_ref() else { return false };
-        let Some(keep) = body.model().ram_tier().and_then(|tier| tier.surplus(unsafe { resources.expert_room() })) else {
-            return false;
-        };
-        self.shrinking = Some((keep, false));
-        true
-    }
     /// Give a live pool's chunks back while its Instance keeps running: the
     /// tier stops naming them at the Instance's Step boundary (`boundary`,
-    /// `at_step_boundary`), so no Step compiled later reads them; each
+    /// with no Step in flight), so no later Step reads them; each
     /// chunk's GPU mapping is retired and fenced; only then is its RAM freed
     /// (`memory::tier::shrink_step`). Memory the GPU may still read is never
     /// freed.
@@ -615,8 +564,24 @@ impl Resident {
             if !owner.retire(space)? {
                 return Ok(false);
             }
-            if let Some(owner) = self.resources.as_mut() {
-                settle_kept_kv(&mut self.growth, owner)?;
+            let kept = owner.take_kept_kv();
+            if let Some(&first) = kept.iter().flatten().next() {
+                let mut ids = [first; crate::memory::state::kv::KV_EXTENTS];
+                let mut count = 0;
+                for &id in kept.iter().flatten() {
+                    ids[count] = id;
+                    count += 1;
+                }
+                let held = &ids[..count];
+                let extending = self.growth.as_mut().filter(|growth| growth.extends());
+                if !extending.is_some_and(|growth| growth.adopt(held).is_ok()) {
+                    for &id in held {
+                        crate::platform::objects::with_memory(|m| m.free(id)).map_err(|_| Error::Engine)?;
+                    }
+                    if self.growth.as_ref().is_some_and(ReservedState::extends) {
+                        return Err(Error::Invalid);
+                    }
+                }
             }
             self.resources = None;
         }
@@ -726,19 +691,6 @@ impl Retained {
             owner.instance != exclude && matches!(owner.down, Some(Down::Pressure | Down::Evicting | Down::Draining))
         })
     }
-    /// Source tokens follow catalogue slots, never the registry list head.
-    pub unsafe fn fork_source(
-        &self,
-        source: u64,
-        next: u64,
-    ) -> core::result::Result<Activation, (Error, Option<Activation>)> {
-        self.slots
-            .iter()
-            .find(|owner| owner.source == source)
-            .ok_or((Error::Invalid, None))?
-            .image
-            .fork(next)
-    }
     /// The same owner pass services park and retirement for retained Images.
     /// # Safety
     /// Original single owner, registry and GPU Space are serialized here.
@@ -781,7 +733,14 @@ impl Retained {
                     && !owner.growing
                     && owner.operation.is_none()
                     && matches!(owner.down, None | Some(Down::Draining));
-                (owner.park_needs_ram(), growth_wait)
+                (
+                    !matches!(owner.down, Some(Down::Pressure | Down::Evicting))
+                        && !owner.growing && owner.acceptance.is_none()
+                        && owner.operation.is_some_and(|request| !request.resident)
+                        && owner.body.is_some()
+                        && owner.resources.as_ref().is_some_and(Resources::park_needs_ram),
+                    owner.growth_wait.filter(|_| growth_wait),
+                )
             };
             unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
             // Saving retained state has the same real RAM admission as a
@@ -792,8 +751,20 @@ impl Retained {
                 moved |= self.request_room(crate::memory::Tier::Ram, exclude);
             }
             // A growth that found no backing asks the same way.
-            if growth_wait {
-                moved |= self.grow_room(exclude);
+            if let Some((tokens, bytes)) = growth_wait {
+                if self.request_room(crate::memory::Tier::Ram, exclude) {
+                    moved = true;
+                } else if crate::engine::owner::registry::get(exclude)
+                    .is_ok_and(|instance| instance.refuse_state_demand(u64::from(tokens)))
+                {
+                    self.slots[i].growth_wait = None;
+                    let free = |tier| crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes);
+                    crate::log::note(b"ROLE_STATE_GROWTH refused instance=", &[
+                        (b"", exclude), (b" tokens=", u64::from(tokens)), (b" bytes=", bytes),
+                        (b" vram_free=", free(crate::memory::Tier::Vram)),
+                        (b" ram_free=", free(crate::memory::Tier::Ram)),
+                    ]);
+                }
             }
         }
         moved |= self.reclaim_suspended();
@@ -880,31 +851,18 @@ impl Retained {
         });
         let mut shares = [0u64; 32];
         budget::divide(divisible, &claims[..found], &mut shares[..found]);
-        let mut before = [None; 32];
         objects::with_memory(|m| {
-            for (old, &id) in before.iter_mut().zip(&ids[..found]) {
-                *old = m.ram_share(id);
-            }
             m.retain_ram_shares(&ids[..found]);
-            for (&id, &share) in ids[..found].iter().zip(&shares[..found]) {
+            for ((&id, &share), claim) in ids[..found].iter().zip(&shares[..found]).zip(&claims[..found]) {
+                let old = m.ram_share(id);
                 let _ = m.set_ram_share(id, share);
+                if old.is_some_and(|old| old.abs_diff(share) <= old / 8) { continue; }
+                crate::log::note(b"ROLE_RAM_SHARE instance=", &[
+                    (b"", id), (b" share=", share), (b" floor=", claim.floor),
+                    (b" divisible=", divisible),
+                ]);
             }
         });
-        for index in 0..found {
-            let share = shares[index];
-            if before[index].is_some_and(|old| old.abs_diff(share) <= old / 8) {
-                continue;
-            }
-            crate::log::note(
-                b"ROLE_RAM_SHARE instance=",
-                &[
-                    (b"", ids[index] as u64),
-                    (b" share=", share as u64),
-                    (b" floor=", claims[index].floor as u64),
-                    (b" divisible=", divisible as u64),
-                ],
-            );
-        }
         let device = objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).total_bytes);
         budget::divide(device, &vram_claims[..vram_found], &mut shares[..vram_found]);
         for (&id, &bytes) in vram_ids[..vram_found].iter().zip(&shares[..vram_found]) {
@@ -925,25 +883,12 @@ impl Retained {
         free: u64,
     ) -> Result<()> {
         crate::engine::owner::registry::get(instance)?.refuse_wake();
-        let _ = self.refusal(b"ROLE_RAM_REFUSED wake instance=", instance, need, free);
-        Ok(())
-    }
-    /// One `ROLE_RAM_REFUSED` line for a wake or a first activation whose
-    /// RAM need nothing reclaimable can meet; the same refusal repeated
-    /// pass after pass stays one line. Whether this call wrote it.
-    pub(crate) fn refusal(
-        &mut self,
-        label: &[u8],
-        instance: u64,
-        need: u64,
-        free: u64,
-    ) -> bool {
         if self.refused == Some((instance, need)) {
-            return false;
+            return Ok(());
         }
         self.refused = Some((instance, need));
         crate::log::note(
-            label,
+            b"ROLE_RAM_REFUSED wake instance=",
             &[
                 (b"", instance),
                 (b" need=", need),
@@ -951,7 +896,7 @@ impl Retained {
                 (b" held=", unsafe { crate::platform::objects::with_memory(|m| m.held()) }),
             ],
         );
-        true
+        Ok(())
     }
     /// Serve the faults the GPU's ring drained this pass:
     /// each goes to the Instance whose channel its binding names, whose
@@ -1055,66 +1000,19 @@ impl Retained {
         }
         None
     }
-    /// A growth that found no backing asks for RAM through the one reclaim
-    /// path (`request_room`, in `policy::budget::RAM_RECLAIM`'s order);
-    /// true while a reclaim it started runs, and the growth retries once
-    /// the free memory changed. When nothing is reclaimable, one
-    /// `ROLE_STATE_GROWTH refused` line names it and the largest request
-    /// waiting for it ends with an explicit error
-    /// (`Instance::refuse_state_demand`, `server::stage::end_refused`)
-    /// instead of waiting forever; with that demand gone it retries.
-    /// # Safety
-    /// Same serialized owner, registry and retained-stage table as poll.
-    pub(crate) unsafe fn grow_room(&mut self, instance: u64) -> bool {
-        let Some((tokens, bytes)) = self
-            .slots
-            .iter()
-            .find(|owner| owner.instance == instance)
-            .and_then(|owner| owner.growth_wait)
-        else {
-            return false;
-        };
-        if self.request_room(crate::memory::Tier::Ram, instance) {
-            return true;
-        }
-        let Ok(registered) = crate::engine::owner::registry::get(instance) else {
-            return false;
-        };
-        // A live Request still owns reusable KV capacity. This growth's
-        // aggregate demand can wait for it; only an idle pool's refusal
-        // establishes that the waiting demand needs an explicit error.
-        if !registered.refuse_state_demand(u64::from(tokens)) {
-            return false;
-        }
-        for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
-            owner.growth_wait = None;
-        }
-        let free = |tier| crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes);
-        crate::log::note(
-            b"ROLE_STATE_GROWTH refused instance=",
-            &[
-                (b"", instance),
-                (b" tokens=", u64::from(tokens)),
-                (b" bytes=", bytes),
-                (b" vram_free=", free(crate::memory::Tier::Vram)),
-                (b" ram_free=", free(crate::memory::Tier::Ram)),
-            ],
-        );
-        false
-    }
     /// The one path by which a need for memory in `tier` asks for it back:
     /// a failed admission, a wake's or a body's RAM, a park's saved state
-    /// and a live Instance's KV growth (`grow_room`) all come here, and
+    /// and a live Instance's KV growth (`poll`) all come here, and
     /// `exclude` is the asking Instance. Which memory may come back, and in
     /// which order, is the policy's table (`policy::budget::reclaim_order`,
     /// lowest value first); the first row that starts a change, or has one
     /// under way, answers. Every change to memory another Instance holds
     /// happens in that Instance's own pass, at its Step boundary
-    /// (`at_step_boundary`): a pool shrink detaches there, a park drains
+    /// (no Step in flight): a pool shrink detaches there, a park drains
     /// first, and a RAM eviction frees only a parked body. Live Requests,
     /// their state, pending copies and anything a GPU reader maps are
     /// never taken. False: nothing is reclaimable, and the asker is refused
-    /// (`policy::budget::admit_ram`, `grow_room`).
+    /// (`policy::budget::admit_ram`, `poll`).
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
     pub unsafe fn request_room(&mut self, tier: crate::memory::Tier, exclude: u64) -> bool {
@@ -1145,11 +1043,34 @@ impl Retained {
                 None => {}
             }
         }
-        !waiting
-            && self
-                .slots
-                .iter_mut()
-                .any(|owner| owner.suspended.is_none() && owner.instance != exclude && owner.start_shrink())
+        if waiting { return false; }
+        self.slots.iter_mut().any(|owner| {
+            if owner.suspended.is_some() || owner.instance == exclude
+                || matches!(owner.down, Some(Down::Pressure | Down::Evicting | Down::Retiring))
+                || owner.growing
+                || owner.operation.is_some()
+            {
+                return false;
+            }
+            let Some(body) = owner.body.as_ref().filter(|body| !body.is_native()) else {
+                return false;
+            };
+            if !body.banks.pool_settled
+                || body
+                    .banks
+                    .pool
+                    .as_ref()
+                    .is_some_and(|pool| pool.mappings().is_err())
+            {
+                return false;
+            }
+            let Some(resources) = owner.resources.as_ref() else { return false };
+            let Some(keep) = body.model().ram_tier().and_then(|tier| tier.surplus(unsafe { resources.expert_room() })) else {
+                return false;
+            };
+            owner.shrinking = Some((keep, false));
+            true
+        })
     }
     /// `Reclaim::IdleNeighbour`: one idle Image yields its original VRAM
     /// and RAM, the one whose VRAM is worth least per byte and whose KV is
@@ -1208,7 +1129,7 @@ impl Retained {
             // A parked Image stands at its Step boundary for good: its RAM
             // eviction starts now, in its own pass (`evict_ram`).
             if instance.state() == crate::InstanceState::Retained
-                && at_step_boundary(instance.step_in_flight(), instance.state())
+                && !instance.step_in_flight()
                 && owner.upload.is_none()
                 && owner.acceptance.is_none()
                 && owner.stages_parked()
@@ -1411,10 +1332,7 @@ impl Retained {
             let Some(instance) = instance else {
                 continue;
             };
-            if matches!(
-                instance.state(),
-                crate::InstanceState::Retired
-            ) {
+            if instance.state() == crate::InstanceState::Retired {
                 continue;
             }
             bound += 1;
@@ -1472,34 +1390,28 @@ impl Retained {
         owner.next = *next;
         // An unload left the channel on the engine (`Gpu::released`), its
         // metadata with this owner. A deferred first activation has none.
-        if self.slots[index].channel.is_none() && !self.slots[index].unbound {
-            let (id, rm_handle, compute) = self.slots[index].released_meta.ok_or(Error::State)?;
+        if owner.channel.is_none() && !owner.unbound {
+            let (id, rm_handle, compute) = owner.released_meta.unwrap();
             // Serialized with the registry owner, as every read of it here.
             let channel = unsafe { crate::engine::owner::registry::get(instance) }?
                 .engine
                 .released
                 .take()
                 .ok_or(Error::State)?;
-            self.slots[index].channel = Some(crate::gpu::device::channels::Taken {
+            owner.channel = Some(crate::gpu::device::channels::Taken {
                 id,
                 rm_handle,
                 compute,
                 channel,
             });
-            self.slots[index].released_meta = None;
+            owner.released_meta = None;
         }
         let mut owner = self.slots.remove(index);
-        let channel = owner.channel.take();
-        if channel.is_none() && !owner.unbound {
-            self.slots.insert(index, owner);
-            return Err(Error::State);
-        }
         // The wake still needs its RAM back; keep it held until it returns.
         unsafe { crate::platform::objects::with_memory(|m| { let _ = m.hold(instance, owner.wake_ram); }); }
         if self.refused.is_some_and(|(refused, _)| refused == instance) {
             self.refused = None;
         }
-        owner.channel = channel;
         owner.request = request;
         unsafe { self.write_shares(); }
         Ok(owner)
@@ -1512,16 +1424,14 @@ impl Retained {
         exclude: u64,
         directory: &crate::image::Directory<'_>,
     ) -> bool {
-        for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
-            if owner.instance != exclude
-                && owner.image.graph().is_some()
-                && matches!(owner.down, Some(Down::Pressure | Down::Evicting))
-            {
-                return true;
-            }
+        if self.slots.iter().any(|owner| owner.suspended.is_none()
+            && owner.instance != exclude && owner.image.graph().is_some()
+            && matches!(owner.down, Some(Down::Pressure | Down::Evicting)))
+        {
+            return true;
         }
         for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
-            if owner.suspended.is_some() || owner.instance == exclude
+            if owner.instance == exclude
                 || owner.operation.is_some()
                 || owner.growing
                 || (owner.down == Some(Down::Retiring))
@@ -1549,59 +1459,4 @@ impl Retained {
         }
         false
     }
-    pub fn len(&self) -> usize {
-        self.slots.len()
-    }
-}
-
-/// Whether demand stands behind Instance `instance`: a placement request
-/// it posted, or a request waiting for it (`Instance::pending_state_tokens`,
-/// which counts every body waiting for it, parked or not).
-/// # Safety
-/// The serialized owner and registry.
-
-/// The KV extents a retired Resources kept (`Resources::keep_kv`) join the
-/// extending growth that asked for them (`ReservedState::adopt`); with no
-/// such growth they are freed, as retirement frees them otherwise.
-/// # Safety
-/// `resources` retired and its frame is still live.
-unsafe fn settle_kept_kv(
-    growth: &mut Option<ReservedState>,
-    resources: &mut Resources<'_>,
-) -> Result<()> {
-    let kept = resources.take_kept_kv();
-    let Some(&first) = kept.iter().flatten().next() else {
-        return Ok(());
-    };
-    let mut ids = [first; crate::memory::state::kv::KV_EXTENTS];
-    let mut count = 0;
-    for &id in kept.iter().flatten() {
-        ids[count] = id;
-        count += 1;
-    }
-    let held = &ids[..count];
-    if let Some(growth) = growth.as_mut().filter(|growth| growth.extends()) {
-        if growth.adopt(held).is_ok() {
-            return Ok(());
-        }
-    }
-    for &id in held {
-        crate::platform::objects::with_memory(|m| m.free(id)).map_err(|_| Error::Engine)?;
-    }
-    if growth.as_ref().is_some_and(ReservedState::extends) {
-        return Err(Error::Invalid);
-    }
-    Ok(())
-}
-
-/// The protocol every change to memory another Instance holds goes through
-/// (its wake hold, its pool's shrink, reclaim and pressure, its park and RAM
-/// eviction): it changes only at that Instance's Step boundary, no Step in
-/// flight while it is Ready or Retained.
-fn at_step_boundary(step_in_flight: bool, state: crate::InstanceState) -> bool {
-    !step_in_flight
-        && matches!(
-            state,
-            crate::InstanceState::Ready | crate::InstanceState::Retained
-        )
 }

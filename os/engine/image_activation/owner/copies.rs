@@ -15,7 +15,6 @@ pub(super) struct Copies {
     pending: Vec<Taken<'static>>,
     clear: Option<Box<Clear>>,
     clear_lease: Option<Lease<'static>>,
-    refused: Option<Taken<'static>>,
     pub(super) block: Option<Box<crate::gpu::device::kv_move::BlockMove>>,
     pub(super) block_request: Option<u64>,
     block_at: u64,
@@ -27,7 +26,6 @@ impl Copies {
             pending: Vec::new(),
             clear: None,
             clear_lease: None,
-            refused: None,
             block: None,
             block_request: None,
             block_at: 0,
@@ -72,9 +70,6 @@ impl Copies {
     }
     pub(super) unsafe fn counter(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if self.block.is_some() || self.block_request.is_some() { return Ok(false) }
-        if self.refused.is_some() {
-            return Err(Error::State);
-        }
         if self
             .clear
             .as_ref()
@@ -106,10 +101,8 @@ impl Copies {
         let clear = self.clear.as_mut().ok_or(Error::State)?;
         let progress = clear.poll(space)?;
         if let Some(taken) = clear.take_idle() {
-            let Some(mut held) = self.clear_lease.take() else {
-                self.refused = Some(taken);
-                return Err(Error::State);
-            };
+            // A Clear is bound only after storing its pool lease above.
+            let mut held = self.clear_lease.take().unwrap();
             held.restore(taken.channel);
             if let Err(held) = held.release() { self.clear_lease = Some(held); return Err(Error::State) }
         }
