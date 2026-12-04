@@ -56,7 +56,7 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                             layer..layer + 1,
                             u32::MAX,
                             rows,
-                            arena,
+                            (arena, &offsets),
                             core::convert::identity,
                             |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                         )
@@ -166,7 +166,7 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                             layer..layer + 1,
                             1 << segment::ROUTE,
                             rows,
-                            arena,
+                            (arena, &offsets),
                             core::convert::identity,
                             |op, layer, rows, operands| route.emit(op, layer, rows, operands),
                         )

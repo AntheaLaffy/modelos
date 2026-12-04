@@ -146,7 +146,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                             0..1,
                             1 << arch::segment::PRELUDE,
                             rows,
-                            frame.arena().address(),
+                            (frame.arena().address(), frame.offsets()),
                             core::convert::identity,
                             |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                         )

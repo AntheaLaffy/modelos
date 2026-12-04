@@ -57,10 +57,9 @@ impl<'a> Table<'a> {
     }
     pub fn select(&self, op: Op, accept: impl Fn(&[u32]) -> bool) -> Result<Spec> {
         for i in 0..self.count {
+            if word(self.data, HEADER + i as usize * RECORD)? != op as u32 { continue; }
             let s = self.get(i)?;
-            if s.op == op && accept(s.constants()) {
-                return Ok(s);
-            }
+            if accept(s.constants()) { return Ok(s); }
         }
         Err(Error::Unsupported)
     }
@@ -148,6 +147,7 @@ mod tests {
     #[test]
     fn select_returns_first_accepted_op_and_unique_the_first_of_its_op() {
         let data = table(&[
+            simple(Op::SigmoidGate, 0, [0; 9]),
             simple(Op::Fp8Gemv, 1, [8, 16, 0, 0, 0, 0, 0, 0, 0]),
             simple(Op::Fp8Gemv, 2, [32, 64, 0, 0, 0, 0, 0, 0, 0]),
         ]);

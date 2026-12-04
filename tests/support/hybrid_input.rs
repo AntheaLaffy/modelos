@@ -99,13 +99,14 @@ pub fn walk_mask(
     let layout = wave.scratch.layout();
     let facts = modelos_models::qwen::arch::hybrid_facts(&layout);
     let graph = wave.model.architecture().with_facts(&facts);
+    let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS]; graph.layout(layout.rows(), &mut offsets).unwrap();
     compose(
         &graph,
         wave,
         0..wave.model.schema().facts().layers,
         mask,
         layout.rows(),
-        wave.scratch.arena(),
+        (wave.scratch.arena(), &offsets),
         |_| Error::Invalid,
         |op, layer, _, o| lower(op, layer, o),
     )

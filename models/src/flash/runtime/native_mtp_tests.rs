@@ -177,6 +177,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                     places.live(0, V::MTP_RESIDUAL).unwrap(),
                     (raw.virtual_address(), u64::from(l.wide) * 4)
                 );
+                let mut offsets = [0; MAX_BUFFERS]; frame.graph().layout(1, &mut offsets).unwrap();
                 let trace = Trace::default();
                 graph::compose(
                     frame.graph(),
@@ -184,7 +185,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                     0..1,
                     u32::MAX,
                     1,
-                    frame.arena().address(),
+                    (frame.arena().address(), &offsets),
                     core::convert::identity,
                     |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                 )
@@ -250,7 +251,7 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                         0..1,
                         u32::MAX,
                         1,
-                        next.arena().address(),
+                        (next.arena().address(), &offsets),
                         core::convert::identity,
                         |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                     )

@@ -14,12 +14,6 @@ use modelos_core::{
 
 struct Base;
 impl Places for Base {
-    fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
-        Err(Error::Invalid)
-    }
-    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
-        Err(Error::Invalid)
-    }
     fn live(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
         Err(Error::Invalid)
     }
@@ -38,10 +32,10 @@ fn record_rows(
     use modelos_core::model::graph::compose;
     let layer = if part == 3 { model.prompt().weights().geometry().attention_interval - 1 } else { 0 };
     let (graph, arena, stage, layers, segments) = match part {
-        0 => (window.ple(), window.ple_arena().address(), Stage::Inputs, 0..2, 1 << arch::segment::ATTENTION),
-        1 => (window.commit(), window.inputs().arena().address(), Stage::Commit { banked: true },
+        0 => (window.ple(), (window.ple_arena().address(), window.ple_offsets()), Stage::Inputs, 0..2, 1 << arch::segment::ATTENTION),
+        1 => (window.commit(), (window.inputs().arena().address(), &[][..]), Stage::Commit { banked: true },
             0..model.experts().layers(), 1 << arch::segment::COMMIT),
-        _ => (window.layer(layer).unwrap().graph(), window.layer(layer).unwrap().arena().address(),
+        _ => (window.layer(layer).unwrap().graph(), (window.layer(layer).unwrap().arena().address(), &window.layer(layer).unwrap().offsets[..]),
             Stage::Body { ids: (window.inputs().arena().address(), 4096) }, layer..layer + 1, 1 << arch::segment::ATTENTION),
     };
     let banks = if part == 1 { banks.for_commit(window.layout().capacity) } else { banks };
@@ -543,11 +537,11 @@ pub(super) fn exercise(
                     let parts = [
                         (0..1, 1 << arch::segment::HEAD, modelos_core::model::graph::Fragment {
                         graph: Some(head), places: v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Head), context: selected,
-        rows: 3, arena: 0,
+        rows: 3, arena: (0, &[]),
     }),
                         (0..g.layers, 1 << arch::segment::COMMIT, modelos_core::model::graph::Fragment {
                         graph: Some(*next.commit()), places: v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Commit { banked }), context: selected,
-        rows: 3, arena: next.inputs().arena().address(),
+        rows: 3, arena: (next.inputs().arena().address(), &[]),
     }),
                     ];
                     let mut storage = Some(Storage {

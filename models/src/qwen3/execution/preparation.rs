@@ -91,7 +91,7 @@ impl<'a> Preparation<'a> {
         }
         let facts = crate::qwen::arch::dense_facts(&config, config.outputs);
         let graph = model.architecture().with_facts(&facts);
-        compose(&graph, &plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
+        compose(&graph, &plan, 0..config.layer_count + 1, key.mask, config.rows, (0, &[]), gpu::Error::from, |op, layer, _, o| {
             if op == "select" {
                 for (i, copy) in copies.iter().enumerate().skip(upload_count) {
                     (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None)?);

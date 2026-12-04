@@ -22,7 +22,7 @@ pub fn build(
         0..f.config.layer_count + 1,
         segments,
         f.config.rows,
-        0,
+        (0, &[]),
         |_| modelos_core::gpu::Error::Invalid,
         |op, layer, _, o| if op == "select" {
             let bytes = u64::from(f.config.hidden_size) * 2;

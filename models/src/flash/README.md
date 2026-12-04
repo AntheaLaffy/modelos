@@ -316,7 +316,9 @@ Recording selects GroupPlan entries by their existing layer array position.
 Activation binds the frame's fixed layer flags and references once;
 subsequent Steps update only the prelude and captured dependency tail.
 Fragment bindings use one bank-group slice, including a single bank at row zero,
-and carry actual geometry and operand views; runtime Work stays with the owner. E-9 and native
+and carry actual geometry, arena addresses and the frame's existing layout offsets.
+The composer resolves buffer sizes through the same Graph API as the frames,
+without placing the arena again. Runtime Work stays with the owner. E-9 and native
 MTP stage only kernel row records, without a second retained Work copy.
 Record staging uses admitted tokens, selected batches and parsed head counts
 directly; the native and E-9 writers do not repeat admission checks.

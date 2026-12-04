@@ -200,7 +200,7 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                             0..1,
                             1 << arch::segment::HEAD,
                             rows,
-                            arena.virtual_address(),
+                            (arena.virtual_address(), &offsets),
                             core::convert::identity,
                             |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                         )

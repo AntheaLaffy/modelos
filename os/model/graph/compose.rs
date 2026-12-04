@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Walk the architecture graph over an Instance's bound operands.
 
-use super::schema::{Graph, Operand, MAX_BUFFERS, OPERANDS};
+use super::schema::{Graph, Operand, OPERANDS};
 use crate::{Error, Result};
 
 /// An operand as the composer resolved it for one layer.
@@ -39,7 +39,7 @@ impl<P: Places + ?Sized> Places for &P {
 }
 
 /// Resolve each selected stage in layer order and emit its operands.
-/// The arena must use the graph's layout for the same number of rows.
+/// The arena address and offsets come from the bound frame for these rows.
 /// Returns the number of emitted stage instances.
 #[allow(clippy::too_many_arguments)]
 pub fn compose<E>(
@@ -48,16 +48,10 @@ pub fn compose<E>(
     layers: core::ops::Range<u32>,
     segments: u32,
     rows: u32,
-    arena: u64,
+    arena: (u64, &[u64]),
     graph_error: impl Fn(Error) -> E,
     mut emit: impl FnMut(&str, u32, u32, &[Resolved]) -> core::result::Result<(), E>,
 ) -> core::result::Result<usize, E> {
-    let mut buffers = [(0, 0); MAX_BUFFERS];
-    graph
-        .visit_layout(rows, |index, span| {
-            buffers[index] = (arena + span.start, span.end - span.start);
-        })
-        .map_err(&graph_error)?;
     let mut resolved = [Resolved::default(); OPERANDS];
     let mut selected = 0;
     for layer in layers {
@@ -69,7 +63,7 @@ pub fn compose<E>(
             let resolved = &mut resolved[..s.count as usize];
             for (r, o) in resolved.iter_mut().zip(&s.operands) {
                 let (value, bytes) = match o.kind {
-                    Operand::BUFFER => buffers[o.index as usize],
+                    Operand::BUFFER => (arena.0 + arena.1[o.index as usize], graph.buffer_bytes(o.index, rows).map_err(&graph_error)?),
                     Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
                     Operand::STATE => places.state(o.index).map_err(&graph_error)?,
                     Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
@@ -96,7 +90,7 @@ pub struct Fragment<'a, P, C> {
     pub places: P,
     pub context: C,
     pub rows: u32,
-    pub arena: u64,
+    pub arena: (u64, &'a [u64]),
 }
 
 /// Compose an ordered Image recipe. Each record names a bound fragment,

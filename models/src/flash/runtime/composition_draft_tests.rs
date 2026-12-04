@@ -186,6 +186,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     }
                     assert_eq!(copies.map(|copy| copy.bytes), [rows * 4, rows * 40960]);
                     assert!(unsafe { core::slice::from_raw_parts(worker, worker_bytes) }.iter().all(|&byte| byte == 0x73));
+                    graph.layout(rows, &mut offsets).unwrap();
                     let probe = Walk::default();
                     assert_eq!(
                         graph::compose(
@@ -194,7 +195,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                             0..1,
                             if setup { u32::MAX } else { 1 << arch::segment::MTP },
                             rows,
-                            prepared.arena.address(),
+                            (prepared.arena.address(), &offsets),
                             core::convert::identity,
                             |op, layer, rows, operands| probe.emit(op, layer, rows, operands),
                         )
@@ -346,9 +347,10 @@ fn bound_e9_matches_fresh(
         }
         // The unchanged E-9 front contains both mutable COPY inputs. Its
         // cache suffix uses the same exact active width in production.
+        let mut offsets = [0; MAX_BUFFERS]; graph.layout(before.rows, &mut offsets).unwrap();
         let part = |batch| (0..1, u32::MAX, modelos_core::model::graph::Fragment {
             graph: Some(*graph), places: vocabulary::PlanPlaces::new(batch), context: vocabulary::BankGroups::new(&[], before.rows),
-            rows: before.rows, arena: before.arena.address(),
+            rows: before.rows, arena: (before.arena.address(), &offsets),
         });
         let mut commands = storage(areas, &mut descriptors, &mut push, &signal, windows, local);
         let mut source_sites = vec![core::mem::MaybeUninit::uninit(); 4096];

@@ -235,7 +235,7 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
                 0..1,
                 SEGMENTS,
                 1,
-                arena.virtual_address(),
+                (arena.virtual_address(), &offsets),
                 core::convert::identity,
                 |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
             ).unwrap(),11);

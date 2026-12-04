@@ -238,6 +238,7 @@ impl<'a> NativeInputFrame<'a> {
     pub fn graph(&self) -> &Graph<'a> {
         &self.shape.graph
     }
+    pub fn offsets(&self) -> &[u64] { unsafe { &*self.shape.offsets.get() } }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device
     }

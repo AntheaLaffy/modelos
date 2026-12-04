@@ -74,7 +74,7 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                     0..1,
                     u32::MAX,
                     1,
-                    arena,
+                    (arena, &offsets),
                     core::convert::identity,
                     |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                 ).unwrap();

@@ -140,11 +140,9 @@ pub(crate) struct NativeWindowFrame<'a> {
     layout: &'a NativeWindowLayout<'a>,
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
-    head: Graph<'a>,
     head_arena: MappedRange<'a>,
     ple: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
     ple_arena: MappedRange<'a>,
-    commit: Graph<'a>,
     commit_cpu: &'a [core::cell::UnsafeCell<i32>],
     commit_host: MappedRange<'a>,
     commit_device: MappedRange<'a>,
@@ -205,11 +203,9 @@ impl<'a> NativeWindowFrame<'a> {
             layout,
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
-            head: graphs[1],
             head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes),
             ple: (graphs[0], offsets),
             ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes),
-            commit: graphs[2],
             commit_cpu,
             commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes),
             commit_device: device.sub(layout.commit_device.offset, layout.commit_device.bytes),
@@ -313,7 +309,7 @@ impl<'a> NativeWindowFrame<'a> {
         self.self_commit
     }
     pub fn commit(&self) -> &Graph<'a> {
-        &self.commit
+        &self.layout.graphs[2]
     }
     /// Source commit_slot_prefixes: keep/keep-1/positions at each group-start
     /// row's CB=2+capacity record. The mapped copy still runs in Step.
@@ -353,6 +349,7 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn ple(&self) -> &Graph<'a> {
         &self.ple.0
     }
+    pub fn ple_offsets(&self) -> &[u64] { self.ple.1 }
     pub fn ple_arena(&self) -> MappedRange<'a> {
         self.ple_arena
     }
@@ -360,7 +357,7 @@ impl<'a> NativeWindowFrame<'a> {
         Ok(self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?))
     }
     pub fn head(&self) -> &Graph<'a> {
-        &self.head
+        &self.layout.graphs[1]
     }
     pub fn head_arena(&self) -> MappedRange<'a> {
         self.head_arena

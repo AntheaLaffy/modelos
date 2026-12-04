@@ -572,8 +572,10 @@ impl<'a> Binding<'a> {
                         qwen3_5::forward::Round::Draft { .. } => qwen::arch::draft_mask(sample),
                         _ => qwen::arch::mask(layout.is_prompt(), true, sample),
                     };
+                    let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+                    graph.layout(layout.rows(), &mut offsets)?;
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
-                        0..rounds.model.schema().facts().layers, mask, layout.rows(), wave.scratch.arena(), gpu::Error::from,
+                        0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), &offsets), gpu::Error::from,
                         |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
                             let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence)?;
                             if let Some(port) = port { copies[start+port].write(copied.unwrap()); }
@@ -605,7 +607,7 @@ impl<'a> Binding<'a> {
                             "second_metadata" | "second_hidden" | "second_ids" | "second" => round.pass(i, false),
                             _ => return Err(Error::Invalid),
                         };
-                        Ok(present.then_some(Fragment { graph: None, places: &target, context: i, rows: 1, arena: 0 }))
+                        Ok(present.then_some(Fragment { graph: None, places: &target, context: i, rows: 1, arena: (0, &[]) }))
                     },
                     |&i, op, _, _, _| {
                         let column = bank(COLUMN_BANK).sub((i*8) as u64, 8);

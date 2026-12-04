@@ -933,7 +933,7 @@ struct Invocation {
                 Ok(())
             };
             assert_eq!(
-                sequence.append(|s| compose(&graph, &ports, 0..1, 1, 1, 0, crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
+                sequence.append(|s| compose(&graph, &ports, 0..1, 1, 1, (0, &[]), crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
                 Ok(1)
             );
             let captured = launch::qmd_with_local(
@@ -972,7 +972,7 @@ struct Invocation {
                 .unwrap();
             sequence.captured(&captured, Some((0x388, &constant, 0x700000000, prepared.parameter_bytes as usize))).unwrap();
             assert_eq!(
-                sequence.append(|s| compose(&graph, &ports, 0..1, 2, 1, 0, crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
+                sequence.append(|s| compose(&graph, &ports, 0..1, 2, 1, (0, &[]), crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
                 Ok(1)
             );
             (sequence.finish_template().unwrap(), [first_copy, second_copy, worker_copy])

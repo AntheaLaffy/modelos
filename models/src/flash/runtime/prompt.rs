@@ -482,6 +482,17 @@ impl<'a> FlashSlot<'a> {
                 crate::flash::arch::draft_facts(model, draft.capacity, c.layout().units)).transpose()?;
             let draft_graph = draft_facts.as_ref().map(|facts|
                 crate::flash::arch::draft_graph(model, model.prompt().weights().draft_options().unwrap(), true, facts)).transpose()?;
+            // Graphs without retained row layouts are placed once for this recording.
+            let layout = |graph: &modelos_core::model::graph::Graph<'_>, rows| -> Result<_> {
+                let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+                graph.layout(rows, &mut offsets)?;
+                Ok(offsets)
+            };
+            let prompt_offsets = round.window.is_none().then(|| layout(&c.graph, round.inputs.rows())).transpose()?;
+            let draft_offsets = batches.iter().map(|batch| layout(&draft_graph.unwrap(), batch.rows)).collect::<Result<Vec<_>>>()?;
+            let mtp_offsets = fronts.first().map(|(frame, _, _)| *frame).or_else(|| tails.first().map(|(frame, _)| *frame))
+                .map(|frame| layout(frame.graph(), 1)).transpose()?;
+            let head_offsets = round.window.as_ref().map(|window| layout(window.head(), round.inputs.rows())).transpose()?;
             let mut sequence = if vendor_image.is_some() {
                 #[cfg(target_os = "linux")]
                 { modelos_core::gpu::program::Sequence::on_stream(self.vendor.as_mut().unwrap()) }
@@ -502,39 +513,39 @@ impl<'a> FlashSlot<'a> {
                     use modelos_core::model::graph::Fragment;
                     let mut selected_banks = banks;
                     let (graph, arena, rows, mut places) = match name {
-                        "prompt" if index == 0 => (Some(c.graph), c.arena.address(), round.inputs.rows(), PlanPlaces::new(c)),
+                        "prompt" if index == 0 => (Some(c.graph), (c.arena.address(), &prompt_offsets.as_ref().unwrap()[..]), round.inputs.rows(), PlanPlaces::new(c)),
                         "draft_setup" | "draft" => {
                             let Some(batch) = batches.get(if name == "draft_setup" { 0 } else { index })
                                 .filter(|_| name != "draft_setup" || index == 0) else { return Ok(None) };
-                            (draft_graph, batch.arena.address(), batch.rows, PlanPlaces::new(batch))
+                            (draft_graph, (batch.arena.address(), &draft_offsets[if name == "draft_setup" { 0 } else { index }][..]), batch.rows, PlanPlaces::new(batch))
                         }
                         "front" => {
                             let Some((frame, places, group)) = fronts.get(index) else { return Ok(None) };
                             selected_banks = BankGroups::new(group, 1);
-                            (Some(*frame.graph()), frame.arena().address(),
+                            (Some(*frame.graph()), (frame.arena().address(), &mtp_offsets.as_ref().unwrap()[..]),
                                 1, PlanPlaces::new(places))
                         }
                         "tail" => {
                             let Some((frame, places)) = tails.get(index) else { return Ok(None) };
-                            (Some(*frame.graph()), frame.arena().address(),
+                            (Some(*frame.graph()), (frame.arena().address(), &mtp_offsets.as_ref().unwrap()[..]),
                                 1, PlanPlaces::new(places))
                         }
                         _ => {
                             let Some(window) = round.window.as_ref().filter(|_| index == 0 && round.captured.is_none())
                                 else { return Ok(None) };
                             let (graph, arena, stage) = match name {
-                                "inputs" => (Some(*window.inputs().graph()), window.inputs().arena().address(), Stage::Inputs),
+                                "inputs" => (Some(*window.inputs().graph()), (window.inputs().arena().address(), window.inputs().offsets()), Stage::Inputs),
                                 "layer" => {
                                     let frame = window.layer(layer).map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                                    (Some(*frame.graph()), frame.arena().address(), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
+                                    (Some(*frame.graph()), (frame.arena().address(), &frame.offsets[..]), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
                                 }
-                                "ple" => (Some(*window.ple()), window.ple_arena().address(), Stage::Head),
-                                "head" => (Some(*window.head()), window.head_arena().address(), Stage::Head),
-                                "acceptance" => (None, 0, Stage::Head),
+                                "ple" => (Some(*window.ple()), (window.ple_arena().address(), window.ple_offsets()), Stage::Head),
+                                "head" => (Some(*window.head()), (window.head_arena().address(), &head_offsets.as_ref().unwrap()[..]), Stage::Head),
+                                "acceptance" => (None, (0, &[][..]), Stage::Head),
                                 "commit" if !window.self_commits() => {
                                     let banked = round.native_tail.is_none();
                                     if banked { selected_banks = banks.for_commit(window.layout().capacity); }
-                                    (Some(*window.commit()), window.inputs().arena().address(), Stage::Commit { banked })
+                                    (Some(*window.commit()), (window.inputs().arena().address(), &[][..]), Stage::Commit { banked })
                                 }
                                 "commit" => return Ok(None),
                                 _ => return Err(modelos_core::gpu::Error::Unsupported),

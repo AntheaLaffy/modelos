@@ -151,7 +151,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                             0..1,
                             1 << arch::segment::PRELUDE,
                             rows,
-                            arena.virtual_address(),
+                            (arena.virtual_address(), &offsets),
                             core::convert::identity,
                             |op, layer, rows, operands| probe.emit(op, layer, rows, operands),
                         )

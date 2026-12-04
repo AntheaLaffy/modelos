@@ -54,9 +54,7 @@ fn toy() -> Vec<u8> {
 struct Record(RefCell<Vec<(String, u32, Vec<Resolved>)>>);
 impl Record {
     fn emit(&self, op: &str, layer: u32, _rows: u32, operands: &[Resolved]) -> Result<()> {
-        self.0
-            .borrow_mut()
-            .push((op.to_string(), layer, operands.to_vec()));
+        self.0.borrow_mut().push((op.to_string(), layer, operands.to_vec()));
         Ok(())
     }
 }
@@ -92,6 +90,7 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
     assert_eq!(graph.layout(33, &mut offsets), Ok(644));
     assert_eq!(offsets[second as usize], 512);
 
+    graph.layout(2, &mut offsets).unwrap();
     let record = Record(RefCell::new(Vec::new()));
     let emit_at = |arena, segments| {
         compose(
@@ -100,7 +99,7 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
             0..1,
             segments,
             2,
-            arena,
+            (arena, &offsets),
             core::convert::identity,
             |op, layer, rows, operands| record.emit(op, layer, rows, operands),
         )
@@ -199,7 +198,7 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
             1..2,
             pass.segments,
             pass.rows,
-            0,
+            (0, &[]),
             core::convert::identity,
             |op, layer, rows, operands| record.emit(op, layer, rows, operands),
         ),
