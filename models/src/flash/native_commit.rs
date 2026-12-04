@@ -161,13 +161,35 @@ impl Model<'_> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
+        let w = self.prompt().weights();
+        let g = w.geometry();
+        let s = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
+        let width = u64::from(g.idx_dim);
+        let tail_bytes = u64::from(s.index_block - 1) * width * 4;
+        let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
+        let gamma = modelos_core::image::retained_range(operands, t.data, width * 4)?;
+        let rot = self.rotary().map_err(|_| Error::Invalid)?;
+        let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
+        let cos = modelos_core::image::retained_range(operands, rot.cos, table_bytes)?;
+        let sin = modelos_core::image::retained_range(operands, rot.sin, table_bytes)?;
+        let mut args = IndexAppendLayers {
+            position_stride: 1,
+            epsilon: g.eps.to_bits(),
+            max_cells: s.running.max_cells,
+            scaling: Scaling {
+                theta: rot.theta_scale,
+                frequency: rot.freq_scale,
+                corr_low: rot.corr_low,
+                corr_high: rot.corr_high,
+                extrapolation: rot.ext_factor,
+                magnitude: rot.attn_factor,
+            },
+            table: RopeTable { cos: cos.address(), sin: sin.address(), max_pos: rot.max_pos },
+            ..Default::default()
+        };
+        args.layers.gamma[0] = gamma.address();
         for group in groups.commit_rows() {
             let records = records(groups.commit_record(&group, p.records), group.rows);
-            let w = self.prompt().weights();
-            let s = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
-            let width = u64::from(g.idx_dim);
-            let tail_bytes = u64::from(s.index_block - 1) * width * 4;
             let tail = group.bank.range(s.running.tail, tail_bytes).map_err(|_| Error::Invalid)?;
             let dead = group.bank.range(s.running.dead, width * 4).map_err(|_| Error::Invalid)?;
             let pooled = group.bank.range(s.running.pooled, u64::from(s.running.pooled_rows) * width * 4)
@@ -175,52 +197,21 @@ impl Model<'_> {
             let block_positions = group.bank.range(s.running.block_position, 4).map_err(|_| Error::Invalid)?;
             let key = group.slice(p.key, width * 4);
             let snapshot = p.snapshot.sub(u64::from(group.first) * tail_bytes, tail_bytes);
-            let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
-            let gamma = modelos_core::image::retained_range(operands, t.data, width * 4)?;
-            let rot = self.rotary().map_err(|_| Error::Invalid)?;
-            let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
-            let cos = modelos_core::image::retained_range(operands, rot.cos, table_bytes)?;
-            let sin = modelos_core::image::retained_range(operands, rot.sin, table_bytes)?;
-
-            let mut layers = IndexLayers::default();
-            layers.gamma[0] = gamma.address();
-            layers.tail_source[0] = if group.rows != 0 { snapshot.address() } else { 0 };
-            layers.tail[0] = tail.address();
-            layers.dead[0] = dead.address();
-            layers.pooled[0] = pooled.address();
-            layers.block_positions[0] = block_positions.address();
-            let args = IndexAppendLayers {
-                input: key.address(),
-                input_stride: 0,
-                positions: records.address() + 8,
-                position_stride: 1,
-                steps: group.rows,
-                first: 0,
-                epsilon: g.eps.to_bits(),
-                layers,
-                max_cells: s.running.max_cells,
-                scaling: Scaling {
-                    theta: rot.theta_scale,
-                    frequency: rot.freq_scale,
-                    corr_low: rot.corr_low,
-                    corr_high: rot.corr_high,
-                    extrapolation: rot.ext_factor,
-                    magnitude: rot.attn_factor,
-                },
-                mrope: 0,
-                table: RopeTable {
-                    cos: cos.address(),
-                    sin: sin.address(),
-                    max_pos: rot.max_pos,
-                },
-            }
-            .parameters();
+            args.layers.tail_source[0] = if group.rows != 0 { snapshot.address() } else { 0 };
+            args.layers.tail[0] = tail.address();
+            args.layers.dead[0] = dead.address();
+            args.layers.pooled[0] = pooled.address();
+            args.layers.block_positions[0] = block_positions.address();
+            args.input = key.address();
+            args.positions = records.address() + 8;
+            args.steps = group.rows;
+            let parameters = args.parameters();
             use super::program::{RowPatch, RowValue};
             let patches = [
                 RowPatch { offset: 28, row: group.first, value: RowValue::ActiveRows, scale: 1 },
                 RowPatch { offset: 168, row: group.first, value: RowValue::Active, scale: snapshot.address() },
             ];
-            sink(Call::with(&args, role, [1, 1, 1], [256, 1, 1], 0)
+            sink(Call::with(&parameters, role, [1, 1, 1], [256, 1, 1], 0)
                 .state(&[(group.bank, group.first, &[296, 424, 552, 680])]).patch(&patches))?;
         }
         Ok(())

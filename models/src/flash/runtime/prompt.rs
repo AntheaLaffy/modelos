@@ -18,7 +18,7 @@ use modelos_core::{
 };
 pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
-    groups: [Option<native_batch::Group>; MAX_REQUESTS],
+    groups: &'a mut [Option<native_batch::Group>; MAX_REQUESTS],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
@@ -88,11 +88,13 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         use modelos_core::engine::policy::StepRound;
         let cpu = unsafe { slot.aliases().extra.as_mut_ptr().cast::<u8>() };
-        let PreparedRound { mut plan, draft, captured, round } = unsafe {
-            cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>().read()
+        let PreparedRound { plan, draft, captured, round } = unsafe {
+            &mut *cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>()
         };
-        let prompt = round == StepRound::Prefill;
-        let solo = round == StepRound::Window;
+        let draft = draft.take();
+        let captured = *captured;
+        let prompt = *round == StepRound::Prefill;
+        let solo = *round == StepRound::Window;
         let serial = step.id();
         let started = now_ns();
         for group in plan.groups.iter_mut().flatten().filter(|g| !prompt && !g.known) {
@@ -210,7 +212,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let r = PromptRound {
-            groups: plan.groups, captured, device_plan,
+            groups: &mut plan.groups, captured, device_plan,
             operands,
             inputs,
             window,
@@ -314,7 +316,7 @@ impl<'a> FlashSlot<'a> {
         }
         // Known inputs consume every row; only verification needs GPU acceptance.
         if let Some(window) = round.window.filter(|w| !w.self_commits() && round.native_tail.as_ref().map_or(true, |tail| tail.known)) {
-            let keeps = round.groups.map(|group| group.map_or(0, |g| g.rows));
+            let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| round.groups[i].map_or(0, |g| g.rows));
             unsafe { window.prepare_banked_commit(banks, &keeps[..count]) }?;
         }
         let frame = self.native_execution;

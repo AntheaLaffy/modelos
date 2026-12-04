@@ -13,11 +13,11 @@ impl FlashSlot<'_> {
             .transpose()?
             .unwrap_or(&[]);
         let tokens = r.inputs.tokens();
-        let mut groups = r.groups;
+        let groups = r.groups.iter().flatten().map(|group|
+            (group, r.native_tail.as_ref().map_or(group.rows, |tail| tail.keep)));
         let mut drafts = [0; MAX_WINDOW];
         if let Some(tail) = r.native_tail.as_ref() {
-            let group = groups[0].as_mut().unwrap();
-            group.rows = tail.keep;
+            let group = r.groups[0].as_ref().unwrap();
             let position = group.work.position;
             let end = (position + tail.keep) as usize;
             let vocab = self.model.image().description().vocab;
@@ -79,23 +79,23 @@ impl FlashSlot<'_> {
         }; MAX_REQUESTS];
         let mut count = 0;
         // Validate every device output before any Commit.
-        for group in groups.iter().flatten() {
+        for (group, keep) in groups.clone() {
             out[count] = group.answer.unwrap_or_else(|| {
-                targets[(group.first + if group.known { group.rows - 1 } else { 0 }) as usize]
+                targets[(group.first + if group.known { keep - 1 } else { 0 }) as usize]
             });
             let reservation = &self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation;
             if group.reset { unsafe { reservation.initialize_after_fence() }; }
             commits[count] = reservation.commit_item(proof,
-                unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), group.rows as usize) }, group.rows);
+                unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), keep as usize) }, keep);
             count += 1;
         }
         unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
-        for (index, group) in groups.iter().flatten().enumerate() {
-            let end = (group.work.position + group.rows) as usize;
+        for (index, (group, keep)) in groups.enumerate() {
+            let end = (group.work.position + keep) as usize;
             let request = self.requests[group.work.handle.slot as usize].as_mut().unwrap();
             if !group.known {
                 request.prompt[group.work.position as usize + 1..=end].copy_from_slice(
-                    &targets[group.first as usize..(group.first + group.rows) as usize],
+                    &targets[group.first as usize..(group.first + keep) as usize],
                 );
             } else if group.answer.is_none() {
                 request.prompt[end] = out[index];

@@ -5,14 +5,24 @@ use modelos_core::memory::state;
 use crate::flash::runtime::tests::{metadata_step, restore_version};
 use modelos_core::image::BankBinding;
 
+pub(in crate::flash::runtime) fn groups<'a>(lease: &os_model::program::SlotLease<'a, 'a>, groups: [Option<Group>; MAX_REQUESTS]) -> &'a mut [Option<Group>; MAX_REQUESTS] {
+    unsafe {
+        let cpu = lease.aliases().extra.as_mut_ptr().cast::<u8>();
+        let prepared = cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>();
+        let at = core::ptr::addr_of_mut!((*prepared).plan.groups);
+        at.write(groups);
+        &mut *at
+    }
+}
+
 fn round<'a>(
     operands: &'a [&'a Mapping],
-    plan: NativeBatch,
+    plan: NativeBatch, lease: &os_model::program::SlotLease<'a, 'a>,
     window: NativeWindowFrame<'a>,
 ) -> PromptRound<'a> {
     PromptRound {
         captured: None,
-        groups: plan.groups,
+        groups: groups(lease, plan.groups),
         device_plan: false,
         operands,
         inputs: *window.inputs(),
@@ -60,6 +70,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         request: 10 + mode as u32, position: u32::from(mode >= 2), count: 2, ..works[0]
     }]);
     let mut slot = FlashSlot::device_less(model, composition, native, filler);
+    let lease = native.preparation().slots().reserve().unwrap();
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);
@@ -74,7 +85,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(plan.groups[0].unwrap().bank, 0);
     assert_eq!(plan.groups[1].unwrap().bank, 1);
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(1));
-    // Solo windows and slots write the same token/position/history records.
     let solo = slot.native_row_plan(&works[..1], modelos_core::engine::policy::StepRound::Window, 1, 0).unwrap();
     assert_eq!((solo.groups.iter().flatten().count(), solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
@@ -92,9 +102,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             .unwrap();
     assert!(slot.requests.iter().flatten().all(|r| r.reservation.version().valid == 0));
     let first = slot.requests[0].as_ref().unwrap().reservation.version();
-    // Ready-phase fixture supplies frozen head IDs only, never model output
-    // arithmetic or transport. Existing ABI tests cover physical Commit Calls.
-    // The readback is in the same actual charged Object as window metadata.
     struct Base;
     impl modelos_core::model::graph::Places for Base {
         fn weight(&self, _: u32, _: u32) -> Result<(u64, u64)> {
@@ -112,7 +119,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         let (address, _) = crate::flash::vocabulary::PlanPlaces::window(&Base, window, Stage::Head)
             .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
             .unwrap();
-        // NativeFrame's public window ports retain this coherent host view.
         let pointer = unsafe { cpu.add((address - host_va) as usize).cast::<i32>() };
         for (i, &v) in values.iter().enumerate() {
             unsafe {
@@ -123,7 +129,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     sample(&window, cpu, host_va, &[101, -1, 103]);
     let target = unsafe { window.target_tokens(model.image().description().vocab) };
     assert!(target.is_err(), "out-of-range head IDs are not samples");
-    slot.native = Some(round(maps, plan, window));
+    slot.native = Some(round(maps, plan, &lease, window));
     let mut output = [0xdeadbeef; 2];
     assert_eq!(publish(&mut slot, &mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
@@ -140,7 +146,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(version(&slot, 1).unwrap().history, [-1, 21]);
     slot.native = None;
 
-    // Writers hide uncommitted output.
     for work in works {
         let reservation = &slot.request(work).unwrap().reservation;
         reservation.begin_write(2, work.position);
@@ -148,8 +153,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         unsafe { reservation.release_writer_after_fence() };
     }
 
-    // Lookup drafts are extra target rows in a solo window; the same request
-    // in a slots round consumes just its next input. Neither plan publishes it.
     let request = slot.requests[0].as_mut().unwrap();
     let (count, token) = (request.count, request.prompt[2]);
     request.count = 2;
@@ -202,7 +205,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         assert_eq!(&prepared.tokens[..target_rows as usize], &[0, 201, 202, 203][..target_rows as usize]);
         assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
     }
-    // The same planned banked rows carry a decode input and a prompt cell.
     assert!(slot.mixed());
     let works_mixed = [next[0], mixed[1]];
     use modelos_core::engine::policy::batch::*;
@@ -225,7 +227,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(&prepared.positions[..2], &[2, 1]);
     assert!(!prepared.groups[0].unwrap().known && prepared.groups[1].unwrap().known);
     assert_eq!(prepared.groups.map(|g| g.map(|g| g.bank))[..2], [Some(0), Some(1)]);
-    // One ready prompt retains its admitted bank alongside another Request.
     let saved = {
         let r = slot.requests[1].as_mut().unwrap();
         let saved = r.count;
@@ -261,7 +262,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             .unwrap();
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
-    slot.native = Some(round(maps, plan, window));
+    slot.native = Some(round(maps, plan, &lease, window));
     publish(&mut slot, &mut output[..1]).unwrap();
     assert_eq!(output[0], 777);
     assert_eq!(version(&slot, 0), Some(unchanged));
@@ -305,7 +306,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
 
     slot.release(works[0]).unwrap();
     slot.release(replacement).unwrap();
-    // The frozen root restores into this Request's newly reserved bank.
     let next = Work {
         request: 4,
         token: 21,
@@ -355,7 +355,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
         let planned = slot.native_row_plan(batch, modelos_core::engine::policy::StepRound::Window, 2, 0).unwrap();
-        let mut r = round(maps, planned, window);
+        let mut r = round(maps, planned, &lease, window);
         if mode == 0 {
             r.window = None;
             r.inputs = unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap();
@@ -382,7 +382,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         assert_eq!(answer, [expected]);
         let committed = slot.version(batch[0]).unwrap();
         let keep = if mode == 3 { 1 } else { 2 };
-        assert_eq!(committed.position, u64::from(position + keep));
+        assert_eq!((committed.position, slot.native.as_ref().unwrap().groups[0].unwrap().rows), (u64::from(position + keep), 2));
         assert_eq!(committed.history, if mode == 3 { [11, 17] } else { tokens.map(|token| token as i32) });
         if mode >= 2 {
             assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..(position + keep + 1) as usize], &[101, 102][..keep as usize]);
@@ -411,7 +411,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         frame.cpu(execution.window_host), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
         frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
     sample(&window, cpu, host_va, &[101, 102]);
-    let mut r = round(maps, plan, window);
+    let mut r = round(maps, plan, &lease, window);
     r.native_tail = Some(super::window::NativeTail {
         parts: [const { None }; MAX_WINDOW], keep: 2, generated: 0,
         known: true, lookup: None, started: 0,

@@ -406,9 +406,12 @@ selected template, reusing commands already materialized in that slot.
 
 Flash declares its immutable Program templates and one writable command slot
 through the shared preparation layout. C7 allocates, maps and retains those
-backings and hands their aliases to the activation context. Prepared rounds use
-the lease's extra CPU alias directly from the Runtime preparation entry. State
-initialization also counts access regions in its single visit. Worker ports
+backings and hands their aliases to the activation context. Prepared rounds update
+the plan in the lease's extra CPU alias in place; seal and retirement borrow its
+groups through the same Step lease. Publication uses the accepted keep locally
+without rewriting the planned row count. QSA Commit prepares layer geometry,
+gamma and rotary mappings once before its bank-row loop. State initialization
+also counts access regions in its single visit. Worker ports
 borrow one retained flag array, with captured ports kept in declaration order.
 Descriptor uploads
 use C7's CPU source and VRAM destination; window, MTP, worker and output data
