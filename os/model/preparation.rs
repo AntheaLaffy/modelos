@@ -14,7 +14,7 @@ pub struct PreparationSlot<'a> {
     pub push: &'a mut [u32],
     pub readback: &'a mut [UnsafeCell<i64>],
     pub signal: &'a mut [UnsafeCell<u32>],
-    pub relocations: &'a mut [RelocationSlot],
+    pub relocations: &'a mut [core::mem::MaybeUninit<RelocationSlot>],
     pub extra: &'a mut [UnsafeCell<u64>],
 }
 

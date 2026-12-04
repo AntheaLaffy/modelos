@@ -25,6 +25,8 @@ Binding resolves context roots from its current windows and local storage.
 Recorder construction requires relocation storage and worker ports together;
 `Storage::record` passes timing and descriptor-upload addresses at construction.
 `Sequence` owns its counters, parameter base and QMD links directly.
+Relocation capacity is `MaybeUninit`; recording initializes sites as they are
+emitted, and sealing exposes only that initialized prefix. Retention copies exactly that prefix.
 Scaled argument ports multiply a bound row-table value before adding the retained
 offset, so existing pointer and packed-scalar ABIs share the same relocation path.
 Recipe stages expose their declared pointer field offsets beside each kernel;

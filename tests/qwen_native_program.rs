@@ -88,7 +88,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
                 push: &mut self.push,
                 readback: &mut self.readback,
                 signal: &mut self.signal,
-                relocations: RelocationSlot::initialize(&mut self.relocations),
+                relocations: &mut self.relocations,
                 extra: &mut self.extra,
             }
         }
@@ -103,7 +103,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let template = TemplateStorage {
         descriptors: &mut template_descriptors,
         push_words: &mut template_push,
-        relocations: RelocationSlot::initialize(&mut template_relocations),
+        relocations: &mut template_relocations,
     };
     let mut slot_a = SlotCpu::new();
     let mut slot_b = SlotCpu::new();

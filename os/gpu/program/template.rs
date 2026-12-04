@@ -13,7 +13,7 @@ use crate::{
 pub struct TemplateStorage<'a> {
     pub descriptors: &'a mut [u8],
     pub push_words: &'a mut [u32],
-    pub relocations: &'a mut [RelocationSlot],
+    pub relocations: &'a mut [core::mem::MaybeUninit<RelocationSlot>],
 }
 
 /// A sealed Program's borrowed command bytes and relocation manifest.
@@ -39,21 +39,21 @@ impl<'a> ProgramTemplate<'a> {
         let push_words = &mut storage.push_words[..recorded.push_words.len()];
         push_words.copy_from_slice(recorded.push_words);
         let relocations = &mut storage.relocations[..recorded.relocations.len()];
-        relocations.copy_from_slice(recorded.relocations);
+        let relocations = relocations.write_copy_of_slice(recorded.relocations);
         // Dynamic sites precede the upload; static sites run only on materialization.
         let mut patch_end = 0;
         for index in 0..relocations.len() {
-            if matches!(relocations[index].0.unwrap(),
+            if matches!(relocations[index].0,
                 RelocationSite::WorkerAcquire { .. }
                 | RelocationSite::Copy { worker: Some(_), .. }
                 | RelocationSite::Copy { patch: Some(_), .. } | RelocationSite::Copy { arguments: Some(_), .. })
-                || matches!(relocations[index].0, Some(RelocationSite::Argument { port, .. }) if port != 0) {
+                || matches!(relocations[index].0, RelocationSite::Argument { port, .. } if port != 0) {
                 relocations.swap(patch_end, index);
                 patch_end += 1;
             }
         }
         if let Some(upload) = relocations.iter().position(|entry|
-            matches!(entry.0, Some(RelocationSite::DescriptorUpload(_)))) {
+            matches!(entry.0, RelocationSite::DescriptorUpload(_))) {
             relocations.swap(patch_end, upload);
             patch_end += 1;
         }

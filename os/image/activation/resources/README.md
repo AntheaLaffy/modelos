@@ -34,7 +34,10 @@ Map batch through the existing shared MMU fence protocol. Declared KV tails keep
 mappings; no initialization COPY starts before both mappings complete.
 Cold initialization and retained restore share one completed-Step handoff and
 model-view attachment. Preparation aliases and mappings come directly from
-their original PrepareBackings owner after its fences.
+their original PrepareBackings owner after its fences. Relocation capacity stays
+uninitialized until recording writes its used prefix; it needs no activation
+initialization state. Device descriptors and initialization Steps keep their
+existing initialization and fences.
 The initialization Step fences before the model views become available.
 KV access observation walks the retained range's mappings, including heads and
 replayed demand extents, rather than the original allocation slots alone.

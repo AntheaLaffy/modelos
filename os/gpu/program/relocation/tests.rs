@@ -88,7 +88,7 @@ fn only_the_launch_and_semaphore_commands_are_pushed_directly() {
 
 #[test]
 fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
-    use crate::gpu::program::{Sequence, RelocationSlot};
+    use crate::gpu::program::{Sequence};
     use crate::memory::{state::transfer::MappedRange, Tier};
     use core::cell::UnsafeCell;
     let mut owner = crate::model::program::test_support::Owner::new();
@@ -97,11 +97,11 @@ fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
     let local = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
     let mut source_bytes = [0; 256];
     let mut source_push = [0; 128];
-    let mut sites = [MaybeUninit::uninit(); 16];
+    let mut sites = [core::mem::MaybeUninit::uninit(); 16];
     let mut sequence = Sequence::new(
         &mut source_bytes, mapping.virtual_address(), &mut source_push,
         &windows, &local, mapping.virtual_address() + 8192, 1, false,
-        RelocationSlot::initialize(&mut sites), &[], None, None,
+        &mut sites, &[], None, None,
     );
     sequence.copy(0x100000, 0x200000, 64, None, None).unwrap();
     let recorded = sequence.finish_template().unwrap();

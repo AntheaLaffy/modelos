@@ -56,7 +56,7 @@ impl<'a> TemplateSources<'a> {
             *memory = TemplateStorage {
                 descriptors: core::slice::from_raw_parts_mut(cpu, d),
                 push_words: core::slice::from_raw_parts_mut(cpu.add(d).cast(), p),
-                relocations: RelocationSlot::initialize(core::slice::from_raw_parts_mut(cpu.add(at).cast(), r)),
+                relocations: core::slice::from_raw_parts_mut(cpu.add(at).cast(), r),
             };
         }
         let (descriptors, free_descriptors) = mem::take(&mut memory.descriptors).split_at_mut(d);
@@ -79,7 +79,6 @@ pub(crate) struct PrepareBackings {
     ram: Regions,
     allocations: &'static mut [Allocation; PREPARE_BACKINGS],
     map: SlotStep,
-    relocations_initialized: bool,
     sources: Option<alloc::rc::Rc<TemplateSources<'static>>>,
 }
 
@@ -101,7 +100,6 @@ impl PrepareBackings {
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())),
             allocations,
             map: SlotStep::default(),
-            relocations_initialized: false,
             sources: None,
         };
         let mut allocate = || -> Result<()> {
@@ -139,37 +137,7 @@ impl PrepareBackings {
     /// comes only after every map and the Resources initialization fence.
     pub(super) unsafe fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
         let batch = SlotBatch::new(self.allocations.as_mut_ptr(), 0, PREPARE_BACKINGS);
-        if !self.map.map(batch, space)? {
-            return Ok(false);
-        }
-        if !self.relocations_initialized {
-            let regions = [
-                self.requirements.template_relocations,
-                self.requirements.slots[0]
-                    .map_or(RegionRequirement::default(), |slot| slot.relocations),
-                self.requirements.slots[1]
-                    .map_or(RegionRequirement::default(), |slot| slot.relocations),
-            ];
-            for region in regions {
-                self.initialize_relocations(region)?;
-            }
-            self.relocations_initialized = true;
-        }
-        Ok(true)
-    }
-
-    unsafe fn initialize_relocations(&mut self, region: RegionRequirement) -> Result<()> {
-        if region.bytes == 0 {
-            return Ok(());
-        }
-        let backing = (&mut *self.ram.get())[region.backing as usize].as_mut().ok_or(Error::State)?;
-        let mut region = backing.slice_mut(region.offset, region.bytes);
-        let storage = core::slice::from_raw_parts_mut(
-            region.cpu_mut().cast(),
-            region.bytes() as usize / mem::size_of::<RelocationSlot>(),
-        );
-        RelocationSlot::initialize(storage);
-        Ok(())
+        self.map.map(batch, space)
     }
 
     /// Borrow the exact fenced regions represented by this realized grant.
@@ -261,7 +229,6 @@ impl PrepareBackings {
         if let Some(sources) = &self.sources { (&mut *sources.cache.get()).clear(); }
         retire_regions(&mut *self.ram.get(), 0).map_err(|_| Error::Engine)?;
         self.sources = None;
-        self.relocations_initialized = false;
         Ok(true)
     }
 }
@@ -331,7 +298,6 @@ mod tests {
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())),
             allocations: alloc::boxed::Box::leak(alloc::boxed::Box::new(core::array::from_fn(|_| Allocation::default()))),
             map: SlotStep::default(),
-            relocations_initialized: false,
             sources: None,
         }
     }
@@ -425,28 +391,5 @@ mod tests {
         let buffer = unsafe { MemoryRegion::allocate(Kind::Program, bytes, 4096) }.unwrap();
         unsafe { (&mut *owner.ram.get())[0] = Some(buffer); }
         (pool, owner)
-    }
-
-    #[test]
-    fn relocation_tables_are_initialized_in_place_and_nowhere_else() {
-        let slot = mem::size_of::<RelocationSlot>() as u64;
-        let (_pool, mut owner) = with_ram(4096);
-        let base = unsafe { (&*owner.ram.get())[0].as_ref().unwrap().pointer() };
-        unsafe { ptr::write_bytes(base, 0xFF, 4096) };
-        unsafe { owner.initialize_relocations(region(0, 0, 0)) }.unwrap();
-        unsafe { owner.initialize_relocations(region(0, 64, 4 * slot)) }.unwrap();
-        let bytes = unsafe { core::slice::from_raw_parts(base, 4096) };
-        assert!(bytes[..64].iter().all(|&b| b == 0xFF));
-        assert!(bytes[64 + 4 * slot as usize..].iter().all(|&b| b == 0xFF));
-        assert!(bytes[64..64 + 4 * slot as usize].iter().any(|&byte| byte != 0xFF));
-    }
-
-    #[test]
-    fn relocation_tables_refuse_a_missing_backing() {
-        let (_pool, mut owner) = with_ram(4096);
-        assert!(matches!(
-            unsafe { owner.initialize_relocations(region(1, 0, 64)) },
-            Err(Error::State)
-        ));
     }
 }

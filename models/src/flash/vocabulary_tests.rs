@@ -50,7 +50,7 @@ pub(crate) fn observe(
     vocabulary: &Vocabulary<'_, '_, '_>, op: &str, layer: u32, rows: u32,
     operands: &[Resolved], key: u32,
 ) -> Vec<super::super::runtime::tests::ObservedCall> {
-    use gpu::{entry::DriverWindows, launch::LocalStorage, program::RelocationSlot};
+    use gpu::{entry::DriverWindows, launch::LocalStorage};
     let entry = vocabulary.model.entry(vocabulary.registry, key).unwrap().resources();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
     let local = LocalStorage { address: 0x6000000000, bytes: 1 << 30, bytes_per_thread: 1 << 20, tpc_slots: 512 };
@@ -58,7 +58,7 @@ pub(crate) fn observe(
     let mut push = [0; 1024];
     let mut slots = [core::mem::MaybeUninit::uninit(); 128];
     let mut sequence = Sequence::new(&mut bytes, 0x4000000000, &mut push, &windows, &local,
-        0x4100000000, 1, false, RelocationSlot::initialize(&mut slots), &[], None, None);
+        0x4100000000, 1, false, &mut slots, &[], None, None);
     vocabulary.emit(&mut sequence, op, layer, rows, operands, &mut Vec::new()).unwrap();
     let program = sequence.finish_template().unwrap();
     let mut end: usize = 0;

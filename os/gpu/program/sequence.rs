@@ -13,7 +13,7 @@ use crate::gpu::{
     launch::{self, LocalStorage},
     Error, Result,
 };
-use core::num::NonZeroUsize;
+use core::{mem::MaybeUninit, num::NonZeroUsize};
 
 /// Driver stream recording, at the same hardware seam as native QMD/COPY
 /// encoding. Models still supply their original entries, arguments and flags.
@@ -122,7 +122,7 @@ pub struct Sequence<'a> {
     failed: Option<Error>,
     workers: &'a [CoherentFlag<'a>],
     descriptor_upload: Option<u32>,
-    slots: &'a mut [RelocationSlot],
+    slots: &'a mut [MaybeUninit<RelocationSlot>],
     relocations: usize,
     relocation_tail: usize,
     parameter_base: Option<usize>,
@@ -131,7 +131,7 @@ impl<'a> Sequence<'a> {
     fn note(&mut self, site: RelocationSite) {
         if self.failed.is_none() {
             if let Some(slot) = self.slots.get_mut(self.relocations) {
-                *slot = RelocationSlot(Some(site));
+                slot.write(RelocationSlot(site));
                 if let RelocationSite::Kernel(kernel) = site {
                     self.parameter_base = Some(kernel.start);
                 }
@@ -163,9 +163,10 @@ impl<'a> Sequence<'a> {
             *raw = word.to_le_bytes();
         }
         if self.last.is_some() && self.failed.is_none() {
-            let next = match &mut self.slots[self.relocation_tail].0 {
-                Some(RelocationSite::Kernel(site)) => &mut site.next,
-                Some(RelocationSite::Captured { next, .. }) => next,
+            // The predecessor's successful note initialized relocation_tail.
+            let next = match &mut unsafe { self.slots[self.relocation_tail].assume_init_mut() }.0 {
+                RelocationSite::Kernel(site) => &mut site.next,
+                RelocationSite::Captured { next, .. } => next,
                 _ => unreachable!("the linked predecessor was recorded in this run"),
             };
             *next = NonZeroUsize::new(qmd);
@@ -196,7 +197,7 @@ impl<'a> Sequence<'a> {
         signal: u64,
         value: u32,
         initialize: bool,
-        slots: &'a mut [RelocationSlot],
+        slots: &'a mut [MaybeUninit<RelocationSlot>],
         workers: &'a [CoherentFlag<'a>],
         descriptor_source: Option<u64>,
         reports: Option<u64>,
@@ -499,7 +500,8 @@ impl<'a> Sequence<'a> {
     /// Relocate the last COPY's fixed-size operands through argument ports.
     pub fn copy_arguments(&mut self, [(source, from), (destination, to)]: [(u16, u64); 2]) {
         if self.stream.is_some() || self.failed.is_some() { return; }
-        let RelocationSite::Copy { slot, arguments, .. } = self.slots[self.relocations - 1].0.as_mut().unwrap() else { unreachable!() };
+        // The preceding COPY was successfully noted in the initialized prefix.
+        let RelocationSite::Copy { slot, arguments, .. } = &mut unsafe { self.slots[self.relocations - 1].assume_init_mut() }.0 else { unreachable!() };
         *arguments = Some([source, destination]);
         slot.operands.source -= from;
         slot.operands.destination -= to;
@@ -581,7 +583,8 @@ impl<'a> Sequence<'a> {
             recording: self.recording,
             descriptors: &self.stage[..self.recording.bytes],
             push_words: &self.push[..self.recording.words],
-            relocations: &self.slots[..self.relocations],
+            // Sequence::note initializes exactly this prefix, including linked predecessors.
+            relocations: unsafe { self.slots[..self.relocations].assume_init_ref() },
             patch_end: 0,
         })
     }
@@ -672,7 +675,7 @@ struct Invocation {
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
         let op = op();
-        let mut trace = [RelocationSlot::EMPTY; 16];
+        let mut trace = [MaybeUninit::uninit(); 16];
         let mut sequence = Sequence::new(
             &mut stage.0, target.virtual_address(), &mut push,
             &op.windows, &op.local, signal.address(), 91, false,
@@ -694,7 +697,7 @@ struct Invocation {
         let recorded = sequence.finish_template().unwrap();
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
-        let mut relocations = [RelocationSlot::EMPTY; 16];
+        let mut relocations = [MaybeUninit::uninit(); 16];
         // The private descriptor upload also encodes a valid COPY packet.
         // It is not a patchable operand port, even when its slot and bytes match.
         let upload = super::super::relocation::sites(recorded.relocations)
@@ -782,7 +785,7 @@ struct Invocation {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
-        let mut sites = [RelocationSlot::EMPTY; 16];
+        let mut sites = [MaybeUninit::uninit(); 16];
         let mut sequence = Sequence::new(
             &mut stage.0, commands.virtual_address()+2048, &mut push,
             &op.windows, &op.local, commands.virtual_address()+512, 91, false,
@@ -793,7 +796,7 @@ struct Invocation {
         sequence.copy(0x420000000, 0x710000000, 4, None, None).unwrap();
         let recorded = sequence.finish_template().unwrap();
         let mut saved_push = [0; 128];
-        let mut saved_sites = [RelocationSlot::EMPTY; 16];
+        let mut saved_sites = [MaybeUninit::uninit(); 16];
         let template = ProgramTemplate::retain(&recorded,
             TemplateStorage { descriptors: &mut [], push_words: &mut saved_push, relocations: &mut saved_sites });
         let new_first = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1032, 4), 5) };
@@ -826,7 +829,7 @@ struct Invocation {
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{compose, Graph, Operand, Places, Writer},
         };
-        use core::{cell::UnsafeCell, mem::MaybeUninit};
+        use core::cell::UnsafeCell;
 
         #[repr(align(16))]
         struct Reports([UnsafeCell<u64>; 4]);
@@ -886,7 +889,7 @@ struct Invocation {
 
         fn record<'a>(
             storage: &'a mut Storage<'_>,
-            trace: &'a mut [RelocationSlot],
+            trace: &'a mut [MaybeUninit<RelocationSlot>],
             workers: &'a [CoherentFlag<'a>],
             copies: [CopyOperands; 2],
             fixed_copy: CopyOperands,
@@ -1054,9 +1057,8 @@ struct Invocation {
         let mut first = Slot::new();
         let mut storage = first.storage(&from, initialize);
         let mut sites = [MaybeUninit::uninit(); 64];
-        let sites = RelocationSlot::initialize(&mut sites);
         let (recording, _) = record(
-            &mut storage, sites, &old_workers, old_copies, fixed_copy, argument, old_readback, [Some(0), Some(1), None],
+            &mut storage, &mut sites, &old_workers, old_copies, fixed_copy, argument, old_readback, [Some(0), Some(1), None],
         );
         assert_eq!(recording.recording.kernels, 4);
         let capacity = recording.relocations.len();
@@ -1065,7 +1067,7 @@ struct Invocation {
         let source = &mut source[..recording.descriptors.len()];
         let commands = &mut commands[..recording.push_words.len()];
         let mut retained = [MaybeUninit::uninit(); 64];
-        let retained = RelocationSlot::initialize(&mut retained[..capacity]);
+        let retained = &mut retained[..capacity];
         let storage = TemplateStorage {
             descriptors: source,
             push_words: commands,
@@ -1080,7 +1082,7 @@ struct Invocation {
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize);
-        let mut direct_sites = [RelocationSlot::EMPTY; 22];
+        let mut direct_sites = [MaybeUninit::uninit(); 22];
         let (direct, _) = record(
             &mut direct_slot,
             &mut direct_sites[..capacity],
@@ -1105,7 +1107,7 @@ struct Invocation {
 
         let mut fresh = Slot::new();
         let mut fresh_storage = fresh.storage(&to, initialize);
-        let mut fresh_sites = [RelocationSlot::EMPTY; 22];
+        let mut fresh_sites = [MaybeUninit::uninit(); 22];
         let (fresh, _) = record(
             &mut fresh_storage,
             &mut fresh_sites[..capacity],
@@ -1160,9 +1162,9 @@ struct Invocation {
         assert_eq!((unchanged.start, unchanged.copies), (skip, rebound.copies - u32::from(upload)));
         let mut worker_descriptors = [0; 8192];
         let mut worker_commands = [0; 256];
-        let mut worker_sites = [RelocationSlot::EMPTY; 22];
+        let mut worker_sites = [MaybeUninit::uninit(); 22];
         let mut storage = first.storage(&from, initialize);
-        let (recording, ports) = record(&mut storage, sites, &old_workers, old_copies, fixed_copy,
+        let (recording, ports) = record(&mut storage, &mut sites, &old_workers, old_copies, fixed_copy,
             argument, old_readback, [None, Some(0), Some(1)]);
         let worker_template = ProgramTemplate::retain(
             &recording,
@@ -1223,11 +1225,11 @@ struct Invocation {
         let data = capture_image(false, 0);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
         let original = template.qmd(2).words;
-        let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
+        let mut relocation_slots = [MaybeUninit::uninit(); 32];
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+            &mut relocation_slots, &[], None, None,
         );
         let mut patches = 0;
         sequence.import_captured(template, |_| panic!("No input declared"), |sequence| {
@@ -1243,11 +1245,11 @@ struct Invocation {
         assert_eq!(read_qmd(&stage.0[..384])[42], original[42]);
         assert_eq!(read_qmd(&stage.0[512..896])[32], 0);
         assert_eq!(template.qmd(2).words, original);
-        let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
+        let mut relocation_slots = [MaybeUninit::uninit(); 32];
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+            &mut relocation_slots, &[], None, None,
         );
         assert_eq!(sequence.import_captured(template, |_| panic!("No input declared"), |_| Err(Error::Unsupported)),
             Err(Error::Unsupported));
@@ -1261,11 +1263,11 @@ struct Invocation {
         let mut push = [0; 128];
         let data = capture_image(false, 3);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
-        let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
+        let mut relocation_slots = [MaybeUninit::uninit(); 32];
         let mut sequence = Sequence::new(
             &mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+            &mut relocation_slots, &[], None, None,
         );
         let mut patches = 0;
         sequence.import_captured(template, |_| panic!("No input declared"), |sequence| {
@@ -1285,7 +1287,7 @@ struct Invocation {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
-        let mut sites = [RelocationSlot::EMPTY; 16];
+        let mut sites = [MaybeUninit::uninit(); 16];
         let mut owner = test_support::Owner::new();
         let mapping = owner.map(0x600001000, 4096);
         let flag = unsafe { CoherentFlag::after_prepare(MappedRange::new(&mapping, 0, 4), 7) };
@@ -1319,11 +1321,11 @@ struct Invocation {
         let template = [0; 0x380 + 1144];
         let parameters = [0; 1144];
         let base = 0x500000000;
-        let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
+        let mut relocation_slots = [MaybeUninit::uninit(); 32];
         let mut sequence = Sequence::new(
             &mut stage.0, base, &mut push,
             &op.windows, &op.local, op.release_address, 91, true,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+            &mut relocation_slots, &[], None, None,
         );
         sequence
             .kernel(
@@ -1366,11 +1368,11 @@ struct Invocation {
         assert_eq!(&push[52..62], &launch::pushbuffer(base + 4608));
         // A caller may choose 1 as the final ticket value. Intermediate
         // producers must skip it (and its initialized complement).
-        let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
+        let mut relocation_slots = [MaybeUninit::uninit(); 32];
         let mut seq = Sequence::new(
             &mut stage.0, base, &mut push,
             &op.windows, &op.local, op.release_address, 1, true,
-            modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+            &mut relocation_slots, &[], None, None,
         );
         seq.kernel(
             &p,

@@ -111,7 +111,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         gpu::{
             entry::{DriverWindows, Prepared},
             launch::{ConstantBank, LocalStorage},
-            program::{RelocationSlot, Sequence, Storage},
+            program::{Sequence, Storage},
         },
         memory::Tier,
     };
@@ -130,7 +130,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut recorder = Sequence::new(
         &mut descriptors, areas.descriptors.address(), &mut push,
         &windows, &local, areas.signal.address(), 91, false,
-        RelocationSlot::initialize(&mut sites), &[], Some(areas.descriptor_source.unwrap().address()), None,
+        &mut sites, &[], Some(areas.descriptor_source.unwrap().address()), None,
     );
     recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None, Some(0)).unwrap();
     let mut constants = [ConstantBank::default(); 8];
@@ -152,7 +152,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut retained_sites = [[MaybeUninit::uninit(); 17]; 2];
     let programs: alloc::vec::Vec<_> = retained_descriptors.iter_mut().zip(&mut retained_push).zip(&mut retained_sites)
         .map(|((descriptors, push_words), sites)| crate::gpu::program::ProgramTemplate::retain(&recorded,
-            TemplateStorage { descriptors, push_words, relocations: RelocationSlot::initialize(sites) })).collect();
+            TemplateStorage { descriptors, push_words, relocations: sites })).collect();
     let (channel, fifo) = channel_fifo(2);
     let mut gpu = GpuDevice::new(channel);
     let mut descriptors = [0; 8192];
@@ -228,7 +228,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         gpu::{
             entry::{DriverWindows, Prepared},
             launch::{ConstantBank, LocalStorage},
-            program::{RelocationSlot, Sequence},
+            program::{Sequence},
         },
         memory::Tier,
     };
@@ -259,7 +259,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let mut recorder = Sequence::new(
         &mut source.0, original.descriptors.address(), &mut source_push,
         &windows, &local, original.signal.address(), 91, true,
-        RelocationSlot::initialize(&mut sites), &[], None, None,
+        &mut sites, &[], None, None,
     );
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
@@ -284,7 +284,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         TemplateStorage {
             descriptors: &mut retained[offsets.0..],
             push_words: &mut retained_push[offsets.1..],
-            relocations: RelocationSlot::initialize(&mut retained_sites),
+            relocations: &mut retained_sites,
         },
     );
 

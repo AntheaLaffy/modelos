@@ -137,7 +137,7 @@ pub(crate) fn slots() -> &'static BindingSlots<'static> {
 
 // Only device arithmetic is emulated; tickets own an installed, bound Program.
 pub(crate) fn bound(slot: SlotLease<'static, 'static>) -> BoundProgram<'static, 'static, 'static> {
-    use crate::gpu::{entry::DriverWindows, launch::LocalStorage, program::{RelocationSlot, Storage, TemplateStorage}};
+    use crate::gpu::{entry::DriverWindows, launch::LocalStorage, program::{Storage, TemplateStorage}};
     let areas = slot.storage();
     let mut storage = Storage {
         timing: None, descriptors: areas.descriptors, descriptor_source: areas.descriptor_source,
@@ -149,12 +149,12 @@ pub(crate) fn bound(slot: SlotLease<'static, 'static>) -> BoundProgram<'static, 
         initialize_context: false,
     };
     let mut sites = [core::mem::MaybeUninit::uninit(); 8];
-    let mut sequence = storage.record(RelocationSlot::initialize(&mut sites), &[]);
+    let mut sequence = storage.record(&mut sites, &[]);
     sequence.copy(areas.rows.address(), areas.readback.address(), 4, None, None).unwrap();
     let recorded = sequence.finish_template().unwrap();
     let program = Box::leak(Box::new(crate::gpu::program::ProgramTemplate::retain(&recorded, TemplateStorage {
         descriptors: Box::leak(Box::new([0; 8192])), push_words: Box::leak(Box::new([0; 256])),
-        relocations: RelocationSlot::initialize(Box::leak(Box::new([core::mem::MaybeUninit::uninit(); 8]))),
+        relocations: Box::leak(Box::new([core::mem::MaybeUninit::uninit(); 8])),
     })));
     unsafe { program::bind(program, slot, storage, (&[], &|port| [][port]), &[]) }.unwrap()
 }

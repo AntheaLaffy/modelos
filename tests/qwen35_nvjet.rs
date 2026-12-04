@@ -154,7 +154,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
     let mut sequence = Sequence::new(
         &mut stage, descriptors.virtual_address(), &mut push,
         &windows, &local, signal.virtual_address(), 91, true,
-        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+        &mut relocation_slots, &[], None, None,
     );
     for (i, c) in cases.iter().enumerate() {
         let mut bank = vec![0; 1536];

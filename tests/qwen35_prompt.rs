@@ -454,7 +454,7 @@ fn exercise(record: bool, whole: bool) {
             modelos_core::gpu::program::Sequence::new(
                 &mut stage, m.virtual_address(), &mut push,
                 &windows, &local, at(2048, 4).address(), 91, true,
-                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+                &mut relocation_slots, &[], None, None,
             )
         });
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);

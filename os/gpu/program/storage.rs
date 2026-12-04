@@ -40,7 +40,7 @@ impl<'a> Storage<'a> {
     /// Declare worker flags before encoding the descriptor-upload prefix.
     pub fn record<'s>(
         &'s mut self,
-        relocations: &'s mut [RelocationSlot],
+        relocations: &'s mut [core::mem::MaybeUninit<RelocationSlot>],
         workers: &'s [CoherentFlag<'s>],
     ) -> Sequence<'s> {
         Sequence::new(

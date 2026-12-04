@@ -307,7 +307,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             modelos_core::gpu::program::Sequence::new(
                 &mut descriptors, m.virtual_address(), &mut push,
                 &windows, &local, at(5120, 4).address(), 91, true,
-                modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &[], None, None,
+                &mut relocation_slots, &[], None, None,
             )
         });
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();

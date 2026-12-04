@@ -4,7 +4,7 @@ use super::{
     layout::CONTEXT_ROOT_WORDS, CoherentFlag, CopyOperands, CopySlot,
 };
 use crate::gpu::{dma, entry::DriverWindows, launch::{self, LocalStorage}, Error, Result};
-use core::{mem::MaybeUninit, num::NonZeroUsize};
+use core::num::NonZeroUsize;
 
 /// Offsets written by the native encoder and consumed by slot relocation.
 #[derive(Clone, Copy)]
@@ -79,23 +79,11 @@ impl RelocationSite {
 
 /// Caller-charged recording storage. Only Sequence fills entries.
 #[derive(Clone, Copy)]
-pub struct RelocationSlot(pub(super) Option<RelocationSite>);
-
-impl RelocationSlot {
-    pub(super) const EMPTY: Self = Self(None);
-
-    /// Initialize a newly leased table in caller-owned storage before
-    /// borrowing the entries for recording or retaining a manifest.
-    pub fn initialize(storage: &mut [MaybeUninit<Self>]) -> &mut [Self] {
-        storage.fill(MaybeUninit::new(Self::EMPTY));
-        // Every element has just been initialized.
-        unsafe { storage.assume_init_mut() }
-    }
-}
+pub struct RelocationSlot(pub(super) RelocationSite);
 
 pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + DoubleEndedIterator + '_ {
     // A sealed trace contains only the prefix written by Sequence::note.
-    slots.iter().map(|slot| slot.0.unwrap())
+    slots.iter().map(|slot| slot.0)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

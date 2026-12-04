@@ -301,7 +301,7 @@ fn bound_e9_matches_fresh(
     after: (&DraftBatch<'_, '_>, &[modelos_core::gpu::program::CopyOperands; 2]),
 ) {
     use modelos_core::{
-        gpu::{entry::DriverWindows, launch::LocalStorage, program::{Storage, RelocationSlot, TemplateStorage}},
+        gpu::{entry::DriverWindows, launch::LocalStorage, program::{Storage, TemplateStorage}},
         model::{program::{bind, BindingSlots, SlotStorage}},
     };
     let (before, before_copies) = before;
@@ -351,7 +351,7 @@ fn bound_e9_matches_fresh(
         });
         let mut commands = storage(areas, &mut descriptors, &mut push, &signal, windows, local);
         let mut source_sites = vec![core::mem::MaybeUninit::uninit(); 4096];
-        let mut sequence = commands.record(RelocationSlot::initialize(&mut source_sites), &[]);
+        let mut sequence = commands.record(&mut source_sites, &[]);
         let ports = crate::flash::vocabulary::tests::record_graph(&model, &[part(before)], &[], None, registry,
             &mut sequence, mappings, None).unwrap();
         let recorded = sequence.finish_template().unwrap();
@@ -360,7 +360,7 @@ fn bound_e9_matches_fresh(
         let slot = slots.reserve().unwrap();
         let installed = modelos_core::gpu::program::ProgramTemplate::retain(&recorded, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
-                relocations: RelocationSlot::initialize(&mut template_sites),
+                relocations: &mut template_sites,
             });
         let first = unsafe { bind(&installed, slot, commands, (before_copies, &|port| [][port]), &[]) }.unwrap();
         drop(first);

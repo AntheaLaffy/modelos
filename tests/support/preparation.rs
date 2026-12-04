@@ -111,7 +111,7 @@ pub unsafe fn handoff<'a>(
     let template = (
         descriptors,
         push,
-        preparation_alias::<RelocationSlot>(
+        preparation_alias::<core::mem::MaybeUninit<RelocationSlot>>(
             mapping,
             pointer,
             &mut cursor,
@@ -143,7 +143,7 @@ pub unsafe fn handoff<'a>(
                 .add((cursor - slot.signal.size() as u64) as usize)
                 .cast();
         }
-        let relocations = preparation_alias::<RelocationSlot>(mapping, pointer, &mut cursor, slot.relocations);
+        let relocations = preparation_alias::<core::mem::MaybeUninit<RelocationSlot>>(mapping, pointer, &mut cursor, slot.relocations);
         let extra = preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra);
         *out = Some(PreparationSlot {
             storage: SlotStorage {

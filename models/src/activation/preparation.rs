@@ -169,7 +169,7 @@ impl<'a> Preparation<'a> {
         slot: &SlotLease<'s, 'a>,
         windows: DriverWindows,
         local: LocalStorage,
-    ) -> (Storage<'s>, &'s mut [RelocationSlot]) {
+    ) -> (Storage<'s>, &'s mut [core::mem::MaybeUninit<RelocationSlot>]) {
         let areas = slot.storage();
         let aliases = slot.aliases();
         let timing = areas.extra.map(|range| Timing::after_mapping(
