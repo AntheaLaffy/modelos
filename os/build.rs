@@ -51,8 +51,7 @@ fn default_policy(os: &std::path::Path) {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let target = out.ancestors().nth(3).unwrap().join("policy-default");
     println!("cargo:rustc-env=MODELOS_DEFAULT_POLICY={}/x86_64-unknown-linux-gnu/release/libmodelos_policy_default.so", target.display());
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
+    let output = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .args(["build", "--release", "--target", "x86_64-unknown-linux-gnu"])
         .args(["-Zbuild-std=core,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem"])
         .arg("--manifest-path")
@@ -64,6 +63,7 @@ fn default_policy(os: &std::path::Path) {
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("CARGO_TARGET_DIR")
         .env("RUSTC_BOOTSTRAP", "1")
+        .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "256")
         .env("RUSTFLAGS", "-C link-arg=-nostartfiles")
         .output()
         .expect("cargo builds the default policy");
