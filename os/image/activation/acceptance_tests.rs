@@ -12,7 +12,6 @@ pub(super) fn preparation_fixture() -> Acceptance {
         compute_units: 0,
         mapped: 0,
         map: Default::default(),
-        prepare_mappings: 0,
         preparation_initialized: false,
         upstream: &[],
         execution: ExecutionLayout {
@@ -54,7 +53,8 @@ fn acceptance_admits_its_argument_frame_before_consuming_room() {
     memory.add_range(Tier::Ram, crate::memory::Range { address: 2 << 20, bytes: 12 << 20 }).unwrap();
     memory.add_range(Tier::Vram, crate::memory::Range { address: 2 << 20, bytes: 8 << 20 }).unwrap();
     let execution = ExecutionLayout { frame: Layout::from_size_align(4 << 20, 4096).unwrap(), workspace_bytes: 2 << 20 };
-    let asks = Acceptance::room_asks(execution, 5, 2).unwrap();
+    let layout = Acceptance::metadata_layout(execution, 5, 2).unwrap();
+    let asks = [(Tier::Ram, (layout.allocation.size() as u64, layout.allocation.align() as u64).into()), (Tier::Vram, layout.workspace)];
     let hole = memory.allocate(Kind::Program, Tier::Ram, 4 << 20, 4096).unwrap();
     let held = memory.allocate(Kind::Program, Tier::Ram, 4 << 20, 4096).unwrap();
     memory.free(hole).unwrap();

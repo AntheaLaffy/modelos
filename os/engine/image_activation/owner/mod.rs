@@ -1254,24 +1254,21 @@ impl Owner {
                         self.body.as_mut().and_then(|body| body.as_mut().ok()).ok_or(crate::Error::State)?
                             .execution_layout(resources.model, bank, resources.compute_units()?)
                     })();
-                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        Stage::AcceptanceStarted, 0,
-                        execution.and_then(|execution| image::activation::acceptance::Acceptance::room_asks(
-                            execution, resources.mappings()?.len(), resources.prepare_backings.as_ref().map_or(0, |owner| owner.mapping_count()))).map(IntoIterator::into_iter),
-                        resources.instance) {
-                        return;
-                    }
                     let image_object = match self.native_image.as_ref() {
                         Some(Ok(image)) => image.metadata_object(),
                         _ => return,
                     };
-                    self.stages.set(Stage::AcceptanceStarted);
-                    self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
+                    let result = image::activation::acceptance::Acceptance::new(
                         resources,
                         execution,
                         space,
                         image_object,
-                    ));
+                        |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                            Stage::AcceptanceStarted, 0, Ok(asks.into_iter()), resources.instance),
+                    );
+                    if let Ok(None) = result { return; }
+                    self.stages.set(Stage::AcceptanceStarted);
+                    self.native_acceptance = Some(result.map(|owner| owner.unwrap()));
                     // Resources already reserved the expert grant. The reader
                     // and those original pins transfer together before
                     // Acceptance can bind execution or publish Ready.

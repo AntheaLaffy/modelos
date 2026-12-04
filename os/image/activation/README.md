@@ -195,7 +195,11 @@ the model. Qwen declares no additional Acceptance command staging: its compiler
 retains only driver windows and shader-local geometry, and recording/binding
 borrow descriptors, push words, signals and timestamps from the leased slot.
 Acceptance retains only the argument frame, workspace and channel, listing
-those mappings beside the original preparation mappings. Flash records into
+those mappings beside the original preparation mappings. Acceptance calculates
+its metadata offsets and workspace ask before room admission, then passes the
+same layout into allocation without deriving it again. A room wait constructs
+no partial Acceptance; allocation failures keep the original partial owner.
+Flash records into
 its argument frame's preparation slot; its timestamp reports occupy the same
 slot's charged extra span. Driver windows and shader-local geometry pass
 directly to the binding, without a second set of command Objects.

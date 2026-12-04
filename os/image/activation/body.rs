@@ -457,10 +457,8 @@ impl Body {
             out[code..end].copy_from_slice(&resources);
             let mut next = end;
             if let Some(execution) = execution {
-                for request in super::acceptance::Acceptance::device_bytes(execution)? {
-                    out[next] = crate::memory::Ask::from(request);
-                    next += 1;
-                }
+                out[next] = (super::large(execution.workspace_bytes)?, 2 << 20).into();
+                next += 1;
             }
             table.remaining = Some(next);
         }

@@ -23,7 +23,8 @@ zeroing uses the shared `zero_copies` recipe: seed from the zero source, then
 extend each range from its initialized prefix within the original copy capacity.
 It posts the emitted CopyOperands through the existing Move/Mover
 using Resources' original command backing, then seals the same activation Step. All six RAM backings allocate directly
-from the same Requirements that admission consumed.
+from the same Requirements that admission consumed. Shader-local extents and
+device metadata also consume those retained allocation asks directly.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
 Empty regions keep their existing empty slice representation.
 Cold initialization and retained restore share one completed-Step handoff and

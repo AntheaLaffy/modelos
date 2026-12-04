@@ -1234,12 +1234,11 @@ impl<'c> Resources<'c> {
                 self.reserve_local(space)?;
                 continue;
             }
-            let (id, _bytes, align) = if i == 7 {
-                let bytes = page(self.kv_layout.state.metadata_bytes)?;
-                let id = space
-                    .allocate(Kind::Tensor, Tier::Vram, bytes, 4096)
+            let (id, align) = if i == 7 {
+                let ask = self.requirements.device[2];
+                let id = space.allocate(Kind::Tensor, Tier::Vram, ask.bytes, ask.alignment)
                     .map_err(|_| Error::Capacity)?;
-                (id, bytes, 4096)
+                (id, ask.alignment)
             } else {
                 let ram = match i {
                     0 => self.templates.as_ref().unwrap(),
@@ -1250,7 +1249,6 @@ impl<'c> Resources<'c> {
                 };
                 (
                     ram.object(),
-                    ram.physical().bytes,
                     if matches!(i, 2 | 5 | 6) {
                         ZERO_BYTES
                     } else {
@@ -1326,8 +1324,8 @@ impl<'c> Resources<'c> {
                 memory,
                 Tier::Vram,
                 Kind::Program,
-                self.local_bytes,
-                ZERO_BYTES,
+                self.requirements.device[1].bytes,
+                self.requirements.device[1].alignment,
             )
         })
         .map_err(|_| Error::Capacity)?;

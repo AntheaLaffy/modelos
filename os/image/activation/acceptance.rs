@@ -11,7 +11,7 @@ use crate::{
     gpu::{
         page_tables::Mapping,
     },
-    memory::{Kind, Tier},
+    memory::{Ask, Kind, Tier},
     model::activation::{BindFailure, ExecutionLayout},
     model::runtime::Runtime,
     memory::{CoherentRam, MemoryRegion},
@@ -32,6 +32,7 @@ struct MetadataLayout {
     slots: usize,
     refs: usize,
     arguments: usize,
+    workspace: Ask,
 }
 
 #[cfg(test)]
@@ -66,7 +67,6 @@ pub(crate) struct Acceptance {
     pub(crate) compute_units: u32,
     mapped: usize,
     map: SlotStep,
-    prepare_mappings: usize,
     preparation_initialized: bool,
     upstream: &'static [&'static Mapping],
     pub(crate) execution: ExecutionLayout,
@@ -107,17 +107,8 @@ impl Acceptance {
             slots,
             refs,
             arguments,
+            workspace: (super::large(execution.workspace_bytes)?, 2 << 20).into(),
         })
-    }
-    /// The workspace request used by both room admission and allocation.
-    pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 1]> {
-        Ok([(super::large(execution.workspace_bytes)?, 2 << 20)])
-    }
-    pub(crate) fn room_asks(execution: ExecutionLayout, upstream: usize, prepare: usize)
-        -> Result<[(Tier, crate::memory::Ask); 2]> {
-        let ram = Self::metadata_layout(execution, upstream, prepare)?.allocation;
-        Ok([(Tier::Ram, (ram.size() as u64, ram.align() as u64).into()),
-            (Tier::Vram, Self::device_bytes(execution)?[0].into())])
     }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.
@@ -128,11 +119,18 @@ impl Acceptance {
         execution: Result<ExecutionLayout>,
         space: &mut Space<'_>,
         image_object: crate::memory::ObjectId,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        admit: impl FnOnce([(Tier, Ask); 2]) -> bool,
+    ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let execution = execution.map_err(|e| (e, None))?;
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
-        let prepare_mappings = resources.prepare_backings.as_ref().map_or(0, |owner| owner.mapping_count());
+        let backing = Self::metadata_layout(execution, upstream.len(),
+            resources.prepare_backings.as_ref().map_or(0, |owner| owner.mapping_count()))
+            .map_err(|e| (e, None))?;
+        if !admit([(Tier::Ram, (backing.allocation.size() as u64, backing.allocation.align() as u64).into()),
+            (Tier::Vram, backing.workspace)]) {
+            return Ok(None);
+        }
         let mut this = Self {
             metadata: None,
             arguments: 0,
@@ -141,7 +139,6 @@ impl Acceptance {
             compute_units,
             mapped: 0,
             map: SlotStep::default(),
-            prepare_mappings,
             preparation_initialized: false,
             upstream,
             execution,
@@ -156,8 +153,8 @@ impl Acceptance {
             input: None,
             input_va: None,
         };
-        match this.prepare(resources, space) {
-            Ok(()) => Ok(this),
+        match this.prepare(resources, space, backing) {
+            Ok(()) => Ok(Some(this)),
             Err(e) => {
                 this.failed = Some(e);
                 Err((e, Some(this)))
@@ -168,12 +165,8 @@ impl Acceptance {
         &mut self,
         resources: &Resources<'static>,
         space: &mut Space<'_>,
+        backing: MetadataLayout,
     ) -> Result<()> {
-        let backing = Self::metadata_layout(
-            self.execution,
-            self.upstream.len(),
-            self.prepare_mappings,
-        )?;
         self.metadata = Some(
             MemoryRegion::allocate(
                 crate::memory::Kind::Program,
@@ -202,7 +195,7 @@ impl Acceptance {
         for i in 0..MAPS {
             self.slots.add(i).write(Allocation::new());
         }
-        let [(bytes, workspace_alignment)] = Self::device_bytes(self.execution)?;
+        let Ask { bytes, alignment: workspace_alignment, .. } = backing.workspace;
         (*self.slots.add(0)).id = Some(
             space
                 .allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)

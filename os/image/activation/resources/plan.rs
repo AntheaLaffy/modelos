@@ -159,7 +159,7 @@ impl PrepareRequirements {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Requirements {
     pub(super) ram: [Ask; RAM_ROLES],
-    device: [Ask; DEVICE_ROLES],
+    pub(super) device: [Ask; DEVICE_ROLES],
     pub(super) state: Option<StateRequirements>,
     pub(super) prepare: Option<PrepareRequirements>,
     pub(super) expert: Option<ModelExpertRequirements>,
