@@ -106,7 +106,7 @@ fn a_damaged_header_or_geometry_is_refused_at_the_boundary() {
 fn tables_read_back_by_layer_and_role_and_stop_at_their_declared_counts() {
     let data = part(6, 0);
     let w = parse(&data).unwrap();
-    assert_eq!((w.roles(), w.globals(), w.sources(), w.blocks()), (ROLES, GLOBALS, 1, 2));
+    assert_eq!((w.tensor(0, ROLES - 1).unwrap().ne0, w.globals(), w.sources(), w.blocks()), (12, GLOBALS, 1, 2));
     // Layer-major: layer 1 role 2 is the sixth record.
     assert_eq!(w.tensor(1, 2).unwrap().ne0, 15);
     assert_eq!(w.tensor(0, 1).unwrap().ne0, 11);

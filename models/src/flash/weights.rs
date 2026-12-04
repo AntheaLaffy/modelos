@@ -194,9 +194,6 @@ impl Weights<'_> {
         }
         self.weight(u64::from(self.header.global_at) + u64::from(role) * size_of::<Weight>() as u64)
     }
-    pub fn roles(&self) -> u32 {
-        self.header.roles
-    }
     pub fn globals(&self) -> u32 {
         self.header.globals
     }
