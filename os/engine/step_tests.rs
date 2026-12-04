@@ -16,6 +16,7 @@ impl Device for Queue {
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
+        if self.busy { return Ok(None); }
         Ok(self.ticket.take().map(|ticket| Completion {
             ticket,
             result: Ok(()),
@@ -120,10 +121,7 @@ fn cancellation_drains_the_accepted_ticket() {
 fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
     use crate::engine::{CpuKernels, CpuQueue};
     use crate::model::program::StepTicket;
-    use core::sync::atomic::{AtomicU32, Ordering};
-
-    use core::task::Poll;
-
+    use core::{sync::atomic::{AtomicU32, Ordering}, task::Poll};
     struct Kernel {
         called: bool,
         result: Result<()>,
@@ -138,76 +136,49 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
             }
         }
     }
-
     for result in [Ok(()), Err(Error::Engine)] {
-        let release = AtomicU32::new(0);
-        let nodes = [Node {
-            device: 0,
-            op: Op::Cpu {
-                kernel: 1,
-                args: 7,
-                rows: Rows { first: 0, count: 1 },
-                producer: Producer::NONE,
-                release: Release {
-                    address: core::ptr::addr_of!(release) as u64,
-                    value: 11,
-                },
-            },
-            after: 0,
-        }];
-        let mut queue = CpuQueue::<1>::new();
-        let (mut device, mut worker) = queue.split().unwrap();
-        let id = next_id(0).unwrap();
-        let mut ticket = StepTicket::new(Step::new(id, &nodes, &[]).unwrap(), (), None);
-        assert_eq!(ticket.step.post_ready(&mut [&mut device]), Ok(1));
-        let mut kernel = Kernel { called: false, result };
-        assert!(!worker.run_one(&mut kernel));
-        assert_eq!(release.load(Ordering::Acquire), 0);
-        unsafe { ticket.poll(&mut [&mut device]) }.unwrap();
-        assert!(unsafe { ticket.retirement() }.is_none());
-        assert!(worker.run_one(&mut kernel));
-        assert_eq!(release.load(Ordering::Acquire), 0, "the owner publishes at completion");
-        unsafe { ticket.poll(&mut [&mut device]) }.unwrap();
-        let Some(done) = (unsafe { ticket.retirement() }) else {
-            panic!("the same CPU ticket must retire");
-        };
-        let expected = if result.is_ok() { 11 } else { 0 };
-        assert_eq!(release.load(Ordering::Acquire), expected, "a failed Op never releases");
-        assert_eq!(done.succeeded(), result.is_ok());
-        assert!(done.was_accepted());
-        assert!(ticket.retire().is_ok());
-    }
-}
-#[test]
-fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completion() {
-    use core::sync::atomic::{AtomicU32, Ordering};
-    let produced = AtomicU32::new(0);
-    let released = AtomicU32::new(0);
-    let op = Op::Cpu {
-        kernel: 1,
-        args: 0,
-        rows: Rows { first: 0, count: 1 },
-        producer: unsafe { Producer::after_prepare(&produced, 7) },
-        release: unsafe { Release::after_prepare(&released, 5) },
-    };
-    for advanced in [7, 9] {
-        produced.store(0, Ordering::Release);
-        released.store(0, Ordering::Release);
-        let nodes = [Node { device: 0, op, after: 0 }];
-        let mut step = Step::new(4, &nodes, &[]).unwrap();
-        let mut cpu = Queue::default();
-        assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(0), "the producer has not published");
-        assert!(cpu.ticket.is_none());
-        assert!(step.flag_blocked);
-        // A monotonic producer may pass the consumed value before the owner looks.
-        produced.store(advanced, Ordering::Release);
-        assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(1));
-        assert!(!step.flag_blocked);
-        assert_eq!(released.load(Ordering::Acquire), 0);
-        let completion = cpu.poll().unwrap().unwrap();
-        step.complete(0, completion).unwrap();
-        assert_eq!(released.load(Ordering::Acquire), 5);
-        assert_eq!(step.status(), Status::Complete);
+        for advanced in [7, 9] {
+            let produced = AtomicU32::new(0);
+            let release = AtomicU32::new(0);
+            let nodes = [
+                Node { device: 0, after: 0, op: Op::Cpu {
+                    kernel: 1, args: 7, rows: Rows { first: 0, count: 1 },
+                    producer: unsafe { Producer::after_prepare(&produced, 7) },
+                    release: unsafe { Release::after_prepare(&release, 11) },
+                } },
+                Node { device: 1, after: 0, op: Op::Gpu },
+            ];
+            let mut queue = CpuQueue::<1>::new();
+            let (mut device, mut worker) = queue.split().unwrap();
+            let mut gpu = Queue::default();
+            let id = next_id(0).unwrap();
+            let mut ticket = StepTicket::new(Step::new(id, &nodes, &[]).unwrap(), (), None);
+            assert_eq!(ticket.step.post_ready(&mut [&mut device, &mut gpu]), Ok(1));
+            assert!(ticket.step.flag_blocked, "the CPU waits for its producer");
+            gpu.busy = true; // The accepted Program waits for the worker's release.
+            produced.store(advanced, Ordering::Release);
+            unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
+            assert!(!ticket.step.flag_blocked);
+            let mut kernel = Kernel { called: false, result };
+            assert!(!worker.run_one(&mut kernel));
+            assert_eq!(release.load(Ordering::Acquire), 0);
+            unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
+            assert!(unsafe { ticket.retirement() }.is_none());
+            assert!(worker.run_one(&mut kernel));
+            assert_eq!(release.load(Ordering::Acquire), 0, "the owner publishes at completion");
+            unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
+            assert_eq!(release.load(Ordering::Acquire), 11, "failure also closes the rendezvous");
+            assert!(unsafe { ticket.retirement() }.is_none(), "the GPU still owns its operands");
+            assert_eq!(ticket.step.complete_prefix, usize::from(result.is_ok()));
+            ticket = ticket.retire().err().unwrap();
+            gpu.busy = false;
+            unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
+            let done = unsafe { ticket.retirement() }.expect("the same ticket must drain");
+            assert_eq!(done.succeeded(), result.is_ok());
+            assert_eq!(done.status(), result.map_or(Status::Failed(Error::Engine), |_| Status::Complete));
+            assert!(done.was_accepted());
+            assert!(ticket.retire().is_ok());
+        }
     }
 }
 #[test]

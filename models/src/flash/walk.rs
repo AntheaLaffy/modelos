@@ -829,14 +829,11 @@ impl CpuKernels for Walk<'_> {
             self.take(fills.board.load(Ordering::Acquire) >> 32);
             return core::task::Poll::Pending;
         }
-        let result = if kernel == PROMPT || kernel == ROUND {
-            let core::task::Poll::Ready(result) = self.walk_round(kernel, args, rows) else {
-                return core::task::Poll::Pending;
-            };
-            result
-        } else {
-            Err(Error::Invalid)
+        let result = match kernel {
+            PROMPT | ROUND => self.walk_round(kernel, args, rows),
+            _ => core::task::Poll::Ready(Err(Error::Invalid)),
         };
+        let core::task::Poll::Ready(result) = result else { return core::task::Poll::Pending; };
         if let Err(e) = result {
             let fills = unsafe { &*self.fills };
             fills.abort.store(1, Ordering::Release);
@@ -846,6 +843,11 @@ impl CpuKernels for Walk<'_> {
                 1 << 31 | (at & !0xff) | (e as u32 & 0xff),
                 Ordering::Relaxed,
             );
+            // Close all layers for drainage; the failed result forbids publication.
+            fence(Ordering::SeqCst);
+            for flag in [self.flag_a, self.flag_b, self.flag] {
+                unsafe { &*flag }.store(self.layers, Ordering::Release);
+            }
         }
         core::task::Poll::Ready(result)
     }
@@ -868,10 +870,7 @@ impl Walk<'_> {
         let body = (kernel == PROMPT).then(|| unsafe {
             &*(args as *const super::runtime::PromptBody<'_>)
         });
-        match unsafe { &*self.fills }.poll_ple() {
-            Poll::Ready(Ok(())) => {}
-            other => return other,
-        }
+        core::task::ready!(unsafe { &*self.fills }.poll_ple())?;
         let fills = unsafe { &*self.fills };
         let walked = fills.walked.load(Ordering::Acquire);
         let (round, steps) = if let Some(body) = body {
@@ -889,8 +888,8 @@ impl Walk<'_> {
         if let Some(body) = body {
             self.mark(k, 1, 0);
             if !unsafe { body.step(self, k) }? { return Poll::Pending; }
-        } else if let Err(error) = self.walk_step(round | u64::from(k), rows) {
-            return Poll::Ready(Err(error));
+        } else {
+            self.walk_step(round | u64::from(k), rows)?;
         }
         fills.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
         fence(Ordering::SeqCst);
@@ -1011,7 +1010,6 @@ impl Walk<'_> {
         self.mark(step, 2, cpu);
         self.dispatch(step, &misses[fetches..fetches + cpu], self.window())?;
         self.mark(step, 5, missed);
-        fence(Ordering::SeqCst);
         Ok(())
     }
 }

@@ -273,18 +273,15 @@ impl<'a> Step<'a> {
             Op::Cpu { .. } => self.busy.cpu_ns = self.busy.cpu_ns.saturating_add(completion.busy_ns),
             Op::Network { .. } | Op::Map { .. } | Op::Unmap { .. } => {}
         }
-        // A failed Op never releases its consumer: its output may be
-        // unfinished, so the Step fails and the owner resets the Instance.
+        // Every completion closes its rendezvous, preserving the failed result.
         self.states[i] = match completion.result {
-            Ok(()) => {
-                node.op.flags().1.publish();
-                State::Complete
-            }
+            Ok(()) => State::Complete,
             Err(error) => {
                 self.failure = Some(error);
                 State::Failed
             }
         };
+        node.op.flags().1.publish();
         while self.states.get(self.complete_prefix) == Some(&State::Complete) {
             self.complete_prefix += 1;
         }

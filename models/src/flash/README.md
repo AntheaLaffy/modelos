@@ -322,11 +322,12 @@ Record staging uses admitted tokens, selected batches and parsed head counts
 directly; the native and E-9 writers do not repeat admission checks.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after the original COPY device completes.
-The prompt source worker drives the reset prelude before waiting for layer 0,
-then encodes and posts each layer's COPY list through the same Mover and
-exclusive lease. It collects the original device completion before publishing
-`flag_a`; its CPU Op completion covers every COPY. The owner exposes no COPY
-device during that prompt Step. Windows retain their prelude Move.
+The owner declares the prelude once as a Move on the same Step. After its
+fence releases layer 0, the prompt worker encodes and posts each layer's COPY
+list through the retained Mover and exclusive lease. It collects the original
+device completion before publishing `flag_a`; its CPU Op covers those copies.
+Failed completions close their rendezvous; worker failures also release the
+remaining layer flags. The Step keeps its failed result and original fences.
 The original Step retains the lease, sources, commands and flags through
 worker, COPY and compute drainage. Reset and layer lists use the same
 `CopyOperands` records and actual lengths, without per-layer Move nodes.

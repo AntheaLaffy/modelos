@@ -6,7 +6,7 @@ use modelos_core::{
     gpu::{entry::DriverWindows, launch::LocalStorage, program::Sequence},
     memory::{Kind, Range, Tier},
     model::graph::Graph,
-    step::{Completion, Device, Posted, Step, Ticket},
+    step::{Completion, Device, Posted, Rows, Status, Step, Ticket},
 };
 use std::alloc::{alloc, dealloc, Layout};
 #[path = "../../../../tests/support/gpu_program.rs"]
@@ -127,6 +127,25 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
         let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
+        let residency: std::vec::Vec<_> = (0..model.experts().layers() * model.experts().experts())
+            .map(|_| core::cell::UnsafeCell::new(-1)).collect();
+        let resident = unsafe { ResidentSources::after_activation(0, model.experts().experts(), &residency, &[], 0) };
+        let mut walk = crate::flash::walk::Walk::bind(&model, &maps, resident, &filler,
+            core::ptr::null_mut(), &composition, native).unwrap();
+        composition.prelude_copies(|_| Ok(0)).unwrap();
+        filler.fills.source.failed.store(1, core::sync::atomic::Ordering::Release);
+        for (kernel, args) in [(crate::flash::walk::ROUND, 1 << 16 | u64::from(model.experts().layers())),
+            (crate::flash::walk::PROMPT, unsafe { composition.host_pointer(HostBuffer::MtpBatch) } as u64)] {
+            for flag in native.flags.get() { unsafe { &*flag }.store(0, core::sync::atomic::Ordering::Release); }
+            filler.open_round(false, false);
+            assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, kernel, args,
+                Rows { first: 0, count: 1 }), core::task::Poll::Ready(Err(Error::Engine)));
+            assert!(native.flags.get()[1..].iter().all(|&flag|
+                unsafe { &*flag }.load(core::sync::atomic::Ordering::Acquire) == model.experts().layers()));
+            assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, crate::flash::walk::ASSIST,
+                2 << 16, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
+        }
+        filler.fills.source.failed.store(0, core::sync::atomic::Ordering::Release);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries };
         slot.windows = windows;
@@ -509,7 +528,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert!(matches!(nodes[0].op, Op::Gpu));
             drop(bound);
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");
-            for count in [0, 1, MAX_COPIES, 0, 1] {
+            for (turn, count) in [0, 1, MAX_COPIES, 0, 1].into_iter().enumerate() {
                 let flag = composition.prelude_copies(|out| { out[..count].copy_from_slice(&copies[..count]); Ok(count) }).unwrap();
                 let list = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), count) };
                 assert_eq!((prelude.declared.list().1 as usize, list), (count, &copies[..count]));
@@ -542,13 +561,16 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     let signal = unsafe { composition.host_pointer(HostBuffer::CopyCommands)
                         .add(composition.host(HostBuffer::CopyCommands).bytes() as usize - 4) };
                     unsafe { core::ptr::write_volatile(signal.cast::<u32>(), 1); }
-                    let done = copy.poll().unwrap().unwrap();
+                    let mut done = copy.poll().unwrap().unwrap();
+                    if turn == 4 { done.result = Err(Error::Engine); }
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
                     step.complete(2, done).unwrap();
+                    assert!(!step.is_drained(), "the accepted GPU and CPU still own their operands");
                     for (index, device) in [&mut gpu, &mut cpu].into_iter().enumerate() {
                         while let Some(done) = device.poll().unwrap() { step.complete(index, done).unwrap(); }
                     }
                     assert!(step.is_drained());
+                    assert_eq!(step.status(), if turn == 4 { Status::Failed(Error::Engine) } else { Status::Complete });
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
                     let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
                     assert!(!unsafe { body.copy(&prelude.declared).unwrap() });
