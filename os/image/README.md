@@ -1,9 +1,12 @@
 # Images and activation
 
 The module admits immutable model-disk directories and their original Program,
-tensor, state and text descriptions. Native headers and Graph directories are
-borrowed checked data, not model readiness. GraphLoads describes exact bank
-loads without running a device or owning a second activation loop. Directory
+tensor, state and text descriptions. Every producer writes the same `MOSFLS01`
+directory and `MOSFLEND` locator.
+The embedded Qwen schema and captured/composed Program data remain model inputs.
+`tools/native_input.rs` decodes retained capture sources for host tools and fixtures;
+runtime activation reads the final sector for every Image. `ImageLoads` describes
+exact bank loads without running a device or owning a second activation loop. Directory
 views keep original file offsets over the retained suffix, so model metadata
 and module access do not require a RAM mirror of streamed weight banks.
 Native records are bounded individually by their Image or metadata file;
@@ -12,7 +15,7 @@ A Program record is parsed once before its file extent is checked.
 `NativeBinding::mapped` projects an admitted directory tensor through its
 retained Mapping; callers resolve names through the directory before projection.
 
-Graph directories also retain architecture declaration records, independently
+Directories also retain architecture declaration records, independently
 of captured command templates. `Directory::architecture` bounds each requested
 record within the directory and borrows its bytes; the graph parser admits its
 names, terms and ports before the shared composer uses it.
@@ -42,8 +45,8 @@ activation depends on original Memory, disk/GPU ports and model builders. Its
 remaining direct Qwen builder dependency is still being replaced by the admitted
 model interface; this relocation alone does not complete that cleanup item.
 
-Run the scoped `native_image`, `flash_program` and kernel-feature checks through
-`os/Cargo.toml`, with Cargo output in `/workspaces/core/mtp-build/cargo`.
+Run scoped Image tests through `os/Cargo.toml` and `models/Cargo.toml`, including
+the kernel feature and role target build, with the Workspace's PATH Cargo wrapper.
 `native-model-r10` on `c7f24a28` is the first actual Qwen3-0.6B128/128 exact
 request (see [receipt](../../docs/reports/native-request.md)). Source relocation
 has no new guest or broader-model qualification.
@@ -56,9 +59,9 @@ returning the same resources on refusal. This removes architecture names from
 the boot/activation owner without creating a second loader or owner loop.
 
 The activation owner walks the admitted catalogue's models in order without
-interpreting model names or geometry. `loading::staging_ranges` iterates opaque
-part extents for the original reader/upload owners; actual runtime ownership,
-DMA and publication remain in activation.
+interpreting model names or geometry. `ImageLoads` projects every producer's
+banks into the same source/destination records; actual runtime ownership, DMA
+and publication remain in activation.
 Program consumers borrow the admitted slice directly; Image identity stays in
 the model facts rather than a second Program-list or upload key.
 

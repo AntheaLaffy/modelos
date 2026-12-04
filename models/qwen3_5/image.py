@@ -175,7 +175,7 @@ def plan(source_path,inventory,module_plan,checkpoint,catalog,template_banks,fun
         checkpoint=dict(path=str(Path(checkpoint).resolve()/'config.json')),payload=dict(file='image.bin',bytes=layout['bytes']),
         inputs=dict(tensors=str(source_path.resolve()),inventory=str(Path(inventory).resolve()),modules=str(Path(module_plan).resolve()),templates=[str(Path(p).resolve()) for p,_ in template_banks],functions=str(Path(functions).resolve()/'fault.json')),
         hybrid_metadata=dict(name=META_NAME,offset=meta_at,bytes=len(model_data),inline_bytes=len(model_data),views=len(views),physical_extents=len(extents),templates=template_count,state_slots=slots),
-        boundary='Original static tensors/code and model-owned pointer-free layout/template metadata through common native v3 Image; activation, module linking and inference remain unqualified')
+        boundary='Original static tensors/code and model-owned pointer-free layout/template metadata through the shared Image directory; activation, module linking and inference remain unqualified')
     # Exercise the existing serializer before any large output write.
     native_descriptor.encode(manifest)
     return manifest,payload,extents,modules,model_data
@@ -213,7 +213,12 @@ def main():
     with build_locks(paths['build'],exclusive=a.plan is None):
         prepared=plan(a.tensors,a.inventory,a.modules,a.checkpoint,a.catalog,[(v,1) for v in a.fp4_bank]+[(v,2) for v in a.fp8_bank]+[(v,3) for v in a.nvjet_bank],a.functions)
         if a.plan:
-            header,directory,publication=native_descriptor.publication(prepared[0],native_image.transport_header(prepared[0]))
+            # A plan exports retained capture metadata, not an Image disk.
+            directory=native_descriptor.encode(prepared[0]);values=list(native_image.HEADER.unpack(native_image.transport_header(prepared[0])))
+            offset=native_image.align(prepared[0]['layout']['programs_offset']+prepared[0]['layout']['programs_bytes'])
+            values[1]=3;values[3]=native_image.align(offset+len(directory))
+            header=(native_image.HEADER.pack(*values)+struct.pack('<8sQQII',b'MOSDESC1',offset,len(directory),1,0)).ljust(native_image.PAGE,b'\0')
+            publication=dict(offset=offset,bytes=len(directory),image_bytes=values[3])
             manifest=dict(prepared[0],publication=publication)
             with a.plan.open('x') as f:json.dump(manifest,f,indent=2)
             preview=a.plan.with_suffix('');preview.mkdir(exist_ok=False)

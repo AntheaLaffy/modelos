@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Shared actual ObjectMemory/PageTables CPU fixture; no hardware evidence.
+#[path = "../../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 extern crate std;
 use self::std::{
     collections::BTreeMap,
@@ -10,7 +13,7 @@ use self::std::{
 };
 use modelos_core::{
     gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
-    image::NativeHeader,
+
     memory::{self, Kind, Location, ObjectMemory, Range, Tier},
 };
 #[cfg(test)]
@@ -158,14 +161,14 @@ pub fn preparation(storage: modelos_core::model::program::SlotStorage<'_>) -> mo
         readback: &mut [], signal: &mut [], relocations: &mut [], extra: &mut [],
     }
 }
-pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
+pub fn current(path: &str) -> (InputHeader, Vec<u8>, Vec<u8>) {
     let mut f = File::open(path).unwrap();
     #[cfg(test)]
     let _lease = paths::image_lease();
     let size = f.metadata().unwrap().len();
     let mut h = [0; 4096];
     f.read_exact(&mut h).unwrap();
-    let h = NativeHeader::parse(&h, size).unwrap();
+    let h = InputHeader::parse(&h, size).unwrap();
     let mut read = |r: modelos_core::image::FileRange| {
         let mut data = vec![0; r.bytes as usize];
         f.seek(SeekFrom::Start(r.offset)).unwrap();

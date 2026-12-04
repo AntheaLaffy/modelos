@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Header/directory-only host decoder of the sole public Image implementation.
-use modelos_core::image::NativeHeader;
+use modelos_core::image::Directory;
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -10,14 +10,15 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     let path = args.next().ok_or("missing Image")?;
     let mut f = File::open(path)?;
     let size = f.metadata()?.len();
-    let mut page = [0; 4096];
-    f.read_exact(&mut page)?;
-    let header = NativeHeader::parse(&page, size).map_err(|_| "invalid header")?;
-    let span = header.directory();
+    f.seek(SeekFrom::End(-512))?;
+    let mut tail = [0; 512];
+    f.read_exact(&mut tail)?;
+    let span = Directory::directory_range(&tail, size)?;
     let mut data = vec![0; span.bytes as usize];
     f.seek(SeekFrom::Start(span.offset))?;
     f.read_exact(&mut data)?;
-    let directory = header.bind(&data).map_err(|_| "invalid directory")?;
+    let outer = Directory::from_suffix(&data, size)?;
+    let directory = outer.native.ok_or("missing Qwen schema")?;
     let h = directory.metadata();
     println!(
         "{} {} {} {} {}",

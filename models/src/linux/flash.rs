@@ -58,7 +58,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let input = read(&mut file, metadata)?;
     let directory = Directory::parse(&input)?;
     let _pool = objects::HostPool::new(0);
-    if directory.native()?.is_some() { return Err(Error::Invalid); }
+    if directory.native.is_some() { return Err(Error::Invalid); }
     let mut storage = Box::<FlashContext<'_>>::new_uninit();
     let pointer = storage.as_mut_ptr();
     let model = FACTORY.bind_graph(&directory, core::slice::from_raw_parts_mut(

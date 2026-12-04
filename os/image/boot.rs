@@ -29,6 +29,11 @@ pub enum ModelSource {
         source_device: u32,
     },
 }
+impl ModelSource {
+    pub fn initializer(self) -> Segment {
+        match self { Self::Native { image } => image, Self::Graph { initializer, .. } => initializer }
+    }
+}
 pub struct BootCatalogue<'a> {
     bytes: &'a [u8],
     segments: u32,

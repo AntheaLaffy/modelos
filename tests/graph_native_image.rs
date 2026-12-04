@@ -46,7 +46,7 @@ fn bind() {
     let payload = directory.program_payload();
     println!("initializer_bytes={total} directory_bytes={} retained_bytes={} retained_offset={}",
         range.bytes, retained.bytes, retained.offset);
-    let native = directory.native().unwrap().expect("native directory in the Live part");
+    let native = directory.native.expect("native directory in the Live part");
     let factory = &modelos_models::activation::FACTORY;
     let layout = factory.graph_layout(&directory).unwrap();
     let storage = unsafe { std::alloc::alloc_zeroed(layout) };

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Recipe;
 use modelos_models::qwen3_5::norm::Kind;
 #[path = "support/hybrid_input.rs"]
 mod hybrid_input;
 fn image_recipe() -> Vec<u8> {
     let (page,directory,_) = hybrid_input::input();
-    let h = modelos_core::image::NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let h = source_input::InputHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     h.bind(&directory).unwrap().tensor_inline_named(b"modelos.recipe").unwrap().unwrap().to_vec()
 }
 #[path = "support/gpu_program.rs"]

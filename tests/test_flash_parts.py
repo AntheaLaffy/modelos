@@ -64,6 +64,13 @@ class FlashParts(unittest.TestCase):
         cls.decoder=next(Path(row['executable']) for line in build.stdout.splitlines()
                          if (row:=json.loads(line)).get('target',{}).get('name')=='flash-image-decoder'
                          and row.get('executable'))
+        # Retain this inode while the shared Cargo slot is reused.
+        cls._decoder = cls.decoder.open('rb')
+        cls.decoder = Path(f'/proc/{os.getpid()}/fd/{cls._decoder.fileno()}')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._decoder.close()
 
     def test_registered_model_factory_admits_typed_live_without_captured_append_sites(self):
         from tools.paths import paths
@@ -116,10 +123,10 @@ class FlashParts(unittest.TestCase):
                     fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
                     return subprocess.run([str(self.decoder),'--initializer',f'/proc/self/fd/{fixture.fileno()}'],
                         pass_fds=(fixture.fileno(),),capture_output=True,text=True)
-                # Existing Model validation still catches stale captured sites.
-                rejected=decode(captured)
-                self.assertEqual(rejected.returncode,2,rejected.stderr)
-                self.assertIn('invalid Flash Image',rejected.stderr)
+                # Composition retains the original append metadata without replaying it.
+                composed=decode(captured)
+                self.assertEqual(composed.returncode,0,composed.stderr)
+                self.assertEqual(json.loads(composed.stdout)['draft_appends'],len(roles['draft']['appends']))
                 admitted=decode(native)
                 self.assertEqual(admitted.returncode,0,admitted.stderr)
                 out=json.loads(admitted.stdout)

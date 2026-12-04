@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Actual hybrid schema/reservations/MMU and common Snapshot/Region metadata.
 //! Payload copies, physical aliases, visibility and completions are EMULATED.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::memory::state::KvDemand;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    image::NativeHeader,
+
     memory::{
         self,
         state::prefix::snapshot::Snapshot,
@@ -44,7 +47,7 @@ fn fixture(roundtrip: bool) {
 }
 fn fixture_tier(roundtrip: bool, disk: bool) {
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let geometry = state::Layout::for_tokens(&schema, 32).unwrap();
     let grown = state::Layout::for_tokens(&schema, 64).unwrap();
@@ -333,7 +336,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         };
         let old_tokens = if full { 86365 } else { 32 };
         let new_tokens = if full { 262144 } else { 64 };
-        let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+        let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
         let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
         let geometry = state::Layout::for_tokens(&schema, old_tokens).unwrap();
         let grown = state::Layout::for_tokens(&schema, new_tokens).unwrap();
@@ -566,7 +569,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
 #[ignore = "set MODELOS_HYBRID_PREVIEW; committed generated inputs, EMULATED fences"]
 fn finished_request_checkpoint_projects_the_committed_version() {
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let geometry = state::Layout::for_tokens(&schema, 16).unwrap();
     let mut owner = support::Owner::new();

@@ -477,8 +477,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
 #[test]
 fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
     use modelos_core::image::{
-        loading::staging_ranges,
-        NativeHeader, NativePart,
+        ImageLoads, LoadBank, LoadSource, ModelSource, BootSegment,
     };
     // The original system descriptor admits Native sources by format, not by
     // assuming the first model's device ordinal or Image identity.
@@ -514,20 +513,22 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
         )
         .unwrap();
     let mut pieces = 0;
-    for path in [paths::native_image("0.6b"), paths::native_image("8b")] {
-        let mut f = File::open(paths::present(path)).unwrap();
-        let mut page = [0; 4096];
-        f.read_exact(&mut page).unwrap();
-        let h = NativeHeader::parse(&page, f.metadata().unwrap().len()).unwrap();
-        if h.weights().bytes > 14 << 30 {
+    for model in ["0.6b", "8b"] {
+        let (directory, bytes) = paths::image_directory(model);
+        let weights = directory.tensors.extent(0).unwrap();
+        let source = ModelSource::Native { image: BootSegment { kind: 0, device: 7, physical: 0,
+            bytes, sector: 0, crc: 0, source_device: 0 } };
+        let loads = ImageLoads::new(source, &directory, bytes).unwrap();
+        if weights.bytes > 14 << 30 {
             assert!(memory
-                .allocate(Kind::Program, Tier::Ram, h.weights().bytes, 2 << 20)
+                .allocate(Kind::Program, Tier::Ram, weights.bytes, 2 << 20)
                 .is_err());
         }
-        let mut plan = staging_ranges(NativePart::Weights, h.weights());
+        let mut plan = loads.iter().map(Result::unwrap).filter(|load| load.bank == LoadBank::Tensor(0))
+            .map(|load| { let LoadSource::Disk { range, .. } = load.source else { panic!("payload source") }; range });
         let mut end = 0;
         for part in plan.by_ref() {
-            assert_eq!(part.offset - h.weights().offset, end);
+            assert_eq!(part.offset - weights.offset, end);
             let backing = (part.bytes + (2 << 20) - 1) & !((2 << 20) - 1);
             let object = memory
                 .allocate(Kind::Program, Tier::Ram, backing, 2 << 20)
@@ -537,11 +538,10 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
             end += part.bytes;
             pieces += 1;
         }
-        assert_eq!(end, h.weights().bytes);
+        assert_eq!(end, weights.bytes);
         assert!(plan.next().is_none());
-        let whole: Vec<_> = staging_ranges(NativePart::Programs, h.programs()).collect();
-        assert_eq!(whole, [h.programs()]);
+        assert_eq!(directory.program_banks(), 0, "ELF modules use the retained suffix");
     }
     assert!(pieces > 2);
-    println!("actual Native headers: {} staged weight Objects fit fragmented32GiB layout; no payload reads, upload, GPU or Ready claim",pieces);
+    println!("actual Image load records: {} staged weight Objects fit fragmented32GiB layout; no payload reads, upload, GPU or Ready claim",pieces);
 }

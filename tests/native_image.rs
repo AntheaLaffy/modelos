@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Current immutable Images and real ObjectMemory/PTE mapping ownership.
 //! Hardware completion is emulated; no tensor payload or GPU work is read.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_models::qwen;
-use image::{MappedPart, NativeBinding, NativeHeader};
+use image::{MappedPart, NativeBinding};
 use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
 use modelos_core::{
     gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
@@ -16,15 +19,15 @@ use std::{
 };
 #[path = "support/paths.rs"]
 mod paths;
-fn current(model: &str) -> (NativeHeader, Vec<u8>) {
+fn current(model: &str) -> (InputHeader, Vec<u8>) {
     let path = paths::present(paths::native_image(model));
     let mut f = File::open(path).unwrap();
     let _lease = paths::image_lease();
     let size = f.metadata().unwrap().len();
     let mut page = [0; 4096];
     f.read_exact(&mut page).unwrap();
-    assert!(NativeHeader::parse(&page, size - 4096).is_err());
-    let header = NativeHeader::parse(&page, size).unwrap();
+    assert!(InputHeader::parse(&page, size - 4096).is_err());
+    let header = InputHeader::parse(&page, size).unwrap();
     let span = header.directory();
     let mut data = vec![0; span.bytes as usize];
     f.seek(SeekFrom::Start(span.offset)).unwrap();
@@ -244,7 +247,7 @@ fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     let bytes = (old.directory().offset + total + 4095) & !4095;
     page[16..24].copy_from_slice(&bytes.to_le_bytes());
     page[locator + 16..locator + 24].copy_from_slice(&total.to_le_bytes());
-    let header = NativeHeader::parse(&page, bytes).unwrap();
+    let header = InputHeader::parse(&page, bytes).unwrap();
     let d = header.bind(&data).unwrap();
     assert_eq!(d.tensor_inline(0).unwrap().unwrap(), payload);
     let name = d.tensor(0).unwrap().name;

@@ -3,26 +3,10 @@
 //! These pure views allocate, read, map, submit and publish nothing.
 use super::{
     BootSegment, Directory, FileRange, Initialization, ModelSource,
-    NativePart, Part, Sources, Tensors,
+    Part, Sources, Tensors,
 };
 use super::{Error as ImageError, Result as ImageResult};
 use crate::gpu::page_tables::Mapping;
-
-/// Split admitted opaque weights by the hardware leaf span; parsed parts stay whole.
-pub fn staging_ranges(kind: NativePart, mut whole: FileRange) -> impl Iterator<Item = FileRange> + Clone {
-    let chunk = if kind == NativePart::Weights {
-        crate::gpu::page_tables::BACKING_SPAN
-    } else {
-        whole.bytes
-    };
-    core::iter::from_fn(move || {
-        if whole.bytes == 0 { return None; }
-        let range = FileRange { offset: whole.offset, bytes: whole.bytes.min(chunk) };
-        whole.offset += range.bytes;
-        whole.bytes -= range.bytes;
-        Some(range)
-    })
-}
 
 /// Bank identities are local to the selected Image, never physical addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,9 +92,7 @@ pub struct ImageLoad {
 /// Step. Parsing the directory or constructing this plan proves none of them.
 pub struct ImageLoads<'a, 'image> {
     directory: &'a Directory<'image>,
-    programs: BootSegment,
-    initializer: BootSegment,
-    source_device: u32,
+    source: ModelSource,
     loads: u32,
     sources: Sources<'image>,
 }
@@ -120,14 +102,8 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
         directory: &'a Directory<'image>,
         metadata_capacity: u64,
     ) -> ImageResult<Self> {
-        let ModelSource::Graph {
-            programs,
-            initializer,
-            source_device,
-        } = source
-        else {
-            return Err(ImageError::Invalid);
-        };
+        let programs = match source { ModelSource::Native { image } => image, ModelSource::Graph { programs, .. } => programs };
+        let initializer = source.initializer();
         let end = |s: BootSegment| {
             s.sector
                 .checked_mul(512)
@@ -146,9 +122,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
         }
         let mut this = Self {
             directory,
-            programs,
-            initializer,
-            source_device, loads: 0,
+            source, loads: 0,
             sources,
         };
         this.loads = directory.program_banks().checked_add(u32::try_from(this.data_loads().count()).map_err(|_| ImageError::Invalid)?).ok_or(ImageError::Invalid)?;
@@ -175,12 +149,14 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             range: FileRange { offset, bytes },
         })
     }
-    fn data_loads(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + '_ + use<'_, 'a, 'image> {
+    fn data_loads(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
+        let initializer = self.source.initializer();
+        let device = match self.source { ModelSource::Graph { source_device, .. } => source_device, _ => 0 };
         [(false, self.directory.tensors), (true, *self.directory.controls())].into_iter()
-            .flat_map(move |(control, tensors)| Self::tensor_loads(tensors, control, self.initializer, self.source_device))
+            .flat_map(move |(control, tensors)| Self::tensor_loads(tensors, control, initializer, device))
     }
     fn tensor_loads(tensors: Tensors<'image>, control: bool, initializer: BootSegment, source_device: u32)
-        -> impl Iterator<Item = ImageResult<ImageLoad>> + 'image {
+        -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
                 (0..tensors.banks()).flat_map(move |bank| {
                     let b = tensors.bank(bank).unwrap();
                     (b.first..b.first + b.count).flat_map(move |index| {
@@ -214,10 +190,12 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
     /// an existing disk/zero/DMA Op at that bank's owner-reserved offset. Gaps
     /// stay uninitialized, not implicitly zero or safe to read. The enclosing
     /// activation owns all reservations and waits for every real final fence.
-    pub fn iter(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
+        let directory = *self.directory;
+        let source = self.source;
         let mut base = Ok(BANK_ALIGN);
-        (0..self.directory.program_banks()).map(move |index| {
-            let bank = self.directory.bank(index)?;
+        (0..directory.program_banks()).map(move |index| {
+            let bank = directory.bank(index)?;
             let destination_offset = base?;
             base = destination_offset.checked_add(bank.bytes)
                 .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
@@ -226,7 +204,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                 bank: LoadBank::Program(index),
                 destination_offset,
                 bytes: bank.bytes,
-                source: Self::read(self.programs, bank.source, bank.bytes)?,
+                source: Self::read(match source { ModelSource::Native { image } => image, ModelSource::Graph { programs, .. } => programs }, bank.source, bank.bytes)?,
             })
         }).chain(self.data_loads())
     }
@@ -236,29 +214,6 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
 mod tests {
     use super::*;
     use alloc::vec::Vec;
-
-    fn range(offset: u64, bytes: u64) -> FileRange {
-        FileRange { offset, bytes }
-    }
-
-    #[test]
-    fn staging_keeps_parsed_parts_whole_and_splits_weights_by_leaf_span() {
-        let span = crate::gpu::page_tables::BACKING_SPAN;
-        let whole = range(4096, span * 2 + 100);
-        assert_eq!(staging_ranges(NativePart::Rotary, whole).collect::<Vec<_>>(), [whole]);
-        assert_eq!(staging_ranges(NativePart::Weights, whole).collect::<Vec<_>>(), [
-            range(4096, span), range(4096 + span, span), range(4096 + 2 * span, 100),
-        ]);
-    }
-
-    #[test]
-    fn a_piece_is_placed_by_its_offset_inside_the_whole() {
-        let span = crate::gpu::page_tables::BACKING_SPAN;
-        let whole = range(1000, span * 2 + 300);
-        for (index, piece) in staging_ranges(NativePart::Weights, whole).enumerate() {
-            assert_eq!(piece.offset - whole.offset, index as u64 * span);
-        }
-    }
 
     #[test]
     fn streaming_splits_io_without_splitting_a_banks_logical_extent() {
@@ -288,8 +243,8 @@ mod tests {
                     assert_eq!(load.bytes, expected);
                     assert_eq!(load.source, match kind {
                         0 => LoadSource::Zero,
-                        1 => LoadSource::Disk { device: 17, range: range(7 * 512 + 1001 + at, expected) },
-                        _ => LoadSource::LogicalDisk { device: 11, range: range(1001 + at, expected) },
+                        1 => LoadSource::Disk { device: 17, range: FileRange { offset: 7 * 512 + 1001 + at, bytes: expected } },
+                        _ => LoadSource::LogicalDisk { device: 11, range: FileRange { offset: 1001 + at, bytes: expected } },
                     });
                     at += load.bytes;
                 }
@@ -347,7 +302,7 @@ mod tests {
                 loads.load_count(),
                 programs + tensors + directory.controls().spans()
             );
-            assert!(matches!(source, ModelSource::Graph { programs, initializer, source_device } if (loads.programs, loads.initializer, loads.source_device) == (programs, initializer, source_device)));
+            assert_eq!(loads.source, source);
             for (index, load) in loads.iter().enumerate() {
                 let index = index as u32;
                 let load = load.unwrap();
@@ -372,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn a_load_plan_refuses_a_native_source_and_segments_that_do_not_fit() {
+    fn a_load_plan_accepts_either_placement_and_rejects_segments_that_do_not_fit() {
         flash_loads(|directory, source, capacity| {
             let ModelSource::Graph { programs, initializer, source_device } = source else {
                 unreachable!()
@@ -381,7 +336,7 @@ mod tests {
             let refused = |source, capacity| {
                 ImageLoads::new(source, directory, capacity).err()
             };
-            assert_eq!(refused(native, capacity), Some(ImageError::Invalid));
+            assert_eq!(refused(native, capacity), None);
             let end = |s: BootSegment| s.sector * 512 + s.bytes;
             let short = end(programs).max(end(initializer)) - 1;
             assert_eq!(refused(source, short), Some(ImageError::Invalid));

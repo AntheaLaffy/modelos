@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Production graph parser/composer, symbolic ports, no device execution.
+#[path = "../native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_models::qwen;
 use modelos_core::{
-    image::{MappedPart, NativeBinding, NativeHeader},
+    image::{MappedPart, NativeBinding},
     model::graph::Graph,
 };
 use serde_json::{json, Value};
@@ -44,7 +47,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
     let (n, geometry) = if kind.starts_with("q27") {
         use modelos_models::qwen3_5::{self, workspace::Layout};
         let (p, d, s) = hybrid_input::input();
-        let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+        let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
         let directory = h.bind(&d).unwrap();
         let mut owners = owner::Owner::new();
         let weights = owners.map(0x100000000, h.weights().bytes);
@@ -126,9 +129,12 @@ fn main() {
             fs::create_dir_all(output).unwrap();
             let manifest: Value = serde_json::from_slice(&fs::read(image.with_file_name("image.json")).unwrap()).unwrap();
             if manifest["architecture"] == "qwen3_5" {
-                std::env::set_var("MODELOS_QWEN35_IMAGE", image);
-                dump("q27", output, 1);
-                fs::rename(output.join("q27.bin"), output.join("arch.bin")).unwrap();
+                image_record(image, &output.join("arch.bin"), |directory| {
+                    let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
+                    let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &[]), schema).unwrap();
+                    let layout = modelos_models::qwen3_5::workspace::Layout::for_shape(model.schema(), 1, None).unwrap();
+                    graph::hybrid(&model, &layout)
+                });
                 image_record(image, &output.join("recipe.bin"), recipe::hybrid);
                 image_record(image, &output.join("program.bin"), |d| graph::hybrid_program(d.metadata().batch));
             } else {
@@ -145,13 +151,16 @@ fn main() {
 /// The dense `modelos.arch` record of an Image, from its directory's geometry.
 fn image_record(image: &Path, output: &Path, record: impl FnOnce(modelos_core::image::NativeDirectory<'_>) -> Vec<u8>) {
     let mut file = fs::File::open(image).unwrap();
-    let mut page = vec![0; 4096];
-    file.read_exact(&mut page).unwrap();
-    let h = NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
-    let mut directory = vec![0; h.directory().bytes as usize];
-    file.seek(SeekFrom::Start(h.directory().offset)).unwrap();
-    file.read_exact(&mut directory).unwrap();
-    fs::write(output, record(h.bind(&directory).unwrap())).unwrap();
+    let total = file.metadata().unwrap().len();
+    file.seek(SeekFrom::End(-512)).unwrap();
+    let mut tail = [0; 512];
+    file.read_exact(&mut tail).unwrap();
+    let range = modelos_core::image::Directory::directory_range(&tail, total).unwrap();
+    let mut bytes = vec![0; range.bytes as usize];
+    file.seek(SeekFrom::Start(range.offset)).unwrap();
+    file.read_exact(&mut bytes).unwrap();
+    let directory = modelos_core::image::Directory::from_suffix(&bytes, total).unwrap();
+    fs::write(output, record(directory.native.unwrap())).unwrap();
 }
 
 fn dense_graph(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {

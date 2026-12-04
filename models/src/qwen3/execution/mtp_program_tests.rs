@@ -21,12 +21,12 @@ mod paths {
     extern crate std;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
 }
-fn current_image() -> (modelos_core::image::NativeHeader, Vec<u8>, Vec<u8>) {
+fn current_image() -> (support::source_input::InputHeader, Vec<u8>, Vec<u8>) {
     let (mut header, mut directory, payload) = support::current(paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin").to_str().unwrap());
     if let Some(root) = std::env::var_os("MODELOS_HYBRID_PREVIEW") {
         let root = std::path::PathBuf::from(root);
         let page = std::fs::read(root.join("header.bin")).unwrap();
-        header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        header = support::source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
         directory = std::fs::read(root.join("directory.bin")).unwrap();
     }
     (header, directory, payload)

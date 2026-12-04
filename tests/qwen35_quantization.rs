@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Source quantizer packets and real Mapping bounds; no device arithmetic.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::{Launch, Recipe};
@@ -212,7 +215,7 @@ impl TmaCase {
     fn build(&self, v: &[MappedRange<'_>]) -> Result<Launch<256>> {
         let (page, directory, schema) = hybrid_input::input();
         let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-        let header = modelos_core::image::NativeHeader::parse(&page, bytes).unwrap();
+        let header = source_input::InputHeader::parse(&page, bytes).unwrap();
         let directory = header.bind(&directory).unwrap();
         let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, directory).unwrap();
         let original = recipe::hybrid::original(4, &self.frame)?;

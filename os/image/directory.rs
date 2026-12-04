@@ -86,6 +86,7 @@ pub struct Directory<'a> {
     pub tensors: Tensors<'a>,
     controls: Tensors<'a>,
     pub graphs: Graphs<'a>,
+    pub native: Option<super::NativeDirectory<'a>>,
     parts: [FileRange; 6],
 }
 impl<'a> Directory<'a> {
@@ -160,7 +161,7 @@ impl<'a> Directory<'a> {
         if end == 0 || end + 1 != strings.len() {
             return Err(Error::Invalid);
         }
-        Ok(Self {
+        let mut this = Self {
             input,
             bytes,
             directory_offset: loc.offset,
@@ -170,8 +171,12 @@ impl<'a> Directory<'a> {
             tensors,
             controls,
             graphs,
+            native: None,
             parts,
-        })
+        };
+        this.native = this.part(Part::Live)?.filter(|live| live.starts_with(b"MOSNDS01"))
+            .map(|live| super::NativeDirectory::embedded(live, bytes)).transpose()?;
+        Ok(this)
     }
     pub fn bank(&self, index: u32) -> Result<ProgramBank> {
         unsafe { record(
@@ -235,7 +240,7 @@ impl<'a> Directory<'a> {
                 }
             }
         }
-        if let Some(native) = self.native()? {
+        if let Some(native) = self.native {
             for program in native.programs() { first = first.min(program?.offset); }
         }
         let offset = first & !511;
@@ -261,13 +266,6 @@ impl<'a> Directory<'a> {
     /// a constant would only hold for the Image it was measured on.
     pub fn prompt_offset(&self) -> u64 {
         self.parts[Part::Prompt as usize].offset
-    }
-    /// A native model's own directory, carried as the Live part; None for any other Live part.
-    pub fn native(&self) -> Result<Option<super::NativeDirectory<'a>>> {
-        let Some(live) = self.part(Part::Live)?.filter(|l| l.starts_with(b"MOSNDS01")) else {
-            return Ok(None);
-        };
-        super::NativeDirectory::embedded(live, self.initializer_bytes()).map(Some)
     }
     pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>> {
         let span = self.parts[part as usize];

@@ -583,7 +583,7 @@ impl modelos_core::model::Factory for Models {
     }
     /// Select the context type; binding parses the model into that context.
     fn graph_layout(&self, directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
-        if directory.native().map_err(|_| Error::Invalid)?.is_some() {
+        if directory.native.is_some() {
             return Ok(Layout::new::<Context<'static>>());
         }
         Ok(Layout::new::<FlashContext<'static>>())
@@ -600,7 +600,7 @@ impl modelos_core::model::Factory for Models {
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
         // A native model's own directory rides in the Live part; its banks
         // attach in `bind_tensors`, once residency mapped them.
-        if let Some(native) = directory.native().map_err(|_| Error::Invalid)? {
+        if let Some(native) = directory.native {
             return self.bind_native(NativeBinding::new(native, &[]), storage);
         }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;

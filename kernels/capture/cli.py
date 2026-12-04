@@ -196,8 +196,8 @@ def main(argv=None):
                 result = replace(arguments.image, arguments.programs, arguments.attention_maximum,
                     dry_run=arguments.dry_run, resume=arguments.resume)
             elif arguments.command == 'publish':
-                from kernels.capture.image.native_descriptor import publish_v3
-                result = publish_v3(arguments.source, arguments.output, arguments.catalog)
+                from kernels.capture.image.native_descriptor import publish
+                result = publish(arguments.source, arguments.output, arguments.catalog)
             elif arguments.command == 'programs':
                 from kernels.capture.image.native_programs import pack
                 value = json.loads(arguments.manifest.read_text())

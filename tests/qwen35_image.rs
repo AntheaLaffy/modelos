@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Host inspection of the common Image and its model-owned opaque metadata.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::{
     gpu::Cubin,
     image::{
         modules::upload::{ModuleInfo, Layout},
-        NativeHeader, ProgramPayload,
+        ProgramPayload,
     },
 };
 use modelos_models::qwen3_5::image::{Layer, Schema};
@@ -25,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let root = PathBuf::from(args.next().ok_or("preview metadata directory")?);
         let page = std::fs::read(root.join("header.bin"))?;
         let bytes = u64::from_le_bytes(page[16..24].try_into()?);
-        let h = NativeHeader::parse(&page, bytes)?;
+        let h = InputHeader::parse(&page, bytes)?;
         let mut code = vec![0; h.programs().bytes as usize];
         for row in std::fs::read_to_string(root.join("programs.tsv"))?.lines() {
             let columns: Vec<_> = row.split('\t').collect();
@@ -54,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let bytes = stream.metadata()?.len();
         let mut page = vec![0; 4096];
         stream.read_exact(&mut page)?;
-        let h = NativeHeader::parse(&page, bytes)?;
+        let h = InputHeader::parse(&page, bytes)?;
         let span = h.directory();
         let mut directory = vec![0; span.bytes as usize];
         stream.seek(SeekFrom::Start(span.offset))?;
@@ -70,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         stream.read_exact(&mut code)?;
         (bytes, page, directory, data, code)
     };
-    let h = NativeHeader::parse(&page, bytes)?;
+    let h = InputHeader::parse(&page, bytes)?;
     let d = h.bind(&directory)?;
     let meta = d.tensor_named(b"modelos.qwen3_5")?;
     if data.len() as u64 != meta.bytes {
@@ -137,7 +140,7 @@ fn original_source_schema_checks_every_view_layer_and_shape_template() {
     );
     let page = std::fs::read(path.join("header.bin")).unwrap();
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&page, bytes).unwrap();
+    let h = InputHeader::parse(&page, bytes).unwrap();
     let directory = std::fs::read(path.join("directory.bin")).unwrap();
     let d = h.bind(&directory).unwrap();
     let data = std::fs::read(path.join("schema.bin")).unwrap();

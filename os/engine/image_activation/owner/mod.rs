@@ -786,19 +786,19 @@ impl Owner {
                     .or(self.native_tokenizer)
                     .ok_or(crate::Error::State)?;
                 (
-                    image.graph_model()?.facts().envelope(),
+                    image.model()?.facts().envelope(),
                     false,
                     facts.name,
-                    image.graph_bytes()?,
+                    image.outer()?.initializer_bytes(),
                     tokenizer,
                 )
             } else {
-                let directory = image.directory()?;
+                let directory = image.outer()?.native.ok_or(crate::Error::State)?;
                 (
                     directory.envelope(),
                     true,
                     directory.name().map_err(|_| crate::Error::Invalid)?,
-                    image.header()?.weights().bytes,
+                    image.outer()?.tensors.extent(0)?.bytes,
                     self.native_tokenizer.ok_or(crate::Error::State)?,
                 )
             };
@@ -818,7 +818,7 @@ impl Owner {
                     ],
                 );
             } else {
-                crate::log::note(label, &[(b"", description.key), (b" directory_bytes=", image.header()?.directory().bytes)]);
+                crate::log::note(label, &[(b"", description.key), (b" directory_bytes=", image.outer()?.initializer_bytes())]);
             }
             Ok(Registration {
                 source: self.current_source.ok_or(crate::Error::State)?,
@@ -943,7 +943,7 @@ impl Owner {
                 self.stages.set(Stage::Body);
                 if body.is_native() {
                     crate::log::note(b"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=", &[
-                        (b"", body.source(image::NativePart::Weights).bytes as u64), (b" rotary_bytes=", body.source(image::NativePart::Rotary).bytes as u64), (b" programs_bytes=", body.source(image::NativePart::Programs).bytes as u64),
+                        (b"", body.source(0).bytes as u64), (b" rotary_bytes=", body.source(1).bytes as u64), (b" programs=", body.programs().unwrap().len() as u64),
                     ]);
                 }
             }
@@ -1760,18 +1760,7 @@ mod cold_tests {
             unsafe {
                 let _host = crate::platform::objects::HostPool::new(64 << 20);
                 let mut entries = Entries(vec![]);
-                let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
-                let lease = paths::image_lease();
-                let disk_bytes = file.metadata().unwrap().len();
-                let mut page = [0; 4096];
-                file.read_exact(&mut page).unwrap();
-                let header = crate::image::NativeHeader::parse(&page, disk_bytes).unwrap();
-                let span = header.directory();
-                let mut bytes = vec![0; span.bytes as usize];
-                file.seek(SeekFrom::Start(span.offset)).unwrap();
-                file.read_exact(&mut bytes).unwrap();
-                drop(lease);
-                let directory = header.bind(Box::leak(bytes.into_boxed_slice())).unwrap();
+                let (directory, disk_bytes) = paths::image_directory("8b");
                 let (source, neighbour) = crate::platform::objects::with_memory(|memory| {
                     memory.add_range(Tier::Disk, Range { address: 0, bytes: disk_bytes }).unwrap();
                     let disk = memory.allocate(Kind::Tensor, Tier::Disk, disk_bytes, 512).unwrap();
@@ -1789,7 +1778,9 @@ mod cold_tests {
                 let body = match image::activation::body::Body::new(image::activation::Parts {
                     disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
                     source: &*source,
-                    directory: image::activation::ParsedParts::Native(header, directory),
+                    directory,
+                    segment: image::ModelSource::Native { image: image::BootSegment { kind: 0, device: 1, physical: 0, sector: 0, bytes: disk_bytes, crc: 0, source_device: 0 } },
+                    model: None,
                     next_step: big.next,
                     instance: id,
                 }, 10) {

@@ -56,33 +56,6 @@ pub const RAW_BYTES: u32 = 2;
 /// immutable directory. Their original bank/file extent remains authoritative.
 const INLINE_BYTES: u32 = 1;
 
-#[repr(C, packed)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ModelHeader {
-    magic: [u8; 8],
-    version: u32,
-    header_bytes: u32,
-    bytes: u64,
-    weights: FileRange,
-    rotary: FileRange,
-    program_range: FileRange,
-    reserved_weights: [u8; 32],
-    reserved_rope: [u8; 32],
-    reserved_programs: [u8; 32],
-    tensors: u32,
-    programs: u32,
-    attention_backend: u32,
-    attention_maximum: u32,
-    reserved_numerical: [u8; 32],
-}
-#[repr(C, packed)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Locator {
-    magic: [u8; 8],
-    range: FileRange,
-    version: u32,
-    reserved: u32,
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Header {
@@ -362,13 +335,6 @@ impl<'a> NativeDirectory<'a> {
         Err(INVALID)
     }
 }
-/// Header admission precedes any live allocation. The actual opened disk's
-/// capacity is authoritative, independently for every selected model.
-#[derive(Clone, Copy)]
-pub struct NativeHeader {
-    raw: ModelHeader,
-    directory: Locator,
-}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FileRange {
@@ -391,60 +357,6 @@ pub struct Envelope {
     pub output: u32,
     pub batch: u32,
     pub rows: u32,
-}
-impl NativeHeader {
-    pub fn parse(page: &[u8], disk_bytes: u64) -> Result<Self> {
-        if page.len() != 4096 {
-            return Err(INVALID);
-        }
-        let h: ModelHeader = unsafe { record(page, 0) }?;
-        if h.magic != *b"MOSNAT01"
-            || h.version != 3
-            || h.header_bytes != 4096
-            || h.bytes != disk_bytes
-            || disk_bytes & 4095 != 0
-            || h.tensors == 0
-            || h.programs == 0
-            || !extent(h.weights.offset, h.weights.bytes, disk_bytes)
-            || !extent(h.rotary.offset, h.rotary.bytes, disk_bytes)
-            || !extent(h.program_range.offset, h.program_range.bytes, disk_bytes)
-            || h.reserved_weights != [0; 32]
-            || h.reserved_rope != [0; 32]
-            || h.reserved_programs != [0; 32]
-            || h.reserved_numerical != [0; 32]
-        {
-            return Err(INVALID);
-        }
-        let d: Locator = unsafe { record(page, size_of::<ModelHeader>() as u64) }?;
-        if d.magic != *b"MOSDESC1"
-            || d.version != 1
-            || d.reserved != 0
-            || d.range.bytes < size_of::<Header>() as u64
-            || d.range.bytes > u32::MAX as u64
-            || !extent(d.range.offset, d.range.bytes, disk_bytes)
-        {
-            return Err(INVALID);
-        }
-        Ok(Self { raw: h, directory: d })
-    }
-    pub fn directory(&self) -> FileRange {
-        self.directory.range
-    }
-    pub fn weights(&self) -> FileRange {
-        self.raw.weights
-    }
-    pub fn rotary(&self) -> FileRange {
-        self.raw.rotary
-    }
-    pub fn programs(&self) -> FileRange {
-        self.raw.program_range
-    }
-    pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
-        if directory.len() as u64 != self.directory.range.bytes {
-            return Err(INVALID);
-        }
-        NativeDirectory::embedded(directory, self.raw.bytes)
-    }
 }
 impl<'a> NativeDirectory<'a> {
     /// The declared envelope, straight from the header; its bytes are the
@@ -496,7 +408,7 @@ pub use graphs::{
 pub use tensors::{Bank, InitSpan, Initialization, Span, Tensors};
 
 mod payload;
-pub use payload::{NativePart, ProgramPayload};
+pub use payload::ProgramPayload;
 
 mod binding;
 pub use binding::{BoundTensor, MappedPart, NativeBinding, TensorBinding};
@@ -530,106 +442,7 @@ mod tests {
 
     const DIRECTORY_BYTES: u64 = 8192;
 
-    /// A first page whose three extents are one page each, followed by a
-    /// directory of `DIRECTORY_BYTES`; returns the page and the disk size.
-    fn page() -> ([u8; 4096], u64) {
-        let h = ModelHeader {
-            magic: *b"MOSNAT01",
-            version: 3,
-            header_bytes: 4096,
-            bytes: 4 * 4096 + DIRECTORY_BYTES,
-            weights: FileRange { offset: 4096, bytes: 4096 },
-            rotary: FileRange { offset: 8192, bytes: 4096 },
-            program_range: FileRange { offset: 12288, bytes: 4096 },
-            reserved_weights: [0; 32],
-            reserved_rope: [0; 32],
-            reserved_programs: [0; 32],
-            tensors: 1,
-            programs: 1,
-            attention_backend: 0,
-            attention_maximum: 0,
-            reserved_numerical: [0; 32],
-        };
-        let d = Locator {
-            magic: *b"MOSDESC1",
-            range: FileRange { offset: 16384, bytes: DIRECTORY_BYTES },
-            version: 1,
-            reserved: 0,
-        };
-        let mut page = [0u8; 4096];
-        let at = size_of::<ModelHeader>();
-        // Both are packed integer-and-byte-array records.
-        unsafe {
-            ptr::write_unaligned(page.as_mut_ptr().cast::<ModelHeader>(), h);
-            ptr::write_unaligned(page.as_mut_ptr().add(at).cast::<Locator>(), d);
-        }
-        (page, h.bytes)
-    }
-
-    fn mutate(edit: impl FnOnce(&mut ModelHeader, &mut Locator)) -> Result<NativeHeader> {
-        let (mut page, disk) = page();
-        let at = size_of::<ModelHeader>();
-        let mut h: ModelHeader = unsafe { record(&page, 0) }.unwrap();
-        let mut d: Locator = unsafe { record(&page, at as u64) }.unwrap();
-        edit(&mut h, &mut d);
-        unsafe {
-            ptr::write_unaligned(page.as_mut_ptr().cast::<ModelHeader>(), h);
-            ptr::write_unaligned(page.as_mut_ptr().add(at).cast::<Locator>(), d);
-        }
-        NativeHeader::parse(&page, disk)
-    }
-
-    #[test]
-    fn a_header_names_its_three_extents_and_directory() {
-        let (page, disk) = page();
-        let header = NativeHeader::parse(&page, disk).expect("a consistent header is admitted");
-        let at = |offset, bytes| FileRange { offset, bytes };
-        assert_eq!(header.weights(), at(4096, 4096));
-        assert_eq!(header.rotary(), at(8192, 4096));
-        assert_eq!(header.programs(), at(12288, 4096));
-        assert_eq!(header.directory(), at(16384, DIRECTORY_BYTES));
-    }
-
-    #[test]
-    fn a_header_page_must_be_one_whole_page_of_the_whole_disk() {
-        let (page, disk) = page();
-        assert!(NativeHeader::parse(&page[..4095], disk).is_err());
-        assert!(NativeHeader::parse(&page, disk + 4096).is_err());
-        assert!(NativeHeader::parse(&page, disk - 1).is_err());
-    }
-
-    #[test]
-    fn a_header_with_a_wrong_identity_or_reserved_field_is_refused() {
-        assert!(mutate(|h, _| h.magic = *b"MOSNAT02").is_err());
-        assert!(mutate(|h, _| h.version = 2).is_err());
-        assert!(mutate(|h, _| h.tensors = 0).is_err());
-        assert!(mutate(|h, _| h.programs = 0).is_err());
-        assert!(mutate(|h, _| h.reserved_rope[31] = 1).is_err());
-        assert!(mutate(|_, d| d.magic = *b"MOSDESC2").is_err());
-        assert!(mutate(|_, d| d.version = 2).is_err());
-        assert!(mutate(|_, d| d.reserved = 1).is_err());
-    }
-
-    #[test]
-    fn extents_are_bounded_by_the_file_independently() {
-        // Extents may overlap the header or each other and need no padding.
-        assert!(mutate(|h, _| h.weights.offset = 0).is_ok());
-        assert!(mutate(|h, _| h.weights.bytes = 8192).is_ok());
-        assert!(mutate(|h, _| h.weights.bytes = 0).is_err());
-        // The programs must end inside the disk.
-        assert!(mutate(|h, _| h.program_range.bytes = u64::MAX).is_err());
-        assert!(mutate(|h, _| h.rotary.offset = 8193).is_ok());
-    }
-
-    #[test]
-    fn the_directory_is_bounded_by_the_file_independently() {
-        assert!(mutate(|_, d| d.range.offset = 12287).is_ok());
-        assert!(mutate(|_, d| d.range.bytes = 0).is_err());
-        assert!(mutate(|_, d| d.range.offset = 24576).is_err());
-        assert!(mutate(|_, d| d.range.bytes = u64::from(u32::MAX) + 1).is_err());
-    }
-
-    /// A directory of `DIRECTORY_BYTES` for `page()`: tensors "weights" (in the
+    /// A model schema of `DIRECTORY_BYTES`: tensors "weights" (in the
     /// weights extent), "rope" (in the rotary extent) and "blob" (inline RAW
     /// bytes), and programs "decode" (a kernel with an origin) and "helper"
     /// (function-only). `edit` may change the header and records first.
@@ -727,15 +540,10 @@ mod tests {
         v
     }
 
-    pub(super) fn native_header() -> NativeHeader {
-        let (page, disk) = page();
-        NativeHeader::parse(&page, disk).unwrap()
-    }
-
     #[test]
     fn a_native_directory_names_its_tensors_programs_and_inline_bytes() {
         let data = directory_bytes(|_, _, _| {});
-        let d = native_header().bind(&data).expect("a consistent directory is bound");
+        let d = NativeDirectory::embedded(&data, 4 * 4096 + DIRECTORY_BYTES).expect("a consistent directory is bound");
         assert_eq!(d.name().unwrap(), b"model");
         assert_eq!(d.metadata().key, 77);
         assert_eq!(d.envelope().bytes, 4 * 4096 + DIRECTORY_BYTES);
@@ -775,7 +583,7 @@ mod tests {
     #[test]
     fn a_native_directory_with_a_bad_record_is_refused_at_bind() {
         let bind = |edit: fn(&mut Header, &mut [TensorRecord; 3], &mut [ProgramRecord; 2])| {
-            native_header().bind(&directory_bytes(edit)).is_err()
+            NativeDirectory::embedded(&directory_bytes(edit), 4 * 4096 + DIRECTORY_BYTES).is_err()
         };
         assert!(bind(|h, _, _| h.magic = *b"MOSNDS02"));
         assert!(bind(|h, _, _| h.version = 2));
@@ -800,8 +608,6 @@ mod tests {
 
     #[test]
     fn a_directory_of_the_wrong_length_is_not_bound() {
-        let (page, disk) = page();
-        let header = NativeHeader::parse(&page, disk).unwrap();
-        assert!(header.bind(&[0u8; 16]).is_err());
+        assert!(NativeDirectory::embedded(&[0u8; 16], 4 * 4096 + DIRECTORY_BYTES).is_err());
     }
 }

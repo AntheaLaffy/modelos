@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Actual original prefill entry ABI and MMU views; no GPU/data execution.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::{program::Recipe, Cubin};
 use modelos_core::memory::state::transfer::MappedRange;
 #[path = "support/hybrid_input.rs"]
@@ -100,7 +103,7 @@ fn nine_original_parallel_prefill_entries_reconstruct_the_witnessed_abi() {
 #[test]
 fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
     let (page, directory, schema) = hybrid_input::input();
-    let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let header = source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, header.bind(&directory).unwrap()).unwrap();
     let (matrix, ports) = recipe::record(Some(&schema), None);
     let recipe = Recipe::parse(&matrix).unwrap();

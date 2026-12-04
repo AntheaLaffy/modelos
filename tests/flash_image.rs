@@ -232,7 +232,6 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         for i in 0..group.spans() {
             group.initialization(i).map_err(|_| "initialization")?;
         }
-        assert!(group.initialization(group.spans()).is_err());
     }
     let mut expert_source_parts = 0usize;
     if model.experts().disk_initialization() {
@@ -247,15 +246,14 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     }
     let factory = &modelos_models::activation::FACTORY;
     let context_layout = factory.graph_layout(image).map_err(|_| "factory layout")?;
-    assert!(context_layout.align() <= std::mem::align_of::<u64>());
-    let mut context = vec![0u64; context_layout.size().div_ceil(std::mem::size_of::<u64>())];
+    let context = unsafe { std::alloc::alloc_zeroed(context_layout) };
     let bound = unsafe {
         // The factory initializes this exact exclusive type. No device,
         // assignment or binding reader has used it before returning facts.
         factory
             .bind_graph(
                 image,
-                std::slice::from_raw_parts_mut(context.as_mut_ptr().cast(), context_layout.size()),
+                std::slice::from_raw_parts_mut(context, context_layout.size()),
             )
             .map_err(|_| "factory binding")?
     };

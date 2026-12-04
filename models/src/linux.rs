@@ -7,7 +7,7 @@ use crate::{qwen, qwen3::execution::{Binding, Inputs, InputsLayout, Source}, qwe
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{self, page_tables::Mapping, program::Stream},
-    image::{FileRange, MappedPart, NativeBinding, NativeHeader, ProgramPayload},
+    image::{FileRange, MappedPart, NativeBinding, Directory, ProgramPayload},
     memory::{
         self,
         state::transfer::MappedRange,
@@ -245,23 +245,28 @@ pub unsafe fn run(
     if &header_bytes[..8] == b"MOSFLC01" {
         return flash::run(file, image_bytes, requests, driver, &header_bytes);
     }
-    let header = NativeHeader::parse(&header_bytes, image_bytes)?;
-    let directory_bytes = read(&mut file, header.directory())?;
-    let directory = header.bind(&directory_bytes)?;
+    let tail = read(&mut file, FileRange { offset: image_bytes.checked_sub(512).ok_or(Error::Invalid)?, bytes: 512 })?;
+    let suffix = read(&mut file, Directory::directory_range(&tail, image_bytes)?)?;
+    let retained = Directory::from_suffix(&suffix, image_bytes)?.retained_range()?;
+    let metadata = read(&mut file, retained)?;
+    let outer = Directory::from_suffix(&metadata, image_bytes)?;
+    let directory = outer.native.ok_or(Error::Invalid)?;
+    let weights_range = outer.tensors.extent(0)?;
+    let rotary_range = outer.tensors.extent(1)?;
     let schema = directory
         .tensor_inline_named(b"modelos.qwen3_5")?
         .ok_or(Error::Invalid)?;
     let mut memory = Memory::new(93);
-    let weights = bank(driver, &mut memory, &mut file, header.weights())?;
-    let rotary = bank(driver, &mut memory, &mut file, header.rotary())?;
+    let weights = bank(driver, &mut memory, &mut file, weights_range)?;
+    let rotary = bank(driver, &mut memory, &mut file, rotary_range)?;
     let parts = [
         MappedPart {
-            source: header.weights(),
+            source: weights_range,
             mapping: &weights,
             more: &[],
         },
         MappedPart {
-            source: header.rotary(),
+            source: rotary_range,
             mapping: &rotary,
             more: &[],
         },
@@ -275,8 +280,7 @@ pub unsafe fn run(
     if capacity > facts.sequence || requests.iter().any(|r| r.count == 0 || r.outputs == 0) {
         return Err(Error::Capacity);
     }
-    let payload_bytes = read(&mut file, header.programs())?;
-    let payload = ProgramPayload::new(header.programs(), &payload_bytes);
+    let payload = outer.program_payload();
     let mut modules = directory.programs().enumerate().map(|(index, source)|
         source.map(|source| modelos_core::image::modules::upload::ModuleInfo::new(source, index)))
         .collect::<core::result::Result<Vec<_>, _>>()?;
@@ -362,7 +366,7 @@ pub unsafe fn run(
     status((driver.sync)())?;
     let mut binding = Binding::after_vendor_activation(Source::Hybrid(rounds), inputs, &preparation, registry,
         Vendor::new(driver, false));
-    let bounds = Envelope::declared(&directory.envelope(), header.weights().bytes)?;
+    let bounds = Envelope::declared(&directory.envelope(), weights_range.bytes)?;
     serve(&mut binding, driver, requests, facts.key, bounds)
 }
 unsafe fn serve<'a>(binding: &'a mut dyn modelos_core::model::Runtime<'a>, driver: &Driver,

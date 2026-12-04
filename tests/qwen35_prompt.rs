@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Model-owned prompt tables/scratch/recipe, real metadata but no GPU math.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::Error,
-    image::{MappedPart, NativeBinding, NativeHeader},
+    image::{MappedPart, NativeBinding},
 };
 use modelos_models::qwen::binding::Model;
 use modelos_models::qwen3_5::{
@@ -144,7 +147,7 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
 fn exercise(record: bool, whole: bool) {
     let (page, directory_raw, _schema) = hybrid_input::input();
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&page, bytes).unwrap();
+    let h = InputHeader::parse(&page, bytes).unwrap();
     let directory = h.bind(&directory_raw).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, h.weights().bytes);

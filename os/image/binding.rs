@@ -195,7 +195,7 @@ mod tests {
         let rotary = world.map_at(BASE + (1 << 20), 4096, Tier::Ram);
 
         let data = super::super::tests::directory_bytes(|_, _, _| {});
-        let directory = super::super::tests::native_header().bind(&data).unwrap();
+        let directory = NativeDirectory::embedded(&data, 4 * 4096 + 8192).unwrap();
         let weights_part = MappedPart {
             source: FileRange { offset: 4096, bytes: 4096 },
             mapping: &weights,

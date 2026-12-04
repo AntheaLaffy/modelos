@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Real Memory reservations/Versions and MMU mappings; hardware is emulated.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
-    image::NativeHeader,
+
     memory::state::transfer::MappedRange,
     memory::{state::kv::{KvBacking, KvPool}, Tier},
     resources::Handle,
@@ -24,7 +27,7 @@ use hybrid_input::input;
 fn published_hybrid_geometry_covers_recorded_agent_growth() {
     let (page, directory, data) = hybrid_input::input();
     let header =
-        NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
     let initial = Layout::for_tokens(&schema, 8192).unwrap();
     // R12's original recorded prompt plus output reservation, before admission.
@@ -44,7 +47,7 @@ fn published_hybrid_geometry_covers_recorded_agent_growth() {
 fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let full = Layout::for_tokens(&schema, schema.facts().kv_slots - 1).unwrap();
     assert_eq!(full.layer_counts(), [48, 16]);
@@ -79,7 +82,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     use modelos_models::qwen3_5::{image::Layer};
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let layout = Layout::for_tokens(&schema, 64).unwrap();
     let mut owner = support::Owner::new();
@@ -188,7 +191,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
 fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_rows() {
     use modelos_models::qwen3_5::{image::Layer};
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let small = Layout::for_tokens(&schema, 64).unwrap();
     let grown = Layout::for_tokens(&schema, 128).unwrap();
@@ -318,7 +321,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     use modelos_models::qwen3_5::{Op};
     use modelos_core::image::NativeBinding;
     let (p, d, s) = hybrid_input::input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let model = Model::bind_hybrid(NativeBinding::new(h.bind(&d).unwrap(), &[]), &s).unwrap();
     let schema = model.schema();
     let layout = Layout::for_tokens(schema, 16).unwrap();
@@ -373,7 +376,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     use modelos_models::{qwen3::native::metadata::Metadata, qwen3_5::metadata as hybrid};
     let (page, directory, data) = hybrid_input::input();
     let header =
-        NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
     let state = Layout::for_tokens(&schema, 16).unwrap();
     let layout = hybrid::Layout::for_model(&schema, 16).unwrap();

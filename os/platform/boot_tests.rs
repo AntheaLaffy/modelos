@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The image_metadata stage end to end.
+#[path = "../../tools/native_input.rs"]
+pub mod source_input;
 extern crate std;
 
 #[allow(unused_imports)]
@@ -10,6 +12,7 @@ use super::*;
 // so this proves the image_metadata stage without a machine.
 mod image_stage {
     extern crate std;
+    use super::source_input::InputHeader;
     use std::vec;
     use std::vec::Vec;
 
@@ -191,7 +194,7 @@ mod image_stage {
         // The header names the directory's offset and length; those are the only
         // words needed to read it.
         let header =
-            crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+            InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
         let range = header.directory();
         if range.bytes as usize > directory.len() {
             return Err(crate::Error::Capacity);
@@ -223,7 +226,7 @@ mod image_stage {
         policy: crate::Policy,
     ) -> crate::Result<(u64, [u8; 256])> {
         let header =
-            crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+            InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
         let bound = header.bind(directory).map_err(crate::Error::from)?;
         let envelope = bound.envelope();
         let name = bound.name().map_err(crate::Error::from)?;

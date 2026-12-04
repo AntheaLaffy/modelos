@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! One loader for either Image format: its parts into pinned RAM through the
-//! SAME reader and DiskDevice/Move/Step. A native header names three extents;
-//! a graph directory names bank aliases and whether staging is retained. One bounded transfer lifecycle reads every projected record.
+//! Image bank records into pinned RAM through the same reader and
+//! DiskDevice/Move/Step. The directory supplies source, bank and staging geometry.
 use super::Parts;
 use crate::{
     disk::weights::{Plan, ReadLanes, SourceDisk, WeightReader},
     engine::{Device, Node, Op, Status, Step},
     image::{
-        loading::{staging_ranges, ImageLoads, LoadBank, LoadSource, BANK_ALIGN, BANK_GAP},
-        FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
+        loading::{ImageLoads, LoadBank, LoadSource, BANK_ALIGN, BANK_GAP},
+        FileRange, ModelSource,
     },
     memory::{CoherentRam, MemoryRegion, Move, ObjectId, Tier},
     model::program::StepTicket,
@@ -82,22 +81,10 @@ impl Body {
             parts.instance,
             now,
         );
-        let result = match parts.directory {
-            super::ParsedParts::Native(header, directory) => {
-                body.part = header.programs();
-                body.bag_header = Some(header);
-                body.native_directory = Some(directory);
-                body.prepare_native_parts()
-            }
-            super::ParsedParts::Graph(directory, handoff) => {
-                body.segment = handoff.segment;
-                body.disk_object = handoff.disk_object;
-                body.part = handoff.part;
-                body.model = Some(handoff.model);
-                body.directory = Some(directory);
-                body.prepare(&directory)
-            }
-        };
+        body.segment = parts.segment;
+        body.model = parts.model;
+        body.directory = Some(parts.directory);
+        let result = if body.is_native() { body.prepare_records() } else { body.prepare(&parts.directory) };
         match result {
             Ok(()) => Ok(body),
             Err(Error::Capacity)
@@ -111,11 +98,11 @@ impl Body {
             }
         }
     }
-    unsafe fn prepare_native_parts(&mut self) -> Result<()> {
-        // Only weights are opaque bytes. A chunk is bounded by the original
-        // large-page leaf span, so a model never needs one enormous contiguous
-        // RAM Object. Modules/rotary retain their existing complete CPU views.
-        self.count = Self::native_pieces(self.bag_header.unwrap()).count();
+    unsafe fn prepare_records(&mut self) -> Result<()> {
+        // Source banks share the directory's bounded load records.
+        self.count = self.loads(&self.directory())?.iter().try_fold(0, |count, load| {
+            match load?.source { LoadSource::Disk { .. } => Ok(count + 1), _ => Err(Error::Invalid) }
+        })?;
         let layout = self.metadata_layout()?;
         match self.prepare_metadata(&layout) {
             Err(Error::Capacity) => {
@@ -139,7 +126,8 @@ impl Body {
     /// On refusal, every unposted backing goes back; an existing read's
     /// targets are never replaced or released by this admission.
     pub(crate) unsafe fn reserve_ram(&mut self) -> Result<bool> {
-        if let Some(directory) = self.directory {
+        if !self.is_native() {
+            let directory = self.directory();
             if self.waiting_ram.is_some() {
                 self.prepare(&directory)?;
             }
@@ -149,39 +137,42 @@ impl Body {
             return Ok(true);
         }
         if self.metadata.is_none() {
-            match self.prepare_native_parts() {
+            match self.prepare_records() {
                 Ok(()) => {}
                 Err(Error::Capacity) if self.waiting_ram.is_some() => return Ok(false),
                 Err(error) => return Err(error),
             }
         }
+        let directory = self.directory();
+        let loads = self.loads(&directory)?;
         let admitted = Self::reserve_pieces(
             self.reads, &mut self.prepared, &mut self.waiting_ram,
-            Self::native_pieces(self.bag_header.unwrap()),
+            loads.iter().map(|load| {
+                let load = load.unwrap();
+                let LoadSource::Disk { range, .. } = load.source else { unreachable!() };
+                (slot(load.bank, directory.tensors.banks()), range)
+            }),
         )?;
         if admitted { self.next += self.prepared as u64; }
         Ok(admitted)
     }
-    /// The same ordered source pieces size admission and select each read.
-    fn native_pieces(header: NativeHeader) -> impl Iterator<Item = FileRange> + Clone {
-        [
-            (NativePart::Weights, header.weights()),
-            (NativePart::Rotary, header.rotary()),
-            (NativePart::Programs, header.programs()),
-        ]
-        .into_iter()
-        .flat_map(|(kind, whole)| staging_ranges(kind, whole))
+    pub(super) fn loads<'a>(&self, directory: &'a crate::image::Directory<'static>) -> Result<ImageLoads<'a, 'static>> {
+        let metadata = unsafe { objects::with_memory(|m| m.get(self.source.object()).map(|o| o.bytes)) }
+            .map_err(|_| Error::Invalid)?;
+        Ok(ImageLoads::new(self.segment, directory, metadata)?)
     }
-
     pub(crate) fn staging_room_asks(&self) -> Result<impl Iterator<Item = (Tier, crate::memory::Ask)> + Clone + '_> {
         let layout = self.metadata_layout()?.layout;
-        let metadata = (layout.size() as u64, layout.align() as u64);
-        Ok(self.is_native().then_some(metadata).filter(|_| self.metadata.is_none()).into_iter()
-            .chain(self.bag_header.into_iter().flat_map(Self::native_pieces).map(|piece| {
-                let (_, bytes, alignment) = Self::staging(piece);
+        let native = self.is_native();
+        let loads = if native { Some(self.loads(self.directory.as_ref().unwrap())?.iter()) } else { None };
+        Ok(native.then_some((layout.size() as u64, layout.align() as u64))
+            .filter(|_| self.metadata.is_none()).into_iter()
+            .chain(loads.into_iter().flatten().map(|load| {
+                let LoadSource::Disk { range, .. } = load.unwrap().source else { unreachable!() };
+                let (_, bytes, alignment) = Self::staging(range);
                 (bytes, alignment)
             }))
-            .chain((!self.is_native()).then_some(()).into_iter()
+            .chain((!native).then_some(()).into_iter()
                 .flat_map(move |_| graph_ram_requests(&self.arenas, &self.arena_order, layout)))
             .map(|ask| (Tier::Ram, ask.into())))
     }
@@ -191,16 +182,17 @@ impl Body {
         reads: *mut Read,
         prepared: &mut usize,
         waiting: &mut Option<core::alloc::Layout>,
-        sources: impl IntoIterator<Item = FileRange>,
+        sources: impl IntoIterator<Item = (usize, FileRange)>,
     ) -> Result<bool> {
         for source in sources {
+            let (arena, source) = source;
             let (plan, bytes, alignment) = Self::staging(source);
             let layout = core::alloc::Layout::from_size_align(bytes as usize, alignment as usize)
                 .map_err(|_| Error::Capacity)?;
             match MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment) {
                 Ok(buffer) => {
                     reads.add(*prepared).write(Read {
-                        source, buffer: Some(buffer), plan, arena: 0, destination: 0,
+                        source, buffer: Some(buffer), plan, arena, destination: 0,
                         zero: false, weight: false, finished: false,
                     });
                     *prepared += 1;
@@ -257,8 +249,8 @@ impl Body {
             // A directory projects aliases into arenas; an extent header
             // projects bounded private pieces. Neither owns a transfer loop.
             if self.waiting_ram.is_some() {
-                if let Some(directory) = self.directory {
-                    self.prepare(&directory)?;
+                if !self.is_native() {
+                    self.prepare(&self.directory())?;
                 }
             }
             if self.step.is_some() {
@@ -275,7 +267,7 @@ impl Body {
 
     /// Logs the finished transfer loop. It posts no device work.
     unsafe fn finish_body(&mut self) -> Result<bool> {
-        if self.native_directory.is_some() {
+        if self.directory.and_then(|directory| directory.native).is_some() {
             crate::log::note(
                 b"ROLE_NATIVE_BODY disk_io_complete instance=",
                 &[
@@ -315,57 +307,33 @@ impl Body {
         self.disk.in_flight()
     }
     /// Declared count, without granting access to any unwritten source bytes.
-    pub fn piece_count(&self, kind: NativePart) -> usize {
-        staging_ranges(kind, self.source(kind)).count()
+    pub fn piece_count(&self, bank: u32) -> usize {
+        (0..self.prepared).filter(|&index| unsafe { (*self.reads.add(index)).arena == bank as usize + 1 }).count()
     }
-    /// One immutable source only after its exact Disk Step drained. Later
-    /// sources may still be device-writable, so no whole-body view is returned.
-    pub fn fenced_part(&self, kind: NativePart, index: usize) -> Result<Option<LoadedPart>> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        let mut at = index;
-        for k in [
-            NativePart::Weights,
-            NativePart::Rotary,
-            NativePart::Programs,
-        ] {
-            if k == kind {
-                break;
-            }
-            at += self.piece_count(k);
-        }
+    /// A bank piece becomes readable only after its original disk fence.
+    pub fn fenced_part(&self, bank: u32, index: usize) -> Result<Option<LoadedPart>> {
+        if let Some(e) = self.failed { return Err(e); }
+        let at = (0..self.prepared).filter(|&index| unsafe { (*self.reads.add(index)).arena == bank as usize + 1 })
+            .nth(index).ok_or(Error::Invalid)?;
         if at >= self.current {
             return Ok(None);
         }
         let read = unsafe { &*self.reads.add(at) };
         Ok(Some(LoadedPart {
-            source: read.source,
+            source: FileRange { offset: read.source.offset - self.segment.initializer().sector * 512, bytes: read.source.bytes },
             owner: read.buffer.as_ref().ok_or(Error::State)?,
             payload: read.buffer.as_ref().ok_or(Error::State)?.slice(read.plan.leading as u64, read.plan.logical as u64),
         }))
     }
     /// Original complete logical Image extent, independent of staging pieces.
-    pub fn source(&self, kind: NativePart) -> FileRange {
-        match kind {
-            NativePart::Weights => self.bag_header.unwrap().weights(),
-            NativePart::Rotary => self.bag_header.unwrap().rotary(),
-            NativePart::Programs => self.bag_header.unwrap().programs(),
-        }
-    }
-    /// The original program container for either Image format.
-    pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
-        Ok(if self.is_native() {
-            ProgramPayload::new(self.source(NativePart::Programs), self.fenced_part(NativePart::Programs, 0)?.ok_or(Error::State)?.bytes())
-        } else {
-            self.directory().program_payload()
-        })
+    pub fn source(&self, bank: u32) -> FileRange {
+        self.directory().tensors.extent(bank).unwrap()
     }
     pub(crate) fn programs(&self) -> Result<&'static [crate::image::Program<'static>]> {
         Ok(self.programs.as_ref().ok_or(Error::State)?.list)
     }
     fn metadata_layout(&self) -> Result<MetadataLayout> {
-        let count = match self.native_directory {
+        let count = match self.directory.and_then(|directory| directory.native) {
             Some(directory) => directory.metadata().program_count as usize,
             None => self.model().kernel_bindings(None)?,
         };
@@ -382,7 +350,7 @@ impl Body {
         self.reads = base.cast();
         let count = layout.program_count;
         let target = base.add(layout.programs).cast::<crate::image::Program<'static>>();
-        if let Some(directory) = self.native_directory {
+        if let Some(directory) = self.directory.and_then(|directory| directory.native) {
             for (index, program) in directory.programs().enumerate() {
                 target.add(index).write(program.map_err(|_| Error::Invalid)?);
             }
@@ -424,7 +392,7 @@ impl Body {
     /// borrow the same layout and ordered module asks from this charged frame.
     pub(crate) unsafe fn code_requests(&mut self) -> Result<(crate::image::modules::upload::Layout, &'static [crate::memory::Ask], &'static [crate::image::modules::upload::ModuleInfo<'static>])> {
         if self.programs.as_ref().ok_or(Error::State)?.code.is_none() {
-            let payload = self.program_payload()?;
+            let payload = self.directory().program_payload();
             let table = self.programs.as_mut().unwrap();
             table.code = Some(super::code::Code::device_requests(table.modules, payload, table.requests)?);
         }
@@ -589,9 +557,6 @@ pub struct Body {
     segment: ModelSource,
     metadata: Option<MemoryRegion<CoherentRam>>,
     /// The metadata disk's admitted extent, which the plan is bounded by.
-    disk_object: ObjectId,
-    /// The initializer part, which bounds a payload read.
-    part: FileRange,
     arenas: alloc::vec::Vec<Arena>,
     /// Largest retained arenas first; their identity stays in directory order.
     arena_order: alloc::vec::Vec<usize>,
@@ -638,23 +603,9 @@ pub struct Body {
     /// a GB/s figure is computed from, not a claim.
     first_move: Option<u64>,
     last_move: u64,
-    /// The Image's own model, which names every kernel and module the
-    /// registry binds. This body fills the arenas by direct DMA, but its
-    /// banks do not bind themselves: the activation hands this body's
-    /// program arena to the one native Code stage as operands
-    /// (`Code::new`, boot_stages' graph code start), which relocates
-    /// and uploads them through the same loader and Step a native Image's
-    /// modules use. So a graph Image has no second upload path, only a body
-    /// that fills its banks first.
-    /// A native Image has none: its programs are its executable, which
-    /// `Upload`/`Code` take from the extents instead.
+    /// A model frame bound before bank placement. The Qwen schema binds its
+    /// tensor views in Code after their upload fence.
     model: Option<&'static dyn crate::model::Model<'static>>,
-    /// The native header, kept from the bag: a native body plans its three
-    /// extents from it every pass, and a graph body has none.
-    bag_header: Option<NativeHeader>,
-    /// A native body's own retained directory, which `Upload` and `Code`
-    /// bind against; a graph body reads its own `directory`.
-    pub(crate) native_directory: Option<NativeDirectory<'static>>,
     programs: Option<ProgramTable>,
     /// The first and last accepted native DMA, and the read wall time.
     first_dma: Option<u64>,
@@ -662,8 +613,7 @@ pub struct Body {
     last_dma: u64,
     read_ns: u64,
     read_bytes: u64,
-    /// The Image's own directory: it names each bank's CUBIN, length and
-    /// alias VA, which is everything a registry binding needs from the Image.
+    /// The common outer directory and its retained model-specific tables.
     directory: Option<crate::image::Directory<'static>>,
     pub(crate) instance: u64,
 }
@@ -720,15 +670,9 @@ fn graph_ram_requests<'a>(arenas: &'a [Arena], order: &'a [usize], metadata: cor
 }
 
 impl Body {
-    /// Plan a native Image's three extents into `Read` records.
-    ///
-    /// The header's extents are the plan (`ImageLoads::new` turns them into
-    /// the same `{bank, destination, source}` records a graph directory
-    /// produces), and each staging piece is one record with its own backing.
-    /// Whether this body stages a native Image's extents rather than a
-    /// graph directory's banks.
+    /// Whether tensor views bind from the embedded Qwen schema.
     pub fn is_native(&self) -> bool {
-        self.bag_header.is_some()
+        self.directory.and_then(|directory| directory.native).is_some()
     }
 
 
@@ -756,14 +700,6 @@ impl Body {
                 },
             },
             metadata: None,
-            disk_object: ObjectId {
-                namespace: 0,
-                slot: 0,
-            },
-            part: FileRange {
-                offset: 0,
-                bytes: 0,
-            },
             arenas: alloc::vec::Vec::new(),
             arena_order: alloc::vec::Vec::new(),
             resident: crate::memory::tier::resident::Resident::new(),
@@ -787,8 +723,6 @@ impl Body {
             first_move: None,
             last_move: 0,
             model: None,
-            bag_header: None,
-            native_directory: None,
             programs: None,
             first_dma: None,
             read_started: None,
@@ -801,14 +735,10 @@ impl Body {
     }
 
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
-        // Both segment ends must fit the metadata disk's own length.
-        let metadata = objects::with_memory(|m| m.get(self.disk_object).map(|o| o.bytes))
-            .map_err(|_| Error::Invalid)?;
-        let catalogue = directory
-            .part(crate::image::Part::Catalogue)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Invalid)?;
-        let loads = ImageLoads::new(self.segment, directory, metadata).map_err(|_| Error::Invalid)?;
+        let catalogue = directory.part(crate::image::Part::Catalogue)?.ok_or(Error::Invalid)?;
+        // This immutable view borrows the admitted directory, not the mutable Body.
+        let loads = ImageLoads::new(self.segment, directory,
+            objects::with_memory(|m| m.get(self.source.object()).map(|o| o.bytes)).map_err(|_| Error::Invalid)?)?;
         let planned = loads.load_count();
         self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         let tensor_banks = directory.tensors.banks();
@@ -958,7 +888,7 @@ impl Body {
 
     /// Post the Step's ready nodes to its one disk.
     unsafe fn advance(&mut self, now: u64) -> Result<bool> {
-        if self.waiting_ram.is_some() && self.directory.is_some() {
+        if self.waiting_ram.is_some() && !self.is_native() {
             return Ok(false);
         }
         if self.current == self.prepared && self.prepared < self.count {
@@ -1024,7 +954,7 @@ impl Body {
     unsafe fn append_ready(&mut self) -> Result<()> {
         while self.appended < self.prepared {
             let index = self.appended;
-            if self.directory.is_some() && !(*self.reads.add(index)).zero
+            if !self.is_native() && !(*self.reads.add(index)).zero
                 && !self.prepare_streamed_read(index)? { break; }
             let read = &*self.reads.add(index);
             if read.zero {
@@ -1292,7 +1222,7 @@ impl Body {
     }
     /// The Image's own directory.
     pub fn directory(&self) -> crate::image::Directory<'static> {
-        self.directory.expect("a graph body carries its directory")
+        self.directory.expect("an admitted body carries its directory")
     }
     /// Where a module's own body sits in the class arena that holds it:
     /// the class index and the offset inside that arena.

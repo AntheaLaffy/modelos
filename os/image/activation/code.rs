@@ -159,7 +159,7 @@ impl<'c> Code<'c> {
         factory: &'static dyn Factory,
         admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
-        let native = body.is_native().then(|| body.native_directory.ok_or(Error::State))
+        let native = body.is_native().then(|| body.directory().native.ok_or(Error::State))
             .transpose().map_err(|e| (e, None))?;
         let (layout, requests, modules) = body.code_requests().map_err(|e| (e, None))?;
         let native = native.map(|directory| {

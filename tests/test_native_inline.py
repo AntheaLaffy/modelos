@@ -19,9 +19,9 @@ class NativeInline(unittest.TestCase):
             base=copy.deepcopy(m);del base['layout']['tensors'][0]['inline_bytes']
             legacy=native_descriptor.encode(base);self.assertEqual(len(raw)-len(legacy),len(payload));self.assertEqual(inline,len(legacy))
             body=native_image.align(m['layout']['programs_offset']+m['layout']['programs_bytes']);base=dict(m,layout=dict(m['layout'],bytes=body))
-            page,data,info=native_descriptor.publication(base,native_image.transport_header(base));self.assertEqual(data,raw)
+            page,data,info=native_descriptor.publication(base,native_image.transport_header(base));self.assertIn(raw,data)
             self.assertEqual(native_image.HEADER.unpack_from(page)[4:10],tuple(m['layout'][k] for k in ['weights_offset','weights_bytes','rope_offset','rope_bytes','programs_offset','programs_bytes']))
-            self.assertEqual(info['image_bytes'],native_image.align(info['offset']+len(raw)))
+            self.assertEqual(info['image_bytes'],info['offset']+len(data))
 
     def test_arithmetic_or_truncated_inline_view_is_not_a_raw_metadata_input(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! One selected Native Image, read by the original virtio BlockQueue through
-//! the existing DiskDevice/Move/Step. Header-derived directory storage and all
+//! One selected Image, located by its final sector and read through the
+//! existing DiskDevice/Move/Step. Retained directory storage and all
 //! source/target pins remain owned through failure; metadata is not model Ready.
 use crate::{
     disk::{virtio_blk::ModelDisk, weights::SourceDisk, Reader},
     engine::{Device, Node, Op, Status, Step},
-    image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
+    image::{Directory, FileRange, ModelSource},
     memory::{CoherentRam, MemoryRegion, Lease, Move, ObjectId},
     platform::objects,
     resources::SourceExtent,
@@ -43,22 +43,13 @@ pub(crate) struct State {
     reader: Option<Reader<ModelDisk<'static>>>,
     source_id: Option<ObjectId>,
     source_pin: Option<Lease>,
-    header_buffer: Option<MemoryRegion<CoherentRam>>,
     directory_buffer: Option<MemoryRegion<CoherentRam>>,
-    header: Option<NativeHeader>,
-    directory: Option<NativeDirectory<'static>>,
-    /// A graph Image's root, when this activation opened one. Native and
-    /// graph Images are told apart by which of the two is set, and every
-    /// reader below asks that rather than re-parsing the header.
-    graph: Option<crate::image::Directory<'static>>,
-    graph_model: Option<&'static dyn crate::model::Model<'static>>,
-    graph_storage: Option<MemoryRegion<CoherentRam>>,
+    directory: Option<Directory<'static>>,
+    model: Option<&'static dyn crate::model::Model<'static>>,
+    model_storage: Option<MemoryRegion<CoherentRam>>,
     /// Independent pins on borrowed immutable metadata. Private activation
     /// state and every later Body/Resources remain this Instance's own.
     shared_metadata: alloc::vec::Vec<Lease>,
-    /// The part's extent on its disk, for a graph Image: its directory is
-    /// located relative to the part, not to the disk.
-    part: Option<crate::image::FileRange>,
     /// The catalogue's placement of this source, kept for the body's plan.
     segment: Option<ModelSource>,
     phase: Phase,
@@ -69,7 +60,7 @@ pub(crate) struct State {
     logical: usize,
     failed: Option<Error>,
 }
-/// Retained original reader, exact source namespace and pinned header/directory.
+/// Retained original reader, exact source namespace and pinned metadata.
 /// No allocator/cache/transport or synchronous payload loop is duplicated here.
 #[must_use = "Retain selected Image and every accepted DMA owner through recovery"]
 pub struct Activation {
@@ -86,30 +77,13 @@ pub struct Activation {
 pub struct Parts {
     pub disk: SourceDisk,
     pub source: &'static Lease,
-    /// The Image's own layout: a native header names three extents, a graph
-    /// directory names banks that alias. One bag carries either, so the body
-    /// above it reads one plan whichever the Image is.
-    pub directory: ParsedParts,
+    /// Every producer supplies this same outer directory and load records.
+    pub directory: Directory<'static>,
+    pub segment: ModelSource,
+    pub model: Option<&'static dyn crate::model::Model<'static>>,
     pub next_step: u64,
     /// Same logical registry owner; metadata alone grants no admission.
     pub instance: u64,
-}
-/// What a graph Image's activation hands its body beside the shared bag.
-#[derive(Clone, Copy)]
-pub struct GraphHandoff {
-    pub segment: ModelSource,
-    pub disk_object: ObjectId,
-    pub part: FileRange,
-    pub model: &'static dyn crate::model::Model<'static>,
-}
-/// An Image's parsed layout, as the activation's header or directory names it.
-#[derive(Clone, Copy)]
-pub enum ParsedParts {
-    Native(NativeHeader, NativeDirectory<'static>),
-    /// A graph Image's directory with its own handoff: the catalogue
-    /// placement the plan re-checks, the admitted metadata extent that bounds
-    /// it, the initializer part, and the model its factory retained.
-    Graph(crate::image::Directory<'static>, GraphHandoff),
 }
 impl Activation {
     /// Open only the selected catalogue source; its device ordinal names the
@@ -157,15 +131,11 @@ impl Activation {
             reader: None,
             source_id: None,
             source_pin: None,
-            header_buffer: None,
             directory_buffer: None,
-            header: None,
             directory: None,
-            graph: None,
-            graph_model: None,
-            graph_storage: None,
+            model: None,
+            model_storage: None,
             shared_metadata: alloc::vec::Vec::new(),
-            part: None,
             segment: None,
             phase: Phase::Header,
             next: first_step,
@@ -200,7 +170,7 @@ impl Activation {
             state
                 .shared_metadata
                 .try_reserve(
-                    4usize
+                    2usize
                         .checked_add(parent.shared_metadata.len())
                         .ok_or(Error::Capacity)?,
                 )
@@ -208,7 +178,6 @@ impl Activation {
             // Pin each actual metadata backing, not merely its parent handle.
             for id in [
                 Some(self.metadata.object()),
-                parent.header_buffer.as_ref().map(MemoryRegion::object),
                 parent.directory_buffer.as_ref().map(MemoryRegion::object),
             ]
             .into_iter()
@@ -230,13 +199,10 @@ impl Activation {
                 extents,
                 (*owner.extent).bytes,
             )?);
-            state.header = parent.header;
             state.directory = parent.directory;
-            state.graph = parent.graph;
             // The directory is immutable Image data; the model frame holds
             // private mutable cache and binding state and is built below by
-            // graph_model() through this Instance's original factory.
-            state.part = parent.part;
+            // model() through this Instance's original factory.
             state.segment = parent.segment;
             state.phase = Phase::Done;
             Ok(())
@@ -250,23 +216,8 @@ impl Activation {
         }
     }
     unsafe fn prepare(&mut self, source: ModelSource) -> Result<()> {
-        // A graph Image sits on one disk exactly as a native one does: the
-        // catalogue names the device for whichever variant it produced, and
-        // everything below opens that disk and reads its header. Which parts
-        // the Image has is the Image's own question, asked after the header.
-        // A graph Image's directory sits at the start of its initializer part,
-        // not at the start of the disk: the part is one span of a metadata
-        // disk the build published, and the descriptor names that span. A
-        // native Image owns the whole disk, so its part starts at zero.
-        let (device, bytes, part_sector, graph) = match source {
-            ModelSource::Native { image } => (image.device, image.bytes, 0, false),
-            ModelSource::Graph { initializer, .. } => (
-                initializer.device,
-                initializer.bytes,
-                initializer.sector,
-                true,
-            ),
-        };
+        let part = source.initializer();
+        let (device, bytes, part_sector) = (part.device, part.bytes, part.sector);
         let index = u16::try_from(device - 1).map_err(|_| Error::Capacity)?;
         let port = ModelDisk::source(index)?;
         let capacity = port.bytes;
@@ -291,23 +242,15 @@ impl Activation {
         // Immutable extent and current Move live OUTSIDE State, so advancing
         // State never creates a mutable alias over a borrowed Step/extent.
         let extents: &'static [SourceExtent] = core::slice::from_raw_parts(self.extent, 1);
-        // The one source disk type, over this identity extent: the header
+        // The one source disk type, over this identity extent: the locator
         // and directory read on its lane 0, and the body that takes it reads
         // through the same lanes a weight disk has.
         let reader = (*self.state).reader.as_ref().ok_or(Error::State)?;
         (*self.state).disk = Some(SourceDisk::whole(reader, extents, capacity)?);
-        // A native header names its directory; a graph Image's final sector
-        // names it. Read metadata before the initializer's streamed payload.
-        if graph {
-            (*self.state).part = Some(FileRange {
-                offset: part_base,
-                bytes,
-            });
-        }
         (*self.state).segment = Some(source);
         self.start_read(FileRange {
-            offset: part_base + if graph { bytes.checked_sub(512).ok_or(Error::Invalid)? } else { 0 },
-            bytes: if graph { 512 } else { 4096 },
+            offset: part_base + bytes.checked_sub(512).ok_or(Error::Invalid)?,
+            bytes: 512,
         })
     }
     unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
@@ -381,51 +324,32 @@ impl Activation {
         let buffer = state.pending.take();
         match state.phase {
             Phase::Header => {
-                let capacity = objects::with_memory(|m| m.get(state.source_id.unwrap()))
-                    .map_err(|_| Error::Invalid)?
-                    .bytes;
-                state.header_buffer = buffer;
-                if let Some(part) = state.part {
-                    let range = crate::image::Directory::directory_range(bytes, part.bytes)
-                        .map_err(|_| Error::Invalid)?;
-                    state.phase = Phase::Directory;
-                    self.start_read(FileRange { offset: part.offset + range.offset, bytes: range.bytes })?;
-                    return Ok(false);
-                }
-                let header = NativeHeader::parse(bytes, capacity).map_err(|_| Error::Invalid)?;
-                let directory = header.directory();
-                state.header = Some(header);
+                state.directory_buffer = buffer;
+                let part = state.segment.unwrap().initializer();
+                let range = Directory::directory_range(bytes, part.bytes)?;
+                retirement::buffer(&mut state.directory_buffer)?;
                 state.phase = Phase::Directory;
-                self.start_read(directory)?;
+                self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
                 Ok(false)
             }
             Phase::Directory | Phase::Payload => {
                 state.directory_buffer = buffer;
-                if let Some(part) = state.part {
-                    let directory = crate::image::Directory::from_suffix(bytes, part.bytes)
-                        .map_err(|_| Error::Invalid)?;
-                    if state.phase == Phase::Directory {
-                        let range = directory.retained_range().map_err(|_| Error::Invalid)?;
-                        if range.bytes > bytes.len() as u64 {
-                            retirement::buffer(&mut state.directory_buffer)?;
-                            state.phase = Phase::Payload;
-                            self.start_read(FileRange { offset: part.offset + range.offset, bytes: range.bytes })?;
-                            return Ok(false);
-                        }
+                let part = state.segment.unwrap().initializer();
+                let directory = Directory::from_suffix(bytes, part.bytes)?;
+                if state.phase == Phase::Directory {
+                    let range = directory.retained_range()?;
+                    if range.bytes > bytes.len() as u64 {
+                        retirement::buffer(&mut state.directory_buffer)?;
+                        state.phase = Phase::Payload;
+                        self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
+                        return Ok(false);
                     }
-                    self.factory.graph_layout(&directory)?;
-                    state.graph = Some(directory);
-                    state.phase = Phase::Done;
-                    return Ok(true);
                 }
-                // `bytes` points into this buffer: bind from it before the
-                // buffer moves into the retained owner.
-                let directory = state
-                    .header
-                    .unwrap()
-                    .bind(bytes)
-                    .map_err(|_| Error::Invalid)?;
-                self.factory.native_layout(&directory)?;
+                if let Some(native) = directory.native {
+                    self.factory.native_layout(&native)?;
+                } else {
+                    self.factory.graph_layout(&directory)?;
+                }
                 state.directory = Some(directory);
                 state.phase = Phase::Done;
                 Ok(true)
@@ -433,14 +357,8 @@ impl Activation {
             _ => Err(Error::State),
         }
     }
-    /// Metadata only after both original read Steps. No Instance/Ready flag,
-    /// weight/code bytes, mapped tensors or device completion is manufactured.
-    pub fn directory(&self) -> Result<NativeDirectory<'static>> {
-        unsafe { &*self.state }.directory.ok_or(Error::State)
-    }
-
     /// Return the original fenced Body reader for a later activation. Retain the
-    /// exact header/source pin and logical Instance; never reopen the device.
+    /// exact metadata/source pin and logical Instance; never reopen the device.
     pub(crate) fn return_parts(&mut self, disk: SourceDisk, next: u64) {
         let state = unsafe { &mut *self.state };
         state.disk = Some(disk);
@@ -451,7 +369,7 @@ impl Activation {
     /// typed model view. A later activation constructs a fresh private frame.
     pub(crate) unsafe fn retire_graph_context(&mut self) -> Result<()> {
         let state = &mut *self.state;
-        if let Some(model) = state.graph_model.take() {
+        if let Some(model) = state.model.take() {
             // The model returned its idle transport and every stage/view has
             // retired; run concrete destructors before releasing its frame.
             core::ptr::drop_in_place(
@@ -459,7 +377,7 @@ impl Activation {
                     as *mut dyn crate::model::Model<'static>,
             );
         }
-        retirement::buffer(&mut state.graph_storage)
+        retirement::buffer(&mut state.model_storage)
     }
     /// `(remaining, in flight)` of the disk transfer, for a deadline that
     /// must say whether the device is moving or stuck.
@@ -479,50 +397,38 @@ impl Activation {
             Phase::Taken => "body_handoff",
         }
     }
-    /// Same admitted header, retained for exact source ranges and footprints.
-    pub fn header(&self) -> Result<NativeHeader> {
-        self.directory()?;
-        unsafe { (*self.state).header.ok_or(Error::State) }
+    pub fn outer(&self) -> Result<Directory<'static>> {
+        unsafe { (*self.state).directory.ok_or(Error::State) }
     }
-    /// The graph Image this activation admitted, when it admitted one.
-    ///
-    /// `None` is a native Image, which is the whole discriminator: the two
-    /// containers have different directories and a boot asks which it has
-    /// rather than re-parsing a header.
-    pub fn graph(&self) -> Option<&crate::image::Directory<'static>> {
+    /// A bank-backed model, distinguished by its own embedded schema.
+    pub fn graph(&self) -> Option<&Directory<'static>> {
         let state = unsafe { &*self.state };
         if state.failed.is_some() || !matches!(state.phase, Phase::Done | Phase::Taken) {
             return None;
         }
-        state.graph.as_ref()
+        state.directory.as_ref().filter(|d| d.native.is_none())
     }
     /// Logical Instance associated by the caller, never registered by Image.
     pub fn instance(&self) -> Option<u64> {
         unsafe { (*self.state).instance }
     }
 
-    /// Bytes of this admitted graph part; the planner retains the same source.
-    pub fn graph_bytes(&self) -> Result<u64> {
-        self.graph().ok_or(Error::State)?;
-        unsafe { (*self.state).part.map(|p| p.bytes).ok_or(Error::State) }
-    }
-
     /// Prepare the graph model in one charged retained frame. The caller uses
     /// its admitted facts; this allocates no registry entry and initializes no
     /// tokenizer. A refused context retains its original buffer for recovery.
-    pub fn graph_model(&mut self) -> Result<&'static dyn crate::model::Model<'static>> {
+    pub fn model(&mut self) -> Result<&'static dyn crate::model::Model<'static>> {
         self.graph().ok_or(Error::State)?;
         let state = unsafe { &mut *self.state };
-        if let Some(model) = state.graph_model {
+        if let Some(model) = state.model {
             return Ok(model);
         }
-        let directory = state.graph.as_ref().ok_or(Error::State)?;
+        let directory = state.directory.as_ref().ok_or(Error::State)?;
         let layout = self.factory.graph_layout(directory)?;
         let storage =
             unsafe { MemoryRegion::allocate(crate::memory::Kind::Program, layout.size() as u64, layout.align() as u64) }
                 .map_err(|_| Error::Capacity)?;
         let base = storage.pointer();
-        state.graph_storage = Some(storage);
+        state.model_storage = Some(storage);
         let model = unsafe {
             self.factory.bind_graph(
                 directory,
@@ -531,7 +437,7 @@ impl Activation {
         };
         match model {
             Ok(model) => {
-                state.graph_model = Some(model);
+                state.model = Some(model);
                 Ok(model)
             }
             Err(error) => {
@@ -544,19 +450,7 @@ impl Activation {
     /// Transfer either Image's admitted reader and parsed layout once.
     /// A reactivation reuses its old identity and performs no text work.
     pub fn take_parts(&mut self, instance: u64) -> Result<Parts> {
-        let directory = if self.graph().is_some() {
-            let model = self.graph_model()?;
-            let state = unsafe { &*self.state };
-            ParsedParts::Graph(state.graph.unwrap(), GraphHandoff {
-                segment: state.segment.unwrap(),
-                disk_object: state.source_id.unwrap(),
-                part: state.part.unwrap(),
-                model,
-            })
-        } else {
-            let directory = self.directory()?;
-            ParsedParts::Native(unsafe { (*self.state).header.unwrap() }, directory)
-        };
+        let model = if self.graph().is_some() { Some(self.model()?) } else { None };
         let state = unsafe { &mut *self.state };
         let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
         let disk = state.disk.take().ok_or(Error::State)?;
@@ -565,7 +459,9 @@ impl Activation {
         Ok(Parts {
             disk,
             source,
-            directory,
+            directory: state.directory.ok_or(Error::State)?,
+            segment: state.segment.unwrap(),
+            model,
             next_step: state.next,
             instance,
         })

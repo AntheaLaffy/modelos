@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Tensor placement and retained upload ownership.
+#[path = "../../../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 extern crate std;
 use super::*;
 use std::{fs::File, io::Read};
@@ -28,7 +31,7 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let mut page = [0; 4096];
     file.read_exact(&mut page).unwrap();
     let header =
-        crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+        source_input::InputHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
     let mut bytes = std::vec![0; header.directory().bytes as usize];
     file.seek(SeekFrom::Start(header.directory().offset))
         .unwrap();

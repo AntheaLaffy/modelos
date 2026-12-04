@@ -1,10 +1,4 @@
-"""Self-describing native model inputs, independent of a kernel build.
-
-The version-2 disk header has extents, but no geometry or descriptor names.
-Version 3 retains those extents and adds a typed directory after the original
-program bank. References are offsets into this immutable directory, never host
-pointers or GPU addresses. Kernel ABI admission remains the owner's job.
-"""
+"""Qwen schema and the shared Image directory, over retained capture banks."""
 import json
 from pathlib import Path
 import struct
@@ -12,8 +6,6 @@ import struct
 from kernels.capture.image.native_programs import module_origin
 
 MAGIC = b'MOSNDS01'
-LOCATOR_MAGIC = b'MOSDESC1'
-LOCATOR = struct.Struct('<8sQQII')
 # total, catalogue key, then geometry, demand, tables and string coordinates.
 FIELDS = ('family', 'layers', 'hidden', 'intermediate', 'query_heads', 'kv_heads',
           'head_dim', 'vocab', 'epsilon_bits', 'sequence', 'output', 'batch',
@@ -151,12 +143,12 @@ def encode(manifest):
 
 
 def publication(manifest, original_header):
-    """Return a v3 header page and metadata tail, preserving old bank offsets.
+    """Return the source page and shared Image suffix, preserving bank offsets.
 
-    The caller publishes a new immutable model input. Never overwrite an old
-    model input or use a build-time generated descriptor as runtime identity.
+    The directory carries the model schema and original bank ranges; its
+    final-sector locator is the runtime entry point.
     """
-    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align, execution_policy
+    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align, execution_policy, serving_capacity
     old = list(IMAGE_HEADER.unpack(original_header))
     layout = manifest['layout']
     if (old[:3] != [b'MOSNAT01', 2, PAGE] or old[3] != layout['bytes'] or
@@ -170,16 +162,24 @@ def publication(manifest, original_header):
         raise ValueError('Unsupported reserved model header fields')
     if old[15:17] != [1, execution_policy(manifest)['max_kv_splits']]:
         raise ValueError('Descriptor numerical policy differs from model header')
+    from kernels.capture.image.flash_descriptor import encode as directory
     descriptor = encode(manifest)
     at = align(layout['programs_offset'] + layout['programs_bytes'])
-    if at != old[3]:
-        raise ValueError('Unexpected model payload tail')
-    old[1] = 3
-    old[3] = align(at + len(descriptor))
-    header = IMAGE_HEADER.pack(*old)
-    locator = LOCATOR.pack(LOCATOR_MAGIC, at, len(descriptor), 1, 0)
-    page = (header + locator).ljust(PAGE, b'\0')
-    return page, descriptor, dict(offset=at, bytes=len(descriptor), image_bytes=old[3])
+    catalogue = struct.pack('<8sIIQQQIIQQ64s', b'MOSCAT02', 2, 128, 128, 0, 0, 0, 0, 128, 128, bytes(64))
+    extents = [(layout['weights_offset'], layout['weights_bytes']),
+               (layout['rope_offset'], layout['rope_bytes'])]
+    data = dict(pack_bytes=sum(n for _, n in extents), initialized_bytes=sum(n for _, n in extents),
+        banks=[dict(bytes=n, first=i, count=1, alias=i, aliases=1, tier=1, keep_staging=False)
+               for i, (_, n) in enumerate(extents)],
+        spans=[dict(offset=0, bytes=n, source=offset, kind=1) for offset, n in extents],
+        aliases=[dict(bank=i, va=0) for i in range(2)])
+    tail = catalogue.ljust(512, b'\0') + directory(payload_bytes=at + 512,
+        name=manifest['catalog']['name'], key=manifest['catalog']['key'],
+        context=serving_capacity(manifest)['sequence'], vocab=serving_capacity(manifest)['vocab'],
+        programs=None, data=data, controls=None, graphs=dict(templates=[]),
+        catalog=dict(offset=at, bytes=128), live=descriptor)
+    old[3] = at + len(tail)
+    return IMAGE_HEADER.pack(*old).ljust(PAGE, b'\0'), tail, dict(offset=at, bytes=len(tail), image_bytes=old[3])
 
 
 def append_to_unpublished(stream, manifest):
@@ -197,17 +197,15 @@ def append_to_unpublished(stream, manifest):
     stream.write(page)
     return dict(manifest, layout=dict(manifest['layout'], bytes=info['image_bytes']),
                 payload=dict(manifest['payload'], bytes=info['image_bytes']),
-                runtime_descriptor=dict(format='modelos-native-descriptor-v1',
+                runtime_descriptor=dict(format='modelos-image-directory-v11',
                                         offset=info['offset'], bytes=info['bytes']))
 
 
 def read_published(manifest, stream):
-    """Read the model header and check a v3 bootstrap against its own disk.
+    """Check the common published directory against its source manifest.
 
-    The transitional builder still generates a bootstrap descriptor. Ensure
-    it represents the directory actually published on that model disk, rather
-    than silently replacing its identity with a build-only catalogue overlay.
-    Runtime activation performs its independent C parsing and ABI admission.
+    Re-encode the producer's declaration against the on-disk suffix while
+    preserving the caller's seek position.
     """
     from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align, execution_policy
     position = stream.tell()
@@ -217,17 +215,15 @@ def read_published(manifest, stream):
         if len(header) != IMAGE_HEADER.size:
             raise ValueError('Truncated native model header')
         values = list(IMAGE_HEADER.unpack(header))
-        if values[1] != 3:
-            return header  # A legacy transport header has no runtime directory.
         layout = manifest['layout']
         old_bytes = align(layout['programs_offset'] + layout['programs_bytes'])
         old = list(values)
-        old[1], old[3] = 2, old_bytes
+        old[3] = old_bytes
         base = dict(manifest, layout=dict(layout, bytes=old_bytes))
         page, directory, info = publication(base, IMAGE_HEADER.pack(*old))
         stream.seek(0)
-        if (stream.read(PAGE) != page or values[3] != layout['bytes'] or
-                values[3] != manifest['payload']['bytes']):
+        if (stream.read(PAGE) != page or info['image_bytes'] != layout['bytes'] or
+                info['image_bytes'] != manifest['payload']['bytes']):
             raise ValueError('Native directory/header differs from its published manifest')
         stream.seek(0, 2)
         if stream.tell() != info['image_bytes']:
@@ -240,22 +236,22 @@ def read_published(manifest, stream):
         stream.seek(position)
 
 
-def publish_v3(source, output, catalog):
+def publish(source, output, catalog):
     """Publish a new model input from original banks, without recooking data.
 
     Only an explicit producer operation calls this. The source stays readonly,
     and no build invokes it implicitly or copies a model Image on each build.
     """
-    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, apply_catalog, copy_input
+    from kernels.capture.image.native_image import apply_catalog, copy_input, align, transport_header
     from kernels.capture.image.metadata import producer_commit
     source, output = Path(source), Path(output)
     manifest = apply_catalog(json.loads((source/'image.json').read_text()), catalog)
     payload = source/manifest['payload']['file']
     if payload.parent != source or payload.stat().st_size != manifest['payload']['bytes']:
         raise ValueError('Missing or changed native model input')
-    with payload.open('rb') as stream:
-        header = stream.read(IMAGE_HEADER.size)
-    page, directory, info = publication(manifest, header)
+    body = align(manifest['layout']['programs_offset'] + manifest['layout']['programs_bytes'])
+    base = dict(manifest, layout=dict(manifest['layout'], bytes=body))
+    page, directory, info = publication(base, transport_header(base))
     output.mkdir(parents=True, exist_ok=False)
     partial = output/'image.bin.next'
     with partial.open('wb') as stream:
@@ -266,7 +262,7 @@ def publish_v3(source, output, catalog):
     published = dict(manifest, producer_commit=producer_commit(),
         layout=dict(manifest['layout'], bytes=info['image_bytes']),
         payload=dict(file='image.bin', bytes=info['image_bytes']),
-        runtime_descriptor=dict(format='modelos-native-descriptor-v1', offset=info['offset'],
+        runtime_descriptor=dict(format='modelos-image-directory-v11', offset=info['offset'],
             bytes=info['bytes'], source=str(source/'image.json'),
             boundary='Original weight/rotary/program bytes and offsets unchanged; directory publication only.'))
     partial.replace(output/'image.bin')

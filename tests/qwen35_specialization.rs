@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Facts decoded from actual source entries, without any GPU execution.
-use modelos_core::image::NativeHeader;
+
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_models::qwen3_5::{image::Schema, specialization::Table, Op};
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
@@ -22,7 +25,7 @@ fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
 fn original_program_facts_construct_the_existing_leaf_specializations() {
     let (p, d, s, b) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let directory = h.bind(&d).unwrap();
     Schema::parse(&s, directory).unwrap();
     let t = Table::parse(&b).unwrap();

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Actual Memory reservation/generation/Version and MMU, emulated data fences.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
-    image::NativeHeader,
+
     memory::state::transfer::MappedRange,
     memory::{state::kv::{KvBacking, KvPool}, Tier},
     Handle, Work,
@@ -40,7 +43,7 @@ fn upload(layout: &Layout, written: modelos_models::qwen3_5::metadata::Written, 
 fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let state = state::Layout::for_tokens(&schema, 256).unwrap();
     let layout = Layout::for_model(&schema, 256).unwrap();
@@ -195,7 +198,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
 fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let geometry = state::Layout::for_tokens(&schema, 4).unwrap();
     let layout = Layout::for_model(&schema, 4).unwrap();
@@ -393,7 +396,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
 fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_padding() {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     for full in [false, true] {
         let geometry = state::Layout::for_tokens(&schema, 4096).unwrap();
@@ -595,7 +598,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
 #[ignore = "actual Image/Memory ownership; phase and bytes checked, GPU fences EMULATED"]
 fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables() {
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     for (position, decode) in [(0, false), (124, false), (125, true)] {
         let geometry = state::Layout::for_tokens(&schema, 4096).unwrap();
@@ -704,7 +707,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
 fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     use modelos_models::qwen3_5::metadata::Verification;
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let geometry = state::Layout::for_tokens(&schema, 256).unwrap();
     let layout = Layout::for_model(&schema, 256).unwrap();
@@ -891,7 +894,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let geometry = state::Layout::for_tokens(&schema, 256).unwrap();
     let layout = Layout::for_model(&schema, 256).unwrap();
@@ -995,7 +998,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
 fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_planes() {
     use modelos_models::qwen3_5::{metadata::Verification, plan, workspace};
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let f = schema.facts();
     assert_eq!((f.sequence, f.kv_slots, f.rows), (262144, 262145, 8192));

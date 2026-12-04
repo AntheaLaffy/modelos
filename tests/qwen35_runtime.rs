@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Actual Image-selected Factory routing; no device execution evidence.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::{
     image::{MappedPart, NativeBinding},
     model::Factory as _,
@@ -17,7 +20,7 @@ mod support;
 fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let (header, raw, _) = hybrid_input::input();
     let total = u64::from_le_bytes(header[16..24].try_into().unwrap());
-    let h = modelos_core::image::NativeHeader::parse(&header, total).unwrap();
+    let h = source_input::InputHeader::parse(&header, total).unwrap();
     let directory = h.bind(&raw).unwrap();
     let layout = FACTORY.native_layout(&directory).expect("composition native_layout");
     let mut owner = support::Owner::new();
@@ -92,7 +95,7 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
     let mut header = [0; 4096];
     file.read_exact(&mut header).unwrap();
     let h =
-        modelos_core::image::NativeHeader::parse(&header, file.metadata().unwrap().len()).unwrap();
+        source_input::InputHeader::parse(&header, file.metadata().unwrap().len()).unwrap();
     let extent = h.directory();
     let mut raw = vec![0; extent.bytes as usize];
     file.seek(SeekFrom::Start(extent.offset)).unwrap();

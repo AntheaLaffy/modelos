@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Source ABI, real Mapping views and original metadata; no GPU arithmetic.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
 use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -100,7 +103,7 @@ fn original_operand_views_reconstruct_all_three_parameter_banks() {
 fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     let f = fixture();
     let (page, directory, data) = hybrid_input::input();
-    let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let header = source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
     let r = &schema.recipe;
     let mut owner = support::Owner::new();
@@ -229,7 +232,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     };
     let f = fixture();
     let (page,directory,data) = hybrid_input::input();
-    let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let header = source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&data,header.bind(&directory).unwrap()).unwrap();
     let table = schema.compiled();
     let conv_program = table.unique(Op::Convolution).unwrap().program;

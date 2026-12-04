@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original FP8 byte banks and owned Mapping extents, without GPU arithmetic.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::Cubin;
 use modelos_core::memory::state::transfer::MappedRange;
 #[allow(dead_code)]
@@ -154,7 +157,7 @@ fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
 #[test]
 fn the_published_27b_image_recipe_is_the_compilers_record_and_reproduces_the_capture() {
     let (page, directory, _) = hybrid_input::published_input();
-    let header = modelos_core::image::NativeHeader::parse(
+    let header = source_input::InputHeader::parse(
         &page,
         u64::from_le_bytes(page[16..24].try_into().unwrap()),
     )

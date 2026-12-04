@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original Image weights over real ObjectMemory/MMU mappings, emulated fences.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
-use modelos_core::image::{MappedPart, NativeBinding, NativeHeader};
+use modelos_core::image::{MappedPart, NativeBinding};
 use modelos_models::qwen3_5::{
     image::Layer as Kind,
     image::{Schema},
@@ -22,7 +25,7 @@ fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 fn bind_all() {
     let (page, directory, data) = input();
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&page, bytes).unwrap();
+    let h = InputHeader::parse(&page, bytes).unwrap();
     let d = h.bind(&directory).unwrap();
     for (weight_va, rotary_va) in [(0x100000000, 0x1000000000), (0x1800000000, 0x2400000000)] {
         let mut owner = support::Owner::new();
@@ -141,7 +144,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
     // alone supplies model metadata, and MMU mappings supply GPU tensor views.
     let page = std::fs::read(p.join("header.bin")).unwrap();
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&page, bytes).unwrap();
+    let h = InputHeader::parse(&page, bytes).unwrap();
     let raw = std::fs::read(p.join("directory.bin")).unwrap();
     let directory = h.bind(&raw).unwrap();
     let inline = directory
@@ -199,7 +202,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
 fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
     let (page, raw, _) = input();
     let h =
-        NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let d = h.bind(&raw).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, h.weights().bytes);
@@ -250,7 +253,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
 fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         use modelos_models::qwen3_5::mtp::Weight;
-        let(page,raw,data)=input();let h=NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
+        let(page,raw,data)=input();let h=InputHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
         let schema=Schema::parse(&data,d).unwrap();let desc=schema.mtp();assert_eq!(desc.count(),15);
         assert!(schema.named(b"mtp.embed_tokens.weight").is_err());assert!(schema.named(b"mtp.lm_head.weight").is_err());
         for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
@@ -288,7 +291,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
     }
     let (page, raw, data) = input();
     let h =
-        NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let d = h.bind(&raw).unwrap();
     let schema = Schema::parse(&data, d).unwrap();
     let desc = schema.mtp();

@@ -473,7 +473,7 @@ mod staging_reservation_tests {
             let reads = reads.as_mut_ptr().cast::<Read>();
             let mut prepared = 0;
             let mut waiting = None;
-            let sources = [16 * M, 24 * M].map(|bytes| FileRange { offset: 0, bytes });
+            let sources = [16 * M, 24 * M].map(|bytes| (0, FileRange { offset: 0, bytes }));
             assert!(!Body::reserve_pieces(
                 reads, &mut prepared, &mut waiting, sources
             )
@@ -529,19 +529,7 @@ mod metadata_admission_tests {
     fn a_cold_body_with_no_read_table_record_keeps_its_reader_and_retries_admission() {
         unsafe {
             let _host = objects::HostPool::new(64 << 20);
-            let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
-            let lease = paths::image_lease();
-            let disk_bytes = file.metadata().unwrap().len();
-            let mut page = [0; 4096];
-            file.read_exact(&mut page).unwrap();
-            let header = NativeHeader::parse(&page, disk_bytes).unwrap();
-            let span = header.directory();
-            let mut bytes = std::vec![0;span.bytes as usize];
-            file.seek(SeekFrom::Start(span.offset)).unwrap();
-            file.read_exact(&mut bytes).unwrap();
-            drop(lease);
-            let bytes = alloc::boxed::Box::leak(bytes.into_boxed_slice());
-            let directory = header.bind(bytes).unwrap();
+            let (directory, disk_bytes) = paths::image_directory("8b");
             objects::with_memory(|memory| {
                 memory.add_range(
                     Tier::Disk,
@@ -575,7 +563,9 @@ mod metadata_admission_tests {
             let parts = Parts {
                 disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
                 source: &*source,
-                directory: crate::image::activation::ParsedParts::Native(header, directory),
+                directory,
+                segment: ModelSource::Native { image: crate::image::BootSegment { kind: 0, device: 1, physical: 0, sector: 0, bytes: disk_bytes, crc: 0, source_device: 0 } },
+                model: None,
                 next_step: 0x13c9,
                 instance: 2,
             };
@@ -625,9 +615,9 @@ mod metadata_admission_tests {
             let metadata = body.metadata.as_ref().unwrap();
             assert!(!body.reads.is_null());
             let programs = body.programs().unwrap();
-            assert_eq!(body.native_directory.unwrap().metadata().key, directory.metadata().key);
-            assert_eq!(programs.len(), directory.metadata().program_count as usize);
-            assert_eq!(programs, directory.programs().map(|p| p.unwrap()).collect::<alloc::vec::Vec<_>>());
+            assert_eq!(body.directory().native.unwrap().metadata().key, directory.native.unwrap().metadata().key);
+            assert_eq!(programs.len(), directory.native.unwrap().metadata().program_count as usize);
+            assert_eq!(programs, directory.native.unwrap().programs().map(|p| p.unwrap()).collect::<alloc::vec::Vec<_>>());
             let start = metadata.pointer() as usize;
             let end = start + metadata.bytes() as usize;
             assert!((programs.as_ptr() as usize) >= start + body.count * size_of::<Read>());

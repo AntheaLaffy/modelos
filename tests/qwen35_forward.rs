@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Full original-entry recipe with real MMU Object owners, emulated data.
+#[path = "../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
 use modelos_core::{
-    image::{MappedPart, NativeBinding, NativeHeader},
+    image::{MappedPart, NativeBinding},
     memory::state::transfer::MappedRange,
 };
 use modelos_models::qwen3_5::{
@@ -27,7 +30,7 @@ fn build_all(record: bool, cold: bool) {
 fn build_modes(record: bool, cold: bool, verify: bool) {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
+    let h = InputHeader::parse(&p, bytes).unwrap();
     let directory = h.bind(&d).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, h.weights().bytes);
@@ -60,7 +63,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let payload_bytes = if record {
         if verify {
-            hybrid_input::preview_programs(h)
+            hybrid_input::preview_programs(h.programs())
         } else {
             support::current(hybrid_input::image().to_str().unwrap()).2
         }
@@ -545,7 +548,7 @@ fn three_candidate_rows_use_saved_gdn_histories_and_causal_attention() {
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
     let (p, d, s) = input();
-    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let maximum = Layout::maximum(&schema).unwrap();
     let mut owner = support::Owner::new();

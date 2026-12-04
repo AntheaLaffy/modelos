@@ -60,11 +60,8 @@ def catalog_inputs(inputs, default_catalog=None):
             raise ValueError('One native Image is shared by Instances, not duplicated catalogue devices')
         paths.add(disk['path'])
         from kernels.capture.image.native_descriptor import read_published
-        from kernels.capture.image.native_image import HEADER
         with Path(disk['path']).open('rb') as stream:
-            header = read_published(manifest, stream)
-        if HEADER.unpack(header)[1] != 3:
-            raise ValueError('Native activation requires a self-describing v3 model disk')
+            read_published(manifest, stream)
         catalog = manifest.get('catalog', {})
         key, name = catalog.get('key'), catalog.get('name')
         if key is None or name is None:

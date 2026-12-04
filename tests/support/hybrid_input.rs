@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! The sole published hybrid Image, or explicit retained producer metadata.
+#[path = "../../tools/native_input.rs"]
+pub mod source_input;
+use self::source_input::InputHeader;
 use modelos_core::gpu::program::Step;
-use modelos_core::image::NativeHeader;
+
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -31,7 +34,7 @@ pub fn published_input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let _lease = paths::image_lease();
     let mut page = vec![0; 4096];
     file.read_exact(&mut page).unwrap();
-    let h = NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+    let h = InputHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
     let mut directory = vec![0; h.directory().bytes as usize];
     file.seek(SeekFrom::Start(h.directory().offset)).unwrap();
     file.read_exact(&mut directory).unwrap();
@@ -49,7 +52,7 @@ pub fn published_input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 }
 
 /// Read original module slices into the emulated upload payload.
-pub fn preview_programs(header: NativeHeader) -> Vec<u8> {
+pub fn preview_programs(programs: modelos_core::image::FileRange) -> Vec<u8> {
     let root =
         PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("MTP metadata receipt"));
     let output = std::process::Command::new("python3")
@@ -67,7 +70,7 @@ sys.stdout.buffer.write(payload)
 "#,
         )
         .arg(root.join("programs.tsv"))
-        .arg(header.programs().bytes.to_string())
+        .arg(programs.bytes.to_string())
         .output()
         .unwrap();
     assert!(

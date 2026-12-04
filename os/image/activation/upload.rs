@@ -12,7 +12,7 @@ use crate::{
         execution::GpuDevice,
         page_tables::Mapping,
     },
-    image::{MappedPart, NativePart},
+    image::MappedPart,
     memory::{self, Kind, ObjectId, Tier},
     platform::objects,
     Error, Result,
@@ -157,8 +157,8 @@ impl<'c> Upload<'c> {
     /// taking a channel or leaving a partly admitted upload on refusal.
     pub(crate) fn room_asks(body: &Body) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = [
-            super::large(body.source(NativePart::Weights).bytes)?,
-            super::large(body.source(NativePart::Rotary).bytes)?,
+            super::large(body.source(0).bytes)?,
+            super::large(body.source(1).bytes)?,
         ];
         let tiers = Self::part_tiers(bytes, Self::share(body));
         Ok(core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE))))
@@ -243,13 +243,13 @@ impl<'c> Upload<'c> {
                     }),
                 )
             } else {
-                let weights = body.piece_count(NativePart::Weights);
-                let rotary = body.piece_count(NativePart::Rotary);
+                let weights = body.piece_count(0);
+                let rotary = body.piece_count(1);
                 let sources = weights + rotary;
                 (
                     [
-                        body.source(NativePart::Weights),
-                        body.source(NativePart::Rotary),
+                        body.source(0),
+                        body.source(1),
                     ],
                     sources,
                     weights,
@@ -326,13 +326,11 @@ impl<'c> Upload<'c> {
             count + bank_copies
         } else {
             let mut count = 0usize;
-            for kind in [NativePart::Weights, NativePart::Rotary] {
-                for source in crate::image::loading::staging_ranges(kind, body.source(kind)) {
-                    count = count.checked_add(
-                        usize::try_from(source.bytes.div_ceil(u32::MAX as u64))
-                            .map_err(|_| Error::Capacity)?,
-                    ).ok_or(Error::Capacity)?;
-                }
+            let directory = body.directory();
+            for load in body.loads(&directory)?.iter() {
+                let load = load?;
+                count = count.checked_add(usize::try_from(load.bytes.div_ceil(u32::MAX as u64))
+                    .map_err(|_| Error::Capacity)?).ok_or(Error::Capacity)?;
             }
             // Every target boundary may split one additional source copy.
             count + MAX_TARGETS
@@ -771,9 +769,9 @@ impl Upload<'static> {
             let slot = &mut *self.slots.add(self.base_maps() + index);
             if slot.id.is_none() {
                 let (kind, piece) = if index < self.weights_count {
-                    (NativePart::Weights, index)
+                    (0, index)
                 } else {
-                    (NativePart::Rotary, index - self.weights_count)
+                    (1, index - self.weights_count)
                 };
                 let Some(part) = body.fenced_part(kind, piece)? else { break };
                 slot.id = Some(part.object());
