@@ -16,6 +16,8 @@ verification visits the same data stages for every Request and candidate,
 restoring all prior selections before replacing histories. Original parameter
 banks are compared through the public `Recipe::launch_frame` evaluator. The GDN
 fixture retains only consumed ABI values, without a production metadata type.
+Verification saves each convolution column, then runs the fused recurrence;
+accepted-column promotion supplies canonical state before draft priming.
 
 Each wave binds its dynamic COPY operands once: fresh state clears, convolution
 history ports, saved target hidden rows and prompt head gathers. Attention staging

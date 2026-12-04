@@ -73,6 +73,5 @@ pub fn verify(
         }
         token += q.tokens;
     }
-    for i in 0..requests.len() { run(b"gdn_verify_end",i,0)?; }
     run(b"gdn_verify_finish",0,0)
 }

@@ -135,10 +135,6 @@ impl Wave<'_, '_> {
                     let (canonical, history) = addresses(q, column);
                     copy(canonical, history);
                 } }
-                for q in self.inputs.requests {
-                    let (canonical, history) = addresses(q, 0);
-                    copy(history, canonical);
-                }
             }
         }
         let histories = initialize.end..count;
@@ -199,7 +195,7 @@ impl Wave<'_, '_> {
         let (conv, recurrent) = self.state_layout.gdn(self.layers[i as usize].state_rank, state);
         self.recipe_stage(b"gdn_projections", i, o, &mut |c, pointers| sink(c, pointers, None))?;
         let mut port = ports.histories.start;
-        ports.histories.start += self.inputs.requests.iter().map(|q| q.tokens as usize + 1 + usize::from(q.previous != 0)).sum::<usize>();
+        ports.histories.start += self.inputs.requests.iter().map(|q| q.tokens as usize + usize::from(q.previous != 0)).sum::<usize>();
         super::gdn::verify(&m.schema().recipe, self.inputs.requests, &ports.operands[port..ports.histories.start], &[
                 (b"projected_qkvz", s.at(&o[1])), (b"projected_ba", s.at(&o[2])),
                 (b"conv_state", conv), (b"conv_weight", weight("linear_attn.attn.conv_weights")?),

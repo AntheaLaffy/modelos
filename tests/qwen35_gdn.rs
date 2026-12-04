@@ -289,7 +289,6 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let mut copy = |source, destination| copies.push(modelos_core::gpu::program::CopyOperands { source, destination, bytes: cell as u32 });
     for q in requests { copy(histories.address() + (u64::from(q.slot) * 3 + u64::from(q.previous - 1)) * cell, state.address() + u64::from(q.slot) * cell); }
     for q in requests { for column in 0..q.tokens { copy(state.address() + u64::from(q.slot) * cell, histories.address() + (u64::from(q.slot) * 3 + u64::from(column)) * cell); } }
-    for q in requests { copy(histories.address() + u64::from(q.slot) * 3 * cell, state.address() + u64::from(q.slot) * cell); }
     let pointers: &[(&[u8], MappedRange<'_>)] = &[
         (b"projected_qkvz", packed), (b"projected_ba", ba), (b"conv_state", state), (b"conv_weight", weight), (b"indices", indices),
         (b"conv.qkv", qkv), (b"conv.z", z), (b"conv.b", b), (b"conv.a", a),
@@ -311,7 +310,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             Ok(())
         })
         .unwrap();
-    assert_eq!(events.len(), 15);
+    assert_eq!(events.len(), 13);
     for (i, (slot, bank)) in [(1, 1), (0, 0)].into_iter().enumerate() {
         assert_eq!(events[i], Event::Copy(histories.address() + (slot * 3 + bank) * cell,
             state.address() + slot * cell, cell as u32), "all old selections must restore first");
@@ -348,10 +347,6 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             }
             row += 1;
         }
-    }
-    for (i, q) in requests.iter().enumerate() {
-        assert_eq!(events[12 + i], Event::Copy(histories.address() + q.slot as u64 * 3 * cell,
-            state.address() + q.slot as u64 * cell, cell as u32), "canonical history matches the first published input");
     }
     match events.last().unwrap() {
         Event::Kernel(program, grid, p) => {

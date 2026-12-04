@@ -598,7 +598,7 @@ pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> 
     let [kh, vh, _, _, _] = schema.linear_geometry();
     let (mtp_program, recurrence) = schema.mtp().gdn(schema).unwrap();
     let mut out = vec![];
-    for name in ["gdn_verify_begin","gdn_verify_row","gdn_verify_end","gdn_verify_finish"] {
+    for name in ["gdn_verify_begin","gdn_verify_row","gdn_verify_finish"] {
         let mut s = Stage::new(name,&[],0);
         let always = s.prog.k(1);
         let [kh,vh,cols] = [kh,vh,recurrence.state_columns].map(|v| s.prog.k(v.into()));
@@ -609,7 +609,7 @@ pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> 
             s.launch(s.mark(),2,always,R::K(0),&[bytes],&[source,destination],"");
         };
         match name {
-            "gdn_verify_begin" | "gdn_verify_end" => { copy(&mut s); }
+            "gdn_verify_begin" => { copy(&mut s); }
             "gdn_verify_row" => {
                 let token = s.input("token"); let ba = s.prog.mulk(vh,2); let packed = s.prog.add(channels,values);
                 let widths = [packed,ba,channels,values,vh,vh];
