@@ -427,7 +427,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     }
     for (phase, request_count) in [(Phase::Prefill, 1), (Phase::Decode, 16), (Phase::Prefill, 16)] {
         let work = Work { position: 0, count: 2, ..work };
-        let mut ready = vec![ReadyRequest { work, ready_tokens: u32::MAX, ..ready[0] }; request_count];
+        let mut ready = vec![ReadyRequest { work, ready_tokens: u32::MAX, proposals: 0, ..ready[0] }; request_count];
         let mut demands = vec![PassDemand::default(); request_count * 9];
         let mut limits = [PassLimit::default(); 3];
         let (count, budget) = runtime.program_facts(phase, &mut ready, &mut demands, &mut limits).unwrap();
