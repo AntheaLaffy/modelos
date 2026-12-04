@@ -353,7 +353,6 @@ impl<'a> Recipe<'a> {
                     let (source, destination) = (addresses[0], addresses[1]);
                     let bytes = u64::try_from(args[0]).map_err(|_| Error::Bounds)?;
                     let source_bytes = u64::try_from(args[1]).map_err(|_| Error::Bounds)?;
-                    if bytes != 0 && source_bytes == 0 { return Err(Error::Invalid); }
                     for CopyOperands { source, destination, bytes } in zero_copies(source, destination, bytes, source_bytes) {
                         emit(Step::Copy { source, destination, bytes }, &mut core::iter::empty())?;
                     }
