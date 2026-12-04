@@ -33,26 +33,21 @@ use modelos_core::{
 enum Live<'a> {
     Dense {
         model: common::binding::Model<'a>,
-        metadata: Option<qwen::NativeInputs<'a>>,
         arguments: Option<qwen::activation::Arguments<'a>>,
     },
     Hybrid {
         model: common::binding::Model<'a, qwen3_5::image::Schema<'a>>,
-        views: Option<(MappedRange<'a>, MappedRange<'a>, MappedRange<'a>)>,
-        metadata: Option<qwen3_5::metadata::Port<'a>>,
-        arguments: Option<qwen3_5::activation::Arguments<'a>>,
+        arguments: Option<(qwen3_5::activation::Arguments<'a>, qwen3_5::metadata::Port<'a>)>,
     },
 }
 /// The one native model context. What differs between models is the
 /// Image's: its facts, graph, shapes and state contract.
 struct Context<'a> {
     model: UnsafeCell<Live<'a>>,
-    directory: NativeDirectory<'a>,
     /// The weights and rotary banks as the model's tensors resolve them,
     /// written by `bind_tensors` once residency mapped the banks.
     parts: UnsafeCell<Option<[MappedPart<'a>; 2]>>,
-    facts: Header,
-    state_contract: StateContract,
+    metadata: UnsafeCell<Option<qwen::NativeInputs<'a>>>,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
     preparation: UnsafeCell<
         Option<crate::activation::preparation::Preparation<'a>>,
@@ -84,7 +79,6 @@ const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
 /// views and the architecture data for the runtime.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
-    state_contract: modelos_core::model::StateContract,
     composition_layout: UnsafeCell<Option<flash::runtime::NativeExecutionLayout<'a>>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a>>>,
@@ -232,7 +226,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.model.facts()
     }
     fn state_contract(&self) -> modelos_core::model::StateContract {
-        self.state_contract
+        state_contract(true, self.model.composed_draft_declared())
     }
     unsafe fn bind_tensors(&self, binding: modelos_core::image::TensorBinding<'a>) -> Result<()> {
         self.model.prompt().weights().bind(binding.mappings())
@@ -267,10 +261,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             let offsets = &mut *self.cache_offsets.get();
             for (before, after) in old.iter_mut().zip(chunks) {
                 for slot in before.first..before.first + before.slots {
-                    offsets[slot as usize] = offsets[slot as usize]
-                        .checked_sub(before.offset)
-                        .and_then(|at| at.checked_add(after.offset))
-                        .ok_or(Error::Capacity)?;
+                    offsets[slot as usize] = offsets[slot as usize] - before.offset + after.offset;
                 }
                 *before = *after;
             }
@@ -292,9 +283,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> Result<usize> {
         let entry = unsafe { (*self.cache_index.get())[slot as usize] };
         let experts = self.model.live().residency.experts;
-        if entry == u32::MAX || experts == 0 {
-            return Err(Error::Invalid);
-        }
         *out = self
             .model
             .expert_parts(entry / experts, entry % experts)
@@ -613,14 +601,12 @@ impl modelos_core::model::Factory for Models {
         // A native model's own directory rides in the Live part; its banks
         // attach in `bind_tensors`, once residency mapped them.
         if let Some(native) = directory.native().map_err(|_| Error::Invalid)? {
-            return bind_context(NativeBinding::new(native, &[]), storage);
+            return self.bind_native(NativeBinding::new(native, &[]), storage);
         }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
-        let state_contract = state_contract(true, model.composed_draft_declared());
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model,
-            state_contract,
             composition_layout: UnsafeCell::new(None),
             composition_frame: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
@@ -653,7 +639,6 @@ impl modelos_core::model::Factory for Models {
             .model
             .experts()
             .cache_slots(&mut *(*context).cache_index.get())?;
-        let named = named.min(MAX_CACHE_SLOTS as u32);
         (*context).cache_named.set(named);
         if !(*context).model.experts().disk_initialization() {
             (*context)
@@ -674,40 +659,23 @@ impl modelos_core::model::Factory for Models {
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        bind_context(binding, storage)
-    }
-}
-/// The one native Context over `binding`, in the charged `storage`.
-unsafe fn bind_context<'a>(
-    binding: NativeBinding<'a>,
-    storage: &'a mut [u8],
-) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-    {
         let directory = *binding.directory();
-        let (model, facts, contract) = if let Ok(Some(bytes)) = directory.tensor_inline_named(b"modelos.qwen3_5") {
-            let m = common::binding::Model::bind_hybrid(binding, bytes).map_err(|_| Error::Invalid)?;
-            let facts = m.schema().facts();
-            (
-                Live::Hybrid { model: m, views: None, metadata: None, arguments: None },
-                facts,
-                state_contract(true, true),
-            )
+        let model = if let Ok(Some(bytes)) = directory.tensor_inline_named(b"modelos.qwen3_5") {
+            Live::Hybrid {
+                model: common::binding::Model::bind_hybrid(binding, bytes).map_err(|_| Error::Invalid)?,
+                arguments: None,
+            }
         } else {
-            let m = common::binding::Model::bind_dense(binding).map_err(|_| Error::Invalid)?;
-            let facts = m.binding.directory().metadata();
-            (
-                Live::Dense { model: m, metadata: None, arguments: None },
-                facts,
-                state_contract(false, false),
-            )
+            Live::Dense {
+                model: common::binding::Model::bind_dense(binding).map_err(|_| Error::Invalid)?,
+                arguments: None,
+            }
         };
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
         context.write(Context {
             model: UnsafeCell::new(model),
-            directory,
             parts: UnsafeCell::new(None),
-            facts,
-            state_contract: contract,
+            metadata: UnsafeCell::new(None),
             inputs: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
         });
@@ -716,21 +684,22 @@ unsafe fn bind_context<'a>(
 }
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
-        self.facts
+        match unsafe { &*self.model.get() } {
+            Live::Dense { model, .. } => model.binding.directory().metadata(),
+            Live::Hybrid { model, .. } => model.schema().facts(),
+        }
     }
     fn state_contract(&self) -> StateContract {
-        self.state_contract
+        let hybrid = matches!(unsafe { &*self.model.get() }, Live::Hybrid { .. });
+        state_contract(hybrid, hybrid)
     }
     /// Dense and speculative state start at one prompt Step; the owner grows
     /// the pool from actual Request demand, up to the Image's ceiling.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
-        let f = self.facts;
-        self.state_layout_for_tokens(match self.state_contract {
-            StateContract { recurrent: HistoryWrites::InPlace, draft: HistoryWrites::Absent } => {
-                f.kv_slots.saturating_sub(1)
-            }
-            StateContract { recurrent: HistoryWrites::InPlace, .. } => f.sequence.min(f.rows),
-            _ => f.sequence,
+        let f = self.facts();
+        self.state_layout_for_tokens(match unsafe { &*self.model.get() } {
+            Live::Hybrid { .. } => f.sequence.min(f.rows),
+            Live::Dense { .. } => f.sequence,
         })
     }
     fn state_layout_for_tokens(&self, tokens: u32) -> Result<modelos_core::model::StateLayout> {
@@ -763,17 +732,18 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Live::Dense { model, .. } => model.architecture(), Live::Hybrid { model, .. } => model.architecture(),
         };
         let Some(shape) = graph.shape_class(shape) else { return Ok(None); };
+        let facts = self.facts();
         match unsafe { &*self.model.get() } {
             Live::Hybrid { model: m, .. } => m.preparation_layout(shape, state, bank).map(Some),
             Live::Dense { .. } => crate::activation::preparation::preparation_layout(
                 modelos_core::gpu::program::StagingLayout {
-                    push_words: shape.staging_layout(bank).push_words + self.facts.batch as usize * modelos_core::gpu::program::CopySlot::WORDS,
+                    push_words: shape.staging_layout(bank).push_words + facts.batch as usize * modelos_core::gpu::program::CopySlot::WORDS,
                     ..shape.staging_layout(bank)
                 },
                 state.metadata_bytes,
-                self.facts.batch,
+                facts.batch,
                 (crate::activation::preparation::StepStorage::new::<qwen3::native::model::ForwardConfig>().bytes
-                    + (2 * self.facts.batch as usize + 1) * (core::mem::size_of::<modelos_core::gpu::program::CopyOperands>()
+                    + (2 * facts.batch as usize + 1) * (core::mem::size_of::<modelos_core::gpu::program::CopyOperands>()
                         + core::mem::size_of::<modelos_core::gpu::program::CopySlot>())) as u64,
                 9,
             )
@@ -795,27 +765,19 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.inputs.get() = Some(qwen::Inputs::after_mapping(
             range,
             words,
-            self.facts.sequence,
-            self.facts.batch as usize,
+            self.facts().sequence,
+            self.facts().batch as usize,
             pool, memory,
         )?);
         Ok(())
     }
-    /// The hybrid keeps its views until the owner's KV stride gives the
-    /// serializer its token count, in `initialize_arguments`.
     unsafe fn initialize_metadata(
         &self,
         source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
-        match &mut *self.model.get() {
-            Live::Dense { metadata, .. } => *metadata = Some(qwen::NativeInputs { range: destination, kv, zeros: source.unwrap().0 }),
-            Live::Hybrid { views, metadata, .. } => {
-                *metadata = None;
-                *views = Some((destination, kv, source.unwrap().0));
-            }
-        }
+        *self.metadata.get() = Some(qwen::NativeInputs { range: destination, kv, zeros: source.unwrap().0 });
         Ok(())
     }
     unsafe fn initialize_arguments(
@@ -830,14 +792,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                 *arguments = Some(qwen::activation::ExecutionLayout::for_model(model)?
                     .initialize(model, frame, kv, stride)?);
             }
-            Live::Hybrid { model, views, metadata, arguments } => {
-                let (a, tokens) = model.initialize_arguments(frame, kv, stride)?;
-                let (destination, kv, zeros) = views.ok_or(Error::State)?;
+            Live::Hybrid { model, arguments } => {
+                let (a, tokens) = model.initialize_arguments(frame, stride)?;
+                let qwen::NativeInputs { range, kv, zeros } = (&mut *self.metadata.get()).take().unwrap();
                 let layout = qwen3_5::metadata::Layout::for_model(model.schema(), tokens)
                     .map_err(|_| Error::Invalid)?;
-                *views = None;
-                *metadata = Some(qwen3_5::metadata::Port::new(layout, destination, kv, zeros));
-                *arguments = Some(a);
+                *arguments = Some((a, qwen3_5::metadata::Port::new(layout, range, kv, zeros)));
             }
         }
         Ok(())
@@ -848,20 +808,18 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         // The model itself stays: a retained wake binds new banks to it.
         let preparation = (&mut *self.preparation.get()).take();
         match &mut *self.model.get() {
-            Live::Dense { model, metadata, arguments } => {
+            Live::Dense { model, arguments } => {
                 *arguments = None;
-                *metadata = None;
                 model.attach(&[]);
             }
-            Live::Hybrid { model, views, metadata, arguments } => {
+            Live::Hybrid { model, arguments } => {
                 if let Some(preparation) = preparation.as_ref() { (&mut *preparation.template.cache.get()).clear(); }
                 *arguments = None;
-                *metadata = None;
-                *views = None;
                 model.attach(&[]);
             }
         }
         *self.inputs.get() = None;
+        *self.metadata.get() = None;
         *self.parts.get() = None;
     }
     unsafe fn bind_tensors(&self, binding: TensorBinding<'a>) -> Result<()> {
@@ -883,12 +841,16 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     /// The native directory's own Program per module, in Image order.
     fn kernel_bindings(&self, out: Option<&mut [Program<'a>]>) -> Result<usize> {
+        let directory = match unsafe { &*self.model.get() } {
+            Live::Dense { model, .. } => model.binding.directory(),
+            Live::Hybrid { model, .. } => model.binding.directory(),
+        };
         if let Some(out) = out {
-            for (slot, program) in out.iter_mut().zip(self.directory.programs()) {
+            for (slot, program) in out.iter_mut().zip(directory.programs()) {
                 *slot = program.map_err(|_| Error::Invalid)?;
             }
         }
-        Ok(self.directory.metadata().program_count as usize)
+        Ok(directory.metadata().program_count as usize)
     }
     unsafe fn initialize_program_preparation(
         &self,
@@ -915,28 +877,26 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         use modelos_core::model::BindFailure;
         let prepared = (|| {
             let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
+            let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
             Ok(match &mut *self.model.get() {
-                Live::Dense { model: m, arguments, metadata } => {
+                Live::Dense { model: m, arguments } => {
                     let a = arguments.take().ok_or(Error::State)?;
-                    let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
-                    let metadata = metadata.as_ref().ok_or(Error::State)?;
+                    let metadata = (&*self.metadata.get()).as_ref().unwrap();
                     let slot = a.runtime;
                     let rounds = qwen::NativeRounds::after_mapping(
                         m, registry, scratch, a.layers, metadata, kv_slots, compute_units,
                     )?;
                     (slot, qwen::Source::Qwen(rounds), preparation, inputs)
                 }
-                Live::Hybrid { model: m, arguments, metadata, .. } => {
-                    let a = arguments.take().ok_or(Error::State)?;
-                    let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
-                    let metadata = metadata.as_ref().ok_or(Error::State)?;
+                Live::Hybrid { model: m, arguments } => {
+                    let (a, metadata) = arguments.as_ref().ok_or(Error::State)?;
                     // One 512-thread CTA per SM is the sampler's scheduling
                     // budget, as in the dense path, not a physical device limit.
                     let rounds = qwen3_5::rounds::Rounds::after_mapping(
                         m,
                         a.layers,
                         scratch,
-                        a.state,
+                        metadata.kv,
                         metadata,
                         kv_slots,
                         qwen3_5::sampling::Device {
@@ -1045,16 +1005,12 @@ impl<'a> FlashContext<'a> {
         let (composition, resident, native) = views;
         let slot = &mut *self.slot.get();
         let banks = &*self.state_banks.get();
-        let execution: &'a mut Option<(
-            flash::runtime::Composition<'a>,
-            flash::runtime::NativeExecutionFrame<'a>,
-        )> = &mut *self.execution.get();
-        let (composition, native) = &*execution.insert((composition, native));
+        let (composition, native) = &*(&mut *self.execution.get()).insert((composition, native));
         let (cpu, refused) = match self.start_walks(mappings, composition, native, resident) {
             Ok(cpu) => (Some(cpu), None),
             Err(error) => (None, Some(error)),
         };
-        *slot = Some(flash::runtime::FlashSlot::new(
+        let binding = slot.insert(flash::runtime::FlashSlot::new(
             &self.model,
             device,
             queue_id,
@@ -1070,7 +1026,7 @@ impl<'a> FlashContext<'a> {
             resident,
             core::array::from_fn(|i| banks[i].as_ref()),
         ));
-        (slot.as_mut().expect("a just-bound Flash slot"), refused)
+        (binding, refused)
 
     }
     #[cfg(target_os = "linux")]

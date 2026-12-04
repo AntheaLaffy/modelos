@@ -41,25 +41,24 @@ pub(crate) fn preparation_layout(
     arguments_per_kernel: usize,
 ) -> Result<PreparationLayout> {
     let extra_bytes = extra_bytes.max(StepStorage::new::<()>().bytes as u64);
-    let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
-    let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
-    let push = push_words * 4;
+    let descriptors = region(staging.descriptors as u64, 256)?;
+    let push = region(staging.push_words as u64 * 4, 4)?;
     let relocation_count = staging.relocation_slots() + 1 + staging.kernels * arguments_per_kernel;
     let relocations =
         Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
     let slot = PreparationSlotLayout {
         rows: region(row_bytes, 16)?,
-        descriptor_source: region(descriptors, 256)?,
-        descriptors: region(descriptors, 256)?,
-        push: region(push, 4)?,
+        descriptor_source: descriptors,
+        descriptors,
+        push,
         readback: region(u64::from(output_rows) * 8, 8)?,
         signal: region(4, 4)?,
         relocations: relocations,
         extra: region(extra_bytes, 16)?,
     };
     Ok(PreparationLayout {
-        template_descriptors: region(descriptors, 256)?,
-        template_push: region(push, 4)?,
+        template_descriptors: descriptors,
+        template_push: push,
         template_relocations: relocations,
         slots: [Some(slot), Some(slot)],
         worker_copy_max: 0,
@@ -86,16 +85,10 @@ pub(crate) struct StepStorage {
 }
 impl StepStorage {
     pub(crate) fn new<T>() -> Self {
-        fn add(at: &mut usize, bytes: usize, alignment: usize) -> usize {
-            let start = (*at + alignment - 1) & !(alignment - 1);
-            *at = start + bytes;
-            start
-        }
-        let mut at = Timing::BYTES as usize;
-        let frame = add(&mut at, core::mem::size_of::<T>(), core::mem::align_of::<T>());
+        let frame = (Timing::BYTES as usize).next_multiple_of(core::mem::align_of::<T>());
         Self {
             frame,
-            bytes: add(&mut at, 0, 8),
+            bytes: (frame + core::mem::size_of::<T>()).next_multiple_of(8),
         }
     }
 }

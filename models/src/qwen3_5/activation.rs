@@ -13,7 +13,6 @@ use core::{
     alloc::Layout,
     mem::{align_of, size_of},
 };
-use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     model::{self as port, graph::ShapeClass},
     Error, Result,
@@ -35,7 +34,6 @@ fn frame_layout(m: &Model<'_, Schema<'_>>) -> Result<(Layout, usize)> {
 pub(crate) struct Arguments<'a> {
     pub(crate) layers: &'a [Layer],
     pub(crate) runtime: *mut Option<Binding<'a>>,
-    pub(crate) state: MappedRange<'a>,
 }
 
 impl<'a> Model<'a, Schema<'a>> {
@@ -95,7 +93,6 @@ impl<'a> Model<'a, Schema<'a>> {
     pub(crate) unsafe fn initialize_arguments(
         &self,
         frame: &'a mut [u8],
-        kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<(Arguments<'a>, u32)> {
         let row = state::Layout::for_tokens(self.schema(), 1)?
@@ -117,7 +114,6 @@ impl<'a> Model<'a, Schema<'a>> {
             Arguments {
                 layers: core::slice::from_raw_parts(layers, count),
                 runtime,
-                state: kv,
             },
             tokens,
         ))
