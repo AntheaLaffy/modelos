@@ -51,7 +51,7 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
             continue;
         }
         // A complete body needs no further read (an empty slice is not EOF).
-        if connection.have < own.len() {
+        if !connection.buffered_head && connection.have < own.len() {
             match unsafe { stack::read(index as u32, &mut own[connection.have..]) } {
                 Ok(0) => {
                     connection.read_eof = true;
@@ -63,11 +63,7 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
                 Ok(n) => {
                     connection.have += n;
                 }
-                Err(Error::State) => {
-                    if connection.have == 0 {
-                        continue;
-                    }
-                }
+                Err(Error::State) => continue,
                 Err(_) => {
                     connection.phase = Phase::Lost;
                     moved += 1;
@@ -76,6 +72,7 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
             }
         }
         if connection.phase == Phase::Head {
+            connection.buffered_head = false;
             match http::head(&own[..connection.have], connection.have, INPUT_BYTES) {
                 Progress::Complete {
                     route,

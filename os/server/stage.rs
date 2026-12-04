@@ -45,6 +45,8 @@ pub struct Connection {
     pub head_sent: bool,
     /// Bytes of head buffered, and of body.
     pub have: usize,
+    /// Retained next-request bytes that have not reached HTTP framing yet.
+    pub buffered_head: bool,
     pub length: usize,
     /// The route of the head currently being served.
     pub route: Route,
@@ -116,6 +118,7 @@ impl Connection {
         instance: 0,
         head_sent: false,
         have: 0,
+        buffered_head: false,
         length: 0,
         route: Route::Unknown,
         named: 0,
@@ -147,6 +150,7 @@ impl Connection {
             used: true,
             served: self.served,
             have: self.have.saturating_sub(end),
+            buffered_head: self.have > end,
             input: core::mem::take(&mut self.input),
             unsent: core::mem::take(&mut self.unsent),
             ..Self::EMPTY

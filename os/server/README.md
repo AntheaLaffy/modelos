@@ -103,7 +103,8 @@ A failed socket read retires that connection while the same pass keeps reading
 the others. Resident on-time and undated admission rows keep their already
 sorted local order without a quadratic suffix scan; missed deadlines and timed
 wakes retain the cross-model positions and per-Instance deadline repair.
-An accepted socket keeps its input buffer across polls with no incoming bytes.
+An accepted socket keeps its input buffer across polls with no incoming bytes;
+idle reads skip head parsing, while restart presents retained next-request bytes once.
 Request restart retains input and drained output capacity, moves pipelined bytes
 in place and resets their actual received extent; connection retirement releases both buffers.
 

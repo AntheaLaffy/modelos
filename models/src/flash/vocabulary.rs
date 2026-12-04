@@ -384,7 +384,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &qsa::KvInput { rows, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)? },
                     self.model.state()?.draft_pool(),
                     w.draft_tensor(mtp::tensor::KEY_NORM).map_err(|_| gpu::Error::Invalid)?.data,
-                    &[BankGroup::new(self.banks.primary(), 0, rows)],
+                    [BankGroup::new(self.banks.primary(), 0, rows)],
                     [role(qsa::norm_rope_key(true))?, role(qsa::kv_append_key(true))?],
                     if rotate { Some(role(qsa::FWHT_KEY)?) } else { None },
                     self.operands, &mut sink,
@@ -632,7 +632,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.model.native_qsa_kv_calls(&input,
                     self.model.state()?.qsa_layer(layer / self.model.prompt().weights().geometry().attention_interval).pool,
                     self.model.prompt().weights().tensor(layer, 22).map_err(|_| gpu::Error::Invalid)?.data,
-                    &self.banks.iter_rows().collect::<heapless::Vec<_, 8>>(),
+                    self.banks.iter_rows(),
                     roles, Some(role(qsa::FWHT_KEY)?),
                     self.operands,
                     &mut sink,
@@ -665,19 +665,35 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     scores: range(5)?,
                     ids: range(6)?,
                 };
-                let roles = [
-                    role(qsa::SNAPSHOT_KEY)?,
-                    role(qsa::index_append_key(true))?,
-                    role(qsa::norm_rope_key(true))?,
-                    role(qsa::SCORES_KEY)?,
-                    role(qsa::TOPK_KEY)?,
-                ];
-                self.model.native_qsa_banked_index_calls(&input,
-                    self.banks,
-                    roles,
-                    self.operands,
-                    &mut sink,
-                )
+                self.model.native_qsa_index_calls(&input, self.banks.iter_rows(),
+                    [role(qsa::SNAPSHOT_KEY)?, role(qsa::index_append_key(true))?, role(qsa::norm_rope_key(true))?],
+                    self.operands, &mut sink)?;
+                let g = self.model.prompt().weights().geometry();
+                let ordinal = layer / g.attention_interval;
+                let capacity = u64::from(g.index_capacity().ok_or(gpu::Error::Bounds)?);
+                // Every bank's complete append precedes every row's score. The original
+                // ScoreRows ABI selects that row's pooled/dead state in one fixed grid.
+                let state = self.model.state()?.qsa_layer(ordinal).running;
+                let blocks = u64::from(state.pooled_rows);
+                let mut addresses = [0; 21];
+                addresses[2..5].copy_from_slice(&[input.query.address(), input.steps.address(), input.scores.address()]);
+                let offsets: [_; 8] = core::array::from_fn(|row| [64 + row * 8, 128 + row * 8]);
+                let bindings: heapless::Vec<_, 8> = (0..rows).map(|row|
+                    (self.banks.row(row).bank, row, 0, &offsets[row as usize][..])).collect();
+                for row in 0..rows as usize {
+                    let bank = self.banks.row(row as u32).bank;
+                    addresses[5 + row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| gpu::Error::Invalid)?.address();
+                    addresses[13 + row] = bank.range(state.dead, u64::from(g.idx_dim) * 4).map_err(|_| gpu::Error::Invalid)?.address();
+                }
+                let score = self.model.recipe.launch_frame::<256>(self.model.recipe.entry(b"qsa_scores")?,
+                    &[i64::from(rows), blocks as i64, 1, i64::from(rows)], &addresses)?;
+                sink(Command::Kernel { role: (role(qsa::SCORES_KEY)?, None, &bindings, &[]), parameters: score.bytes(), grid: score.grid, block: score.block, shared: score.shared })?;
+                let top = self.model.recipe.launch_frame::<256>(self.model.recipe.entry(b"qsa_topk")?,
+                    &[i64::from(rows), blocks as i64, capacity as i64],
+                    &[input.scores.address(), input.steps.address(), input.ids.address()])?;
+                sink(Command::Kernel { role: (role(qsa::TOPK_KEY)?, Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] }), &[], &[]),
+                    parameters: top.bytes(), grid: top.grid, block: top.block, shared: top.shared })?;
+                Ok(())
             }
             "native_gdn_commit" => {
                 use super::native_commit as c;

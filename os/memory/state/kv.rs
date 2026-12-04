@@ -476,9 +476,6 @@ impl KvPrefix {
     pub(crate) fn bytes(&self) -> u64 {
         (core::mem::size_of::<Self>() + self.ranges.capacity() * core::mem::size_of::<(u32, Rc<Span>)>()) as u64
     }
-    fn slot(&self, position: u32) -> u32 {
-        self.ranges.iter().find(|(end, _)| position < *end).unwrap().1.range.range.address as u32 + 1 + position
-    }
 }
 /// Non-Copy writer, canonical Version and shared original range leases.
 /// Return it after accepted users drain; cached/read-only ranges retain their
@@ -530,7 +527,10 @@ impl KvReservation {
     /// One actual reserved logical token, not a device/physical address.
     pub fn slot(&self, position: u32) -> u32 {
         match unsafe { &*self.prefix.get() } {
-            Some(prefix) if u64::from(position) < prefix.version.position => prefix.slot(position),
+            Some(prefix) if u64::from(position) < prefix.version.position => {
+                let index = prefix.ranges.partition_point(|(end, _)| *end <= position);
+                prefix.ranges[index].1.range.range.address as u32 + 1 + position
+            }
             _ => self.span.range.range.address as u32 + 1 + position,
         }
     }

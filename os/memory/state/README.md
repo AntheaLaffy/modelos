@@ -14,7 +14,9 @@ the prefix snapshot retains the declared frame and its exact Object pin.
 `kv::KvPool` owns one ObjectMemory KV allocation. Its private Request spans
 reuse AddressReservations and retain the original extent pins. Dense radix entries
 and Request readers share these range leases through `KvPrefix`; each writer
-keeps its private append suffix. Source release and radix eviction cannot recycle
+keeps its private append suffix. Slot projection binary-searches the ordered
+prefix endpoints and uses the private span for the append suffix.
+Source release and radix eviction cannot recycle
 slots held by another Request. The pool reclaims drained leases on its next
 reserve, release or retirement. Slot
 projection and drained release consume that constructed ownership without a

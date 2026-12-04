@@ -49,49 +49,11 @@ pub(in crate::flash) struct IndexInput<'a> {
     pub ids: modelos_core::memory::state::transfer::MappedRange<'a>,
 }
 impl super::Model<'_> {
-    /// The original per-slot index recipe, retaining each group's first tail
-    /// snapshot separately until that bank's accepted-prefix Commit.
-    pub(in crate::flash) fn native_qsa_banked_index_calls(
+    /// Append each bank's index and normalize query rows before scoring.
+    pub(in crate::flash) fn native_qsa_index_calls<'a>(
         &self,
         p: &IndexInput<'_>,
-        groups: super::vocabulary::BankGroups<'_, '_>,
-        roles: [&crate::flash::program::Entry<'_>; 5],
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let ordinal = p.layer / g.attention_interval;
-        let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
-        self.native_qsa_index_prefix(p, &groups.iter_rows().collect::<heapless::Vec<_, 8>>(),
-            [roles[0], roles[1], roles[2]], operands, sink)?;
-        // Every bank's complete append precedes every row's score. The original
-        // ScoreRows ABI selects that row's pooled/dead state in one fixed grid.
-        let state = self.state()?.qsa_layer(ordinal).running;
-        let blocks = u64::from(state.pooled_rows);
-        let mut addresses = [0; 21];
-        addresses[2..5].copy_from_slice(&[p.query.address(), p.steps.address(), p.scores.address()]);
-        let offsets: [_; 8] = core::array::from_fn(|row| [64 + row * 8, 128 + row * 8]);
-        let bindings: heapless::Vec<_, 8> = (0..p.rows).map(|row|
-            (groups.row(row).bank, row, 0, &offsets[row as usize][..])).collect();
-        for row in 0..p.rows as usize {
-            let bank = groups.row(row as u32).bank;
-            addresses[5 + row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
-            addresses[13 + row] = bank.range(state.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
-        }
-        let score = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_scores")?,
-            &[i64::from(p.rows), blocks as i64, 1, i64::from(p.rows)], &addresses)?;
-        sink(Command::Kernel { role: (roles[3], None, &bindings, &[]), parameters: score.bytes(), grid: score.grid, block: score.block, shared: score.shared })?;
-        let top = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_topk")?,
-            &[i64::from(p.rows), blocks as i64, capacity as i64],
-            &[p.scores.address(), p.steps.address(), p.ids.address()])?;
-        sink(Command::Kernel { role: (roles[4], Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] }), &[], &[]),
-            parameters: top.bytes(), grid: top.grid, block: top.block, shared: top.shared })?;
-        Ok(())
-    }
-    pub(in crate::flash) fn native_qsa_index_prefix(
-        &self,
-        p: &IndexInput<'_>,
-        groups: &[super::vocabulary::BankGroup<'_>],
+        groups: impl IntoIterator<Item = super::vocabulary::BankGroup<'a>>,
         roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
@@ -250,12 +212,12 @@ impl super::Model<'_> {
         }
         Ok(())
     }
-    pub(in crate::flash) fn native_qsa_kv_calls(
+    pub(in crate::flash) fn native_qsa_kv_calls<'a>(
         &self,
         p: &KvInput<'_>,
         pool: super::state::Q8,
         gamma: u64,
-        groups: &[super::vocabulary::BankGroup<'_>],
+        groups: impl IntoIterator<Item = super::vocabulary::BankGroup<'a>>,
         roles: [&crate::flash::program::Entry<'_>; 2],
         rotate: Option<&crate::flash::program::Entry<'_>>,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
