@@ -341,19 +341,20 @@ mod tier {
                 let slot = first + *cursor / 3;
                 let mut blob = [CachePart::default(); 3];
                 parts(slot, &mut blob)?;
-                let part = blob[(*cursor % 3) as usize];
-                let at = offset(slot)? - layout.offset + part.destination;
-                if !reader.read(
-                    FileRange {
-                        offset: part.logical,
-                        bytes: part.bytes,
-                    },
-                    target, at,
-                    *cursor,
-                )? {
-                    break;
+                let at = offset(slot)? - layout.offset;
+                for part in &blob[(*cursor % 3) as usize..] {
+                    if !reader.read(
+                        FileRange {
+                            offset: part.logical,
+                            bytes: part.bytes,
+                        },
+                        target, at + part.destination,
+                        *cursor,
+                    )? {
+                        return Ok(false);
+                    }
+                    *cursor += 1;
                 }
-                *cursor += 1;
             }
             Ok(*landed == slots * 3 && *cursor == slots * 3 && !reader.busy())
         }
@@ -366,18 +367,18 @@ mod tier {
             memory::{Kind, Location, Range}};
         extern crate std;
 
-        struct Reads(Option<(FileRange, *mut u8, u32)>);
+        struct Reads(std::vec::Vec<(FileRange, *mut u8, u32)>, usize);
         impl SlotReads for Reads {
             unsafe fn landed(&mut self) -> Result<Option<u32>> {
-                Ok(self.0.take().map(|(source, to, tag)| {
+                Ok(self.0.pop().map(|(source, to, tag)| {
                     to.write_bytes(source.offset as u8, source.bytes as usize);
                     tag
                 }))
             }
-            fn busy(&self) -> bool { self.0.is_some() }
+            fn busy(&self) -> bool { !self.0.is_empty() }
             unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
-                if self.0.is_some() { return Ok(false); }
-                self.0 = Some((source, to.pointer().add(offset as usize), tag));
+                if self.0.len() == self.1 { return Ok(false); }
+                self.0.push((source, to.pointer().add(offset as usize), tag));
                 Ok(true)
             }
         }
@@ -436,7 +437,7 @@ mod tier {
 
         #[test]
         fn resident_payload_and_moves_use_the_original_backings_and_actual_maps() {
-            for vram in [1usize, 2] {
+            for (vram, lanes) in [(1usize, 1), (2, 2), (2, 3), (2, 4)] {
                 let _pool = objects::HostPool::new(20 << 20);
                 unsafe {
                     objects::with_memory(|m| m.add_range(Tier::Vram,
@@ -491,7 +492,7 @@ mod tier {
                     }
                     for index in 0..tier.active() {
                         let (mut cursor, mut landed) = (0, 0);
-                        let mut reads = Reads(None);
+                        let mut reads = Reads(std::vec::Vec::new(), lanes);
                         while !tier.fill(index, &mut cursor, &mut landed, &mut reads,
                             |slot, out| {
                                 *out = core::array::from_fn(|part| CachePart {

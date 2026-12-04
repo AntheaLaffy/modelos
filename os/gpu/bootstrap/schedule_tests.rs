@@ -46,9 +46,9 @@ fn allocation(tape: &[u8], contexts: &[Context], class: u32) -> Vec<u8> {
 #[test]
 fn original_native_groups_and_subdevice_follow_the_recorded_allocation_transactions() {
     let tape = original();
-    let contexts = Context::from_tape(&tape).unwrap();
+    let (program, mut trace) = (super::super::execution::Program::parse(&tape).unwrap(), Trace::default());
+    let contexts = program.contexts();
     let first = contexts.get(0).unwrap();
-    let mut trace = Trace::default();
     let mut expected = BTreeMap::new();
     let mut groups = Vec::new();
     let mut subdevice = None;
@@ -79,7 +79,7 @@ fn original_native_groups_and_subdevice_follow_the_recorded_allocation_transacti
                         _ => {}
                     }
                 }
-                trace.request(frame, &contexts);
+                trace.request(frame, contexts);
             }
             5 => trace.reply(bytes), // Recorded replies are emulated live input here only.
             _ => {}

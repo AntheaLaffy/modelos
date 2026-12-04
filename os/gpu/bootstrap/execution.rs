@@ -87,7 +87,7 @@ impl<'a> Program<'a> {
     /// Read scratch sizes and owner metadata from the original producer tape.
     /// The executor dispatches its operations and checks actual device replies.
     pub fn parse(tape: &'a [u8]) -> Result<Self> {
-        let contexts = Context::from_tape(tape)?;
+        let mut contexts = alloc::vec::Vec::new();
         let (mut at, mut tx, mut rx) = (0, 0, 0);
         let (mut owner, mut domain, mut hardware) = (None, None, None);
         while at < tape.len() {
@@ -97,6 +97,14 @@ impl<'a> Program<'a> {
                 10 => tx = tx.max(p.len()),
                 5 => rx = rx.max(p.len()),
                 29 => owner = Some(Owner::parse(p)?),
+                30 => {
+                    let context = Context::parse(p)?;
+                    if contexts.iter().any(|old: &Context| old.channel() == context.channel()) {
+                        return Err(Error::Invalid);
+                    }
+                    contexts.try_reserve(1).map_err(|_| Error::Bounds)?;
+                    contexts.push(context);
+                }
                 31 => domain = Some(Domain::parse(p)?),
                 33 => hardware = Some(super::hardware::Facts::parse(p)?),
                 _ => {}

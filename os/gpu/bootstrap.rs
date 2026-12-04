@@ -12,7 +12,6 @@ use crate::{
     resources::{ObjectId, Range},
 };
 use super::channel::Engine;
-use alloc::vec::Vec;
 use core::{cell::UnsafeCell, ptr};
 use self::ports::Bar;
 const PAGE: u64 = 4096;
@@ -255,26 +254,6 @@ fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> 
         offset + 24 + n,
     ))
 }
-impl Context {
-    /// Validate every record boundary and decode each native context once.
-    /// Metadata follows the tape; no fixed channel/model/Request array is created.
-    pub fn from_tape(tape: &[u8]) -> Result<Vec<Self>> {
-        let mut entries = Vec::new();
-        let mut offset = 0;
-        while offset < tape.len() {
-            let (kind, _, _, payload, next) = record(tape, offset)?;
-            if kind == 30 {
-                let context = Context::parse(payload)?;
-                if entries.iter().any(|old: &Context| old.channel() == context.channel()) { return Err(Error::Invalid); }
-                entries.try_reserve(1).map_err(|_| Error::Bounds)?;
-                entries.push(context);
-            }
-            offset = next;
-        }
-        Ok(entries)
-    }
-}
-
 /// Actual-request/live-reply private VAS evidence.
 pub mod domain;
 /// Bounded original bootstrap execution on the existing Engine Step.

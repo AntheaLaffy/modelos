@@ -3,7 +3,7 @@
 //! CPU aliases/MMU/bootstrap/device DMA/release are explicitly simulated.
 use modelos_core::{
     gpu::{
-        bootstrap::{ports::Bar, Context, Ram},
+        bootstrap::{execution::Program, ports::Bar, Context, Ram},
         channel::{Aliases, Channel, Engine, Pending},
         execution::{GpuDevice, Submission},
     },
@@ -37,8 +37,8 @@ fn set(w: &mut [u8], i: usize, n: u64) {
 #[test]
 fn original_bootstrap_records_decode_native_identities() {
     let tape = std::fs::read(plan()).unwrap();
-    let views = Context::from_tape(&tape).unwrap();
-    assert!(!views.is_empty());
+    let program = Program::parse(&tape).unwrap();
+    let views = program.contexts();
     assert_eq!(views.get(0).unwrap().role(), Engine::Compute);
     let mut channels = Vec::new();
     for i in 0..views.len() {
@@ -54,13 +54,13 @@ fn original_bootstrap_records_decode_native_identities() {
     duplicated.extend_from_slice(&288u32.to_le_bytes());
     duplicated.extend_from_slice(&[0; 16]);
     duplicated.extend_from_slice(&wire);
-    assert!(Context::from_tape(&duplicated).is_err());
+    assert!(Program::parse(&duplicated).is_err());
     for (index, value) in [(0, 1), (34, 0)] {
         let mut malformed = wire.clone();
         set(&mut malformed, index, value);
         assert!(Context::parse(&malformed).is_err());
     }
-    assert!(Context::from_tape(&tape[..tape.len() - 1]).is_err());
+    assert!(Program::parse(&tape[..tape.len() - 1]).is_err());
     println!(
         "actual original bootstrap {} bytes/{} context records; metadata only",
         tape.len(),
