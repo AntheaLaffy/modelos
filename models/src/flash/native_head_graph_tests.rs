@@ -133,7 +133,7 @@ fn weights(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
     }
     let h = w.global(4 + flash::mtp::tensor::FRONT_COUNT * u32::from(w.draft_options().is_some())).unwrap();
     let b = (0..w.blocks())
-        .map(|i| w.block(i).unwrap())
+        .map(|i| w.block(i))
         .find(|b| b.kind == h.kind)
         .unwrap();
     let n = u64::from(h.ne0 / b.elements) * u64::from(h.ne1) * u64::from(b.bytes);

@@ -178,9 +178,8 @@ impl<'image> Model<'image> {
             Input::QuantizedF16 { input, scratch } => {
                 let block = (0..weights.blocks())
                     .map(|i| weights.block(i))
-                    .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
-                    .ok_or(gpu::Error::Unsupported)?
-                    .map_err(|_| gpu::Error::Invalid)?;
+                    .find(|b| b.kind == w.kind)
+                    .ok_or(gpu::Error::Unsupported)?;
                 let stride = u64::from(k / block.elements) * u64::from(block.bytes);
 
                 let index = match w.kind {

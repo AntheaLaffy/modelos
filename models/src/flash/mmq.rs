@@ -120,9 +120,8 @@ impl<'image> Model<'image> {
         let weights = self.prompt().weights();
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
-            .find(|b| b.as_ref().is_ok_and(|b| b.kind == p.kind))
-            .ok_or(gpu::Error::Unsupported)?
-            .map_err(|_| gpu::Error::Invalid)?;
+            .find(|b| b.kind == p.kind)
+            .ok_or(gpu::Error::Unsupported)?;
         let bytes = product(&[
             u64::from(p.depth / block.elements),
             u64::from(block.bytes),

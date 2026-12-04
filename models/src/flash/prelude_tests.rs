@@ -65,7 +65,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                 let g = model.prompt().weights().geometry();
                 let weight = model.prompt().weights().global(0).unwrap();
                 let block = (0..model.prompt().weights().blocks())
-                    .map(|i| model.prompt().weights().block(i).unwrap())
+                    .map(|i| model.prompt().weights().block(i))
                     .find(|b| b.kind == weight.kind)
                     .unwrap();
                 let table_base = weight.native & !4095;

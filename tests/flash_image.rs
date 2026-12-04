@@ -47,7 +47,7 @@ fn prompt(p: &flash::Prompt<'_>, data: &[u8]) -> Result<String, modelos_core::Er
         prefix.push(quote(&hex(&m[..m.len().min(8)])));
     }
     let source = if w.sources() != 0 {
-        hex(&w.source(0)?.key)
+        hex(&w.source(0).key)
     } else {
         String::new()
     };

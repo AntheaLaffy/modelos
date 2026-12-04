@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Flash weight roles and GGUF facts admitted from the selected Image.
 use modelos_core::image::record as read;
-use core::{cell::Cell, mem::size_of};
+use core::{cell::Cell, mem::size_of, ptr};
 use modelos_core::{Error, Result};
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -108,12 +108,24 @@ pub struct StateOperands {
     pub ple_conv: u64,
 }
 pub struct Weights<'a> {
-    data: &'a [u8],
+    tensors: &'a [[u8; size_of::<Weight>()]],
+    globals: &'a [[u8; size_of::<Weight>()]],
+    sources: &'a [[u8; size_of::<WeightSource>()]],
+    blocks: &'a [[u8; size_of::<Block>()]],
+    rotary: Option<&'a [u8]>,
+    state: StateOperands,
+    tags: [u16; 4],
     header: Header,
     geometry: Geometry,
     // Slice of the residency owner's retained Mapping references. Erasure
     // preserves the Image borrow's covariance; bind/retire orders all users.
     mappings: Cell<(*const (), usize)>,
+}
+fn records<const N: usize>(data: &[u8], at: u32, count: u64) -> Result<&[[u8; N]]> {
+    let bytes = count.checked_mul(N as u64).ok_or(Error::Invalid)?;
+    let end = u64::from(at).checked_add(bytes).ok_or(Error::Invalid)?;
+    Ok(data.get(at as usize..usize::try_from(end).map_err(|_| Error::Invalid)?)
+        .ok_or(Error::Invalid)?.as_chunks().0)
 }
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = unsafe { read(data, 0) }?;
@@ -128,8 +140,16 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     if g.attention_interval == 0 || g.hk == 0 || g.layers == 0 {
         return Err(Error::Invalid);
     }
+    let end = data.len() - 8;
+    let state = unsafe { read(&data[..end], u64::from(h.state)) }?;
     Ok(Weights {
-        data,
+        tensors: records(data, h.tensor_at, u64::from(h.layers) * u64::from(h.roles))?,
+        globals: records(data, h.global_at, u64::from(h.globals))?,
+        sources: records(data, h.source_at, u64::from(h.sources))?,
+        blocks: records(data, h.block_at, u64::from(h.blocks))?,
+        state,
+        tags: unsafe { read(data, end as u64) }?,
+        rotary: (h.flags & 8 != 0).then(|| &data[h.state as usize + size_of::<StateOperands>()..end]),
         header: h,
         geometry: g,
         mappings: Cell::new((core::ptr::null(), 0)),
@@ -156,75 +176,45 @@ impl Weights<'_> {
     pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
         self.global(self.draft_global(role)?)
     }
-    /// Opaque I8 byte view of MTP's resident CPU-planar expert blobs.
-    /// Only the original moe_group_resident/moe_grouped_s2 ABI interprets
-    /// this asset. It is not a GGUF matrix for the main expert lowerer.
-    pub fn draft_experts(&self) -> Result<Weight> {
-        self.global(4 + 3 + super::mtp::tensor::COUNT)
-    }
     pub fn geometry(&self) -> Geometry {
         self.geometry
     }
     pub fn tensor(&self, layer: u32, role: u32) -> Result<Weight> {
-        if layer >= self.header.layers || role >= self.header.roles {
-            return Err(Error::Invalid);
-        }
-        self.weight(
-            u64::from(self.header.tensor_at)
-                + (u64::from(layer) * u64::from(self.header.roles) + u64::from(role))
-                    * size_of::<Weight>() as u64,
-        )
+        self.weight(unsafe {
+            ptr::read_unaligned(self.tensors[layer as usize * self.header.roles as usize + role as usize].as_ptr().cast())
+        })
     }
     pub fn global(&self, role: u32) -> Result<Weight> {
-        if role >= self.header.globals {
-            return Err(Error::Invalid);
-        }
-        self.weight(u64::from(self.header.global_at) + u64::from(role) * size_of::<Weight>() as u64)
+        self.weight(unsafe { ptr::read_unaligned(self.globals[role as usize].as_ptr().cast()) })
     }
     pub fn globals(&self) -> u32 {
-        self.header.globals
+        self.globals.len() as u32
     }
     pub fn sources(&self) -> u32 {
-        self.header.sources
+        self.sources.len() as u32
     }
-    pub fn source(&self, index: u32) -> Result<WeightSource> {
-        if index >= self.sources() {
-            return Err(Error::Invalid);
-        }
-        unsafe { read(
-            self.data,
-            u64::from(self.header.source_at) + u64::from(index) * size_of::<WeightSource>() as u64,
-        ) }.map_err(Into::into)
+    pub fn source(&self, index: u32) -> WeightSource {
+        unsafe { ptr::read_unaligned(self.sources[index as usize].as_ptr().cast()) }
     }
     pub fn blocks(&self) -> u32 {
-        self.header.blocks
+        self.blocks.len() as u32
     }
-    pub fn block(&self, index: u32) -> Result<Block> {
-        if index >= self.blocks() {
-            return Err(Error::Invalid);
-        }
-        unsafe { read(
-            self.data,
-            u64::from(self.header.block_at) + u64::from(index) * size_of::<Block>() as u64,
-        ) }.map_err(Into::into)
+    pub fn block(&self, index: u32) -> Block {
+        unsafe { ptr::read_unaligned(self.blocks[index as usize].as_ptr().cast()) }
     }
     /// Native Image-owned cos then sin F32 tables; no nominal device addresses.
     pub fn rotary_table(&self) -> Option<&[u8]> {
-        (self.header.flags & 8 != 0).then(|| {
-            &self.data[self.header.state as usize + size_of::<StateOperands>()..self.data.len() - 8]
-        })
+        self.rotary
     }
     pub fn state(&self) -> Result<StateOperands> {
-        let mut s: StateOperands = unsafe { read(&self.data[..self.data.len() - 8], u64::from(self.header.state)) }?;
-        let tags: [u16; 4] = unsafe { read(self.data, self.data.len() as u64 - 8) }?;
-        s.rotary.mrope = self.address(tags[0], s.rotary.mrope)?;
-        s.rotary.cos = self.address(tags[1], s.rotary.cos)?;
-        s.rotary.sin = self.address(tags[2], s.rotary.sin)?;
-        s.ple_conv = self.address(tags[3], s.ple_conv)?;
+        let mut s = self.state;
+        s.rotary.mrope = self.address(self.tags[0], s.rotary.mrope)?;
+        s.rotary.cos = self.address(self.tags[1], s.rotary.cos)?;
+        s.rotary.sin = self.address(self.tags[2], s.rotary.sin)?;
+        s.ple_conv = self.address(self.tags[3], s.ple_conv)?;
         Ok(s)
     }
-    fn weight(&self, at: u64) -> Result<Weight> {
-        let mut w: Weight = unsafe { read(self.data, at) }?;
+    fn weight(&self, mut w: Weight) -> Result<Weight> {
         w.data = self.address(w.reserved as u16, w.data)?;
         w.native = self.address((w.reserved >> 16) as u16, w.native)?;
         Ok(w)
@@ -269,7 +259,7 @@ impl super::Model<'_> {
             8 => {
                 let b = (0..weights.blocks())
                     .map(|i| weights.block(i))
-                    .find_map(|b| b.ok().filter(|b| b.kind == 8))
+                    .find(|b| b.kind == 8)
                     .ok_or(Error::Invalid)?;
                 (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
             }

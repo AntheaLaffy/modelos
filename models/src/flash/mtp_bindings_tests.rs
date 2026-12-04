@@ -73,7 +73,7 @@ fn complete_mtp_suffix_preserves_front_and_head_slots() {
         for role in FRONT_COUNT..COUNT {
             assert!(old.draft_tensor(role).is_err());
         }
-        assert!(old.draft_experts().is_err());
+        assert!(old.globals() <= 4 + 3 + COUNT);
     }
     for role in 0..COUNT {
         assert_eq!(
@@ -83,7 +83,7 @@ fn complete_mtp_suffix_preserves_front_and_head_slots() {
         full.draft_tensor(role).unwrap();
     }
     assert!(full.draft_global(COUNT).is_err());
-    let pool = full.draft_experts().unwrap();
+    let pool = full.global(4 + 3 + crate::flash::mtp::tensor::COUNT).unwrap();
     assert_eq!(
         (pool.data, pool.native, pool.ne0, pool.ne1, pool.kind),
         (0xa00000, 0, 707788800, 1, 24)
@@ -95,7 +95,7 @@ fn complete_mtp_suffix_preserves_front_and_head_slots() {
     for role in FRONT_COUNT..COUNT {
         no_head.draft_tensor(role).unwrap();
     }
-    assert_eq!(no_head.draft_experts().unwrap().data, pool.data);
+    assert_eq!(no_head.global(4 + 3 + crate::flash::mtp::tensor::COUNT).unwrap().data, pool.data);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn optional_mtp_views_do_not_cross_check_records() {
             changed[at..at + 4].copy_from_slice(&value.to_le_bytes());
         }
         let old_reader = crate::flash::weights::parse(&changed).unwrap();
-        assert!(old_reader.draft_experts().is_ok());
+        assert!(old_reader.global(4 + 3 + crate::flash::mtp::tensor::COUNT).is_ok());
         old_reader.draft_tensor(QUERY).unwrap();
     }
 }
@@ -189,7 +189,7 @@ print(json.dumps(dict(weights=list(w),dense=[index[name] for name in DRAFT+DRAFT
             }
         }
     }
-    let pool = w.draft_experts().unwrap();
+    let pool = w.global(4 + 3 + crate::flash::mtp::tensor::COUNT).unwrap();
     assert_eq!(pool.data, value["pool"][0].as_u64().unwrap());
     assert_eq!(pool.data, value["resident"][3].as_u64().unwrap());
     assert_eq!(u64::from(pool.ne0), value["pool"][1].as_u64().unwrap());

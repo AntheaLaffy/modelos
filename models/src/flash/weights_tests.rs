@@ -103,34 +103,34 @@ fn a_damaged_header_or_geometry_is_refused_at_the_boundary() {
 }
 
 #[test]
-fn tables_read_back_by_layer_and_role_and_stop_at_their_declared_counts() {
+fn tables_read_back_by_layer_and_role_within_their_declared_counts() {
     let data = part(6, 0);
     let w = parse(&data).unwrap();
     assert_eq!((w.tensor(0, ROLES - 1).unwrap().ne0, w.globals(), w.sources(), w.blocks()), (12, GLOBALS, 1, 2));
     // Layer-major: layer 1 role 2 is the sixth record.
     assert_eq!(w.tensor(1, 2).unwrap().ne0, 15);
     assert_eq!(w.tensor(0, 1).unwrap().ne0, 11);
-    assert!(matches!(w.tensor(LAYERS, 0), Err(Error::Invalid)));
-    assert!(matches!(w.tensor(0, ROLES), Err(Error::Invalid)));
     assert_eq!(w.global(4).unwrap().ne0, 24);
     assert_eq!(w.global(4).unwrap().reserved >> 16, 1);
-    assert!(matches!(w.global(GLOBALS), Err(Error::Invalid)));
-    let source = w.source(0).unwrap();
+    let source = w.source(0);
     assert_eq!((source.layer, source.role, source.key), (1, 2, [7; 16]));
-    assert!(matches!(w.source(1), Err(Error::Invalid)));
-    assert_eq!(w.block(1).unwrap().bytes, 35);
-    assert!(matches!(w.block(2), Err(Error::Invalid)));
+    assert_eq!(w.block(1).bytes, 35);
     assert_eq!(w.geometry().n, 64);
 }
 
 #[test]
-fn a_table_that_runs_past_the_part_is_refused_when_read() {
-    let mut data = part(6, 0);
-    let at = 52; // tensor_at in the header
-    let past = (data.len() as u32 - 8).to_le_bytes();
-    data[at..at + 4].copy_from_slice(&past);
-    let w = parse(&data).unwrap();
-    assert!(matches!(w.tensor(1, 2), Err(Error::Invalid)));
+fn a_table_that_runs_past_the_part_is_refused_at_parse() {
+    for at in [52, 56, 60, 64, 68] { // tensor, global, source, block, state
+        let mut data = part(6, 0);
+        let past = (data.len() as u32 - 8).to_le_bytes();
+        data[at..at + 4].copy_from_slice(&past);
+        assert!(matches!(parse(&data), Err(Error::Invalid)), "offset at {at}");
+    }
+    for (at, bytes) in [(24, 8), (28, 4), (32, 4), (36, 4), (40, 4)] {
+        let mut data = part(6, 0);
+        data[at..at + bytes].fill(255); // Include overflowing layer * role byte counts.
+        assert!(matches!(parse(&data), Err(Error::Invalid)), "count at {at}");
+    }
 }
 
 #[test]
@@ -168,7 +168,6 @@ fn drafter_globals_stop_at_the_declared_count() {
     assert!(matches!(parse(&drafter).unwrap().draft_global(1), Err(Error::Invalid)));
     assert!(matches!(parse(&drafter).unwrap().draft_global(29), Err(Error::Invalid)));
     assert!(matches!(parse(&plain).unwrap().draft_global(0), Err(Error::Invalid)));
-    assert!(matches!(parse(&plain).unwrap().draft_experts(), Err(Error::Invalid)));
 }
 
 #[test]

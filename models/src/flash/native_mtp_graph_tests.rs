@@ -73,12 +73,12 @@ fn assets(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mappi
     let map = w.global(6 + W::FRONT_COUNT).unwrap();
     let embedding = w.global(0).unwrap();
     let embedding_block = (0..w.blocks())
-        .map(|i| w.block(i).unwrap())
+        .map(|i| w.block(i))
         .find(|b| b.kind == embedding.kind)
         .unwrap();
-    let pool = w.draft_experts().unwrap();
+    let pool = w.global(4 + 3 + crate::flash::mtp::tensor::COUNT).unwrap();
     let block = (0..w.blocks())
-        .map(|i| w.block(i).unwrap())
+        .map(|i| w.block(i))
         .find(|b| b.kind == head.kind)
         .unwrap();
     let mut spans: Vec<_> = [
@@ -137,7 +137,7 @@ impl Places for Ports<'_, '_> {
             8 => {
                 let b = (0..w.blocks())
                     .map(|i| w.block(i))
-                    .find_map(|b| b.ok().filter(|b| b.kind == 8))
+                    .find(|b| b.kind == 8)
                     .ok_or(Error::Invalid)?;
                 Ok((t.native, count / u64::from(b.elements) * u64::from(b.bytes)))
             }

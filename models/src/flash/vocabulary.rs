@@ -1245,7 +1245,7 @@ impl Model<'_> {
             "native_embedding" | "embedding" => {
                 let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
                 let block = (0..weights.blocks()).map(|i| weights.block(i))
-                    .find_map(|b| b.ok().filter(|b| b.kind == w.kind)).ok_or(gpu::Error::Missing)?;
+                    .find(|b| b.kind == w.kind).ok_or(gpu::Error::Missing)?;
                 kind = i64::from(w.kind);
                 row_bytes = i64::from(g.n / block.elements) * i64::from(block.bytes);
                 addresses[..4].copy_from_slice(&[retained_range(operands, w.native,

@@ -165,7 +165,7 @@ impl Model<'_> {
         let role = self.entry(registry, selection.kernel)?;
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
-            .find_map(|b| b.ok().filter(|b| b.kind == w.kind))
+            .find(|b| b.kind == w.kind)
             .ok_or(Error::Missing)?;
         let weight = modelos_core::image::retained_range(
             operands,

@@ -22,7 +22,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                 let kind = model.prompt().mmq(0).unwrap().kind;
                 let weights = model.prompt().weights();
                 let block = (0..weights.blocks())
-                    .map(|i| weights.block(i).unwrap())
+                    .map(|i| weights.block(i))
                     .find(|b| b.kind == kind)
                     .unwrap();
                 let mut owner = Owner::new();

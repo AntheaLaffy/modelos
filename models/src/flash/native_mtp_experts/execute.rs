@@ -7,7 +7,7 @@ use crate::flash::{
     Model,
 };
 use modelos_core::{
-    gpu::{page_tables::Mapping, program::Recipe, Error, Result},
+    gpu::{page_tables::Mapping, program::Recipe, Result},
     memory::state::transfer::MappedRange,
 };
 
@@ -60,7 +60,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let layout = ScratchLayout::new(p.rows);
-        let w = self.prompt().weights().draft_experts().map_err(|_| Error::Invalid)?;
+        let w = self.prompt().weights().global(4 + 3 + crate::flash::mtp::tensor::COUNT)?;
         let pool = modelos_core::image::retained_range(operands, w.data, u64::from(w.ne0))?;
         let hits = u64::from(layout.hits);
         let blocks = u64::from(p.rows) * u64::from(EMBEDDING / 32);

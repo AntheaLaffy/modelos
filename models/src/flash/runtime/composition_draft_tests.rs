@@ -311,7 +311,7 @@ fn bound_e9_matches_fresh(
     let local = owner.map(0xca00000000, LocalStorage::requirements(max_local, 512).unwrap().1);
     let weights = model.prompt().weights();
     let weight = weights.global(0).unwrap();
-    let block = (0..weights.blocks()).map(|i| weights.block(i).unwrap()).find(|b| b.kind == weight.kind).unwrap();
+    let block = (0..weights.blocks()).map(|i| weights.block(i)).find(|b| b.kind == weight.kind).unwrap();
     let embedding = owner.map(weight.native, u64::from(weight.ne0 / block.elements) * u64::from(block.bytes) * u64::from(weight.ne1));
     {
         let mut operands = mappings.to_vec();

@@ -74,7 +74,7 @@ print(json.dumps(out))
                 let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
                 let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
                 unsafe { model.prompt().weights().bind(&weight_refs) };
-                let asset = model.prompt().weights().draft_experts().unwrap();
+                let asset = model.prompt().weights().global(4 + 3 + crate::flash::mtp::tensor::COUNT).unwrap();
                 let mut owner = Owner::new();
                 let pool = owner.map(asset.data, u64::from(asset.ne0));
                 let arena = owner.map(0xb800000000, 2 << 20);

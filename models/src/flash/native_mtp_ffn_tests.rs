@@ -183,7 +183,7 @@ fn assets(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
     let g = w.geometry();
     let first = w.draft_tensor(W::EMBEDDING).unwrap().native;
     let last = w.draft_tensor(W::HIDDEN_NORM).unwrap().data + u64::from(g.n) * u64::from(g.hc) * 4;
-    let pool = w.draft_experts().unwrap();
+    let pool = w.global(4 + 3 + crate::flash::mtp::tensor::COUNT).unwrap();
     std::vec![
         owner.map(first, last - first),
         owner.map(pool.data, u64::from(pool.ne0))
