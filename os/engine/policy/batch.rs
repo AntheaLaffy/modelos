@@ -258,12 +258,10 @@ mod tests {
         assert_eq!(intent.select(&mut work, &mut ready), 2);
         assert_eq!(work.map(|w| w.handle.slot)[..2], [1, 2]);
     }
-
     #[test]
-    fn one_plan_keeps_phase_fairness_and_the_native_decode_prefix() {
+    fn one_plan_keeps_rotation_fairness_and_prioritizes_deadlines_before_phase() {
         let mut ready = core::array::from_fn::<_, 5, _>(|i| next_request(i as u32));
-        ready[1].ready_tokens = 9;
-        ready[3].ready_tokens = 9;
+        for slot in [1, 3] { ready[slot].ready_tokens = 9; }
         for r in &mut ready {
             r.work.position = if r.work.handle.slot % 2 == 0 { 9 } else { 0 }; r.work.count = 9;
             r.deadline = 10 - u64::from(r.work.handle.slot);
@@ -271,14 +269,14 @@ mod tests {
         let mut work = ready.map(|r| r.work);
         let mut planner = Planner::new(5, 5).unwrap();
         let order = RowPolicy {
-            cursor: 2, policy: Policy::Deadline as u32, last_phase: Phase::Decode as u32, mixed: true,
+            cursor: 2, policy: Policy::RoundRobin as u32, last_phase: Phase::Decode as u32, mixed: true,
             max_batch: 3, budget: StepBudget { prefill_tokens: 2, prefill_batch: 1, decode_batch: 3 },
         };
         let policy = loaded::Policy::new(loaded::DEFAULT).unwrap();
         let batch = policy.order(&mut ready, &mut work, order).unwrap().unwrap();
         planner.row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];
         assert_eq!((batch.len, batch.first), (5, 3));
-        assert_eq!(ready.map(|r| r.work.handle.slot), [4, 2, 0, 3, 1]);
+        assert_eq!(ready.map(|r| r.work.handle.slot), [2, 4, 0, 3, 1]);
         assert_eq!(ready.map(|r| r.ready_tokens), [1, 1, 1, 2, 2]);
         let demands = ready.map(|r| PassDemand {
             request: r.work.handle, pass: 0, target_rows: r.ready_tokens, target_query_work: 0,
@@ -287,15 +285,17 @@ mod tests {
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 4, passes: &limits, batch_slots: 5 }).unwrap();
         assert_eq!(intent.select(&mut work, &mut ready), 3);
-        assert_eq!(work.map(|w| w.handle.slot)[..3], [4, 2, 3]);
-        for r in &ready { work[r.work.handle.slot as usize] = r.work; }
-        let batch = policy.order(&mut ready, &mut work, RowPolicy { mixed: false, ..order }).unwrap().unwrap();
-        assert_eq!((batch.len, batch.first), (2, 3));
-        assert!(policy.order(&mut ready[..1], &mut work[..1], RowPolicy {
+        assert_eq!(work.map(|w| w.handle.slot)[..3], [2, 4, 3]);
+        for (mixed, urgent) in [(false, false), (true, false), (false, true), (true, true)] {
+            for r in &ready { work[r.work.handle.slot as usize] = r.work; }
+            ready.iter_mut().find(|r| r.work.handle.slot == 3).unwrap().deadline = if urgent { 5 } else { 7 };
+            let batch = policy.order(&mut ready, &mut work, RowPolicy { mixed, policy: Policy::Deadline as u32, ..order }).unwrap().unwrap();
+            assert_eq!((batch.len, batch.first, batch.order.budget.decode_batch), if urgent { (if mixed { 5 } else { 2 }, 3, if mixed { 2 } else { 3 }) } else { (3, 4, 3) });
+        }
+        assert!(policy.order(&mut ready[3..4], &mut work, RowPolicy {
             budget: StepBudget { prefill_tokens: 0, ..order.budget }, ..order
         }).unwrap().is_none());
     }
-
     #[test]
     fn planner_storage_is_reused_and_intent_borrows_selected_allocations() {
         let mut planner = Planner::new(2, 3).unwrap();

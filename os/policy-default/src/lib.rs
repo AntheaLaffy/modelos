@@ -87,7 +87,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
                 let priority = if order.mixed { r.work.position >= r.work.count }
                     else { order.max_batch > 1 && order.last_phase == u32::from(r.work.position >= r.work.count) };
                 let deadline = if order.policy == 1 { r.deadline } else { 0 };
-                (priority, deadline, rank(r.work.handle.slot))
+                (deadline, priority, rank(r.work.handle.slot))
             }).copied();
             batch.len = 0;
             if let Some(first) = first {

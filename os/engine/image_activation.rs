@@ -35,13 +35,13 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
             &registration.description,
             registration.name,
             registration.weights,
-            Policy::RoundRobin,
+            Policy::Deadline,
         ),
         None => super::owner::create_from_image(
             &registration.description,
             registration.name,
             registration.weights,
-            Policy::RoundRobin,
+            Policy::Deadline,
             false,
         ),
     }

@@ -66,6 +66,12 @@ One admitted slot runs serially. Admission, cancellation, policy changes and
 retirement drop
 the unsubmitted lease; accepted work retains its slot through the actual fence.
 
+New Instances use deadline ordering for both initial and queued activation.
+The earliest token deadline selects the batch phase before phase fairness;
+equal deadlines retain rotation, and explicitly selected round-robin keeps phase fairness.
+Urgent decode batches use the full Image batch bound; urgent prefill can still
+mix with decode rows, which precede prompt rows in native causal metadata.
+
 The default policy object and its private core build once per Cargo profile,
 shared by the host feature/test variants under the same Cargo build lock.
 The default policy places decode Requests before prompt Requests within one

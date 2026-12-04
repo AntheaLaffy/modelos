@@ -1,0 +1,160 @@
+{
+  "source_parent": "946f021c9",
+  "scope": "RQ1 serving defaults and deadline-policy batch phase selection",
+  "receipts": [
+    {
+      "receipt": "results/bench/20261204T140011Z-d820078b9-modelos-g485.json",
+      "commit": "d820078b9",
+      "job": "bench-rq1-rate-0_125-modelos-1796393738990615876",
+      "planned": 31,
+      "terminal": 30,
+      "complete": 18,
+      "slo_met": 11,
+      "slo_attainment": 0.36666666666666664,
+      "without_first_token_instance_2": 12,
+      "completed_slo_misses": 7,
+      "wake_ms": {
+        "p50": 336.430926,
+        "p99": 407.155244,
+        "n": 2
+      },
+      "copy_occupancy_ms": {
+        "p50": 479.406693,
+        "p99": 505.375682
+      },
+      "map_wall_ms": {
+        "p50": 10.689635,
+        "p99": 12.755715
+      },
+      "queue_ms": {
+        "p50": 48.065631,
+        "p99": 10783.174586
+      },
+      "prefill_ms": {
+        "p50": 111.242701,
+        "p99": 9605.969843
+      },
+      "decode_ms": {
+        "p50": 2731.736543,
+        "p99": 341930.483209
+      },
+      "ram_wake_need_bytes": 16403949496,
+      "ram_free_at_refusal_bytes": 7718815576,
+      "attribution": "12 of 19 terminal SLO misses (63.16%) have no first token or admission breakdown for Instance 2. The named RAM wake refusal precedes them. Instance 4 has three completed streams above 100 ms TPOT; its measured decode phases are 260.07, 270.47 and 341.93 s. Wake durations alone do not explain these waits."
+    },
+    {
+      "receipt": "results/bench/20261204T133010Z-71a4bcc34-modelos-lab.json",
+      "commit": "71a4bcc34",
+      "job": "bench-rq1-rate-0_125-modelos-1796391012557076492",
+      "planned": 31,
+      "terminal": 27,
+      "complete": 15,
+      "without_first_token_instance_2": 12,
+      "wake_ms": {
+        "p50": 575.736424,
+        "p99": 595.671623
+      },
+      "queue_ms": {
+        "p50": 69.067451,
+        "p99": 14182.78769
+      },
+      "prefill_ms": {
+        "p50": 132.828785,
+        "p99": 12455.615541
+      },
+      "boundary": "Retain the receipt's terminal-request summary and its four unfinished streams separately."
+    },
+    {
+      "commit": "6847a2e24",
+      "job": "bench-rq1-count-2-modelos-1796326286350392844",
+      "requests": 25,
+      "complete": 22,
+      "slo_met": 4,
+      "slo_attainment": 0.16,
+      "model_8b": {
+        "requests": 18,
+        "ttft_over_2s": 16,
+        "tpot_over_100ms": 2,
+        "slo_met": 1,
+        "ttft_p50_ms": 5258.844874
+      },
+      "ttft_p50_ms": 4061.115914,
+      "ttft_p99_ms": 6995.857894,
+      "boundary": "Recorded window-0.json and observations. perf-done.json also records a later copy-setup failure; it contains no per-request phase breakdown for this window. The guest log shows the 8B's first binding completing after requests had begun arriving. Do not infer a queue/prefill split from TTFT alone."
+    }
+  ],
+  "timing_boundary": "Wake copy occupancy and map wall time overlap, including parallel Ops. They cannot be added to obtain wake wall time. Initial activation is separate from wake. Terminal partial-window accounting is retained.",
+  "current_source": {
+    "existing_fixes": [
+      "7abcc271b: align native VRAM floors with upload extents",
+      "7b2511cbe: order every row within a phase and size prompt rows behind decode",
+      "299672ccf: keep prefix-copy waits out of compute deadlines"
+    ],
+    "placement": "The recorded whole-weight RAM placement and resulting wake pressure have an existing named correction in 7abcc271b. This change preserves it. No post-fix device result is inferred from older receipts.",
+    "batch_gap": "Both initial and queued Image registration still select RoundRobin. Even an explicitly selected Deadline policy compares phase preference before deadline when selecting the batch anchor. An urgent decoder can therefore be placed behind a later prompt; mixed mode also reserves one decode slot for that prompt."
+  },
+  "change": {
+    "registration": "Use the existing Deadline policy for new initial and queued Instances. Explicit control-port policy selection stays available.",
+    "batch": "Select the earliest deadline before phase preference. Equal deadlines retain phase fairness and rotation. An urgent decode uses the full batch bound; an urgent prompt may still mix with decode, retaining the causal decode prefix.",
+    "host_example": {
+      "capacity": 3,
+      "decode_deadlines": [
+        6,
+        8,
+        10
+      ],
+      "prompt_deadlines": [
+        7,
+        9
+      ],
+      "before_anchor": "prompt deadline 7",
+      "after_anchor": "decode deadline 6",
+      "before_decode_limit": 2,
+      "after_decode_limit": 3
+    },
+    "expected_effect": "Remove a later prompt's phase preference from ahead of an earlier token deadline, and avoid reserving a prompt slot in that urgent decode turn. This is a host behavior result, not a measured SLO or GPU speedup."
+  },
+  "validation": {
+    "test_line_delta": 0,
+    "production_rust_line_delta": 0,
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1757-lab-perf-rq1-slo-and-wake-overhead/evidence",
+    "device": "No GPU, guest or new measurement slot started. Ask the coordinator to include the named deadline-before-phase correction in the next existing frozen RQ1 rotation.",
+    "engine_host": {
+      "passed": 204,
+      "failed": 0
+    },
+    "engine_kernel": {
+      "passed": 204,
+      "failed": 0
+    },
+    "baseline_regression": {
+      "source": "Parent phase-first comparator with the extended existing batch test",
+      "exitcode": 101,
+      "observed_batch_len_anchor_decode_limit": [
+        2,
+        3,
+        3
+      ],
+      "expected": [
+        3,
+        4,
+        3
+      ]
+    },
+    "compile_checks": {
+      "os_host": "passed: cargo test --no-run --lib --tests",
+      "os_kernel": "passed: cargo test --no-run --lib --tests --features kernel",
+      "models_host": "passed: cargo test --no-run --lib --tests",
+      "models_kernel": "passed: cargo test --no-run --lib --tests --features kernel",
+      "role": "passed: release x86_64-unknown-none with build-std core,alloc,compiler_builtins"
+    },
+    "build_jobs": 2,
+    "cpu_affinity": [
+      20,
+      21,
+      22,
+      23
+    ],
+    "line_counter": "coordinator/prod-lines.py; the referenced per-commit-lines.sh helper is absent from this pod"
+  }
+}
