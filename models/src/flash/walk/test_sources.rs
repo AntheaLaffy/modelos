@@ -173,8 +173,8 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
     let _pool = unsafe { filler.test_source_pool(4096, 1, 8) };
     filler.ple_base.set(4096);
     let mut reader = Reader { pending: std::vec::Vec::new(), offsets: std::vec::Vec::new() };
-    let rows = [7, 13, 8];
-    let mut out = [99.; 3 * super::super::ple::HEAD_DIM];
+    let rows = [[7, 0], [7, 3], [8, 2], [13, 1], [13, 4]];
+    let mut out = [99.; 5 * super::super::ple::HEAD_DIM];
     unsafe {
         *filler.ple_raw.get() = Some(MemoryRegion::allocate(modelos_core::memory::Kind::Tensor, (PLE_LANES * PLE_STRIDE) as u64, 512).unwrap());
         while objects::with_memory(|m| m.allocate(modelos_core::memory::Kind::Program, modelos_core::memory::Tier::Ram, 1, 1)).is_ok() {}
@@ -190,8 +190,8 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
         filler.finish_ple_pass(Ok(()), reader.busy());
         assert_eq!(filler.fills.poll_ple(), core::task::Poll::Ready(Ok(())));
     }
-    assert_eq!(reader.offsets, rows.map(|row| 4096 + u64::from(row) * super::super::ple::ROW_BYTES));
-    for (row, expected) in out.chunks_exact(super::super::ple::HEAD_DIM).zip([-10., 69., 1.]) {
+    assert_eq!(reader.offsets, [7u32, 8, 13].map(|row| 4096 + u64::from(row) * super::super::ple::ROW_BYTES));
+    for (row, expected) in out.chunks_exact(super::super::ple::HEAD_DIM).zip([-10., 69., 1., -10., 69.]) {
         assert!(row.iter().all(|&value| value == expected));
     }
     unsafe { filler.release_reader().unwrap(); }

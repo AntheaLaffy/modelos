@@ -1,0 +1,175 @@
+{
+  "date_utc": "2026-12-04",
+  "source_parent": "f82691b0d889be6e721e409a28f9091b8dbf937e",
+  "original_receipt": "results/bench/20261204T120009Z-997b47eb0-modelos-g485.json",
+  "original_recording_commit": "4c788f374",
+  "original_execution_commit": "997b47eb0",
+  "original_observation": {
+    "case_id": "ax-25-2208",
+    "input_tokens": 448,
+    "prefill_ns": 9701917496,
+    "tpot_ms": 49.49326517391304,
+    "following_long_requests_complete": 0
+  },
+  "named_cost": "Repeated PLE hash rows issued separate disk reads and original IQ4_NL decodes in the same round.",
+  "change": "Stage sorted (hash row, original output index) jobs in the charged NativeInputFrame. Each equal-row interval borrows one reader lane, decodes once, and copies those exact floats to its distinct output indices. Remove separate row-count and completed-row mirrors; readiness follows the issued prefix and pending lanes.",
+  "paths": [
+    "models/src/flash/runtime/native_inputs.rs",
+    "models/src/flash/walk.rs"
+  ],
+  "scope": "Composed prompt chunks and captured/composed native windows use the same staging and source service. No values are retained across rounds.",
+  "extra_row_metadata_bytes_at_512_tokens": 32768,
+  "host_read_control": {
+    "output_rows": 5,
+    "original_reads": 5,
+    "grouped_reads": 3,
+    "original_decoder_outputs_match": true,
+    "backpressure_and_out_of_order_completion": true,
+    "serving_allocations": 0
+  },
+  "offline_corpus": {
+    "source": "/workspaces/modelos/evidence/t-0528-lab-rq4-all-data/prepared-flash/agentx-flash-modelos-sample20.jsonl",
+    "codec_source": "/workspaces/modelos/cache/flash-live8-captured/flash-parts.raw Part::Tokenizer",
+    "boundary": "Offline prepared text encoded with the retained Image codec. Planned lengths and encoded lengths are recorded separately; no live request, generated continuation or GPU measurement is included.",
+    "requests": [
+      {
+        "case_id": "ax-25-2208",
+        "planned_input_tokens": 448,
+        "image_tokenized_text_tokens": 447
+      },
+      {
+        "case_id": "ax-11-897",
+        "planned_input_tokens": 27648,
+        "image_tokenized_text_tokens": 27632
+      },
+      {
+        "case_id": "ax-11-1084",
+        "planned_input_tokens": 48064,
+        "image_tokenized_text_tokens": 48031
+      },
+      {
+        "case_id": "ax-1-3195",
+        "planned_input_tokens": 75520,
+        "image_tokenized_text_tokens": 75476
+      },
+      {
+        "case_id": "ax-38-2229",
+        "planned_input_tokens": 156224,
+        "image_tokenized_text_tokens": 156140
+      }
+    ],
+    "retained_1200_receipt_corpus_comparison": [
+      {
+        "first": 0,
+        "last": 374909,
+        "bytes_equal": true
+      },
+      {
+        "first": 810981,
+        "last": 1185891,
+        "bytes_equal": true
+      }
+    ]
+  },
+  "offline_count_boundary": "Prepared text was encoded offline with the retained Image tokenizer. Encoded and planned lengths remain distinct. The production PLE hash function was imported directly; 512-row prompt chunks and known eight-row windows were counted on the CPU. These are read counts, not device latency or generated decode results.",
+  "offline_reads": [
+    {
+      "case_id": "ax-25-2208",
+      "planned_input_tokens": 448,
+      "image_tokenized_text_tokens": 447,
+      "request_index": 0,
+      "encoded_tokens": 447,
+      "chunks": 2,
+      "original_reads": 7152,
+      "grouped_reads": 6048,
+      "first_chunk_original": 7136,
+      "first_chunk_grouped": 6032,
+      "known_8row_windows_grouped_reads": 6976
+    },
+    {
+      "case_id": "ax-11-897",
+      "planned_input_tokens": 27648,
+      "image_tokenized_text_tokens": 27632,
+      "request_index": 1,
+      "encoded_tokens": 27632,
+      "chunks": 55,
+      "original_reads": 442112,
+      "grouped_reads": 352837,
+      "first_chunk_original": 8192,
+      "first_chunk_grouped": 6560,
+      "known_8row_windows_grouped_reads": 438384
+    },
+    {
+      "case_id": "ax-11-1084",
+      "planned_input_tokens": 48064,
+      "image_tokenized_text_tokens": 48031,
+      "request_index": 2,
+      "encoded_tokens": 48031,
+      "chunks": 95,
+      "original_reads": 768496,
+      "grouped_reads": 613763,
+      "first_chunk_original": 8192,
+      "first_chunk_grouped": 6560,
+      "known_8row_windows_grouped_reads": 761488
+    },
+    {
+      "case_id": "ax-1-3195",
+      "planned_input_tokens": 75520,
+      "image_tokenized_text_tokens": 75476,
+      "request_index": 3,
+      "encoded_tokens": 75476,
+      "chunks": 149,
+      "original_reads": 1207616,
+      "grouped_reads": 951858,
+      "first_chunk_original": 8192,
+      "first_chunk_grouped": 6704,
+      "known_8row_windows_grouped_reads": 1195736
+    },
+    {
+      "case_id": "ax-38-2229",
+      "planned_input_tokens": 156224,
+      "image_tokenized_text_tokens": 156140,
+      "request_index": 4,
+      "encoded_tokens": 156140,
+      "chunks": 306,
+      "original_reads": 2498240,
+      "grouped_reads": 1982674,
+      "first_chunk_original": 8192,
+      "first_chunk_grouped": 6152,
+      "known_8row_windows_grouped_reads": 2475920
+    }
+  ],
+  "production_line_delta": -7,
+  "test_line_delta": 0,
+  "host_validation": {
+    "focused_worker_and_hash_tests": {
+      "plain": 19,
+      "kernel": 16,
+      "failures": 0
+    },
+    "no_run": [
+      "os plain",
+      "os kernel",
+      "models plain",
+      "models kernel"
+    ],
+    "role": "x86_64-unknown-none release",
+    "standard_input_fixture": "Nine tests fail before and after because the original family/data.json is absent. Failure-name comparison is retained in local evidence.",
+    "supplementary_fixture": "Using the retained v8 catalogue as the temporary data loader, both existing input-frame and window-layout assertions pass in ordinary and kernel modes (four checks). All assertions and production code are unchanged; the loader is restored before committing. Earlier broad supplemental results, including the recorder control-page assertion and the pre-fix graph query, remain in local evidence.",
+    "build_jobs": 2,
+    "test_threads": 1,
+    "supplementary_frame_tests": {
+      "plain": 2,
+      "kernel": 2,
+      "failures": 0
+    },
+    "standard_fixture_missing": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/data.json",
+    "archived_recorder_boundary": "The composition fixture binds worker flags in argument ports, while runtime/prompt_tests.rs:122 expects Image control-page aliases. This supplemental recorder failure is separate from the passing changed input-table assertions.",
+    "checked_source_parent": "f82691b0d889be6e721e409a28f9091b8dbf937e",
+    "passing_focused_checks": 39,
+    "final_checks": "push-ready/checks.json; archived-fixture-views-rebased/checks.json"
+  },
+  "preserved": "Original kernels, Section 5 hardware mechanisms, source/COPY/worker/Step drainage, benchmark settings, request budgets, paper, design, and existing measurements and logs.",
+  "device_boundary": "No GPU or guest was started. No post-change TTFT, TPOT or long-request completion is claimed; confirmation belongs to the next existing scheduled native Flash scene.",
+  "validation_evidence": "/workspaces/.agent-state/coordinator/analysis/t-1319-lab-perf-flash-agentx-prefill-and-decode"
+}

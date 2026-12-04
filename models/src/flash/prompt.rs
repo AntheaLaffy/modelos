@@ -336,7 +336,7 @@ mod capacity_tests {
                     assert_eq!(seen, &keys);
                     assert_eq!(tables.slots.len(), keys.len());
                     let filler = Filler::new();
-                    let rows = vec![0; capacity as usize * crate::flash::ple::HEADS];
+                    let rows = (0..capacity as usize * crate::flash::ple::HEADS).map(|index| [0, index as u32]).collect::<std::vec::Vec<_>>();
                     let mut output = vec![0.; rows.len() * crate::flash::ple::HEAD_DIM];
                     unsafe { filler.start_prompt_inputs(&rows, &mut output) }
                             .unwrap();

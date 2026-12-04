@@ -217,16 +217,16 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 cpu.add(layout.ple.offset as usize)
                             });
                             assert_eq!(ple_rows.as_ptr(), unsafe {
-                                cpu.add(layout.ple_rows.offset as usize).cast::<u32>()
+                                cpu.add(layout.ple_rows.offset as usize).cast::<[u32; 2]>()
                             });
                             let mut previous = initial_previous;
-                            for (&token, ids) in tokens
-                                .iter()
-                                .zip(ple_rows.chunks_exact(crate::flash::ple::HEADS))
-                            {
+                            assert!(ple_rows.windows(2).all(|pair| pair[0][0] <= pair[1][0]));
+                            for (index, &token) in tokens.iter().enumerate() {
                                 let mut expected = [0; crate::flash::ple::HEADS];
                                 crate::flash::ple::rows(token as i32, previous, &mut expected);
-                                assert_eq!(ids, expected);
+                                for (head, id) in expected.into_iter().enumerate() {
+                                    assert!(ple_rows.contains(&[id, (index * crate::flash::ple::HEADS + head) as u32]));
+                                }
                                 previous = [previous[1], token as i32];
                             }
                             assert_eq!(places.live(1, V::PLE_INPUT).unwrap(),

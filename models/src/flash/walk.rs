@@ -210,16 +210,13 @@ pub struct Filler {
     /// Current filled residency entries, maintained by the owner at slot writes.
     pub(crate) resident: Cell<u32>,
     resident_sources: UnsafeCell<[u8; modelos_core::engine::policy::abi::JOIN_BITS]>,
-    /// The PLE table's logical offset on the weight source disk (0: none),
-    /// the round's rows, how many are decoded, and where they go.
+    /// The PLE table's logical offset on the weight source disk (0: none).
     ple_base: Cell<u64>,
-    /// Borrowed charged row metadata retained until the Step drains.
-    ple_selected: Cell<*const u32>,
-    ple_count: Cell<u32>,
-    ple_cursor: Cell<u32>,
-    /// Issued rows and their original output indices, one per reader lane.
-    ple_next: Cell<u32>,
-    ple_pending: [Cell<Option<u32>>; PLE_LANES],
+    /// Borrowed sorted (row, output index) jobs; the Step retains their lifetime.
+    ple_selected: Cell<&'static [[u32; 2]]>,
+    /// Issued equal-row intervals, one per reader lane.
+    ple_next: Cell<usize>,
+    ple_pending: [Cell<Option<(usize, usize)>>; PLE_LANES],
     ple_out: Cell<*mut f32>,
     /// PLE row destinations reserved before optional mappings and retained through disk fences.
     ple_raw: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
@@ -258,9 +255,7 @@ impl Filler {
             resident: Cell::new(0),
             resident_sources: UnsafeCell::new([0; modelos_core::engine::policy::abi::JOIN_BITS]),
             ple_base: Cell::new(0),
-            ple_selected: Cell::new(core::ptr::null()),
-            ple_count: Cell::new(0),
-            ple_cursor: Cell::new(0),
+            ple_selected: Cell::new(&[]),
             ple_next: Cell::new(0),
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
@@ -294,27 +289,24 @@ impl Filler {
     /// # Safety
     /// Exclusive owner after prior readers drain. Keep rows and out pinned/exclusive
     /// until this Step drains, including cancel/error. Retain this Filler too.
+    /// Jobs are sorted by row, with distinct output indices within out.
     pub unsafe fn start_prompt_inputs(
         &self,
-        rows: &[u32],
+        rows: &[[u32; 2]],
         out: &mut [f32],
     ) -> Result<()> {
         self.fills.source.start()?;
-        let count = u32::try_from(rows.len()).map_err(|_| Error::Capacity)?;
-        self.ple_selected.set(rows.as_ptr());
+        // The Step retains this sorted job list through all accepted reads.
+        self.ple_selected.set(if self.ple_base.get() == 0 { &[] } else { core::mem::transmute(rows) });
         self.ple_out.set(out.as_mut_ptr());
-        self.ple_cursor.set(0);
         self.ple_next.set(0);
-        // No table: nothing to read, and the round is ready as staged.
-        self.ple_count
-            .set(if self.ple_base.get() == 0 { 0 } else { count });
         let round = self
             .fills
             .ple_round
             .load(Ordering::Relaxed)
             .wrapping_add(1)
             .max(1);
-        if self.ple_count.get() == 0 {
+        if self.ple_selected.get().is_empty() {
             self.fills.ple_ready.store(round, Ordering::Release);
             self.fills.ple_quiet.store(round, Ordering::Release);
         }
@@ -325,17 +317,11 @@ impl Filler {
     /// The Step drained. Rows whose reads are still in flight keep their
     /// destination; the caller retries once the reader is quiet.
     pub unsafe fn finish_prompt_inputs(&self) -> Result<()> {
-        if self.ple_count.get() != 0 {
-            if self.fills.ple_quiet.load(Ordering::Acquire)
-                != self.fills.ple_round.load(Ordering::Acquire)
-                && self.fills.source.busy()
-            {
-                return Err(Error::State);
-            }
-            self.ple_count.set(0);
-            self.ple_cursor.set(0);
-            self.ple_selected.set(core::ptr::null());
+        if self.fills.ple_quiet.load(Ordering::Acquire) != self.fills.ple_round.load(Ordering::Acquire)
+            && self.fills.source.busy() {
+            return Err(Error::State);
         }
+        self.ple_selected.set(&[]);
         Ok(())
     }
     /// A round's start, before its Ops exist: clear the `abort` a failed
@@ -422,34 +408,36 @@ impl Filler {
     pub(crate) unsafe fn land_ple(&self, tag: u32) -> Result<()> {
         use super::ple;
         let lane = (tag >> 8) as usize;
-        let at = self
-            .ple_pending
-            .get(lane)
-            .and_then(|pending| pending.take())
-            .ok_or(Error::State)? as usize;
+        let (first, end) = self.ple_pending.get(lane).and_then(|pending| pending.take()).ok_or(Error::State)?;
+        let jobs = &self.ple_selected.get()[first..end];
+        let output = self.ple_out.get().add(jobs[0][1] as usize * ple::HEAD_DIM);
         ple::dequant(
             (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512),
-            self.ple_out.get().add(at * ple::HEAD_DIM),
+            output,
             ple::HEAD_DIM as i64,
         );
-        self.ple_cursor.set(self.ple_cursor.get() + 1);
+        for &[_, index] in &jobs[1..] {
+            core::ptr::copy_nonoverlapping(output, self.ple_out.get().add(index as usize * ple::HEAD_DIM), ple::HEAD_DIM);
+        }
         Ok(())
     }
     /// Issue PLE rows on every free lane of the original weight reader.
-    /// Each tag retains its output index, so out-of-order disk completions
-    /// decode into their own row. A destination is reused only after land().
+    /// Each tag retains an equal-row interval. Out-of-order completions decode
+    /// once and fill its original outputs before the destination is reused.
     pub(crate) unsafe fn serve_ple(
         &self,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
     ) -> Result<bool> {
         use super::ple;
         let table = self.ple_base.get();
-        while self.ple_next.get() < self.ple_count.get() {
+        let jobs = self.ple_selected.get();
+        while self.ple_next.get() < jobs.len() {
             let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
                 break;
             };
             let at = self.ple_next.get();
-            let row = self.ple_selected.get().add(at as usize).read();
+            let row = jobs[at][0];
+            let end = at + jobs[at..].iter().take_while(|job| job[0] == row).count();
             if !reader.read(
                 FileRange {
                     offset: table + u64::from(row) * ple::ROW_BYTES,
@@ -460,10 +448,10 @@ impl Filler {
             )? {
                 break;
             }
-            self.ple_pending[lane].set(Some(at));
-            self.ple_next.set(at + 1);
+            self.ple_pending[lane].set(Some((at, end)));
+            self.ple_next.set(end);
         }
-        let pending = self.ple_cursor.get() < self.ple_count.get();
+        let pending = self.ple_next.get() < jobs.len() || self.ple_pending.iter().any(|p| p.get().is_some());
         if !pending {
             self.fills.ple_ready.store(self.fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }

@@ -479,7 +479,11 @@ serving reads these facts directly, including generic small-block input depths.
 Expert and PLE reads lend retained RAM Objects and payload offsets to the common
 disk Move path. Packed Expert slots leave sector padding outside each payload;
 overlapping parts are submitted serially until their original node fences. PLE
-rows retain independent small RAM destinations until dequantization and drainage. Activation
+rows are sorted in the charged frame by hash row, retaining each original output
+index. Equal rows share one disk read and one original dequantization; completion
+copies the decoded values to their distinct outputs before reusing that reader
+lane. The same grouping serves prompt chunks and decode windows, with no cache
+across Steps. PLE reads retain independent small RAM destinations until drainage. Activation
 reserves these destinations during source preparation, before optional pool
 mappings consume allocation records; serving reuses them without allocating.
 

@@ -52,7 +52,7 @@ impl<'a> NativeInputLayout<'a> {
         let positions = append(&mut host, positions)?;
         let ple_rows = append(
             &mut host,
-            array::<u32>(u64::from(capacity) * crate::flash::ple::HEADS as u64)?,
+            array::<[u32; 2]>(u64::from(capacity) * crate::flash::ple::HEADS as u64)?,
         )?;
         let ple = append(
             &mut host,
@@ -272,31 +272,36 @@ impl<'a> NativeInputFrame<'a> {
     /// Exclusive owner after earlier row/source/Program readers drain. Retain
     /// the frame and these immutable row IDs through the existing Filler source
     /// Op's actual completion and every consuming Program's drainage. Only the
-    /// row IDs are written; the returned float destination is not ready data.
+    /// sorted (row ID, output index) pairs are written; the float output is not ready data.
     /// `previous` supplies exactly one admitted predecessor pair per row.
     pub unsafe fn prepare_ple_with(
         &self,
         previous: impl Iterator<Item = [i32; 2]>,
-    ) -> (&'a [u32], &'a mut [f32]) {
+    ) -> (&'a [[u32; 2]], &'a mut [f32]) {
         use crate::flash::ple;
         let pointer = self.cpu.as_ptr().cast::<u8>();
         let rows = core::slice::from_raw_parts_mut(
             pointer
                 .add(self.shape.layout.ple_rows.offset as usize)
                 .cast_mut()
-                .cast::<[u32; ple::HEADS]>(),
-            self.rows as usize,
+                .cast::<[u32; 2]>(),
+            self.rows as usize * ple::HEADS,
         );
-        for ((&token, out), previous) in self.tokens()
+        for (index, ((&token, out), previous)) in self.tokens()
             .iter()
-            .zip(rows.iter_mut())
-            .zip(previous)
+            .zip(rows.chunks_exact_mut(ple::HEADS))
+            .zip(previous).enumerate()
         {
-            ple::rows(token as i32, previous, out);
+            let mut ids = [0; ple::HEADS];
+            ple::rows(token as i32, previous, &mut ids);
+            for (head, (out, id)) in out.iter_mut().zip(ids).enumerate() {
+                *out = [id, (index * ple::HEADS + head) as u32];
+            }
         }
+        rows.sort_unstable_by_key(|row| row[0]);
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         (
-            rows.as_flattened(),
+            rows,
             core::slice::from_raw_parts_mut(
                 pointer.add(self.shape.layout.ple.offset as usize).cast_mut().cast(),
                 self.shape.layout.ple.bytes as usize / 4),
