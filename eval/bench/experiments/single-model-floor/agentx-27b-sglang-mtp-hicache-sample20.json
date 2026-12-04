@@ -36,10 +36,6 @@
    "immutable": false
   },
   {
-   "path": "{data:strata_pack}",
-   "immutable": true
-  },
-  {
    "path": "bench/corpora/agentx-eval-27b-sample20.jsonl",
    "immutable": true
   },
@@ -75,7 +71,6 @@
   }
  ],
  "server_script": "bench/scripts/sglang-27b-nvfp4-mtp-hicache-agent.sh",
- "disk": "{data:strata_pack}",
  "request_timeout_ms": 30000,
  "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
  "replay_time_scale": 1.0,

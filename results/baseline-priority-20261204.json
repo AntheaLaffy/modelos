@@ -1,0 +1,1058 @@
+{
+ "reviewed_commit": "f3be03176d994296257f06695da3c43a8b26c38e",
+ "receipt_commit": "e54cd1217",
+ "scope": "CPU-only queue and startup review in lab; existing hourly slots only; no device or guest started; frozen paper files unchanged.",
+ "coverage": {
+  "recorded": 320,
+  "provenance_and_comparison": 139,
+  "required": 670
+ },
+ "latest_receipt_metrics": [
+  {
+   "part": "RQ2",
+   "point": "flash-sessions-1",
+   "metric": "kernel_text_bytes",
+   "statistic": "value",
+   "value": 4362488,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796407212863902878/perf-done.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "flash-sessions-2",
+   "metric": "kernel_text_bytes",
+   "statistic": "value",
+   "value": 4362488,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796407417337365818/perf-done.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "flash-sessions-4",
+   "metric": "kernel_text_bytes",
+   "statistic": "value",
+   "value": 4362488,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796407622433017724/perf-done.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "activation-modelos-flash",
+   "metric": "kernel_text_bytes",
+   "statistic": "value",
+   "value": 4362488,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796407827164245496/perf-done.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "cold-start-flash-modelos-sample20",
+   "metric": "qemu_to_first_s",
+   "statistic": "p50",
+   "value": 21.164509032,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796407907567529482/cold-start.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "activation-modelos-27b",
+   "metric": "cpu_cycles",
+   "statistic": "value",
+   "value": 10086010099,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796407951714175192/perf-done.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "activation-modelos-27b",
+   "metric": "kernel_text_bytes",
+   "statistic": "value",
+   "value": 4362488,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796407951714175192/perf-done.json"
+  },
+  {
+   "part": "RQ2",
+   "point": "cold-start-27b-modelos-sample20",
+   "metric": "qemu_to_first_s",
+   "statistic": "p50",
+   "value": 9.841021435,
+   "n": 1,
+   "commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+   "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796408014874441914/cold-start.json"
+  }
+ ],
+ "rq5_counters": "The 18:00 receipt reports cycles for activation-modelos-27b and kernel text for RQ2 jobs. They enter the receipt inventory at their original points; the dedicated RQ5 serving coordinates still lack these fields. No workload alias is inferred.",
+ "fixes": [
+  "Reserve missing 27B activation/cold controls before short native/session jobs, W1 controls before concurrency/W2, and Linux Image controls before M1 stages. Never-attempted coordinates lead within each priority.",
+  "Track eval/guest.py in retry markers for the named VFIO lease repair in 09f9164b7. Queue-only suite edits no longer renew attempts.",
+  "Remove unused Flash disk/artifact entries from four RQ1 count-eight and six 27B MTP W1/session controls. Serving arguments, workloads and timeouts are retained."
+ ],
+ "failure_evidence": [
+  {
+   "report": "results/bench/20261204T180010Z-275e0465c-modelos-g485.json",
+   "finding": "Native/session selected caps sum to 1620 seconds, leaving 120 seconds of the 1740-second reservation. No pending 1200-second baseline fits."
+  },
+  {
+   "report": "results/bench/20261204T163010Z-ccc7cc802-modelos-lab.json",
+   "source": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796402125069144622/guest/eval-boot.log",
+   "finding": "QEMU could not open /dev/vfio/15: Device or resource busy. 09f9164b7 repaired lease propagation."
+  },
+  {
+   "report": "results/bench/20261204T120009Z-997b47eb0-modelos-g485.json",
+   "finding": "Linux Image launched after two native jobs and ended at the shared batch deadline. It now reserves the full 1740-second slot first."
+  }
+ ],
+ "queues": {
+  "modelos-g485": {
+   "RQ1-small": {
+    "selected": [
+     {
+      "scene": "rq1-count-8-kvcached",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-rate-0_125-modelos",
+      "selection": null,
+      "limit_s": 510
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "rq1-count-8-kvcached",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-8-sleep1",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-8-sleep2",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-8-sllm-native",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-resident-timeslice",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-mps",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-sleep1",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-sleep2",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-sllm-native",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-aegaeon",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ]
+   },
+   "RQ1-large": {
+    "selected": [
+     {
+      "scene": "rq1-large-count-4-modelos-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "pending_baselines": []
+   },
+   "RQ4": {
+    "selected": [
+     {
+      "scene": "agentx-27b-sglang-mtp-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-flash-modelos-sample20",
+      "selection": "w2-flash-1x-rate-0.125",
+      "limit_s": 420
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "agentx-27b-sglang-mtp-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-mtp-hicache-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-mtp-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-flash-llamacpp-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-flash-llamacpp-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-llamacpp-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-mtp-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "w2-27b-vllm-mtp",
+      "selection": null,
+      "limit_s": 1740
+     },
+     {
+      "scene": "w2-27b-sglang-mtp",
+      "selection": null,
+      "limit_s": 1740
+     },
+     {
+      "scene": "w2-27b-sglang-mtp-hicache",
+      "selection": null,
+      "limit_s": 1740
+     },
+     {
+      "scene": "w2-flash-llamacpp",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ]
+   },
+   "RQ2": {
+    "selected": [
+     {
+      "scene": "activation-27b-vllm-sleep2-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-flash-modelos-sessions20",
+      "selection": "flash-sessions-1",
+      "limit_s": 210
+     },
+     {
+      "scene": "agentx-flash-modelos-sessions20",
+      "selection": "flash-sessions-2",
+      "limit_s": 210
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "activation-27b-vllm-sleep2-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "activation-27b-vllm-sleep1-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "cold-start-flash-strata-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "cold-start-sllm-native",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "activation-sllm-native",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-flash-strata-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ]
+   },
+   "RQ5-M1": {
+    "selected": [
+     {
+      "scene": "rq5-flash-linux-image-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "rq5-flash-linux-image-sample20",
+      "selection": null,
+      "limit_s": 1740
+     },
+     {
+      "scene": "m1-flash-strata-stages-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "m1-27b-vllm-stages-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq5-27b-vllm-sample20",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ]
+   }
+  },
+  "modelos-lab": {
+   "RQ1-small": {
+    "selected": [
+     {
+      "scene": "rq1-rate-0_125-modelos",
+      "selection": null,
+      "limit_s": 510
+     },
+     {
+      "scene": "rq1-count-6-fixed-modelos",
+      "selection": null,
+      "limit_s": 690
+     }
+    ],
+    "pending_baselines": []
+   },
+   "RQ1-large": {
+    "selected": [],
+    "pending_baselines": []
+   },
+   "RQ4": {
+    "selected": [
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "agentx-27b-vllm-sample20",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": "rq4-27b-128/128-c1",
+      "limit_s": 540
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "agentx-27b-vllm-sample20",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "agentx-27b-sglang-sample20",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sessions20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-1x-rate-0.125",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-1x-rate-0.25",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-1x-rate-0.5",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-1x-rate-1",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-1x-rate-2",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-1x-rate-4",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-in2x-rate-0.125",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-in2x-rate-0.25",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-in2x-rate-0.5",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-in2x-rate-1",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-in2x-rate-2",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-in2x-rate-4",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-out2x-rate-0.125",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-out2x-rate-0.25",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-out2x-rate-0.5",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-out2x-rate-1",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-out2x-rate-2",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": "w2-27b-out2x-rate-4",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-1x-rate-0.125",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-1x-rate-0.25",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-1x-rate-0.5",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-1x-rate-1",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-1x-rate-2",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-1x-rate-4",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-in2x-rate-0.125",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-in2x-rate-0.25",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-in2x-rate-0.5",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-in2x-rate-1",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-in2x-rate-2",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-in2x-rate-4",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-out2x-rate-0.125",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-out2x-rate-0.25",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-out2x-rate-0.5",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-out2x-rate-1",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-out2x-rate-2",
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-sglang-sample20",
+      "selection": "w2-27b-out2x-rate-4",
+      "limit_s": 1200
+     }
+    ]
+   },
+   "RQ2": {
+    "selected": [
+     {
+      "scene": "activation-27b-vllm-sleep2-long-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "activation-modelos-27b",
+      "selection": null,
+      "limit_s": 300
+     },
+     {
+      "scene": "cold-start-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 210
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "activation-27b-vllm-sleep2-long-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "activation-27b-vllm-sleep1-long-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "cold-start-27b-sglang-sample20",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ]
+   },
+   "RQ5-M1": {
+    "selected": [
+     {
+      "scene": "rq5-27b-linux-image-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "pending_baselines": [
+     {
+      "scene": "rq5-27b-linux-image-sample20",
+      "selection": null,
+      "limit_s": 1740
+     },
+     {
+      "scene": "m1-27b-sglang-stages-sample20",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ]
+   }
+  }
+ },
+ "next_existing_slots": [
+  {
+   "time": "2026-12-04T19:00:00+00:00",
+   "runner": "modelos-g485",
+   "part": "RQ1-small",
+   "selected": [
+    {
+     "scene": "rq1-count-8-kvcached",
+     "selection": null,
+     "limit_s": 1200
+    },
+    {
+     "scene": "rq1-rate-0_125-modelos",
+     "selection": null,
+     "limit_s": 510
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T19:30:00+00:00",
+   "runner": "modelos-lab",
+   "part": "RQ4",
+   "selected": [
+    {
+     "scene": "agentx-27b-vllm-sample20",
+     "selection": "agentx-27b-vllm-sample20",
+     "limit_s": 1200
+    },
+    {
+     "scene": "agentx-27b-modelos-sample20",
+     "selection": "rq4-27b-128/128-c1",
+     "limit_s": 540
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T20:00:00+00:00",
+   "runner": "modelos-g485",
+   "part": "RQ1-large",
+   "selected": [
+    {
+     "scene": "rq1-large-count-4-modelos-sample20",
+     "selection": null,
+     "limit_s": 1740
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T20:30:00+00:00",
+   "runner": "modelos-lab",
+   "part": "RQ5-M1",
+   "selected": [
+    {
+     "scene": "rq5-27b-linux-image-sample20",
+     "selection": null,
+     "limit_s": 1740
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T21:00:00+00:00",
+   "runner": "modelos-g485",
+   "part": "RQ4",
+   "selected": [
+    {
+     "scene": "agentx-27b-sglang-mtp-sessions20",
+     "selection": null,
+     "limit_s": 1200
+    },
+    {
+     "scene": "agentx-flash-modelos-sample20",
+     "selection": "w2-flash-1x-rate-0.125",
+     "limit_s": 420
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T21:30:00+00:00",
+   "runner": "modelos-lab",
+   "part": "RQ2",
+   "selected": [
+    {
+     "scene": "activation-27b-vllm-sleep2-long-sample20",
+     "selection": null,
+     "limit_s": 1200
+    },
+    {
+     "scene": "activation-modelos-27b",
+     "selection": null,
+     "limit_s": 300
+    },
+    {
+     "scene": "cold-start-27b-modelos-sample20",
+     "selection": null,
+     "limit_s": 210
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T22:00:00+00:00",
+   "runner": "modelos-g485",
+   "part": "RQ5-M1",
+   "selected": [
+    {
+     "scene": "rq5-flash-linux-image-sample20",
+     "selection": null,
+     "limit_s": 1740
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T22:30:00+00:00",
+   "runner": "modelos-lab",
+   "part": "RQ1-small",
+   "selected": [
+    {
+     "scene": "rq1-rate-0_125-modelos",
+     "selection": null,
+     "limit_s": 510
+    },
+    {
+     "scene": "rq1-count-6-fixed-modelos",
+     "selection": null,
+     "limit_s": 690
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T23:00:00+00:00",
+   "runner": "modelos-g485",
+   "part": "RQ2",
+   "selected": [
+    {
+     "scene": "activation-27b-vllm-sleep2-sample20",
+     "selection": null,
+     "limit_s": 1200
+    },
+    {
+     "scene": "agentx-flash-modelos-sessions20",
+     "selection": "flash-sessions-1",
+     "limit_s": 210
+    },
+    {
+     "scene": "agentx-flash-modelos-sessions20",
+     "selection": "flash-sessions-2",
+     "limit_s": 210
+    }
+   ]
+  },
+  {
+   "time": "2026-12-04T23:30:00+00:00",
+   "runner": "modelos-lab",
+   "part": "RQ1-small",
+   "selected": [
+    {
+     "scene": "rq1-rate-0_125-modelos",
+     "selection": null,
+     "limit_s": 510
+    },
+    {
+     "scene": "rq1-count-6-fixed-modelos",
+     "selection": null,
+     "limit_s": 690
+    }
+   ]
+  }
+ ],
+ "slot_note": "Snapshot of committed history and locally available markers. The actual runner retains its own markers and skips consumed attempts; subsequent slots advance. No additional dispatch.",
+ "component_gaps": [
+  {
+   "part": "RQ2",
+   "baseline": "activation-27b-sllm-native",
+   "status": "unavailable",
+   "missing_components": "Installed Transformers/ServerlessLLM has no loader + canonical store for the existing ModelOpt MIXED_PRECISION/FP8+NVFP4 checkpoint; quantizer registry lacks modelopt and its NVFP4 quantizer rejects pre-quantized checkpoints.",
+   "installation": "ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint.",
+   "alternative": "Use the separately named 27B vLLM cold/sleep controls already queued.",
+   "evidence": [
+    "/local-nvme/models/qwen3.8-27b-nvfp4/config.json",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/auto.py",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/quantizer_nvfp4.py",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py"
+   ]
+  },
+  {
+   "part": "RQ2",
+   "baseline": "cold-start-27b-sllm-native",
+   "status": "unavailable",
+   "missing_components": "Installed Transformers/ServerlessLLM has no loader + canonical store for the existing ModelOpt MIXED_PRECISION/FP8+NVFP4 checkpoint; quantizer registry lacks modelopt and its NVFP4 quantizer rejects pre-quantized checkpoints.",
+   "installation": "ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint.",
+   "alternative": "Use the separately named 27B vLLM cold/sleep controls already queued.",
+   "evidence": [
+    "/local-nvme/models/qwen3.8-27b-nvfp4/config.json",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/auto.py",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/quantizer_nvfp4.py",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py"
+   ]
+  },
+  {
+   "part": "RQ2",
+   "baseline": "activation-27b-criu",
+   "status": "unavailable",
+   "missing_components": "No matching 27b process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.",
+   "installation": "CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture.",
+   "alternative": "Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.",
+   "evidence": [
+    "eval/bench/experiments/cold-start/cold-start-criu.json",
+    "/workspaces/multi/criu-activate/original-worker.json",
+    "/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so"
+   ]
+  },
+  {
+   "part": "RQ2",
+   "baseline": "cold-start-27b-criu",
+   "status": "unavailable",
+   "missing_components": "No matching 27b process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.",
+   "installation": "CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture.",
+   "alternative": "Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.",
+   "evidence": [
+    "eval/bench/experiments/cold-start/cold-start-criu.json",
+    "/workspaces/multi/criu-activate/original-worker.json",
+    "/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so"
+   ]
+  },
+  {
+   "part": "RQ4",
+   "baseline": "KTransformers Flash W1",
+   "status": "unavailable",
+   "missing_components": "Pinned KTransformers/sglang-kt 0.7.2 and its archived server have no full qwen4exp GGUF model/rule for this pack. Qwen3Next and the generic Transformers fallback do not supply it.",
+   "installation": "KTransformers, kt-kernel, sglang-kt and gguf are installed. Requires an upstream full-model implementation and exact GGUF/PLE support; installing the same packages adds neither.",
+   "alternative": "Keep separate Strata and llama.cpp W1/session controls and new W2 controls. No alternative checkpoint or architecture alias is registered as KTransformers.",
+   "evidence": [
+    "eval/bench/evidence/ktransformers-v0.7.2-architecture.json"
+   ]
+  },
+  {
+   "part": "RQ4",
+   "baseline": "KTransformers Flash W2",
+   "status": "unavailable",
+   "missing_components": "Pinned KTransformers/sglang-kt 0.7.2 and its archived server have no full qwen4exp GGUF model/rule for this pack. Qwen3Next and the generic Transformers fallback do not supply it.",
+   "installation": "KTransformers, kt-kernel, sglang-kt and gguf are installed. Requires an upstream full-model implementation and exact GGUF/PLE support; installing the same packages adds neither.",
+   "alternative": "Keep separate Strata and llama.cpp W1/session controls and new W2 controls. No alternative checkpoint or architecture alias is registered as KTransformers.",
+   "evidence": [
+    "eval/bench/evidence/ktransformers-v0.7.2-architecture.json"
+   ]
+  }
+ ],
+ "sglang_activation": {
+  "source": "eval/lifecycle.py:123; eval/bench/manifest.toml",
+  "finding": "No named 27B SGLang activation scene is registered. The generic non-vLLM path stops and starts the process; it is not a release/resume observation. The existing 27B SGLang cold scene remains in the lab queue."
+ },
+ "verification": {
+  "focused_python_tests": 49,
+  "baseline_configuration_dry_runs": 55,
+  "baseline_configuration_failures": 0,
+  "lab_suite_dry_runs": "RQ1-small/RQ4/RQ2/RQ5-M1: all selected jobs resolved, exit 0, gpu_started=false.",
+  "g485_on_lab": "After removing unused disks, the selected 27B MTP sessions control resolves. Full g485 inventory checks on lab still report the absent Flash pack/assets/parts and g485-only kvcached environment. These are not labelled successful device runs.",
+  "compiles": [
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/os/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests"
+    ],
+    "exitcode": 0,
+    "seconds": 34.14
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/os/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0,
+    "seconds": 18.11
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/models/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests"
+    ],
+    "exitcode": 0,
+    "seconds": 27.53
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/models/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0,
+    "seconds": 26.08
+   },
+   {
+    "command": [
+     "cargo",
+     "build",
+     "--release",
+     "--target=x86_64-unknown-none",
+     "-Zbuild-std=core,alloc,compiler_builtins",
+     "-Zbuild-std-features=compiler-builtins-mem",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/kernel/role/Cargo.toml"
+    ],
+    "exitcode": 0,
+    "seconds": 34.53
+   }
+  ],
+  "linux_image_check_exitcode": 0,
+  "test_source_line_delta": 0,
+  "rust_production_line_delta": 0,
+  "line_check": "per-commit-lines.sh is absent in this pod and checkout; git diff --numstat confirms test delta 0. prod-lines.py origin/main reports 69719 production Rust lines on the integrated base; this change modifies no Rust files.",
+  "logs": "/workspaces/modelos/evidence/t-1820-eval-refresh",
+  "integration_base_commit": "7ddd3783a",
+  "integration_compiles": [
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/os/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests"
+    ],
+    "exitcode": 0,
+    "seconds": 9.83
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/os/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0,
+    "seconds": 10.14
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/models/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests"
+    ],
+    "exitcode": 0,
+    "seconds": 20.29
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/models/Cargo.toml",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0,
+    "seconds": 22.39
+   },
+   {
+    "command": [
+     "cargo",
+     "build",
+     "--release",
+     "--target=x86_64-unknown-none",
+     "-Zbuild-std=core,alloc,compiler_builtins",
+     "-Zbuild-std-features=compiler-builtins-mem",
+     "--manifest-path",
+     "/workspaces/worktrees/sub-t-1820-lab-eval-refresh-summary-and-baselines-check/kernel/role/Cargo.toml"
+    ],
+    "exitcode": 0,
+    "seconds": 13.95
+   }
+  ]
+ },
+ "time": "2026-12-04T18:31:52.312948+00:00"
+}

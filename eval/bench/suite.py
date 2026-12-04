@@ -38,7 +38,7 @@ def once_marker(name, selection=None):
         if attempted:
             cfg = scene(name)
             revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%h', '--',
-                str(bench.scene_path(name).relative_to(ROOT)), 'eval/bench/suite.py',
+                str(bench.scene_path(name).relative_to(ROOT)), 'eval/guest.py',
                 'eval/stock.py',
                 *(['eval/source_control.py', cfg['source_control']['module'].replace('.', '/')+'.py']
                   if cfg.get('source_control') else ['eval/perf.py', 'eval/lifecycle.py']),
@@ -264,15 +264,17 @@ def hourly_jobs(batch, jobs, history):
                 core = not (name.startswith(('rq1-count-2-', 'rq1-count-8-', 'rq1-rate-0_125-', 'rq1-large-'))
                     and '-fixed-' not in name)
             elif part == 'RQ4':
-                core = 1 if name.startswith('w2-') else 0
+                core = (0 if item.get('vendor') and name.startswith('agentx-') else
+                        2 if name.startswith('rq4-') else 3 if name.startswith('w2-') else 1)
             elif part == 'RQ2':
-                # A completed native observation must yield to missing controls.
-                return complete, 0 if not item.get('vendor') else 1, last
+                # Reserve the full baseline cap before short native/session jobs.
+                core = (0 if item.get('vendor') and name.startswith('activation-27b-') else
+                        1 if item.get('vendor') and name.startswith('cold-start-') else 2)
             elif part == 'RQ5-M1':
-                core = 0 if not item.get('vendor') or 'linux-image' in name else 1 if name in M1_SCENES else 2
+                core = 0 if 'linux-image' in name else 1 if not item.get('vendor') else 2
             else:
                 core = 0
-            return complete, core, last
+            return complete, core, bool(rows), last
         if part == 'RQ1' and not item.get('vendor'):
             names = item['names']
             name = min(names, key=priority)

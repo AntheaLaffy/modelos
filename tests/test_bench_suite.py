@@ -143,14 +143,14 @@ class HourlySuite(unittest.TestCase):
                  patch.object(suite, 'timing', return_value=dict(setup_s=None)), \
                  patch.object(suite, 'once_marker', return_value=Path('/not-an-attempt')):
                 jobs, _ = suite.plan({})
-                native = 'rq5-'+model+'-modelos-sample20'
+                control = 'rq5-'+model+'-linux-image-sample20'
                 selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {})
-                self.assertEqual([(j['names'], j['limit_s']) for j in selected], [([native], 1740)])
+                self.assertEqual([(j['names'], j['limit_s']) for j in selected], [([control], 1740)])
                 cfg = suite.prepare(selected[0], Path(directory), real_traffic=True)
-                self.assertEqual([w['label'] for w in cfg['scene']['windows']], [native])
-                selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {native: [dict(values={'pass': False})]})
-                self.assertEqual(selected[0]['names'], ['rq5-'+model+'-linux-image-sample20'])
-                self.assertEqual(suite.prepare(selected[0], Path(directory), real_traffic=True).keys(), {'source_control'})
+                self.assertEqual(cfg, suite.scene(control))
+                selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {control: [dict(values={'pass': True}, censored=False, missing_outputs=[])]})
+                self.assertEqual(selected[0]['names'], ['rq5-'+model+'-modelos-sample20'])
+                self.assertEqual([w['label'] for w in suite.prepare(selected[0], Path(directory), real_traffic=True)['scene']['windows']], selected[0]['names'])
     def test_exhausted_window_never_submits_a_guest(self):
         report, launched = self.batch(elapsed=True)
         self.assertEqual(launched, [])
@@ -265,8 +265,8 @@ class HourlySuite(unittest.TestCase):
             jobs, _ = suite.plan({})
             baseline = {'w2-27b-1x-rate-0.125': [dict(scene='w2-27b-vllm-mtp', values={'pass': True}, censored=False, missing_outputs=[])]}
             first, _ = suite.hourly_jobs('RQ4', jobs, baseline)
-            self.assertEqual(first[0]['selection'], 'agentx-27b-modelos-sample20')
-            self.assertEqual(len(first), 1)
+            self.assertEqual(first[0]['selection'], 'agentx-27b-vllm-sample20')
+            self.assertEqual(len(first), 2)
             control = dict(next(j for j in jobs['RQ4'] if j['names'] == ['agentx-27b-vllm-sample20']), selection='w2-27b-1x-rate-1')
             cfg = suite.prepare(control, Path(directory), real_traffic=True)
             self.assertEqual([w['label'] for w in cfg['lifecycle']['windows']], [control['selection']])
@@ -274,12 +274,10 @@ class HourlySuite(unittest.TestCase):
             self.assertEqual(sum(j['limit_s'] for j in first), 1740)
             history = suite.receipts([dict(parts={'RQ4': dict(jobs=[dict(points=j['names'], selection=j['selection'], job='job-1', exitcode=1, missing_outputs=['failed']) for j in first])})])
             later, _ = suite.hourly_jobs('RQ4', jobs, history)
-            self.assertFalse({j['selection'] for j in first} & {j['selection'] for j in later})
+            self.assertFalse({j.get('selection', j['names'][0]) for j in first} & {j.get('selection', j['names'][0]) for j in later})
+            self.assertEqual(later[0]['names'], ['agentx-27b-vllm-sessions20'])
             cfg = suite.prepare(later[0], Path(directory), real_traffic=True)
-            self.assertEqual(cfg['closed_shapes'], [['128/128', 1]])
-            self.assertEqual(cfg['figure_point'], later[0]['selection'])
-            self.assertEqual([json.loads(r) for r in Path(suite.absolute(cfg['corpus'])).read_text().splitlines()],
-                [json.loads(r) for r in Path(suite.absolute(suite.scene('qwen38-27b-nvfp4-modelos')['corpus'])).read_text().splitlines()])
+            self.assertEqual(cfg['corpus'], suite.scene(later[0]['names'][0])['corpus'])
     def test_budget_pair_has_one_execution_path_in_rq3(self):
         with patch.object(suite, 'timing', return_value={}), \
                 patch.dict(os.environ, RUNNER_NAME='modelos-g485'):
@@ -290,7 +288,7 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(sum(j['limit_s'] for j in budget), 840)
         self.assertTrue(all(j['window_s'] is None for j in budget))
         self.assertFalse(any('rq3-budget-' in name for j in jobs['RQ1'] for name in j['names']))
-        self.assertEqual([(j['names'][0], j['limit_s']) for j in suite.hourly_jobs('RQ2', jobs, {})[0][:2]], [('cold-start-27b-modelos-sample20', 210), ('activation-modelos-27b', 300)])
+        self.assertEqual([(j['names'][0], j['limit_s']) for j in suite.hourly_jobs('RQ2', jobs, {})[0][:2]], [('activation-27b-vllm-sleep1-sample20', 1200), ('cold-start-27b-modelos-sample20', 210)])
         self.assertTrue(suite.once_marker('cold-start-27b-sglang-sample20').stem.startswith('cold-start-27b-sglang-sample20-declared-disk'))
 
 
@@ -482,6 +480,8 @@ class Rq3Figures(unittest.TestCase):
                     patch.object(suite.subprocess, 'check_output', return_value='scene-fix\n') as revision, \
                     patch.object(suite.subprocess, 'run', return_value=SimpleNamespace(returncode=1)):
                 repaired = suite.once_marker(name)
+                self.assertIn('eval/guest.py', revision.call_args.args[0])
+                self.assertNotIn('eval/bench/suite.py', revision.call_args.args[0])
                 self.assertEqual((repaired.name, revision.call_args.args[0][-2:]), (name+'-scene-fix.json', ['eval/source_control.py', 'eval/linux_image.py']))
                 repaired.write_text('{}')
                 self.assertEqual(suite.once_marker(name), repaired)

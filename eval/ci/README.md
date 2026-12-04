@@ -8,7 +8,7 @@ existing RQ1-small batch because all large points contain Flash. The result
 records the actual batch name. Flash model disks are not transferred to lab.
 Other lab batches select their existing non-Flash scenes before provisioning;
 scenes declaring the Flash weight pack, including mixed chat scenes and a
-baseline with that declared disk, stay on g485 in the same six-part rotation.
+baseline with that declared disk, stay on g485 in the same five-part rotation.
 Baselines with complete successful receipts are reused. Failed, censored or
 missing-field historical receipts do not suppress the quote 667 supplement.
 `baseline_part` in the benchmark manifest supplies the queue; g485 runs one
@@ -16,11 +16,19 @@ pending scene per original RQ slot before regular system points resume.
 The `remaining-20261204` campaign records each supplemental launch under
 `/workspaces/modelos/evidence/baseline-once/remaining-20261204/<scene>.json`.
 That marker prevents duplicate launches in this campaign; it is not a passed
-receipt. After a failed supplement, the next scheduled slot advances.
+receipt. After a failed supplement, the next scheduled slot advances. Retry
+markers follow scene, guest launcher, stock runtime and engine script repairs;
+queue-only changes do not renew attempts. This includes the guest lease fix
+in `09f9164b7` after the 16:30 lab VFIO-busy failures. Unused Flash disk
+dependencies are removed from the 27B MTP W1/session and RQ1 count-eight
+controls; real Flash-predecessor activation scenes retain their disk.
 Deferred candidates are reconsidered against the actual remaining time after
 the reserved jobs finish; each baseline still needs its full original cap.
-RQ2 reserves native 27B cold start and park/wake before a baseline. Activation
-has a 300-second submission-to-teardown cap, including the runtime build.
+Missing RQ2 27B activation and cold baselines reserve their full 1200-second
+cap before native/session points. RQ4 W1 baselines precede concurrency and W2
+points; Linux same-Image controls lead RQ5, ahead of stage collection. Within
+each priority, never-attempted points lead prior attempts. Native activation
+keeps its 300-second submission-to-teardown cap, including the runtime build.
 Run 47325763797 at 614717ddc ended after its three selected jobs (336.154 s):
 activation's old 120-second cap terminated the kernel build before guest boot.
 Its SGLang cold guest failed on an undeclared default Flash disk. Stock perf
