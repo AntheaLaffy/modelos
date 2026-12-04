@@ -3,7 +3,7 @@
 use super::*;
 use crate::flash::runtime::{NativeWindowFrame, Stage};
 use crate::flash::{
-    arch, native_commit as c, native_ple as ple, native_qsa as qsa,
+    arch, native_commit as c, native_ple as ple,
     vocabulary::{self as v, BankGroup, BankGroups},
 };
 use core::cell::UnsafeCell;
@@ -259,17 +259,17 @@ pub(super) fn exercise(
                 let at = 2 + (group.first as usize + row) * 8;
                 let conv = args::<ple::ConvResidual>(&calls[at + 5]);
                 let advance = args::<ple::Advance>(&calls[at + 6]);
-                let snapshot = args::<qsa::Snapshot>(&calls[at + 7]);
+                let snapshot = |offset: usize| u64::from_le_bytes(calls[at + 7][offset..offset + 8].try_into().unwrap());
                 assert_eq!(conv.history, bank.address());
                 assert_eq!(advance.history, bank.address());
-                assert_eq!(snapshot.input, bank.address());
+                assert_eq!(snapshot(8), bank.address());
                 assert_eq!(
                     conv.hidden,
                     window.inputs().residual().unwrap().address()
                         + (u64::from(group.first) + row as u64) * d
                 );
                 assert_eq!(
-                    snapshot.output,
+                    snapshot(0),
                     window.ple_arena().sub(window.ple_offsets()[ple::decode_ple_buffer::SNAPSHOTS as usize], window.ple().buffer_bytes(ple::decode_ple_buffer::SNAPSHOTS, window.inputs().rows()).unwrap()).address()
                         + (u64::from(group.first) + row as u64) * history
                 );

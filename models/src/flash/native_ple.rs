@@ -228,13 +228,9 @@ impl<'image> Model<'image> {
             }
             .parameters();
             sink(Command::Kernel { role: (roles[4], None, &[(bank, row as u32, 0, &[0])], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
-            let a = crate::flash::native_qsa::Snapshot {
-                output: p.snapshots.address() + row * history_bytes,
-                input: history.address(),
-                vectors: history_bytes / 16,
-            }
-            .parameters();
-            sink(Command::Kernel { role: (roles[5], None, &[(bank, row as u32, 0, &[8])], &[]), parameters: a.bytes(), grid: [(history_bytes / 16).div_ceil(256).min(64) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
+            let a = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_snapshot")?,
+                &[(history_bytes / 16) as i64], &[p.snapshots.address() + row * history_bytes, history.address()])?;
+            sink(Command::Kernel { role: (roles[5], None, &[(bank, row as u32, 0, &[8])], &[]), parameters: a.bytes(), grid: a.grid, block: a.block, shared: a.shared })?;
         }
         Ok(())
     }

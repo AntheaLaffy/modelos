@@ -101,17 +101,8 @@ print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_ca
 
 #[test]
 fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
-    assert_eq!(core::mem::size_of::<RopeTable>(), 24);
-    assert_eq!(core::mem::size_of::<Scaling>(), 24);
-    assert_eq!(core::mem::size_of::<NormRope>(), 112);
-    assert_eq!(core::mem::size_of::<IndexAppend>(), 144);
-    assert_eq!(core::mem::size_of::<ScoreRows>(), 136);
-    assert_eq!(core::mem::size_of::<Scores>(), 200);
-    assert_eq!(core::mem::size_of::<HostPools>(), 64);
-    assert_eq!(core::mem::size_of::<Pools>(), 72);
-    assert_eq!(core::mem::size_of::<KvAppend>(), 152);
-    assert_eq!(core::mem::size_of::<Chunks>(), 152);
-    assert_eq!(core::mem::size_of::<Merge>(), 56);
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = crate::flash::Model::parse(&data).unwrap();
     let source = source();
     let registered: Vec<_> = source["registered"]
         .as_array()
@@ -170,68 +161,30 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
             .iter()
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
-        let mut padded = raw.clone();
-        padded.resize(256, 0);
         let name = call["name"].as_str().unwrap();
         let kind = call["kind"].as_str().unwrap();
+        let word = |at: usize| u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()) as i64;
+        let wide = |at: usize| u64::from_le_bytes(raw[at..at + 8].try_into().unwrap());
+        let recipe = |name: &[u8], args: &[i64], offsets: &[usize]| model.recipe
+            .launch_frame::<256>(model.recipe.entry(name).unwrap(), args,
+                &offsets.iter().map(|&at| wide(at)).collect::<Vec<_>>()).unwrap();
+        let rows = call["rows"].as_i64().unwrap();
         let (key, encoded) = match kind {
-            "norm" => (
-                norm_rope_key(true),
-                unsafe { modelos_core::image::record::<NormRope>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "index" => (
-                index_append_key(true),
-                unsafe { modelos_core::image::record::<IndexAppend>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "scores" => {
-                assert!(raw[56] <= 1);
-                (
-                    SCORES_KEY,
-                    unsafe { modelos_core::image::record::<Scores>(&padded, 0) }
-                        .unwrap()
-                        .parameters(),
-                )
-            }
-            "topk" => (
-                TOPK_KEY,
-                unsafe { modelos_core::image::record::<TopK>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "fwht" => (
-                FWHT_KEY,
-                unsafe { modelos_core::image::record::<Fwht>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "kv" => (
-                kv_append_key(true),
-                unsafe { modelos_core::image::record::<KvAppend>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "chunks" => (
-                chunks_key(1).unwrap(),
-                unsafe { modelos_core::image::record::<Chunks>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "merge" => (
-                MERGE_KEY,
-                unsafe { modelos_core::image::record::<Merge>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
-            "gate" => (
-                GATE_KEY,
-                unsafe { modelos_core::image::record::<Gate>(&padded, 0) }
-                    .unwrap()
-                    .parameters(),
-            ),
+            "norm" => (norm_rope_key(true), recipe(b"qsa_norm",
+                &[rows, word(8), word(32), word(44), word(48), word(52), word(56), word(60), word(64), word(104)],
+                &[0, 16, 24, 72, 88, 96])),
+            "index" => (index_append_key(true), recipe(b"qsa_index",
+                &[word(20), word(80), word(84), word(88), word(92), word(96), word(100), word(104), word(136)],
+                &[0, 8, 32, 48, 56, 64, 72, 120, 128])),
+            "scores" => (SCORES_KEY, recipe(b"qsa_scores", &[word(32), wide(40) as i64, i64::from(raw[56]), word(192)],
+                &[0, 8, 16, 24, 48, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184])),
+            "topk" => (TOPK_KEY, recipe(b"qsa_topk", &[rows, wide(16) as i64, wide(24) as i64], &[0, 8, 32])),
+            "fwht" => (FWHT_KEY, recipe(b"qsa_fwht", &[wide(16) as i64], &[0, 8])),
+            "kv" => (kv_append_key(true), recipe(b"qsa_kv", &[rows, word(72)], &[0, 8, 16, 24, 32, 40, 48, 56])),
+            "chunks" => (chunks_key(1).unwrap(), recipe(b"qsa_chunks",
+                &[rows, word(100), word(136), word(140), wide(144) as i64], &[0, 24, 32, 40, 48, 72, 80, 88, 112, 120, 128])),
+            "merge" => (MERGE_KEY, recipe(b"qsa_merge", &[rows, word(24), wide(48) as i64], &[0, 8, 16, 32, 40])),
+            "gate" => (GATE_KEY, recipe(b"qsa_gate", &[word(24)], &[0, 8, 16])),
             _ => unreachable!(),
         };
         assert!(name.ends_with(crate::flash::runtime::tests::kernel_name(key)), "{name} != {key}");

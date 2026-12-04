@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The original one-row MTP query/dense-attention sequence over its own KV.
 use super::{
-    native_qsa::{self, Fwht, NormRope, RopeTable, Scaling},
+    native_qsa,
     program::Command,
     Model,
 };
@@ -57,30 +57,14 @@ impl<'image> Model<'image> {
         } else {
             None
         };
-        let r = self.rotary().map_err(|_| Error::Invalid)?;
         let weight = w.draft_tensor(super::mtp::tensor::QUERY_NORM).map_err(|_| Error::Invalid)?;
-        let gamma = modelos_core::image::retained_range(operands, weight.data, u64::from(g.head_dim) * 4)?;
-        let norm = NormRope {
-            input: query_gate.address(), input_stride: 2 * g.head_dim,
-            gamma: gamma.address(), output: query.address(),
-            columns: g.head_dim, rotated: g.rope_dims, epsilon: g.eps.to_bits(),
-            scaling: Scaling {
-                theta: r.theta_scale, frequency: r.freq_scale, corr_low: r.corr_low,
-                corr_high: r.corr_high, extrapolation: r.ext_factor, magnitude: r.attn_factor,
-            },
-            positions: positions.address(), mrope: 0,
-            table: RopeTable { cos: r.cos, sin: r.sin, max_pos: r.max_pos },
-        }.parameters();
-        sink(Command::Kernel { role: (norm_role, None, &[], &[]), parameters: norm.bytes(), grid: [g.heads, 1, 1], block: [256, 1, 1], shared: 0 })?;
+        let norm = self.native_qsa_norm(weight.data, g.heads, 2 * g.head_dim,
+            [query_gate.address(), query.address(), positions.address()], operands)?;
+        sink(Command::Kernel { role: (norm_role, None, &[], &[]), parameters: norm.bytes(), grid: norm.grid, block: norm.block, shared: norm.shared })?;
         if let Some(role) = fwht_role {
-            let a = Fwht {
-                input: query.address(),
-                output: query.address(),
-                rows: u64::from(g.heads),
-                scale: 0x3d800000,
-            }
-            .parameters();
-            sink(Command::Kernel { role: (role, None, &[], &[]), parameters: a.bytes(), grid: [g.heads.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })?;
+            let a = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_fwht")?,
+                &[i64::from(g.heads)], &[query.address(), query.address()])?;
+            sink(Command::Kernel { role: (role, None, &[], &[]), parameters: a.bytes(), grid: a.grid, block: a.block, shared: a.shared })?;
         }
         self.native_qsa_attention_calls(
             s, [super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: 1 }], p.capacity,

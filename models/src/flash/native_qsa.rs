@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! Original native QSA kernel argument data. Mapping ownership, state
-//! versions and launch geometry are supplied by the retained graph operands.
+//! Native QSA source and bank bindings over Image-declared launch frames.
+//! The common Recipe supplies parameters and fixed launch geometry.
 use crate::flash::program::Command;
-use modelos_core::gpu::program::{Launch, Recipe};
+use modelos_core::gpu::program::Launch;
 use modelos_core::gpu::{Error, Result};
 
 pub const FWHT_KEY: u32 = 31;
@@ -28,291 +28,6 @@ pub fn chunks_key(mode: u32) -> Result<u32> {
         3 => 251,
         _ => return Err(Error::Unsupported),
     })
-}
-
-/// Original float4 copy, used before the first speculative index append.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Snapshot {
-    pub output: u64,
-    pub input: u64,
-    pub vectors: u64,
-}
-impl Snapshot {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.output), (8, self.input), (8, self.vectors)])
-    }
-}
-
-/// Original RopeTab, separate from the mRoPE position-table operand.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct RopeTable {
-    pub cos: u64,
-    pub sin: u64,
-    pub max_pos: u32,
-}
-
-/// The original process scaling, carried as its exact FP32 argument bits.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Scaling {
-    pub theta: u32,
-    pub frequency: u32,
-    pub corr_low: u32,
-    pub corr_high: u32,
-    pub extrapolation: u32,
-    pub magnitude: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct NormRope {
-    pub input: u64,
-    pub input_stride: u32,
-    pub gamma: u64,
-    pub output: u64,
-    pub columns: u32,
-    pub rotated: u32,
-    pub epsilon: u32,
-    pub scaling: Scaling,
-    pub positions: u64,
-    pub mrope: u64,
-    pub table: RopeTable,
-}
-impl NormRope {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.input), (4, (self.input_stride) as u64), (8, self.gamma),
-            (8, self.output), (4, (self.columns) as u64), (4, (self.rotated) as u64),
-            (4, (self.epsilon) as u64), (4, (self.scaling.theta) as u64), (4, (self.scaling.frequency) as u64),
-            (4, (self.scaling.corr_low) as u64), (4, (self.scaling.corr_high) as u64), (4, (self.scaling.extrapolation) as u64),
-            (4, (self.scaling.magnitude) as u64), (8, self.positions), (8, self.mrope),
-            (8, self.table.cos), (8, self.table.sin), (4, (self.table.max_pos) as u64),
-            (4, (0) as u64),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct IndexAppend {
-    pub input: u64,
-    pub positions: u64,
-    pub position_stride: u32,
-    pub steps: u32,
-    pub first: u32,
-    pub gamma: u64,
-    pub epsilon: u32,
-    pub tail: u64,
-    pub dead: u64,
-    pub pooled: u64,
-    pub block_positions: u64,
-    pub max_cells: u32,
-    pub scaling: Scaling,
-    pub mrope: u64,
-    pub table: RopeTable,
-}
-impl IndexAppend {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.input), (8, self.positions), (4, (self.position_stride) as u64),
-            (4, (self.steps) as u64), (4, (self.first) as u64), (8, self.gamma),
-            (4, (self.epsilon) as u64), (8, self.tail), (8, self.dead),
-            (8, self.pooled), (8, self.block_positions), (4, (self.max_cells) as u64),
-            (4, (self.scaling.theta) as u64), (4, (self.scaling.frequency) as u64), (4, (self.scaling.corr_low) as u64),
-            (4, (self.scaling.corr_high) as u64), (4, (self.scaling.extrapolation) as u64), (4, (self.scaling.magnitude) as u64),
-            (8, self.mrope), (8, self.table.cos), (8, self.table.sin),
-            (4, (self.table.max_pos) as u64), (4, (0) as u64),
-        ])
-    }
-}
-
-/// Original QsaScoreRows, passed by value including the one-sequence case.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ScoreRows {
-    pub pooled: [u64; 8],
-    pub dead: [u64; 8],
-    pub count: i32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Scores {
-    pub pooled: u64,
-    pub dead: u64,
-    pub query: u64,
-    pub steps: u64,
-    pub rows: u32,
-    pub max_blocks: u64,
-    pub output: u64,
-    pub early_exit: bool,
-    pub slots: ScoreRows,
-}
-impl Scores {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments([
-            (8, self.pooled), (8, self.dead), (8, self.query), (8, self.steps),
-            (4, u64::from(self.rows)), (8, self.max_blocks), (8, self.output),
-            (1, u64::from(self.early_exit)),
-        ].into_iter()
-            .chain(self.slots.pooled.into_iter().chain(self.slots.dead).map(|v| (8, v)))
-            .chain([(4, u64::from(self.slots.count as u32)), (4, 0)]))
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct TopK {
-    pub scores: u64,
-    pub steps: u64,
-    pub max_blocks: u64,
-    pub capacity: u64,
-    pub output: u64,
-}
-impl TopK {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.scores), (8, self.steps), (8, self.max_blocks), (8, self.capacity), (8, self.output),
-        ])
-    }
-}
-
-/// Original KvHostPools: null operands mean a fully resident cache.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct HostPools {
-    pub key_f16: u64,
-    pub value_f16: u64,
-    pub key_q8: u64,
-    pub value_q8: u64,
-    pub key_scale: u64,
-    pub value_scale: u64,
-    pub key_q4: u64,
-    pub value_q4: u64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Pools {
-    pub storage: HostPools,
-    pub page_table: u64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct KvAppend {
-    pub key: u64,
-    pub value: u64,
-    pub key_scale: u64,
-    pub value_scale: u64,
-    pub page_table: u64,
-    pub steps: u64,
-    pub current_key: u64,
-    pub current_value: u64,
-    pub heads: u32,
-    pub dimension: u32,
-    pub page_size: u32,
-    pub host: HostPools,
-    pub step_stride: u32,
-    pub current_stride: u32,
-}
-impl KvAppend {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.key), (8, self.value), (8, self.key_scale),
-            (8, self.value_scale), (8, self.page_table), (8, self.steps),
-            (8, self.current_key), (8, self.current_value), (4, (self.heads) as u64),
-            (4, (self.dimension) as u64), (4, (self.page_size) as u64), (8, self.host.key_f16),
-            (8, self.host.value_f16), (8, self.host.key_q8), (8, self.host.value_q8),
-            (8, self.host.key_scale), (8, self.host.value_scale), (8, self.host.key_q4),
-            (8, self.host.value_q4), (4, (self.step_stride) as u64), (4, (self.current_stride) as u64),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Chunks {
-    pub query: u64,
-    pub pools: Pools,
-    pub ids: u64,
-    pub steps: u64,
-    pub kv_heads: u32,
-    pub page_size: u32,
-    pub scale: u32,
-    pub accumulators: u64,
-    pub maxima: u64,
-    pub sums: u64,
-    pub chunks: u32,
-    pub capacity: u32,
-    pub scratch_stride: u64,
-}
-impl Chunks {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.query), (8, self.pools.storage.key_f16), (8, self.pools.storage.value_f16),
-            (8, self.pools.storage.key_q8), (8, self.pools.storage.value_q8), (8, self.pools.storage.key_scale),
-            (8, self.pools.storage.value_scale), (8, self.pools.storage.key_q4), (8, self.pools.storage.value_q4),
-            (8, self.pools.page_table), (8, self.ids), (8, self.steps),
-            (4, (self.kv_heads) as u64), (4, (self.page_size) as u64), (4, (self.scale) as u64),
-            (8, self.accumulators), (8, self.maxima), (8, self.sums),
-            (4, (self.chunks) as u64), (4, (self.capacity) as u64), (8, self.scratch_stride),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Merge {
-    pub accumulators: u64,
-    pub maxima: u64,
-    pub sums: u64,
-    pub chunks: u32,
-    pub steps: u64,
-    pub output: u64,
-    pub scratch_stride: u64,
-}
-impl Merge {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.accumulators), (8, self.maxima), (8, self.sums), (4, (self.chunks) as u64),
-            (8, self.steps), (8, self.output), (8, self.scratch_stride),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Gate {
-    pub attention: u64,
-    pub query_gate: u64,
-    pub output: u64,
-    pub heads: u32,
-    pub dimension: u32,
-}
-impl Gate {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.attention), (8, self.query_gate), (8, self.output), (4, (self.heads) as u64),
-            (4, (self.dimension) as u64),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Fwht {
-    pub input: u64,
-    pub output: u64,
-    pub rows: u64,
-    pub scale: u32,
-}
-impl Fwht {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.input), (8, self.output), (8, self.rows), (4, (self.scale) as u64)])
-    }
 }
 
 #[cfg(test)]
@@ -353,26 +68,24 @@ impl super::Model<'_> {
         // ScoreRows ABI selects that row's pooled/dead state in one fixed grid.
         let state = self.state()?.qsa_layer(ordinal).running;
         let blocks = u64::from(state.pooled_rows);
-        let mut slots = ScoreRows { count: p.rows as i32, ..ScoreRows::default() };
+        let mut addresses = [0; 21];
+        addresses[2..5].copy_from_slice(&[p.query.address(), p.steps.address(), p.scores.address()]);
         let offsets: [_; 8] = core::array::from_fn(|row| [64 + row * 8, 128 + row * 8]);
         let bindings: heapless::Vec<_, 8> = (0..p.rows).map(|row|
             (groups.row(row).bank, row, 0, &offsets[row as usize][..])).collect();
         for row in 0..p.rows as usize {
             let bank = groups.row(row as u32).bank;
-            slots.pooled[row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
-            slots.dead[row] = bank.range(state.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
+            addresses[5 + row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
+            addresses[13 + row] = bank.range(state.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
         }
-        let score = Scores {
-            query: p.query.address(), steps: p.steps.address(), rows: p.rows,
-            max_blocks: blocks, output: p.scores.address(), early_exit: true, slots,
-            ..Scores::default()
-        }.parameters();
-        sink(Command::Kernel { role: (roles[3], None, &bindings, &[]), parameters: score.bytes(), grid: [256, 1, 1], block: [256, 1, 1], shared: 0 })?;
-        let top = TopK { scores: p.scores.address(), steps: p.steps.address(), max_blocks: blocks,
-            capacity, output: p.ids.address() }.parameters();
+        let score = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_scores")?,
+            &[i64::from(p.rows), blocks as i64, 1, i64::from(p.rows)], &addresses)?;
+        sink(Command::Kernel { role: (roles[3], None, &bindings, &[]), parameters: score.bytes(), grid: score.grid, block: score.block, shared: score.shared })?;
+        let top = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_topk")?,
+            &[i64::from(p.rows), blocks as i64, capacity as i64],
+            &[p.scores.address(), p.steps.address(), p.ids.address()])?;
         sink(Command::Kernel { role: (roles[4], Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] }), &[], &[]),
-            parameters: top.bytes(), grid: [8, p.rows, 1], block: [1024, 1, 1],
-            shared: u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)? })?;
+            parameters: top.bytes(), grid: top.grid, block: top.block, shared: top.shared })?;
         Ok(())
     }
     pub(in crate::flash) fn native_qsa_index_prefix(
@@ -406,19 +119,6 @@ impl super::Model<'_> {
         // In-place state and query are listed once as writes. Every operand
         // must still belong to a retained Mapping and exclude recorder storage.
 
-        let scaling = Scaling {
-            theta: rot.theta_scale,
-            frequency: rot.freq_scale,
-            corr_low: rot.corr_low,
-            corr_high: rot.corr_high,
-            extrapolation: rot.ext_factor,
-            magnitude: rot.attn_factor,
-        };
-        let table = RopeTable {
-            cos: cos.address(),
-            sin: sin.address(),
-            max_pos: rot.max_pos,
-        };
         for group in groups {
             let tail = group
                 .bank
@@ -436,54 +136,22 @@ impl super::Model<'_> {
                 .bank
                 .range(r.block_position, 4)
                 .map_err(|_| Error::Invalid)?;
-            let copy = Snapshot {
-                output: group.slice(p.snapshot, tail_bytes).address(),
-                input: tail.address(),
-                vectors: tail_bytes / 16,
-            }
-            .parameters();
-            sink(
-                Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[8])], &[]), parameters: copy.bytes(), grid: [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1], block: [256, 1, 1], shared: 0 },
-            )?;
-            let append = IndexAppend {
-                input: group.slice(p.key, width * 4).address(),
-                positions: group.slice(p.steps, 16).address(),
-                position_stride: 4,
-                steps: group.rows,
-                first: 0,
-                gamma: key_gamma.address(),
-                epsilon: g.eps.to_bits(),
-                tail: tail.address(),
-                dead: dead.address(),
-                pooled: pooled.address(),
-                block_positions: block_positions.address(),
-                max_cells: r.max_cells,
-                scaling,
-                mrope: 0,
-                table,
-            }
-            .parameters();
-            sink(
-                Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[48, 56, 64, 72])], &[]), parameters: append.bytes(), grid: [1, 1, 1], block: [256, 1, 1], shared: 0 },
-            )?;
+            let copy = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_snapshot")?,
+                &[(tail_bytes / 16) as i64],
+                &[group.slice(p.snapshot, tail_bytes).address(), tail.address()])?;
+            sink(Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[8])], &[]), parameters: copy.bytes(), grid: copy.grid, block: copy.block, shared: copy.shared })?;
+            let append = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_index")?,
+                &[group.rows, r.max_cells, rot.theta_scale, rot.freq_scale, rot.corr_low, rot.corr_high,
+                    rot.ext_factor, rot.attn_factor, rot.max_pos].map(i64::from),
+                &[group.slice(p.key, width * 4).address(), group.slice(p.steps, 16).address(), key_gamma.address(),
+                    tail.address(), dead.address(), pooled.address(), block_positions.address(), cos.address(), sin.address()])?;
+            sink(Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[48, 56, 64, 72])], &[]), parameters: append.bytes(), grid: append.grid, block: append.block, shared: append.shared })?;
         }
-        let norm = NormRope {
-            input: p.query.address(),
-            input_stride: g.idx_dim,
-            gamma: query_gamma.address(),
-            output: p.query.address(),
-            columns: g.idx_dim,
-            rotated: g.rope_dims,
-            epsilon: g.eps.to_bits(),
-            scaling,
-            positions: p.positions.address(),
-            mrope: 0,
-            table,
-        }
-        .parameters();
-        sink(
-            Command::Kernel { role: (roles[2], None, &[], &[]), parameters: norm.bytes(), grid: [p.rows * g.idx_heads, 1, 1], block: [256, 1, 1], shared: 0 },
-        )?;
+        let norm = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_norm")?,
+            &[p.rows * g.idx_heads, g.idx_dim, g.idx_dim, rot.theta_scale, rot.freq_scale, rot.corr_low,
+                rot.corr_high, rot.ext_factor, rot.attn_factor, rot.max_pos].map(i64::from),
+            &[p.query.address(), query_gamma.address(), p.query.address(), p.positions.address(), cos.address(), sin.address()])?;
+        sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: norm.bytes(), grid: norm.grid, block: norm.block, shared: norm.shared })?;
         Ok(())
     }
 
@@ -504,36 +172,22 @@ pub(in crate::flash) struct QueryInput<'a> {
     pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
 }
 impl super::Model<'_> {
-    /// Retained typed gamma and rotary inputs for the original text RoPE ABI.
-    fn native_qsa_norm<'a>(
+    /// Resolve the retained normalization source before evaluating its Image frame.
+    pub(in crate::flash) fn native_qsa_norm(
         &self,
         gamma: u64,
-        operands: &'a [&'a modelos_core::gpu::page_tables::Mapping],
-    ) -> Result<(
-        modelos_core::memory::state::transfer::MappedRange<'a>,
-        Scaling,
-        RopeTable,
-    )> {
+        vectors: u32,
+        stride: u32,
+        addresses: [u64; 3],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+    ) -> Result<Launch<256>> {
         let g = self.prompt().weights().geometry();
         let gamma = modelos_core::image::retained_range(operands, gamma, u64::from(g.head_dim) * 4)?;
         let r = self.rotary().map_err(|_| Error::Invalid)?;
-
-        Ok((
-            gamma,
-            Scaling {
-                theta: r.theta_scale,
-                frequency: r.freq_scale,
-                corr_low: r.corr_low,
-                corr_high: r.corr_high,
-                extrapolation: r.ext_factor,
-                magnitude: r.attn_factor,
-            },
-            RopeTable {
-                cos: r.cos,
-                sin: r.sin,
-                max_pos: r.max_pos,
-            },
-        ))
+        self.recipe.launch_frame(self.recipe.entry(b"qsa_norm")?,
+            &[vectors, stride, g.head_dim, r.theta_scale, r.freq_scale, r.corr_low,
+                r.corr_high, r.ext_factor, r.attn_factor, r.max_pos].map(i64::from),
+            &[addresses[0], gamma.address(), addresses[1], addresses[2], r.cos, r.sin])
     }
     pub(in crate::flash) fn native_qsa_attention_calls<'a>(
         &self,
@@ -575,64 +229,24 @@ impl super::Model<'_> {
             let maxima =
                 accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
             let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
-            let part = Chunks {
-                query: query.address(),
-                pools: Pools {
-                    storage: HostPools {
-                        key_q8: key.address(),
-                        value_q8: value.address(),
-                        key_scale: key_scale.address(),
-                        value_scale: value_scale.address(),
-                        ..HostPools::default()
-                    },
-                    page_table: pages.address(),
-                },
-                ids: ids.address(),
-                steps: steps.address(),
-                kv_heads: g.kv_heads,
-                page_size: pool.page_size,
-                scale: 0x3d800000,
-                accumulators,
-                maxima,
-                sums,
-                chunks,
-                capacity,
-                scratch_stride: stride,
-            }
-            .parameters();
-            sink(
-                Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[24, 32, 40, 48]), (group.bank, group.first, 1, &[72])], &[]), parameters: part.bytes(), grid: [chunks, g.kv_heads, group.rows], block: [256, 1, 1], shared: 0 },
-            )?;
-            let merge = Merge {
-                accumulators,
-                maxima,
-                sums,
-                chunks,
-                steps: steps.address(),
-                output: attention.address(),
-                scratch_stride: stride,
-            }
-            .parameters();
-            sink(
-                Command::Kernel { role: (roles[1], None, &[], &[]), parameters: merge.bytes(), grid: [g.heads, group.rows, 1], block: [256, 1, 1], shared: 0 },
-            )?;
-            let vectors = group.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
+            let part = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_chunks")?,
+                &[i64::from(group.rows), i64::from(pool.page_size), i64::from(chunks), i64::from(capacity), stride as i64],
+                &[query.address(), key.address(), value.address(), key_scale.address(), value_scale.address(),
+                    pages.address(), ids.address(), steps.address(), accumulators, maxima, sums])?;
+            sink(Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[24, 32, 40, 48]), (group.bank, group.first, 1, &[72])], &[]), parameters: part.bytes(), grid: part.grid, block: part.block, shared: part.shared })?;
+            let merge = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_merge")?,
+                &[i64::from(group.rows), i64::from(chunks), stride as i64],
+                &[accumulators, maxima, sums, steps.address(), attention.address()])?;
+            sink(Command::Kernel { role: (roles[1], None, &[], &[]), parameters: merge.bytes(), grid: merge.grid, block: merge.block, shared: merge.shared })?;
+            let vectors = group.rows * g.heads;
             if let Some(role) = rotate {
-                let fwht = Fwht {
-                    input: attention.address(), output: attention.address(),
-                    rows: u64::from(vectors), scale: 0x3d800000,
-                }.parameters();
-                sink(Command::Kernel { role: (role, None, &[], &[]), parameters: fwht.bytes(), grid: [vectors.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })?;
+                let fwht = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_fwht")?,
+                    &[i64::from(vectors)], &[attention.address(), attention.address()])?;
+                sink(Command::Kernel { role: (role, None, &[], &[]), parameters: fwht.bytes(), grid: fwht.grid, block: fwht.block, shared: fwht.shared })?;
             }
-            let gate = Gate {
-                attention: attention.address(),
-                query_gate: query_gate.address(),
-                output: output.address(),
-                heads: vectors,
-                dimension: g.head_dim,
-            }
-            .parameters();
-            sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: gate.bytes(), grid: [vectors, 1, 1], block: [256, 1, 1], shared: 0 })?;
+            let gate = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_gate")?,
+                &[i64::from(vectors)], &[attention.address(), query_gate.address(), output.address()])?;
+            sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: gate.bytes(), grid: gate.grid, block: gate.block, shared: gate.shared })?;
         }
         Ok(())
     }
@@ -647,37 +261,17 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, scaling, table) = self.native_qsa_norm(gamma, operands)?;
         let g = self.prompt().weights().geometry();
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
         let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
-        let norm = NormRope {
-            input: p.key.address(),
-            input_stride: g.head_dim,
-            gamma: gamma.address(),
-            output: p.key.address(),
-            columns: g.head_dim,
-            rotated: g.rope_dims,
-            epsilon: g.eps.to_bits(),
-            scaling,
-            positions: p.positions.address(),
-            mrope: 0,
-            table,
-        }
-        .parameters();
-        sink(
-            Command::Kernel { role: (roles[0], None, &[], &[]), parameters: norm.bytes(), grid: [p.rows * g.kv_heads, 1, 1], block: [256, 1, 1], shared: 0 },
-        )?;
+        let norm = self.native_qsa_norm(gamma, p.rows * g.kv_heads, g.head_dim,
+            [p.key.address(), p.key.address(), p.positions.address()], operands)?;
+        sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: norm.bytes(), grid: norm.grid, block: norm.block, shared: norm.shared })?;
         if let Some(role) = rotate {
             for r in [p.key, p.value] {
-                let fwht = Fwht {
-                    input: r.address(),
-                    output: r.address(),
-                    rows: u64::from(p.rows) * u64::from(g.kv_heads),
-                    scale: 0x3d800000,
-                }
-                .parameters();
-                sink(Command::Kernel { role: (role, None, &[], &[]), parameters: fwht.bytes(), grid: [(p.rows * g.kv_heads).div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })?;
+                let fwht = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_fwht")?,
+                    &[i64::from(p.rows * g.kv_heads)], &[r.address(), r.address()])?;
+                sink(Command::Kernel { role: (role, None, &[], &[]), parameters: fwht.bytes(), grid: fwht.grid, block: fwht.block, shared: fwht.shared })?;
             }
         }
         for group in groups {
@@ -702,26 +296,12 @@ impl super::Model<'_> {
                 .range(pool.page_table_va, u64::from(pool.logical_pages) * 4)
                 .map_err(|_| Error::Invalid)?;
 
-            let append = KvAppend {
-                key: key_pool.address(),
-                value: value_pool.address(),
-                key_scale: key_scale.address(),
-                value_scale: value_scale.address(),
-                page_table: pages.address(),
-                steps: group.slice(p.steps, 16).address(),
-                current_key: group.slice(p.key, u64::from(width) * 4).address(),
-                current_value: group.slice(p.value, u64::from(width) * 4).address(),
-                heads: g.kv_heads,
-                dimension: g.head_dim,
-                page_size: pool.page_size,
-                host: HostPools::default(),
-                step_stride: 4,
-                current_stride: width,
-            }
-            .parameters();
-            sink(
-                Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[0, 8, 16, 24]), (group.bank, group.first, 1, &[32])], &[]), parameters: append.bytes(), grid: [g.kv_heads, g.head_dim / 64, 2 * group.rows], block: [64, 1, 1], shared: 0 },
-            )?;
+            let append = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_kv")?,
+                &[i64::from(group.rows), i64::from(pool.page_size)],
+                &[key_pool.address(), value_pool.address(), key_scale.address(), value_scale.address(),
+                    pages.address(), group.slice(p.steps, 16).address(),
+                    group.slice(p.key, u64::from(width) * 4).address(), group.slice(p.value, u64::from(width) * 4).address()])?;
+            sink(Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[0, 8, 16, 24]), (group.bank, group.first, 1, &[32])], &[]), parameters: append.bytes(), grid: append.grid, block: append.block, shared: append.shared })?;
         }
         Ok(())
     }
@@ -732,8 +312,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, scaling, table) = self.native_qsa_norm(
-            self.prompt().weights().tensor(p.layer, 21).map_err(|_| Error::Invalid)?.data, operands)?;
+        let gamma = self.prompt().weights().tensor(p.layer, 21).map_err(|_| Error::Invalid)?.data;
         let g = self.prompt().weights().geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
@@ -741,31 +320,12 @@ impl super::Model<'_> {
         let positions = p.positions.head(u64::from(vectors) * 4);
         let query = p.output.head(n);
 
-        let norm = NormRope {
-            input: qg.address(),
-            input_stride: 2 * g.head_dim,
-            gamma: gamma.address(),
-            output: query.address(),
-            columns: g.head_dim,
-            rotated: g.rope_dims,
-            epsilon: g.eps.to_bits(),
-            scaling,
-            positions: positions.address(),
-            mrope: 0,
-            table,
-        }
-        .parameters();
-        sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: norm.bytes(), grid: [vectors, 1, 1], block: [256, 1, 1], shared: 0 })?;
-        let fwht = Fwht {
-            input: query.address(),
-            output: query.address(),
-            rows: u64::from(vectors),
-            scale: 0x3d800000,
-        }
-        .parameters();
-        sink(
-            Command::Kernel { role: (roles[1], None, &[], &[]), parameters: fwht.bytes(), grid: [vectors.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 },
-        )
+        let norm = self.native_qsa_norm(gamma, vectors, 2 * g.head_dim,
+            [qg.address(), query.address(), positions.address()], operands)?;
+        sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: norm.bytes(), grid: norm.grid, block: norm.block, shared: norm.shared })?;
+        let fwht = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_fwht")?,
+            &[i64::from(vectors)], &[query.address(), query.address()])?;
+        sink(Command::Kernel { role: (roles[1], None, &[], &[]), parameters: fwht.bytes(), grid: fwht.grid, block: fwht.block, shared: fwht.shared })
     }
 }
 

@@ -4,7 +4,26 @@
 //! views and its verdict; these types publish no state version.
 use crate::flash::program::Command;
 use modelos_core::gpu::program::{Launch, Recipe};
-use super::native_qsa::{RopeTable, Scaling};
+/// Original RopeTab, separate from the mRoPE position-table operand.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct RopeTable {
+    pub cos: u64,
+    pub sin: u64,
+    pub max_pos: u32,
+}
+
+/// The original process scaling, carried as its exact FP32 argument bits.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Scaling {
+    pub theta: u32,
+    pub frequency: u32,
+    pub corr_low: u32,
+    pub corr_high: u32,
+    pub extrapolation: u32,
+    pub magnitude: u32,
+}
 
 pub const CONV_KEY: u32 = 280;
 pub const STEP_KEY: u32 = 281;

@@ -231,20 +231,21 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                 assert!(groups > 0);
                 std::println!("Original dense MTP attention sequences: {groups}");
                 let s = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().draft_pool();
-                let chunk = unsafe { modelos_core::image::record::<native_qsa::Chunks>(&calls[2].bytes, 0) }.unwrap();
+                let wide = |at: usize| u64::from_le_bytes(calls[2].bytes[at..at + 8].try_into().unwrap());
+                let word = |at: usize| u32::from_le_bytes(calls[2].bytes[at..at + 4].try_into().unwrap());
                 assert_eq!(
-                    (chunk.capacity, chunk.chunks, chunk.scratch_stride),
+                    (word(140), word(136), wide(144)),
                     (8192, 128, 792640)
                 );
                 assert_eq!(
-                    chunk.pools.storage.key_q8,
+                    wide(24),
                     model
                         .slot_schema(bank.selected())
                         .address(s.key)
                         .unwrap()
                 );
                 assert_eq!(
-                    chunk.pools.page_table,
+                    wide(72),
                     model
                         .slot_schema(bank.selected())
                         .address(s.page_table_va)

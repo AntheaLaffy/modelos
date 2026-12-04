@@ -170,18 +170,16 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                         assert_eq!(norm2.input, p.gated.address());
                         let conv = unsafe { modelos_core::image::record::<ConvResidual>(&c[5].bytes, 0) }.unwrap();
                         let advance = unsafe { modelos_core::image::record::<Advance>(&c[6].bytes, 0) }.unwrap();
-                        let copy =
-                            unsafe { modelos_core::image::record::<crate::flash::native_qsa::Snapshot>(&c[7].bytes, 0) }
-                                .unwrap();
+                        let copy = |at: usize| u64::from_le_bytes(c[7].bytes[at..at + 8].try_into().unwrap());
                         assert_eq!(conv.history, history);
                         assert_eq!(conv.hidden, conv.result);
                         assert_eq!(advance.history, history);
                         assert_eq!(advance.normalized, conv.normalized);
-                        assert_eq!(copy.input, history);
-                        assert_eq!(copy.vectors, 9 * 4 * 2560 / 4);
+                        assert_eq!(copy(8), history);
+                        assert_eq!(copy(16), 9 * 4 * 2560 / 4);
                         assert_eq!(
-                            copy.output,
-                            p.snapshots.address() + row as u64 * copy.vectors * 16
+                            copy(0),
+                            p.snapshots.address() + row as u64 * copy(16) * 16
                         );
                     }
                     if let Some(window) = source

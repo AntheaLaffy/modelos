@@ -20,6 +20,10 @@ weight and buffer bindings; resident planning stays at its Join boundary. Dense 
 it has no intermediate Expert product adapter. Commit roles select their buffer
 directly from the parsed layer ports, without a second mapped-input enum.
 Prompt, E-9 and native HC reads/output use Image launch recipes and operand bindings.
+Native QSA normalization, index append/scores, snapshot, KV append, attention
+chunks/merge, FWHT, gate and TopK also take their parameter frames and launch
+geometry from the Image. Retained sources and bank relocations stay with the
+recorder bindings; TopK retains its cluster launch.
 Builders resolve Image kernel roles to published Registry ordinals. Activation binds full
 Program sources, including the module extent and original symbol, in that same order.
 `models/flash/programs.py` fixes

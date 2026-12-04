@@ -487,7 +487,7 @@ def program(g, window):
 
 
 def launch_recipe(g, chunk, scale):
-    """Original ordinary GPU launches as MOSRCP01 Image data."""
+    """Original Flash parameter frames and launch geometry as Image data."""
     n, hc = g['n'], g['hc']
     d = n * hc
     frames, entries, launches = [], [], []
@@ -496,7 +496,7 @@ def launch_recipe(g, chunk, scale):
         return [len(data), *struct.unpack('<%dI' % ((len(data) + 3) // 4),
                                         data + bytes(-len(data) % 4))]
 
-    def frame(role, size, fields, pointers, grid, block=256, seed=b'', shared=0, state=0, args=('rows',)):
+    def frame(role, size, fields, pointers, grid, block=256, seed=b'', shared=0, state=0, args=('rows',), name=None):
         constants, ops = [], []
         def collect(value):
             if isinstance(value, tuple):
@@ -513,7 +513,7 @@ def launch_recipe(g, chunk, scale):
                 return len(args) + constants.index(value)
             a, b = reg(value[1]), reg(value[2])
             result = len(args) + len(constants) + len(ops)
-            ops.append([{'add': 0, 'mul': 2, 'ceil': 3}[value[0]], result, a, b, a])
+            ops.append([{'add': 0, 'mul': 2, 'ceil': 3, 'min': 6}[value[0]], result, a, b, a])
             return result
         fields = [(at, width, reg(v)) for at, width, v in fields]
         grids = [reg(v) for v in grid]
@@ -530,7 +530,8 @@ def launch_recipe(g, chunk, scale):
         w[0] = len(w)
         frames.append(w)
         # Role data: original entry ordinal, then state-pointer offset + 1 (0 means none).
-        entry = [6, 8, len(frames) - 1, 0, role, state]
+        entry = [0, 0, len(frames) - 1, 0, *text(name.encode() if name else struct.pack('<2I', role, state))[1:]]
+        entry[0], entry[1] = len(entry), len(name) if name else 8
         entries.append(entry)
         return len(entries) - 1
 
@@ -782,6 +783,39 @@ def launch_recipe(g, chunk, scale):
     ordinary('native_hc', ('rows','previous','eps','injected'), 12,
              [(index, ['rows','previous',*[o(i) for i in range(12)],'eps','injected'], [], when)
               for index, _, _, when in calls])
+    # QSA frames retain state relocations and the TopK cluster at their call sites.
+    frame(256, 24, [(16, 8, 'vectors')], [(0, 0), (1, 8)],
+          [('min', ('ceil', 'vectors', 256), 64), 1, 1], args=('vectors',), name='qsa_snapshot')
+    frame(254, 40, [(16, 8, 'blocks'), (24, 8, 'capacity')], [(0, 0), (1, 8), (2, 32)],
+          [8, 'rows', 1], 1024, shared=('mul', ('ceil', 'blocks', 8), 4),
+          args=('rows', 'blocks', 'capacity'), name='qsa_topk')
+    frame(31, 28, [(16, 8, 'rows'), (24, 4, 0x3d800000)], [(0, 0), (1, 8)],
+          [('ceil', 'rows', 4), 1, 1], [32, 4, 1], name='qsa_fwht')
+    frame(255, 32, [(24, 4, 'vectors'), (28, 4, g['head_dim'])], [(0, 0), (1, 8), (2, 16)],
+          ['vectors', 1, 1], args=('vectors',), name='qsa_gate')
+    frame(252, 56, [(24, 4, 'chunks'), (48, 8, 'stride')],
+          [(0, 0), (1, 8), (2, 16), (3, 32), (4, 40)], [g['heads'], 'rows', 1],
+          args=('rows', 'chunks', 'stride'), name='qsa_merge')
+    frame(247, 152, [(64, 4, g['kv_heads']), (68, 4, g['head_dim']), (72, 4, 'page_size'),
+                      (144, 4, 4), (148, 4, g['kv_heads'] * g['head_dim'])],
+          [(i, 8*i) for i in range(8)], [g['kv_heads'], g['head_dim']//64, ('mul', 'rows', 2)],
+          64, args=('rows', 'page_size'), name='qsa_kv')
+    frame(249, 152, [(96, 4, g['kv_heads']), (100, 4, 'page_size'), (104, 4, 0x3d800000),
+                      (136, 4, 'chunks'), (140, 4, 'capacity'), (144, 8, 'stride')],
+          list(enumerate([0, 24, 32, 40, 48, 72, 80, 88, 112, 120, 128])),
+          ['chunks', g['kv_heads'], 'rows'], args=('rows', 'page_size', 'chunks', 'capacity', 'stride'), name='qsa_chunks')
+    rotary = ('theta', 'frequency', 'corr_low', 'corr_high', 'extrapolation', 'magnitude', 'max_pos')
+    frame(243, 112, [(8, 4, 'stride'), (32, 4, 'columns'), (36, 4, g['rope_dims']), (40, 4, g['eps']),
+                        *[(44 + i*4, 4, v) for i, v in enumerate(rotary[:6])], (104, 4, 'max_pos')],
+          list(enumerate([0, 16, 24, 72, 88, 96])), ['vectors', 1, 1],
+          args=('vectors', 'stride', 'columns', *rotary), name='qsa_norm')
+    frame(245, 144, [(16, 4, 4), (20, 4, 'rows'), (40, 4, g['eps']), (80, 4, 'max_cells'),
+                        *[(84 + i*4, 4, v) for i, v in enumerate(rotary[:6])], (136, 4, 'max_pos')],
+          list(enumerate([0, 8, 32, 48, 56, 64, 72, 120, 128])), [1, 1, 1],
+          args=('rows', 'max_cells', *rotary), name='qsa_index')
+    frame(253, 200, [(32, 4, 'rows'), (40, 8, 'blocks'), (56, 1, 'early'), (192, 4, 'count')],
+          list(enumerate([0, 8, 16, 24, 48, *range(64, 192, 8)])), [256, 1, 1],
+          args=('rows', 'blocks', 'early', 'count'), name='qsa_scores')
     out = [0x52534f4d, 0x31305043, len(frames), len(entries), 0, 0, 0]
     out += [v for frame in frames for v in frame]
     out[5] = len(out)
@@ -811,6 +845,7 @@ def from_weights(data, pooled, block, *, chunk, live, captured):
     geometry_at = struct.unpack_from('<I', data, 48)[0]
     geometry = dict(zip((field for field, _ in GEOMETRY),
                         struct.unpack_from('<20I', data, geometry_at)))
+    geometry['eps'] = struct.unpack_from('<I', data, geometry_at + 80)[0]
     globals_count, flags = struct.unpack_from('<I8xI', data, 32)
     has_draft = flags & 4
     head_role = 14 if has_draft else 4
