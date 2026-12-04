@@ -558,7 +558,7 @@ fn drive_instance<'a>(
     assert_eq!(instance.accounting().live, 0);
     if automatic {
         // Actual model runtime, without an Image/MMU owner in this CPU fixture:
-        // detach returns the original Channel but cannot publish a parked state.
+        // park posts placement but cannot publish a parked state.
         assert_eq!(instance.park(), Err(Error::State));
         instance.quiesce().unwrap();
         assert_eq!(instance.state(), InstanceState::Drained);
@@ -566,8 +566,6 @@ fn drive_instance<'a>(
         let operation = instance.placement_request().unwrap();
         assert!(!operation.resident);
         assert_eq!(instance.placement_request(), Some(operation));
-        let channel = instance.detach_placement_channel().unwrap().unwrap();
-        assert!(!channel.in_flight());
         assert_eq!(instance.state(), InstanceState::Parking);
         assert_eq!(instance.placement_request(), Some(operation));
     } else {

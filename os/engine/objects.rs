@@ -929,8 +929,7 @@ impl<'a> Instance<'a> {
     }
     /// A live Request (admitted and not yet acknowledged) or a Step in
     /// flight. Every park, wake and RAM release asks this one question
-    /// (`park_from`, `placement_weights`,
-    /// `detach_placement_channel`), so no park takes a live Request's state
+    /// (`park_from`, `placement_weights`), so no park takes a live Request's state
     /// with it: the Request runs to its terminal event, then the Instance
     /// parks idle.
     pub fn holds_requests(&self) -> bool {

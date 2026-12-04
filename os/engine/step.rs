@@ -303,20 +303,6 @@ pub struct PlacementRequest {
     pub ticket: u64,
     pub resident: bool,
 }
-/// An idle COPY channel for a CPU peer's worker-selected transfers, once a
-/// Step. The pool keeps this exclusive view checked out until the
-/// serialized owner gets it back after drainage.
-fn worker_copy<'a>(
-    pool: &mut Option<&'a crate::gpu::copy::Pool<'a>>,
-) -> Option<crate::gpu::copy::Lease<'a>> {
-    let pool = pool.take()?;
-    unsafe {
-        pool.take_matching(false, |taken| {
-            taken.channel.views() == 1 && !taken.channel.in_flight()
-        })
-    }
-}
-
 /// The GPU is device 0. A runtime with a CPU ring uses it as device 1 and its
 /// COPY channel, if it holds one, as device 2.
 fn with_round_devices<'a, R>(
@@ -484,7 +470,14 @@ impl<'a> Gpu<'a> {
             let mut pool = self.copy_pool;
             self.count = batch.len();
             native.seal_program_step(
-                phase, step, (plan, reserved), &mut || worker_copy(&mut pool),
+                phase, step, (plan, reserved), &mut || {
+                    let pool = pool.take()?;
+                    unsafe {
+                        pool.take_matching(false, |taken| {
+                            taken.channel.views() == 1 && !taken.channel.in_flight()
+                        })
+                    }
+                },
             )?
         };
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
@@ -544,7 +537,9 @@ impl<'a> Gpu<'a> {
         (read.saturating_sub(self.fill_base.0), copy.saturating_sub(self.fill_base.1))
     }
 
-    fn detach_model(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
+    /// Detach after Request/output work drained. None retains the runtime
+    /// while its worker acknowledges stop.
+    pub(in crate::engine) fn detach_model(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
         if self.training_active() { return Err(Error::State); }
         let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
@@ -562,7 +557,7 @@ impl<'a> Gpu<'a> {
     /// Drop the binding and any model, keeping the model's channel for the
     /// rebuild a later `load` performs over the same retained Image stages.
     /// Requires an idle `Gpu` with no Step. A park hands its channel to the
-    /// Image owner through `detach_placement_channel`; an unload had no such
+    /// Image owner through `detach_model`; an unload had no such
     /// hand-back and dropped the channel with the model, so its rebuild found
     /// no channel to hand `Upload::new` (`code=3 phase=body` in
     /// `bench-activation-modelos-qwen-1795077432369153012`).
@@ -587,11 +582,6 @@ impl<'a> crate::Instance<'a> {
     /// The same Instance's requested park/restore, without publishing completion.
     pub fn placement_request(&self) -> Option<PlacementRequest> {
         self.placement
-    }
-    /// Detach only after the original park request and all Request/output work
-    /// drained. None retains the same runtime while its worker acknowledges stop.
-    pub fn detach_placement_channel(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
-        self.engine.detach_model()
     }
     /// Finish a park only with the Image owner's final real retirement Step.
     pub(crate) fn complete_model_park(&mut self, step: u64) -> Result<()> {

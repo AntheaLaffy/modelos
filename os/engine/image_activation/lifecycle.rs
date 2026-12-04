@@ -359,7 +359,7 @@ impl Resident {
         if self.operation.is_none() {
             let code = self.code.as_ref().ok_or(Error::State)?;
             let (id, rm_handle, compute) = (code.queue, code.rm_handle, code.compute);
-            let Some(channel) = instance.detach_placement_channel()? else { return Ok((progress || budget, budget)); };
+            let Some(channel) = instance.engine.detach_model()? else { return Ok((progress || budget, budget)); };
             self.park_timing = Some(crate::image::activation::timing::Timing::begin(crate::platform::envelope::now_ns()));
             self.operation = Some(request);
             self.next = request.ticket;

@@ -332,7 +332,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
 }
 
 /// The model's channel must survive an unload. A park hands its channel to
-/// the Image owner through `detach_placement_channel`; an unload had nowhere
+/// the Image owner through `detach_model`; an unload had nowhere
 /// to put it, so the native rebuild after `load` found `self.channel` empty
 /// and refused (`code=3 phase=body`, job
 /// `bench-activation-modelos-qwen-1795077432369153012`). `release_model`
