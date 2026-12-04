@@ -106,11 +106,21 @@ pub fn attach(data: &mut Vec<u8>) -> usize {
     let origin = u64::from_le_bytes(data[data.len()-24..data.len()-16].try_into().unwrap()) as usize;
     let directory_bytes = u64::from_le_bytes(data[data.len()-16..data.len()-8].try_into().unwrap()) as usize;
     let mut directory = data[origin..origin+directory_bytes].to_vec();
-    let prompt_record = u32::from_le_bytes(directory[92..96].try_into().unwrap()) as usize;
+    let state_record = u32::from_le_bytes(directory[84..88].try_into().unwrap()) as u64;
+    let [at, _]: [u64; 2] = unsafe { modelos_core::image::record(&directory, state_record).unwrap() };
+    let at = at as usize;
+    let bytes = u32::from_le_bytes(data[at+92..at+96].try_into().unwrap()) as usize;
+    let mut state = data[at..at+bytes].to_vec();
+    state.extend_from_slice(&[0; 16]); // Explicit captured Tensor storage and identity bank.
     let catalogue = load();
-    directory[prompt_record..prompt_record+8].copy_from_slice(&(origin as u64).to_le_bytes());
-    directory[prompt_record+8..prompt_record+16].copy_from_slice(&(catalogue.len() as u64).to_le_bytes());
-    data.truncate(origin); data.extend_from_slice(catalogue);
+    data.truncate(origin);
+    for (field, bytes) in [(92, catalogue), (84, state.as_slice())] {
+        data.resize(data.len().next_multiple_of(8), 0);
+        let record = u32::from_le_bytes(directory[field..field+4].try_into().unwrap()) as usize;
+        directory[record..record+8].copy_from_slice(&(data.len() as u64).to_le_bytes());
+        directory[record+8..record+16].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+        data.extend_from_slice(bytes);
+    }
     let origin = data.len().next_multiple_of(8); data.resize(origin, 0);
     directory[16..24].copy_from_slice(&(origin as u64).to_le_bytes());
     data.extend_from_slice(&directory);

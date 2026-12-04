@@ -226,9 +226,10 @@ def prepare(config, header, *, programs=None, graphs=None):
             prefill_report['state']['checkpoint_layout']=str(Path(config['checkpoint_state']).resolve())
         from kernels.capture.image.checkpoint import initial as initial_checkpoint
         if not native_rotary:
+            count=int(arguments[arguments.index('--batch')+1]) if '--batch' in arguments else 1
             checkpoint_bytes=initial_checkpoint(json.loads(Path(config['prefill_state']).read_text()),
                 prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]),
-                layout=config.get('checkpoint_state'),source=m)
+                layout=config.get('checkpoint_state'),source=m,banks=slot_map(m,config,count))
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     if native_rotary:
         # Registered entries own fresh constant banks in the argument Object.
@@ -305,12 +306,10 @@ def prepare(config, header, *, programs=None, graphs=None):
                 raise ValueError('Live routing geometry differs from selected model weights')
             live_report['residency']=residency
             live_report['draft']=graphs.get('draft')
-            args=source_arguments(m['source_run'])
             # Strata's default solo path has no --batch option and never calls
             # init_slots (or allocates the batch-commit port).
-            count=int(args[args.index('--batch')+1]) if '--batch' in args else 1
             ports=control_report['slot_ports']
-            slot_views=dict(count=count,ranges=slot_map(m,config,count),
+            slot_views=dict(count=count,
                             port_va=live_report['roles']['commit']['va']+ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)
             if slot_views['port_bytes']:
                 va,size=slot_views['port_va'],slot_views['port_bytes']

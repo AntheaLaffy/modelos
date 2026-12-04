@@ -41,15 +41,15 @@ class CheckpointImage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t);profile,g,source,layout,pages=inputs(d)
             zero=initial(profile,g,128)
-            full=initial(profile,g,128,layout=d/"layout.json",source=source)
+            full=initial(profile,g,128,layout=d/"layout.json",source=source,banks=[(0x10000,4096,[0x20000])])
             self.assertEqual(HEADER.unpack_from(zero)[13],0)
             self.assertEqual(HEADER.unpack_from(zero)[5],64)
             changed=initial(profile,dict(g,s=4,hv=4),128)
             self.assertEqual(HEADER.unpack_from(changed)[5],304)
             header=HEADER.unpack_from(full)
             self.assertEqual((header[3],header[9],header[13],header[15]),(128,1,2,16))
-            self.assertEqual(full[header[16]:],pages)
-            self.assertEqual(len(full),header[17])
+            self.assertEqual(full[header[16]:header[17]],pages)
+            self.assertEqual(full[header[17]:],struct.pack('<5Q',0,0,4096,0x10000,0x20000))
 
     def test_foreign_version_shape_or_original_operand_is_rejected(self):
         with tempfile.TemporaryDirectory() as t:

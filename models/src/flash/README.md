@@ -385,8 +385,9 @@ residency to their retained RAM ports or Image staging. The native frame, runtim
 and workers borrow these same aliases without reconstructing CPU views from GPU
 addresses. Step posting and completion retain their acquire/release operations.
 Each Image page-map record checks its own offset, length and alignment against the file at parsing.
-GPU operand resolution uses the OS retained Mapping view. Image parsing and fresh state binding
-retain one bank view each; choosing a bank only selects from that admitted view.
+GPU operand resolution uses the OS retained Mapping view. Both Program producers
+declare storage geometry and bank rows in State; Image parsing and fresh state binding
+retain that bank view. Choosing a bank only selects from the admitted view.
 
 The activation factory selects the fixed context layout, then parses the admitted
 Directory once when binding the model. Immutable

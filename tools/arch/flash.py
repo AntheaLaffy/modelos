@@ -703,14 +703,14 @@ def from_weights(data, pooled, block, *, chunk, live, captured):
     configured = struct.unpack_from('<I', live, 24)[0]
     physical = min(configured, 8) if captured else 8
     window = min(configured, physical)
-    slots, ranges = struct.unpack_from('<2I', live, 720)
-    slot_end = struct.unpack_from('<I', live, 744)[0] + (slots + 1) * ranges * 8
+    slots = struct.unpack_from('<I', live, 720)[0]
+    extension = struct.unpack_from('<I', live, 744)[0]
     # These envelopes are published beside the graph, not reconstructed by
     # the runtime. CB0 stride is added by Code; QMDs occupy 512 bytes each.
     kernels = (max(chunk, 8) + 64) * geometry['layers']
     copies = max(geometry['experts'] * 3, max(chunk, 8) * 4, 512)
     staging = (kernels * 512, (copies + 2) * 23 + kernels * 14 + 13 + 44, kernels)
-    mtp = bool(draft_head) and struct.unpack_from('<Q', live, slot_end + 16)[0] != 0
+    mtp = bool(draft_head) and struct.unpack_from('<Q', live, extension + 16)[0] != 0
     shape_start = len(graphs[0])
     for cls, rows, batch in ((1, window, slots), (2, chunk, 1), (3, physical, slots)):
         passes = [(0, rows, 0xffffffff)]

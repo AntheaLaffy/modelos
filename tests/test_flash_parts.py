@@ -114,6 +114,10 @@ class FlashParts(unittest.TestCase):
                 for part in (prompt,data['checkpoint'],data['catalog']):
                     original.seek(base+part['offset']);fixture.seek(part['offset'])
                     fixture.write(original.read(part['bytes']))
+                original.seek(base+data['checkpoint']['offset']);checkpoint=original.read(data['checkpoint']['bytes'])
+                checkpoint=checkpoint[:struct.unpack_from('<I',checkpoint,92)[0]]+bytes(16)
+                state_source=dict(offset=(payload_bytes+7)&~7,bytes=len(checkpoint))
+                fixture.seek(state_source['offset']);fixture.write(checkpoint);payload_bytes=state_source['offset']+len(checkpoint)
                 def decode(live_bytes,state=None,expert_bytes=experts,controls=data['controls']['source']):
                     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
                         data=data['source'],controls=controls,graphs=graph,
@@ -162,7 +166,7 @@ class FlashParts(unittest.TestCase):
 
                 # The same consumer uses retained state declarations directly,
                 # without allocating the fresh pools declared by composition.
-                retained=decode(native,data['checkpoint'])
+                retained=decode(native,state_source)
                 self.assertEqual(retained.returncode,0,retained.stderr)
                 self.assertLess(json.loads(retained.stdout)['state_device_bytes'],out['state_device_bytes'])
 

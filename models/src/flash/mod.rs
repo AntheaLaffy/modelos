@@ -200,7 +200,7 @@ impl<'a> Model<'a> {
             .part(Part::Live)
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
-        let (live, bank, window_cells, draft_input, draft_appends) = Live::parse(slot_data)?;
+        let (live, window_cells, draft_input, draft_appends) = Live::parse(slot_data)?;
         if live.slots.count == 0 || live.slots.count as usize > runtime::MAX_REQUESTS {
             return Err(Error::Capacity);
         }
@@ -234,11 +234,8 @@ impl<'a> Model<'a> {
             return Err(Error::Invalid);
         }
         let extra = &declaration[shape.raw.len()..];
-        let (storage, bank) = if extra.is_empty() { ([0, 0], bank) } else {
-            let storage: [u64; 2] = unsafe { modelos_core::image::record(extra, 0) }?;
-            let bank = modelos_core::image::bank_binding::Bank::new(&extra[16..], live.slots.count, 0)?;
-            (storage, bank)
-        };
+        let storage: [u64; 2] = unsafe { modelos_core::image::record(extra, 0) }?;
+        let bank = modelos_core::image::bank_binding::Bank::new(&extra[16..], live.slots.count, 0)?;
         let state = alloc::boxed::Box::new(state::allocation::StateFrame {
             shape, bank, banks: live.slots.count, resets: &[], record: core::ptr::null(), rotary: None, storage,
         });

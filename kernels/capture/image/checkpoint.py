@@ -8,7 +8,7 @@ HEADER=struct.Struct("<8sII5Q10I")
 QSA=struct.Struct("<4Q2I")
 Q8=struct.Struct("<5Q10IQ")
 
-def encode(layout,page_maps,context):
+def encode(layout,page_maps,context,*,storage=(0,0),banks=()):
     running=layout["running"];qsa=running["qsa"];positional=layout.get("positional",[])
     if (context<=0 or len(qsa)!=running["qsa_layers"] or
         (positional and len(positional) not in (len(qsa),len(qsa)+1))):
@@ -35,10 +35,13 @@ def encode(layout,page_maps,context):
             maps_at+at,q["logical_pages"],q["physical_slots"],q["page_size"],q["kv_heads"],q["head_dim"],
             q["index_width"],q["index_block"],q["pooled_rows"],q["layer"],q["page_table"])
     out+=page_maps
+    out+=struct.pack('<2Q',*storage)
+    for base,size,dest in banks:
+        out+=struct.pack('<'+'Q'*(len(dest)+2),size,base,*dest)
     return bytes(out)
 
 
-def initial(state, geometry, context, *, layout=None, source=None):
+def initial(state, geometry, context, *, layout=None, source=None, banks=()):
     """Initial running state from original Program operands and GGUF geometry.
 
     Original conversation_state.cpp uses NG_HIST=9 and four-token index
@@ -58,7 +61,7 @@ def initial(state, geometry, context, *, layout=None, source=None):
                  gdn_layers=layers,qsa_layers=len(qsa),index_width=geometry["idx_dim"],
                  index_block=4,qsa=qsa)
     if layout is None:
-        return encode(dict(running=running,page_map_bytes=0),b"",context)
+        return encode(dict(running=running,page_map_bytes=0),b"",context,banks=banks)
     path=Path(layout);full=read_json(path.read_text())
     if (source is None or full.get("format")!="modelos-checkpoint-layout-v2"
         or Path(full["source_state"]).resolve()!=Path(source["source_state"]).resolve()
@@ -77,7 +80,7 @@ def initial(state, geometry, context, *, layout=None, source=None):
         if any(q[name]!=original[field] for name,field in pairs.items()):
             raise ValueError("Checkpoint positional operands differ from original Program")
     pages=(path.parent/full["page_maps"]).read_bytes()
-    return encode(full,pages,context)
+    return encode(full,pages,context,banks=banks)
 
 
 def native(weights, live, context):
@@ -89,11 +92,11 @@ def native(weights, live, context):
     from models.flash.weights import GEOMETRY
     at=struct.unpack_from('<I',weights,48)[0]
     g=dict(zip((key for key,_ in GEOMETRY),struct.unpack_from('<20I',weights,at)))
-    banks,ranges=struct.unpack_from('<2I',live,720)
-    slot_end=struct.unpack_from('<I',live,744)[0]+(banks+1)*ranges*8
+    banks=struct.unpack_from('<I',live,720)[0]
+    extension=struct.unpack_from('<I',live,744)[0]
     block,page=struct.unpack_from('<Q8xQ',live,32+6*8)
     flags=struct.unpack_from('<I',weights,44)[0]
-    draft=bool(flags&4 and struct.unpack_from('<Q',live,slot_end+16)[0])
+    draft=bool(flags&4 and struct.unpack_from('<Q',live,extension+16)[0])
     if block<2 or page==0 or g['attention_interval']<2 or g['head_dim']==0 or g['head_dim']%64:
         raise ValueError('Unsupported Flash state hardware geometry')
     qsa_layers=g['layers']//g['attention_interval'];gdn_layers=g['layers']-qsa_layers
@@ -124,8 +127,8 @@ def native(weights, live, context):
             pooled_rows=pooled if main else 0,layer=layer,page_table=metadata+len(maps)))
         maps+=struct.pack('<%di'%pages,*range(pages))
     bank=(bank+4095)&-4096;stride=(len(maps)+4095)&-4096
-    shape=encode(dict(running=dict(gdn=gdn,gdn_layer_bytes=layer_bytes,ple=ple,ple_bytes=9*g['n']*g['hc']*4,
+    rows=[(0,bank,[slot*bank for slot in range(1,banks)]),
+          (metadata,stride,[metadata+slot*stride for slot in range(1,banks)])]
+    return encode(dict(running=dict(gdn=gdn,gdn_layer_bytes=layer_bytes,ple=ple,ple_bytes=9*g['n']*g['hc']*4,
         gdn_layers=gdn_layers,qsa_layers=qsa_layers,index_width=g['idx_dim'],index_block=block,qsa=qsa),
-        positional=positional,page_map_bytes=len(maps)),maps,context)
-    rows=[bank,*(slot*bank for slot in range(banks)),stride,*(metadata+slot*stride for slot in range(banks))]
-    return shape+struct.pack('<2Q',bank,stride)+struct.pack('<%dQ'%len(rows),*rows)
+        positional=positional,page_map_bytes=len(maps)),maps,context,storage=(bank,stride),banks=rows)

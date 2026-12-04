@@ -29,12 +29,8 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None, *,
     top_k, rem = divmod(roles['ids']['bytes'], max_tokens*4)
     if rem or top_k == 0:
         raise ValueError('Expert role size differs from the live window')
-    slots = slots or dict(count=1,ranges=[],port_va=0,port_bytes=0)
-    count=slots['count'];rows=slots['ranges']
-    if count<1 or any(len(dest)!=count-1 for _,_,dest in rows):
-        raise ValueError('Slot view count differs from the Image slot geometry')
-    body += struct.pack('<IIQQII',count,len(rows),slots['port_va'],slots['port_bytes'],752,int(roles['commitb']['bytes'] != 0))
-    body += b''.join(struct.pack('<'+'Q'*(count+1),size,base,*dest) for base,size,dest in rows)
+    slots = slots or dict(count=1,port_va=0,port_bytes=0)
+    body += struct.pack('<I4xQQII',slots['count'],slots['port_va'],slots['port_bytes'],752,int(roles['commitb']['bytes'] != 0))
     body += struct.pack('<Q',0) # No numeric attention-window limit in the capture.
     input_bytes = (draft['max_rows']*draft['hc']*draft['embedding']*4
                    if draft is not None and 'input' in draft else 0)
@@ -93,7 +89,7 @@ def native(geometry, arguments, *, cache_blob):
             struct.unpack('<I',struct.pack('<f',args.spec_min_p))[0],geometry['hc'],geometry['n'])
     else:
         body+=bytes(136)
-    body+=struct.pack('<IIQQII',args.batch if batch else 1,0,0,0,752,int(batch))
+    body+=struct.pack('<I4xQQII',args.batch if batch else 1,0,0,752,int(batch))
     body+=struct.pack('<Q',max(0,args.mtp_window) if mtp else 0)
     body+=ROLE.pack(0,capacity*geometry['hc']*geometry['n']*4 if mtp else 0)
     body+=struct.pack('<II',0,0) # Composition has no captured append sites.

@@ -90,7 +90,7 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     }
     if mode == "--live" {
         let bytes = std::fs::read(path)?;
-        let (live, _, window_cells, input, _) = flash::Live::parse(&bytes).map_err(|_| "invalid live")?;
+        let (live, window_cells, input, _) = flash::Live::parse(&bytes).map_err(|_| "invalid live")?;
         println!("{{\"rows\":{},\"slots\":{},\"drafts\":{},\"context\":{},\"window_cells\":{},\"input\":{},\"port_addresses\":{}}}",
             live.max_tokens,live.slots.count,live.draft.max_drafts,live.draft.context,
             window_cells,input.is_some(),

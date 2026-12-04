@@ -132,8 +132,7 @@ impl Live {
     /// Bound and decode the Live part once, retaining its extension values
     /// and append constants borrowed from the immutable Image.
     pub fn parse(data: &[u8]) -> Result<(
-        Self, modelos_core::image::bank_binding::Bank<'_>,
-        u64, Option<Role>, Vec<DraftAppend<'_>>,
+        Self, u64, Option<Role>, Vec<DraftAppend<'_>>,
     )> {
         let l: Live = unsafe { record(data, 0) }?;
         if l.magic != *b"MOSLIV01"
@@ -145,21 +144,7 @@ impl Live {
         {
             return Err(Error::Invalid);
         }
-        let slot_end = (l.slots.count as usize)
-            .checked_add(1)
-            .and_then(|n| n.checked_mul(l.slots.ranges as usize))
-            .and_then(|n| n.checked_mul(8))
-            .and_then(|n| n.checked_add(l.slots.rows as usize))
-            .ok_or(Error::Invalid)?;
-        let bank = if l.slots.ranges == 0 {
-            modelos_core::image::bank_binding::Bank::identity()
-        } else {
-            modelos_core::image::bank_binding::Bank::new(
-                data.get(l.slots.rows as usize..slot_end).ok_or(Error::Invalid)?,
-                l.slots.count, 0,
-            )?
-        };
-        let extension = data.get(slot_end..).ok_or(Error::Invalid)?;
+        let extension = data.get(l.slots.extension as usize..).ok_or(Error::Invalid)?;
         let window_cells = unsafe { record(extension, 0) }?;
         let input: Role = unsafe { record(extension, 8) }?;
         let [count, _]: [u32; 2] = unsafe { record(extension, 24) }?;
@@ -175,10 +160,6 @@ impl Live {
             appends.push(DraftAppend { template, qmd, parameters, constants });
             data = &data[end..];
         }
-        Ok((l, bank, window_cells, (input.bytes != 0).then_some(input), appends))
+        Ok((l, window_cells, (input.bytes != 0).then_some(input), appends))
     }
 }
-
-#[cfg(test)]
-#[path = "live/tests.rs"]
-mod tests;
