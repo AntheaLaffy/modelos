@@ -402,9 +402,12 @@ layout: KKT overwrites each lower tile, and the unmodified upper tiles remain
 zero until the round drains. The next round initializes its own live layout
 before any KKT consumer, including after scratch shape changes.
 Physical matrix padding creates no
-Request or state row; ordered CE copies clear unused normalized rows before
-quantization. `prompt::gather_head` copies each actual final token's normalized
-hidden row into the existing head view and zeros unused head lanes. The caller
+Request or state row. Static-scale FP8 quantization, projection GEMMs and the
+head sampler operate independently per row, so unused normalized and head rows
+need no zero-fill COPY or CE wait. GDN, KV stores and head gathering consume
+only logical rows; KKT upper tiles and fresh recurrent state still require
+initialization. `prompt::gather_head` copies each actual final token's normalized
+hidden row into the existing head view. The caller
 finds these tails in one request-order scan and puts the copies after final
 normalization and before the head in the same Step. Scratch views and recipes perform no allocation, admission or
 completion publication.

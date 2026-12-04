@@ -54,6 +54,7 @@ fn verify_prompt_copies(recipe: &Wave<'_, '_>, layout: &Layout, arena: u64, requ
                 if source==zeros.address(){assert!(bytes as u64<=zeros.bytes());data[d..d+n].fill(0);}
                 else{let s=source.checked_sub(a.address()).unwrap()as usize;assert!(s+n<=d,"zeroing copies must consume an already initialized nonoverlapping prefix");data.copy_within(s..s+n,d);}
             },
+            Step::Copy { destination, .. } if recipe.scratch.get(B::Normalized).address() <= destination && destination < recipe.scratch.get(B::Normalized).address() + recipe.scratch.get(B::Normalized).bytes() => panic!("unused projection rows have no COPY dependency"),
             Step::Copy { source, destination, bytes } if head.address() <= destination && destination < head.address() + requests.len() as u64 * 10240 => {
                 tail += requests[gathered].tokens;
                 assert_eq!((source, destination, bytes), (recipe.scratch.get(B::Hidden).address() + u64::from(tail - 1) * 10240, head.address() + gathered as u64 * 10240, 10240));
@@ -532,14 +533,14 @@ fn exercise(record: bool, whole: bool) {
             ]
         );
         assert_eq!(resets, 0);
-        assert_eq!(copies, resets + if tokens == 125 { 5 } else { 0 });
+        assert_eq!(copies, 0, "row-local output projections do not consume padding as live state");
         if let Some(mut s) = sequence {
             let r = s.finish_template().map(|program| program.recording).unwrap();
             assert_eq!((r.kernels, r.copies), (17, copies));
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);
         }
         let mut gathered = Vec::new();
-        prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..requests).map(|i| (i + 1) * tokens / requests - 1), &mut |c| {
+        prompt::gather_head(&model, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..requests).map(|i| (i + 1) * tokens / requests - 1), &mut |c| {
             let CopyOperands { source, destination, bytes } = c;
             gathered.push((source, destination, bytes));
             Ok(())
@@ -622,8 +623,8 @@ fn exercise(record: bool, whole: bool) {
                 }
             );
             println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers} original_TMA_quantizers={tma_quantizers}; metadata/math EMULATED",summary.blocks);
-            // MTP priming samples the last live hidden row, even when its
-            // matrix has padded rows. It uses the same one-row head storage.
+            // MTP Program gathers its accepted tail before this sample stage.
+            // The stage itself uses the same one-row head storage.
             let draft_layout = Layout::for_shape(model.schema(), &model.architecture(), rows, Some((1, 1))).unwrap();
             let draft = forward::Wave {
                 scratch: Scratch::bind(draft_layout, MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128)),
@@ -654,17 +655,17 @@ fn exercise(record: bool, whole: bool) {
                     Ok(())
                 }),
             ).unwrap();
-            assert_eq!(gathers, [(hidden.address() + u64::from(tokens - 1) * 10240, head.address(), 10240)]);
+            assert!(gathers.is_empty(), "the enclosing MTP Program owns the accepted-tail gather");
             assert_eq!((draft_layout.sample_rows(), picks), (1, 1));
         }
     }
-    // Ragged live rows gather actual sequence tails and clear the thirteen
-    // unused head lanes. No dummy Request or token-row logits allocation.
+    // Ragged live rows gather actual sequence tails and leave the thirteen
+    // unused head lanes untouched. No dummy Request or token-row logits allocation.
     let scratch = Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
     let head_rows = scratch.get(B::Logits).bytes() / (u64::from(model.schema().facts().vocab) * 2);
     assert_eq!(head_rows, 16);
     let mut copies = Vec::new();
-    prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], [64, 65, 192].into_iter(), &mut |c| {
+    prompt::gather_head(&model, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], [64, 65, 192].into_iter(), &mut |c| {
         let CopyOperands { source, destination, bytes } = c;
         copies.push((source, destination, bytes));
         Ok(())
@@ -680,21 +681,12 @@ fn exercise(record: bool, whole: bool) {
             )
         );
     }
-    let target = scratch.get(B::HeadHidden).address() + 3 * 10240;
-    let zeros = scratch.get(B::Zeros).address();
-    let mut cleared = 0u64;
-    for &(source, destination, bytes) in &copies[3..] {
-        assert_eq!(destination, target + cleared);
-        assert_eq!(source, if cleared == 0 { zeros } else { target });
-        assert!(bytes as u64 <= if cleared == 0 { 4096 } else { cleared });
-        cleared += bytes as u64;
-    }
-    assert_eq!(cleared, 13 * 10240);
+    assert_eq!(copies.len(), 3, "the sampler's unused rows need no clearing");
     assert_eq!(
         scratch.get(B::Logits).bytes(),
         16 * model.schema().facts().vocab as u64 * 2
     );
-    println!("ragged_head rows=3/16 tails=64,65,192 cleared_bytes={cleared}; maximum_prompt_arena_bytes={}",maximum.bytes());
+    println!("ragged_head rows=3/16 tails=64,65,192 copies={}; maximum_prompt_arena_bytes={}",copies.len(),maximum.bytes());
     drop(scratch);
     drop(entries);
     drop(uploaded);

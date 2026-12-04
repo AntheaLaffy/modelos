@@ -261,7 +261,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.fp8(&mut s, rows, f.hidden, vh*vd, OUT, normalized, hidden);
         s
     }
-    fn attend(&self, s: &mut Stage, rows: u32, value: R, stride: u32, scales: [R;2], cache: [R;2]) {
+    fn attend(&self, s: &mut Stage, value: R, stride: u32, scales: [R;2], cache: [R;2]) {
         let f = self.schema.facts(); let table = &self.compiled;
         let (q,k,h) = (f.query_heads*f.head_dim,f.kv_heads*f.head_dim,f.head_dim);
         let (tokens, requests, partition, blocks) = (s.input("tokens"),s.input("requests"),s.input("partition"),s.input("blocks"));
@@ -306,10 +306,6 @@ impl<'a, 'b> Builder<'a, 'b> {
         let args = [q,q].map(|x| s.prog.k(x.into()));
         let (gate,normalized) = (s.input("Gate"),s.input("Normalized"));
         self.leaf(s, always, "sigmoid_gate", &args, &[normalized,attention,gate], Some(shape), spec.program, Op::SigmoidGate);
-        let row_bytes = i64::from(q)*2; let skip = s.prog.mulk(tokens,row_bytes);
-        let tail = s.prog.add(normalized,skip); let padded = s.prog.k(rows.into());
-        let left = s.prog.sub(padded,tokens); let bytes = s.prog.mulk(left,row_bytes);
-        s.clear(always,tail,bytes);
     }
     fn attention(&self, rows: u32) -> Stage {
         let mut s = stage("attention", rows);
@@ -326,7 +322,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.leaf(&mut s, always, "rope_packed", &args, &[projection,key,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]], Some(shape), spec.program, Op::QkRopeGate);
         let scales = ["key_scale","value_scale"].map(|n| s.input(n));
         let cache = ["key_cache","value_cache"].map(|n| s.input(n));
-        self.attend(&mut s,rows,value,packed,scales,cache);
+        self.attend(&mut s,value,packed,scales,cache);
         let normalized = s.input("Normalized");
         self.fp8(&mut s,rows,f.hidden,q,OUT,normalized,hidden);
         s
@@ -378,7 +374,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let shape = [rows,rope.query_heads+rope.kv_heads,1,rope.threads,1,1,rope.shared].map(|x| s.prog.k(x.into()));
         self.leaf(&mut s, always, "rope_mtp", &args, &[packed,key,a[0],a[1],a[2],a[3],a[4],a[5],a[6]], Some(shape), program, Op::MtpRope);
         let scales = ["key_scale","value_scale"].map(|n| s.input(n)); let cache = ["key_cache","value_cache"].map(|n| s.input(n));
-        self.attend(&mut s,rows,value,stride,scales,cache);
+        self.attend(&mut s,value,stride,scales,cache);
         let normalized = s.input("Normalized");
         self.mtp_projection(&mut s,rows,Weight::Output,"mtp.output",normalized,hidden);
         let output_norm = s.input("mtp.output_norm"); self.norm(&mut s,rows,norm::Kind::Residual,[hidden,residual,output_norm]);
@@ -446,9 +442,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let args = [s.prog.k(vd.into()),s.prog.k(packed_width.into()),value_rows,s.prog.k(specs[2].constants()[3].into())];
         let shape = [s.prog.divck(value_rows,specs[8].constants()[1].into()),one,one];
         self.prefill_call(&mut s,8,&args,&addresses,shape,&specs);
-        let skip = s.prog.mulk(tokens,i64::from(values)*2); let normalized = s.input("Normalized"); let dest = s.prog.add(normalized,skip);
-        let capacity = s.prog.k(rows.into()); let left = s.prog.sub(capacity,tokens); let bytes = s.prog.mulk(left,i64::from(values)*2);
-        s.clear(always,dest,bytes);
+        let normalized = s.input("Normalized");
         self.fp8(&mut s,rows,f.hidden,values,OUT,normalized,hidden);
         s
     }

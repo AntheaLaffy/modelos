@@ -161,7 +161,7 @@ impl Wave<'_, '_> {
         if let (true, Round::Prompt(prompt, _)) = (sample, &self.round) {
             let sequences = prompt.shape().sequences;
             let mut row = 0;
-            prompt::gather_head(self.model, &self.scratch,
+            prompt::gather_head(self.model,
                 [self.scratch.get(B::Hidden), self.scratch.get(B::HeadHidden)],
                 (0..sequences).map(|i| {
                     row += prompt.requests[i as usize].tokens;
