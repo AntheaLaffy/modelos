@@ -196,8 +196,8 @@ with tempfile.TemporaryDirectory() as d:
                     LocalStorage { address: 0x900000000, bytes: 1 << 30,
                         bytes_per_thread: modules.max_local, tpc_slots: 512 }) };
                 let (installed, storage) = if replay {
-                    let (_, modelos_core::image::activation::resources::ProgramImage::Native(program)) = (unsafe { preparation.cached(&key, false) }).unwrap() else { unreachable!() };
-                    (&**program, storage)
+                    let program = (unsafe { preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }).unwrap().0.unwrap();
+                    (program, storage)
                 } else {
                     let base = storage.descriptors.address();
                     let mut sequence = storage.record(relocations, workers);

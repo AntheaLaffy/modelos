@@ -8,7 +8,7 @@ use crate::{
 use modelos_core::{
     gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot, ProgramTemplate, Step}},
     model::graph::compose,
-    image::{modules::Registry, activation::resources::ProgramImage},
+    image::modules::Registry,
     model::program::SlotLease,
     Result,
 };
@@ -76,7 +76,7 @@ impl<'a> Preparation<'a> {
         let upload_count = copy_count - select_count;
         let copies = core::slice::from_raw_parts(copies, copy_count);
         key.dimensions[4..6].copy_from_slice(&[config.kv_slots, copy_count as u64]);
-        if let Some((_, ProgramImage::Native(program))) = self.cached(&key, false) { return Ok((program, copies)); }
+        if let Some(program) = self.cached(&key, #[cfg(target_os = "linux")] None, None, &[])?.0 { return Ok((program, copies)); }
         slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local);
         let mut config = plan.config;

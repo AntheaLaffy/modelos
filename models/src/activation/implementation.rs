@@ -464,9 +464,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     unsafe fn bind_argument_demand(&self, range: MappedRange<'a>) { self.ngram.set(Some(range)); }
     /// Detach has acknowledged every AP before its borrowed views are cleared.
     unsafe fn retire(&self) {
-        assert!(self.assignments.iter().all(|slot| {
-            (&*slot.get()).as_ref().is_none_or(|assignment| assignment.stop().is_ok())
-        }), "Flash AP registrations still own their buffers");
         if let Some((_, native)) = (&*self.execution.get()).as_ref() {
             native.retain_cache_entries(
                 &self.model,

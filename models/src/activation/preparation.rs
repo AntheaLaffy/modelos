@@ -11,7 +11,7 @@ use modelos_core::{
         entry::DriverWindows,
         launch::LocalStorage,
         program::{
-            CopySlot, ProgramTemplate, RelocationSlot, StagingLayout, Storage,
+            CoherentFlag, CopyOperands, CopySlot, ProgramTemplate, RelocationSlot, Sequence, StagingLayout, Storage,
             Timing,
         },
     },
@@ -104,20 +104,56 @@ impl<'a> Preparation<'a> {
         &self.slots
     }
 
+    /// Select the retained backend and its COPY ports before recording or replay.
     /// # Safety
-    /// The owner excludes other cache access while the selected entry is borrowed.
+    /// The owner excludes other cache access through recording and binding.
     /// Native recordings stay boxed through their last ticket's retirement.
-    pub(crate) unsafe fn cached(&self, key: &TemplateKey, vendor: bool) -> Option<(usize, &mut ProgramImage<'a>)> {
+    pub(crate) unsafe fn cached(
+        &self, key: &TemplateKey,
+        #[cfg(target_os = "linux")] vendor: Option<&mut crate::linux::Vendor<'_>>,
+        _wait: Option<&CoherentFlag<'_>>, _copies: &[CopyOperands],
+    ) -> Result<(Option<&ProgramTemplate<'a>>, Option<(&mut Vec<CopySlot>, bool)>)> {
         let cache = &mut *self.template.cache.get();
         let at = match cache.iter().position(|(shape, _)| shape == key) {
             Some(at) => at,
-            None if vendor => {
+            #[cfg(target_os = "linux")]
+            None if vendor.is_some() => {
                 cache.push((*key, ProgramImage::Vendor(Vec::new())));
                 cache.len() - 1
             }
-            None => return None,
+            None => return Ok((None, None)),
         };
-        Some((at, &mut cache[at].1))
+        Ok(match &mut cache[at].1 {
+            ProgramImage::Native(program) => (Some(program), None),
+            #[cfg(target_os = "linux")]
+            ProgramImage::Vendor(ports) => {
+                let vendor = vendor.unwrap();
+                let ready = vendor.select(at as u64 + 1, _wait)?;
+                if ready {
+                    for (port, copy) in ports.iter().zip(_copies) { vendor.patch(port.stream_index(), *copy)?; }
+                }
+                (None, Some((ports, ready)))
+            }
+            #[cfg(not(target_os = "linux"))]
+            _ => (None, None),
+        })
+    }
+
+    /// Finish a recording into the selected backend's retained command source.
+    /// # Safety
+    /// The recording and COPY ports belong to this exclusively borrowed entry.
+    pub(crate) unsafe fn finish_recording(
+        &self, sequence: Sequence<'_>, ports: &[CopySlot],
+        vendor: &mut Option<(&mut Vec<CopySlot>, bool)>, key: TemplateKey,
+    ) -> Result<Option<&ProgramTemplate<'a>>> {
+        if let Some((bindings, _)) = vendor {
+            sequence.finish_stream()?;
+            bindings.clear();
+            bindings.extend_from_slice(ports);
+            Ok(None)
+        } else {
+            self.retain_and_install(&sequence.finish_template()?, ports, key).map(Some)
+        }
     }
 
     /// Materialize the original recorder's private storage from one charged

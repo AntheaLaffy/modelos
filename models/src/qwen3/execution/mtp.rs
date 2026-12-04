@@ -10,7 +10,6 @@ use crate::{
     qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use crate::activation::preparation::StepStorage;
-use modelos_core::image::activation::resources::ProgramImage;
 use core::{
     cell::UnsafeCell,
     mem::MaybeUninit,
@@ -521,16 +520,9 @@ impl<'a> Binding<'a> {
             }
             let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.rows())));
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
-            let cached = preparation.cached(&key, {
-                #[cfg(target_os = "linux")] { self.vendor.is_some() }
-                #[cfg(not(target_os = "linux"))] { false }
-            });
-            let (cached, vendor_image): (_, Option<(&mut alloc::vec::Vec<CopySlot>, bool)>) = match cached {
-                Some((_, ProgramImage::Native(program))) => (Some(&**program), None),
-                #[cfg(target_os = "linux")]
-                Some((at, ProgramImage::Vendor(copies))) => (None, Some((copies, self.vendor.as_mut().unwrap().select(at as u64 + 1, None)?))),
-                _ => (None, None),
-            };
+            let port_operands = core::slice::from_raw_parts(copy_cpu, count);
+            let (cached, mut vendor_image) = preparation.cached(&key,
+                #[cfg(target_os = "linux")] self.vendor.as_mut(), None, port_operands)?;
             let mut recording = if cached.is_none() && vendor_image.is_none() {
                 slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.windows.unwrap(), self.local.unwrap()))
@@ -694,31 +686,16 @@ impl<'a> Binding<'a> {
                     })?;
                 Some(sequence)
             } else { None };
-            let port_operands = core::slice::from_raw_parts(copy_cpu, count);
             (*prepared).arguments = arguments;
             (*prepared).indices = index_destination;
             let sampled = round.sampled;
             frame.write(Flight { round, rounds, output, timing: None });
-            #[cfg(target_os = "linux")]
-            if let Some((copies, ready)) = vendor_image {
-                if let Some(sequence) = sequence {
-                    sequence.finish_stream()?;
-                    copies.clear();
-                    copies.extend_from_slice(core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count));
-                }
-                if ready {
-                    for (copy, binding) in port_operands.iter().zip(copies.iter()) {
-                        self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy)?;
-                    }
-                }
-                return Ok(());
-            }
             let program = if let Some(sequence) = sequence {
-                let recorded = sequence.finish_template()?;
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
-                preparation.retain_and_install(&recorded, ports, key)?
-            } else { cached.unwrap() };
-            slot.program = Some((program, port_operands, sampled));
+                preparation.finish_recording(sequence, ports, &mut vendor_image, key)?
+            } else { cached };
+            if vendor_image.is_some() { return Ok(()); }
+            slot.program = Some((program.unwrap(), port_operands, sampled));
             Ok(())
         }
     }

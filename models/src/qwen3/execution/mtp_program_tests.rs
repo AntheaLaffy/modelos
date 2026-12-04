@@ -222,7 +222,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
         let key = flight.round.template_key(&[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS]);
-        let (_, ProgramImage::Native(installed)) = (unsafe { preparation.cached(&key, false) }).unwrap() else { unreachable!() };
+        let installed = (unsafe { preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }).unwrap().0.unwrap();
         let bytes = &bytes[..installed.descriptors.len()];
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,

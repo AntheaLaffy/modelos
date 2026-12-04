@@ -11,7 +11,7 @@ use crate::flash::{
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
-    image::{retained_range, activation::resources::ProgramImage},
+    image::retained_range,
     gpu::program::{CoherentFlag, CopyOperands, CopySlot},
     memory::state::transfer::MappedRange,
     resources::{Move, Producer, Release},
@@ -332,17 +332,6 @@ impl<'a> FlashSlot<'a> {
             frame.program_workers(3 * layers, [Ok(copied)], start + count)
         }?;
         let copied = Some(&workers[3 * layers]);
-        let cached = unsafe { preparation.cached(&key, {
-            #[cfg(target_os = "linux")] { self.vendor.is_some() }
-            #[cfg(not(target_os = "linux"))] { false }
-        }) };
-        let (cached, mut vendor_image): (_, Option<(&mut Vec<CopySlot>, bool)>) = match cached {
-            Some((_, ProgramImage::Native(program))) => (Some(&**program), None),
-            #[cfg(target_os = "linux")]
-            Some((at, ProgramImage::Vendor(bindings))) =>
-                (None, Some((bindings, unsafe { self.vendor.as_mut().unwrap().select(at as u64 + 1, copied) }?))),
-            _ => (None, None),
-        };
         let copies = unsafe { core::slice::from_raw_parts_mut(
             self.composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
             self.composition.layout().capacity.div_ceil(64) as usize * 2,
@@ -358,6 +347,8 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let copies = &copies[..copy_count];
+        let (cached, mut vendor_image) = unsafe { preparation.cached(&key,
+            #[cfg(target_os = "linux")] self.vendor.as_mut(), copied, copies) }?;
         let installed = if let Some(installed) = cached {
             Some(installed)
         } else if vendor_image.as_ref().is_some_and(|(_, ready)| *ready) { None } else {
@@ -546,23 +537,9 @@ impl<'a> FlashSlot<'a> {
                     }
                 },
             ))?;
-            if let Some((bindings, _)) = vendor_image.as_mut() {
-                sequence.finish_stream()?;
-                bindings.extend_from_slice(&compiled[..copies.len()]);
-                None
-            } else {
-                let recorded = sequence.finish_template()?;
-                Some(unsafe { preparation.retain_and_install(&recorded,
-                    &compiled[..copies.len()], key) }?)
-            }
+            unsafe { preparation.finish_recording(sequence, &compiled[..copies.len()], &mut vendor_image, key) }?
         };
-        #[cfg(target_os = "linux")]
-        if let Some((bindings, ready)) = vendor_image {
-            if ready {
-                for (binding, copy) in bindings.iter().zip(copies) {
-                    unsafe { self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy) }?;
-                }
-            }
+        if vendor_image.is_some() {
             return Ok(os_model::program::BoundProgram::vendor(slot));
         }
         let bound = unsafe {

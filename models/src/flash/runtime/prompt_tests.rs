@@ -221,7 +221,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
             round.groups[0].as_mut().unwrap().bank = 0;
-            let installed = unsafe { native.preparation.cached(&key, false) }.unwrap().1 as *const _;
+            let installed = unsafe { native.preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }.unwrap().0.unwrap() as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
@@ -257,7 +257,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
-            let installed = unsafe { native.preparation.cached(&key, false) }.unwrap().1 as *const _;
+            let installed = unsafe { native.preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }.unwrap().0.unwrap() as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
