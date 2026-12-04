@@ -83,7 +83,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     full(&host).sub(input_host.offset, input_host.bytes),
                     full(&device).sub(input_device.offset, input_device.bytes)) };
                 for rows in [1, 1, 3, 3, 8, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
-                    for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
+                    for self_commit in [false, false, true, true, false].into_iter().filter(|&c| !c || rows == 1) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         unsafe { cpu.add((layout.commit_host.offset + layout.commit_host.bytes - 4) as usize).cast::<i32>().write(-77); }
                         let window = unsafe {

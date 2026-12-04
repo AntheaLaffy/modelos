@@ -284,12 +284,6 @@ impl<'a> NativeInputFrame<'a> {
     ) -> (&'a [u32], &'a mut [f32]) {
         use crate::flash::ple;
         let pointer = self.cpu.as_ptr().cast::<u8>();
-        let tokens = core::slice::from_raw_parts(
-            pointer
-                .add(self.shape.layout.tokens.offset as usize)
-                .cast::<u32>(),
-            self.rows as usize,
-        );
         let rows = core::slice::from_raw_parts_mut(
             pointer
                 .add(self.shape.layout.ple_rows.offset as usize)
@@ -297,7 +291,7 @@ impl<'a> NativeInputFrame<'a> {
                 .cast::<[u32; ple::HEADS]>(),
             self.rows as usize,
         );
-        for ((&token, out), previous) in tokens
+        for ((&token, out), previous) in self.tokens()
             .iter()
             .zip(rows.iter_mut())
             .zip(previous)

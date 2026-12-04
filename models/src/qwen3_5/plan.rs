@@ -75,7 +75,6 @@ impl Configuration {
         t.kv_indptr[0] = 0;
         t.output_indptr[0] = 0;
         t.merge_indptr[0] = 0;
-        t.valid.fill(0);
         for (request, s) in sequences.iter().enumerate() {
             let len = (u64::from(s.pages) - 1) * self.page_size as u64 + s.last_page as u64;
             maximum = maximum.max(len);
@@ -92,7 +91,6 @@ impl Configuration {
                     t.requests[block] = request as u32;
                     t.query_tiles[block] = tile;
                     t.kv_tiles[block] = chunk;
-                    t.valid[block] = 1;
                     block += 1;
                 }
             }
@@ -105,6 +103,8 @@ impl Configuration {
             t.kv_indptr[request + 1] = index as u32;
             t.output_indptr[request + 1] = partial;
         }
+        t.valid[..block].fill(1);
+        t.valid[block..].fill(0);
         // The original prefill entry computes num_kv_chunks even on its
         // direct path. Keep its divisor positive: direct attention is one
         // complete-context chunk rather than a zero chunk-size sentinel.

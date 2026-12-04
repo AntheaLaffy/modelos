@@ -30,6 +30,10 @@ pub struct NativeWindowLayout<'a> {
     target_host: Span,
     acceptance: Span,
 }
+struct WindowShape {
+    key: (u32, bool),
+    offsets: [u64; MAX_BUFFERS],
+}
 impl<'a> NativeWindowLayout<'a> {
     pub fn new(model: &Model<'a>, capacity: u32) -> Result<Self> {
         let layers = model.experts().layers();
@@ -38,7 +42,7 @@ impl<'a> NativeWindowLayout<'a> {
         // These are the actual retained frame descriptors, in the same charged
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
-        let parsed = append(&mut host, Layout::new::<[u64; MAX_BUFFERS]>())?;
+        let parsed = append(&mut host, Layout::new::<WindowShape>())?;
         let layer_layouts = (0..layers).map(|layer| NativeLayerLayout::new(model, layer, capacity))
             .collect::<Result<super::alloc::vec::Vec<_>>>()?;
         for layout in &layer_layouts {
@@ -125,7 +129,7 @@ pub(crate) struct NativeWindowFrame<'a> {
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
     head_arena: MappedRange<'a>,
-    ple: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
+    ple_offsets: &'a [u64; MAX_BUFFERS],
     ple_arena: MappedRange<'a>,
     commit_cpu: &'a [core::cell::UnsafeCell<i32>],
     commit_host: MappedRange<'a>,
@@ -164,30 +168,31 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<Self> {
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
-        let graphs = &layout.graphs;
-        let offsets = &mut *base.add(layout.parsed.offset as usize).cast::<[u64; MAX_BUFFERS]>();
-        graphs[0].layout(inputs.rows(), offsets)?;
-        for layer in 0..layout.layers {
-            let frame = &mut *frames.add(layer as usize);
-            frame.layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut frame.offsets)?;
+        let shape = &mut *base.add(layout.parsed.offset as usize).cast::<WindowShape>();
+        // A drained window retains its offsets until rows or Commit mode change.
+        if shape.key != (inputs.rows(), self_commit) {
+            shape.key = (0, false);
+            layout.graphs[0].layout(inputs.rows(), &mut shape.offsets)?;
+            for frame in core::slice::from_raw_parts_mut(frames, layout.layers as usize) {
+                frame.layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut frame.offsets)?;
+            }
+            shape.key = (inputs.rows(), self_commit);
         }
         let words = |span: Span| core::slice::from_raw_parts(
             base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,
         );
-        let commit_cpu = words(layout.commit_host);
-        let targets = words(layout.target_host);
         Ok(Self {
             layout,
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
             head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes),
-            ple: (graphs[0], offsets),
+            ple_offsets: &shape.offsets,
             ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes),
-            commit_cpu,
+            commit_cpu: words(layout.commit_host),
             commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes),
             commit_device: device.sub(layout.commit_device.offset, layout.commit_device.bytes),
             self_commit,
-            targets,
+            targets: words(layout.target_host),
             target_host: host.sub(layout.target_host.offset, layout.target_host.bytes),
             acceptance: base.add(layout.acceptance.offset as usize).cast(),
             acceptance_host: host.sub(layout.acceptance.offset, layout.acceptance.bytes),
@@ -322,14 +327,14 @@ impl<'a> NativeWindowFrame<'a> {
         &self.layers[layer as usize]
     }
     pub fn ple(&self) -> &Graph<'a> {
-        &self.ple.0
+        &self.layout.graphs[0]
     }
-    pub fn ple_offsets(&self) -> &[u64] { self.ple.1 }
+    pub fn ple_offsets(&self) -> &[u64] { self.ple_offsets }
     pub fn ple_arena(&self) -> MappedRange<'a> {
         self.ple_arena
     }
     pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        Ok(self.ple_arena.sub(self.ple.1[index as usize], self.ple.0.buffer_bytes(index, self.inputs.rows())?))
+        Ok(self.ple_arena.sub(self.ple_offsets[index as usize], self.ple().buffer_bytes(index, self.inputs.rows())?))
     }
     pub fn head(&self) -> &Graph<'a> {
         &self.layout.graphs[1]
