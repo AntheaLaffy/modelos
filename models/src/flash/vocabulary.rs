@@ -283,12 +283,6 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
     fn primary(self) -> &'a BankBinding<'a> {
         self.groups[0].bank
     }
-    fn one(self) -> gpu::Result<&'a BankBinding<'a>> {
-        match self.groups {
-            [group] => Ok(group.bank),
-            _ => Err(gpu::Error::Unsupported),
-        }
-    }
     pub fn groups(&self) -> &'plan [BankGroup<'a>] {
         self.groups
     }
@@ -325,25 +319,7 @@ pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) input: Option<MappedRange<'a>>,
 }
 
-fn half(value: u64) -> gpu::Result<Half> {
-    match value {
-        0 => Ok(Half::Attention),
-        1 => Ok(Half::Ffn),
-        _ => Err(gpu::Error::Invalid),
-    }
-}
-
 impl<'a> Vocabulary<'_, 'a, '_> {
-    /// Operand `i` as the retained mapping range it names.
-    fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
-        let r = o.get(i).ok_or(gpu::Error::Invalid)?;
-        if let Some(input) = self.input {
-            if r.value >= input.address() && r.value - input.address() < input.bytes() {
-                return Ok(input.sub(r.value - input.address(), r.bytes));
-            }
-        }
-        retained_range(self.operands, r.value, r.bytes)
-    }
     pub(in crate::flash) fn emit(
         &self,
         sequence: &mut Sequence<'_>,
@@ -353,11 +329,17 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         o: &[Resolved],
         copies: &mut Vec<CopySlot>,
     ) -> gpu::Result<()> {
-        let range = |i: usize| self.range(o, i);
-        let value =
-            |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
-        let scalar =
-            |i| -> gpu::Result<u32> { value(i)?.try_into().map_err(|_| gpu::Error::Bounds) };
+        let range = |i: usize| {
+            let r = o[i];
+            if let Some(input) = self.input {
+                if r.value >= input.address() && r.value - input.address() < input.bytes() {
+                    return Ok(input.sub(r.value - input.address(), r.bytes));
+                }
+            }
+            retained_range(self.operands, r.value, r.bytes)
+        };
+        let value = |i: usize| o[i].value;
+        let scalar = |i| value(i) as u32;
         let role = |index| self.model.entry(self.registry, index);
         let exchange = self
             .plans
@@ -372,6 +354,16 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             if let Some(plan) = self.plans.first().filter(|p| p.device_plan) {
                 sequence.wait_external(plan.exchange.as_ref().unwrap().x)?;
             }
+        }
+        if op == "shared" {
+            if let Some(cpu) = &exchange {
+                self.model.exchange_input_download(rows, range(0)?, cpu, sequence)?;
+            }
+        }
+        if op == "expert_groups" {
+            let p = self.plans.get(layer as usize).ok_or(gpu::Error::Missing)?;
+            let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
+            if !p.device_plan { sequence.wait_external(cpu.tables)?; }
         }
         let mut sink = |call: Call<'_>| {
             let Call { entry, parameters, grid, block, shared, cluster, state, patches } = call;
@@ -396,7 +388,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         match op {
             "native_mtp_hc" => {
                 use mtp::tensor as W;
-                let (norm, down, up, inject) = match scalar(0)? {
+                let (norm, down, up, inject) = match scalar(0) {
                     0 => (W::HC_NORM, W::HC_DOWN, W::HC_UP, Some(W::ATTENTION_INJECT)),
                     1 => (W::FFN_NORM, W::FFN_DOWN, W::FFN_UP, Some(W::FFN_INJECT)),
                     2 => (W::MIXER_NORM, W::MIXER_DOWN, W::MIXER_UP, None),
@@ -411,7 +403,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         injection: if inject.is_some() { Some(range(5)?) } else { None },
                         mixed: range(6)?,
                         scratch: range(7)?,
-                        previous: if scalar(1)? != 0 { Some((range(8)?, range(9)?)) } else { None },
+                        previous: if scalar(1) != 0 { Some((range(8)?, range(9)?)) } else { None },
                     },
                     super::native_hc::Tensors {
                         norm: tensor(norm)?, down: tensor(down)?, up: tensor(up)?,
@@ -424,7 +416,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "native_mtp_cache" => self.model.native_mtp_cache_calls(self.registry,
                 &super::native_mtp_qsa::Cache {
-                    rows, bank: self.banks.one()?, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
+                    rows, bank: self.banks.primary(), key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
                 }, self.operands, &mut sink,
             ),
             "native_mtp_attention" => {
@@ -433,8 +425,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 self.model.native_mtp_attention_calls(self.registry,
                     &super::native_mtp_qsa::Buffers {
-                        capacity: scalar(0)?,
-                        bank: self.banks.one()?,
+                        capacity: scalar(0),
+                        bank: self.banks.primary(),
                         query_gate: range(1)?,
                         positions: range(2)?,
                         query: range(3)?,
@@ -451,7 +443,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "native_mtp_head_tail" => self.model.native_mtp_head_tail_calls(self.registry,
                 &super::native_mtp_head::Tail {
                     rows,
-                    draft: scalar(0)?,
+                    draft: scalar(0),
                     logits: range(1)?,
                     ids: range(2)?,
                     probabilities: range(3)?,
@@ -476,7 +468,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "native_expert_quantize" => self.model.native_expert_quantize_calls(self.registry,
                 &super::native_mmvq::QuantizeInput {
                     rows,
-                    inputs: scalar(2)?,
+                    inputs: scalar(2),
                     input: range(0)?,
                     output: range(1)?,
                 },
@@ -508,7 +500,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 })
             }
             "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
-                    inputs: scalar(2)?,
+                    inputs: scalar(2),
                     rows,
                     input: range(0)?,
                     output: range(1)?,
@@ -520,7 +512,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "native_interleave" if rows == 1 => Ok(()),
             "native_interleave" => {
                 let i = super::native_mmvq::Interleave::new(
-                    range(0)?.address(), range(1)?.address(), scalar(2)?, rows,
+                    range(0)?.address(), range(1)?.address(), scalar(2), rows,
                 )?;
                 sink(Call::new(&i.parameters(),
                     role(super::native_mmvq::INTERLEAVE_KEY)?,
@@ -529,17 +521,17 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "native_mmvq" => self.model.native_mmvq_calls(self.registry,
                 &super::native_mmvq::Projection {
-                    weight: match scalar(4)? {
+                    weight: match scalar(4) {
                         0 => WeightId::Layer {
                             layer,
-                            role: scalar(3)?,
+                            role: scalar(3),
                         },
-                        1 => WeightId::Global { role: scalar(3)? },
+                        1 => WeightId::Global { role: scalar(3) },
                         _ => return Err(gpu::Error::Invalid),
                     },
                     rows,
                     input: range(0)?,
-                    interleaved: if o.get(1).ok_or(gpu::Error::Invalid)?.bytes == 0 {
+                    interleaved: if o[1].bytes == 0 {
                         None
                     } else {
                         Some(range(1)?)
@@ -554,7 +546,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     rows,
                     logits: range(0)?,
                     ids: range(1)?,
-                    vocabulary: scalar(2)?,
+                    vocabulary: scalar(2),
                 },
                 &mut sink,
             ),
@@ -586,15 +578,12 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "native_hc" => {
-                let previous = match scalar(1)? {
+                let previous = match scalar(1) {
                     0 => None,
                     1 => Some((range(8)?, range(9)?)),
                     _ => return Err(gpu::Error::Invalid),
                 };
-                let base: u32 = match half(value(0)?)? {
-                    Half::Attention => 0,
-                    Half::Ffn => 4,
-                };
+                let base = scalar(0) * 4;
                 let weights = self.model.prompt().weights();
                 let tensor = |role| {
                     weights
@@ -626,7 +615,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "mtp_identity" => {
-                let rows = scalar(0)?;
+                let rows = scalar(0);
                 let args = Recipe::arguments::<256>([(8, range(1)?.address()), (8, u64::from(rows))]);
                 sink(Call::new(&args, role(mtp::IOTA)?, [rows.div_ceil(256), 1, 1]))
             }
@@ -646,9 +635,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 Ok(())
             }
             "mtp_rms" => {
-                let groups = scalar(4)?;
-                let columns = scalar(2)?;
-                let rows = rows.checked_mul(scalar(3)?).ok_or(gpu::Error::Bounds)?;
+                let groups = scalar(4);
+                let columns = scalar(2);
+                let rows = rows.checked_mul(scalar(3)).ok_or(gpu::Error::Bounds)?;
                 let g = self.model.prompt().weights().geometry();
                 let input = range(0)?
                     .head(crate::flash::product(&[u64::from(rows), u64::from(columns), 4])?);
@@ -694,12 +683,12 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_mmvf" => {
-                let weight = match scalar(3)? {
+                let weight = match scalar(3) {
                     0 => WeightId::Layer {
                         layer,
-                        role: scalar(2)?,
+                        role: scalar(2),
                     },
-                    1 => WeightId::Global { role: scalar(2)? },
+                    1 => WeightId::Global { role: scalar(2) },
                     _ => return Err(gpu::Error::Invalid),
                 };
                 self.model.native_mmvf_calls(self.registry,
@@ -759,7 +748,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "native_qsa_index_projection" => self.model.native_mmvf_calls(self.registry,
                 &super::native_mmvf::Read {
-                    weight: WeightId::Layer { layer, role: scalar(2)? },
+                    weight: WeightId::Layer { layer, role: scalar(2) },
                     rows,
                     input: range(0)?,
                     output: range(1)?,
@@ -990,9 +979,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let groups = self.banks;
                 let operands = self.operands;
                 let bank = groups.primary();
-                let keep = if o.get(3).ok_or(gpu::Error::Invalid)?.bytes == 0 { None } else { Some(range(3)?) };
+                let keep = if o[3].bytes == 0 { None } else { Some(range(3)?) };
                 let roles = [role(crate::flash::native_gdn::ab_key(rows)?)?, role(crate::flash::native_gdn::CONV_KEY)?, role(crate::flash::native_gdn::step_key(keep.is_none(), false))?];
-                let phase = match scalar(8)? { 0 => Phase::Convolution, 1 => Phase::Gates, 2 => Phase::Recurrence, _ => return Err(Error::Invalid) };
+                let phase = match scalar(8) { 0 => Phase::Convolution, 1 => Phase::Gates, 2 => Phase::Recurrence, _ => return Err(Error::Invalid) };
                 let mixed = range(0)?;
                 let qkv = range(1)?;
                 let z = range(2)?;
@@ -1096,14 +1085,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
 
             "mtp_projection" => {
                 let g = self.model.prompt().weights().geometry();
-                let factor = scalar(0)?;
+                let factor = scalar(0);
                 if factor != 1 && factor != g.hc {
                     return Err(gpu::Error::Invalid);
                 }
                 let bounds = range(7)?.sub(if factor == 1 { 0 } else { 8 }, 8);
                 let rows = rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?;
-                let columns = scalar(1)?;
-                let units = scalar(2)?;
+                let columns = scalar(1);
+                let units = scalar(2);
                 let buffers = ProductBuffers {
                     weights: range(3)?,
                     output: range(5)?,
@@ -1239,11 +1228,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "dense_mmq" => self.model.dense_calls(self.registry,
                 &Dense {
-                    rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,
-                    columns: scalar(1)?,
-                    depth: scalar(2)?,
-                    kind: scalar(3)?,
-                    units: scalar(4)?,
+                    rows: rows.checked_mul(scalar(0)).ok_or(gpu::Error::Bounds)?,
+                    columns: scalar(1),
+                    depth: scalar(2),
+                    kind: scalar(3),
+                    units: scalar(4),
                     buffers: ProductBuffers {
                         weights: range(5)?,
                         quantized: range(6)?,
@@ -1331,7 +1320,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "ple" | "gdn" => {
                 let weights = self.model.prompt().weights();
                 let g = weights.geometry();
-                let bank = self.banks.one()?;
+                let bank = self.banks.primary();
                 let mut addresses = [0; 16];
                 let count = if op == "ple" {
                     if (g.n, g.hc) != (2560, 4) { return Err(gpu::Error::Unsupported); }
@@ -1388,9 +1377,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         norm: tensor(1)?, down: tensor(2)?, up: tensor(3)?, injection: None,
                     })
                 } else {
-                    let base: u32 = match half(value(0)?)? { Half::Attention => 0, Half::Ffn => 4 };
+                    let base = scalar(0) * 4;
                     let tensor = |role| weights.tensor(layer, base + role).map_err(|_| gpu::Error::Invalid);
-                    (2, value(1)? != 0, ReadWeights {
+                    (2, value(1) != 0, ReadWeights {
                         norm: tensor(0)?, down: tensor(1)?, up: tensor(2)?, injection: Some(tensor(3)?),
                     })
                 };
@@ -1413,10 +1402,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "projection" => {
                 let output = range(5)?;
-                let offset = value(6)?;
+                let offset = value(6);
                 self.model.projection_calls(self.registry, &Projection {
-                    weight: WeightId::Layer { layer, role: scalar(0)? }, rows,
-                    input_stride: scalar(1)?, output_stride: scalar(2)?,
+                    weight: WeightId::Layer { layer, role: scalar(0) }, rows,
+                    input_stride: scalar(1), output_stride: scalar(2),
                     input: if o[4].kind == Operand::CONSTANT {
                         Input::QuantizedF16 { input: range(3)?, scratch: range(7)? }
                     } else {
@@ -1431,7 +1420,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     layer,
                     rows,
                     head_positions: range(15)?,
-                    bank: self.banks.one()?,
+                    bank: self.banks.primary(),
                     positions: self.positions.ok_or(gpu::Error::Missing)?,
                     buffers: QsaBuffers {
                         mixed_f16: range(0)?,
@@ -1488,15 +1477,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
 
             "expert_groups" => {
-                let p = self
-                    .plans
-                    .get(layer as usize)
-                    .ok_or(gpu::Error::Missing)?;
-                let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
-                if !p.device_plan { sequence.wait_external(cpu.tables)?; }
-                p.groups.native_grouped_calls(self.registry, &p.work, &mut |call| {
-                    sequence.kernel(call.entry.resources(), call.entry.template(), call.parameters, call.grid, call.block, call.shared, call.cluster, call.entry.vendor)
-                })
+                let p = &self.plans[layer as usize];
+                p.groups.native_grouped_calls(self.registry, &p.work, &mut sink)
             }
             "shared" => {
                 let model = self.model;
@@ -1510,14 +1492,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let out = range(5)?;
                 let scalar = range(6)?;
                 let scratch = range(7)?;
-                if let Some(cpu) = &exchange {
-                    model.exchange_input_download(rows, input, cpu, sequence)?;
-                }
-                let mut sink = |call: Call<'_>| sequence.kernel(
-                    call.entry.resources(), call.entry.template(), call.parameters, call.grid,
-                    call.block, call.shared, call.cluster, call.entry.vendor,
-                );
-
                 let weights = model.prompt().weights();
                 let g = model.prompt().weights().geometry();
                 if g.ff != 640 {
@@ -1592,7 +1566,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let scalar = range(4)?;
                 let residual = range(5)?;
                 let injection = range(6)?;
-                let next = if value(8)? != 0 {
+                let next = if value(8) != 0 {
                     Some(Next {
                         layer: layer.checked_add(1).ok_or(gpu::Error::Invalid)?,
                         half: Half::Attention,
@@ -1674,12 +1648,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
 
             "hc_write" => {
-                half(value(0)?)?;
-                let next = if value(4)? != 0 {
-                    let delta = u32::try_from(value(5)?).map_err(|_| gpu::Error::Invalid)?;
+                let next = if value(4) != 0 {
+                    let delta = scalar(5);
                     Some(Next {
                         layer: layer.checked_add(delta).ok_or(gpu::Error::Invalid)?,
-                        half: half(value(6)?)?,
+                        half: if scalar(6) == 0 { Half::Attention } else { Half::Ffn },
                         scales: range(7)?,
                         normalized: range(8)?,
                     })
