@@ -538,7 +538,7 @@ def scene(job, inputs, cfg):
         child = clients.enter_context(_batch_client(job, cfg, 'closed.log')) if closed_batch else None
         with launch(['qemu-system-x86_64'], job / 'guest',
                 profile=cfg.get('profile', 'small'), timing_disk=disk,
-                firmware_disk=disk, nvme=True, lock_held=True,
+                firmware_disk=disk, nvme=True,
                 role_memory_mib=requested_role_memory(inputs['build']),
                 data_disks=[entry['path'] for entry in data_disks],
                 writable_disks=writable_disks) as vm, clients, closing(
@@ -931,7 +931,6 @@ def guest(job):
                 profile=cfg.get("profile", "small"),
                 timing_disk=disk,
                 no_disk=disk is None,
-                lock_held=True,
                 firmware_disk=disk if modelos else None,
                 nvme=modelos,
                 role_memory_mib=cfg.get("guest_memory_mib"),

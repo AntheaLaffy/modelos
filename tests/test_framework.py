@@ -933,48 +933,39 @@ with memory.Admission(memory.build_need,'child') as admission:
             self.assertIsNone(reservation.file)
 
     def test_child_retains_memory_lock_after_the_launcher_releases_its_descriptor(self):
-        from eval import memory
-
+        from eval import memory, guest
+        import fcntl
+        from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            lock, ready = root / "lock", root / "ready"
-            script = """
-import fcntl,sys
-f=open(sys.argv[1],'a')
-try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
-except BlockingIOError:sys.exit(7)
-"""
-            with (
-                patch.object(memory, "LOCK", lock),
-                patch.object(memory, "host_memory", return_value=(64 << 30, 64 << 30)),
-            ):
-                reservation = memory.Admission(1024, "parent").acquire()
-                child = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-c",
-                        "import sys;from pathlib import Path;Path(sys.argv[1]).write_text('ready');sys.stdin.read()",
-                        str(ready),
-                    ],
-                    stdin=subprocess.PIPE,
-                    pass_fds=reservation.fds,
-                )
+            root = Path(temp); lock = root/'lock'; real_spawn = subprocess.Popen
+            script = "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"
+            with patch.object(memory, 'LOCK', lock), patch.object(memory, 'host_memory', return_value=(64<<30, 64<<30)):
+                reservation = memory.Admission(1024, 'parent').acquire()
+                child = subprocess.Popen([sys.executable, '-c', 'import sys;sys.stdin.read()'],
+                    stdin=subprocess.PIPE, pass_fds=reservation.fds)
+                reservation.release()
                 try:
-                    for _ in range(100):
-                        if ready.exists():
-                            break
-                        threading.Event().wait(0.01)
-                    self.assertTrue(ready.exists())
-                    reservation.release()
-                    self.assertEqual(
-                        subprocess.run([sys.executable, "-c", script, str(lock)]).returncode, 7
-                    )
-                finally:
-                    reservation.release()
-                    child.communicate(timeout=5)
-                self.assertEqual(
-                    subprocess.run([sys.executable, "-c", script, str(lock)]).returncode, 0
-                )
+                    self.assertNotEqual(subprocess.run([sys.executable, '-c', script, str(lock)], stderr=subprocess.DEVNULL).returncode, 0)
+                finally: child.communicate(timeout=5)
+                self.assertEqual(subprocess.run([sys.executable, '-c', script, str(lock)]).returncode, 0)
+            gpu = root/'gpu.lock'
+            with gpu.open('a') as lease, patch.dict(guest.paths, gpu_lock=gpu), \
+                 patch.object(guest.os, 'sched_getaffinity', return_value=set(range(24))), \
+                 patch.object(guest.os, 'access', return_value=True), patch.object(guest, 'vendor', return_value=0x10de), \
+                 patch.object(guest, 'STOP', root/'absent'), patch.object(guest, 'require_disk_headroom'), \
+                 patch.object(guest, 'Admission', return_value=SimpleNamespace(acquire=lambda: SimpleNamespace(fds=(), record={}))), \
+                 patch.object(guest.subprocess, 'run'), patch.object(guest.shutil, 'copyfile'), \
+                 patch.object(guest.Guest, 'close'), patch.object(guest.subprocess, 'Popen', side_effect=RuntimeError('before QEMU')) as spawn:
+                fcntl.flock(lease, fcntl.LOCK_EX)
+                vm = guest.Guest(['qemu-system-x86_64'], root/'guest', no_disk=True)
+                with self.assertRaisesRegex(RuntimeError, 'before QEMU'): vm.start()
+                vm.log.close()
+                self.assertIn(lease.fileno(), spawn.call_args.kwargs['pass_fds'])
+                child = real_spawn([sys.executable, '-c', 'import sys;sys.stdin.read()'],
+                    stdin=subprocess.PIPE, pass_fds=spawn.call_args.kwargs['pass_fds'])
+            try: self.assertNotEqual(subprocess.run([sys.executable, '-c', script, str(gpu)], stderr=subprocess.DEVNULL).returncode, 0)
+            finally: child.communicate(timeout=5)
+            self.assertEqual(subprocess.run([sys.executable, '-c', script, str(gpu)]).returncode, 0)
 
     def test_build_peak_includes_descendants_and_retains_the_largest_measurement(self):
         from eval import memory

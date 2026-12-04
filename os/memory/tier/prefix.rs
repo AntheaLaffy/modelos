@@ -973,6 +973,9 @@ mod tests {
                 f.entry.last_used = used;
             }
             assert_eq!(a.ram_bytes(), 4 * frame);
+            let pressure = objects::with_memory(|m| m.allocate(MemoryKind::Tensor, Tier::Ram, m.largest_free_aligned(Tier::Ram, 4096).unwrap(), 4096)).unwrap();
+            let need = frame;
+            assert_eq!(objects::with_memory(|m| m.allocate(MemoryKind::KvBlock, Tier::Ram, need, 4096)), Err(memory::Error::NoSpace));
             objects::with_memory(|m| {
                 m.replace_ram_shares(alloc::vec![(1, 2 * frame), (2, 6 * frame)]);
             });
@@ -983,12 +986,11 @@ mod tests {
                 let (share, owned) = objects::with_memory(|m| {
                     (m.ram_share(owner).unwrap(), m.owned(owner, Tier::Ram).1)
                 });
-                assert!(
-                    owned <= share,
-                    "{owner} holds {owned} past its share {share}"
-                );
+                assert!(owned <= share, "{owner} holds {owned} past its share {share}");
                 assert!(store.ram_bytes() <= room);
             }
+            let id = objects::with_memory(|m| m.allocate(MemoryKind::KvBlock, Tier::Ram, need, 4096)).unwrap();
+            objects::with_memory(|m| { m.free(id).unwrap(); m.free(pressure).unwrap(); });
             assert_eq!(a.ram_bytes(), 2 * frame, "1 gave back two");
             assert_eq!(b.ram_bytes(), 4 * frame, "2's share covers all four");
             assert!(a.frames[1].entry.cache.is_null() && a.frames[3].entry.cache.is_null());

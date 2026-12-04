@@ -47,7 +47,7 @@ echo $rc > {run}/m4.exit
            driver=True, network="10.0.2.15/24")
     with paths["gpu_lock"].open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        with launch(qemu(run, memory=args.memory), run, profile="small", lock_held=True) as vm:
+        with launch(qemu(run, memory=args.memory), run, profile="small") as vm:
             deadline = time.monotonic() + args.deadline
             while not (run / "m4.exit").exists():
                 if vm.poll() is not None or time.monotonic() > deadline:

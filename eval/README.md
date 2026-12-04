@@ -36,7 +36,10 @@ is a suite, and `boot.py` supplies its modes rather than a second controller.
 The device-check and CI path is `modelos bench run` → `modelos test perf` →
 `job.py supervise/prepare/run` → `perf.py`. The controller prepares baseline
 payloads, schedules fresh cold samples, and uses the same worker launch and
-GPU lease for functional and performance suites. `perf.py` and `cold.py` have
+GPU lease for functional and performance suites. The launcher reuses the actual
+open GPU lease and passes its descriptor to QEMU, so a worker exiting cannot
+release the reservation while its guest still owns VFIO. With no inherited
+lease, the launcher acquires the same lock itself. `perf.py` and `cold.py` have
 no separate controller entry. The `eval/perf.py JOB` worker remains the SIGTERM
 target for `ci/device-bench.sh`: it retains its measurement and tears down the guest.
 Before SIGTERM/SIGINT teardown, `guest/launcher.json` retains QMP

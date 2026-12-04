@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-04",
+  "runs": [
+    {
+      "run": 47376624659,
+      "part": "RQ2",
+      "commit": "ccc7cc802",
+      "recording_commit": "3ac9fae53",
+      "jobs": 5,
+      "observed": "All five newly attempted guests failed opening /dev/vfio/15: Device or resource busy. The activation guest returned ConnectionResetError before any lifecycle samples.",
+      "activation_job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796402137803863945",
+      "samples": 0,
+      "fix": "The canonical launcher now passes the actual GPU lease to QEMU instead of trusting a lock_held flag; the guest retains the lease through worker exit.",
+      "boundary": "The archived logs identify VFIO group contention; they do not identify the competing holder. No device run was launched for this repair."
+    },
+    {
+      "run": 47365490150,
+      "part": "RQ5-M1",
+      "commit": "b376ed121",
+      "recording_commit": "ff3072634",
+      "native_job": "/workspaces/modelos/jobs/bench-rq5-27b-modelos-sample20-1796398213640961164",
+      "requests": 5,
+      "complete": 4,
+      "observed": "The fifth request (ax-38-2229, 156224 input tokens) hit repeated ROLE_GPU_FAULT place_refused code=2 (NoSpace), after saved RAM prefix snapshots. Native CPU cycle observations were absent. The following SGLang server exited because libcupti.so.13 was unavailable to the preloaded observer.",
+      "fixes": [
+        "On NoSpace, the fault owner sheds its own idle prefix frames through the existing Store and retries the original fault; readers and pending transfers stay retained. The existing all-mappings-before-replay order across Instances is preserved.",
+        "Retain the published observer startup repair in 7545ba1d2: the stage scenes declare the matching CUDA library path before Bash starts."
+      ],
+      "boundary": "Original requests, timeouts, hardware configuration and absent measurements remain unchanged. Hardware acceptance uses the next existing slot only."
+    }
+  ],
+  "raw_archives": [
+    "/workspaces/modelos/evidence/ci-device/47376624659-1-modelos-lab/device-bench-modelos-lab-47376624659-1/device-bench.tar.gz",
+    "/workspaces/modelos/evidence/ci-device/47365490150-1-modelos-lab/device-bench-modelos-lab-47365490150-1/device-bench.tar.gz"
+  ],
+  "host_validation": {
+    "python_tests": 182,
+    "additional_compile_gates": "os/models default+kernel lib/tests no-run, arch release, x86_64-unknown-none role",
+    "production_source_line_delta": -2,
+    "test_source_line_delta": -7,
+    "observer_dependency": "libcupti.so.13 resolves from /workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib; ldd only, no GPU call",
+    "comparison": "Before the change, 142 related Python tests had one stale W2 export expectation; the published fixture-based repair in 7545ba1d2 is retained. The integrated revision passes 181 related tests, and the affected launch-signature test also passes.",
+    "frozen_files": "README.md, docs/osdi/experiments.md and docs/osdi/plan.md unchanged",
+    "passed_builds_and_tests": [
+      {
+        "name": "synced-os-host",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-os-kernel",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-models-host",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-models-kernel",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-arch",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-role",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-prefix-host",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-demand-host",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-prefix-kernel",
+        "exitcode": 0
+      },
+      {
+        "name": "synced-demand-kernel",
+        "exitcode": 0
+      }
+    ],
+    "rust_focused_tests": {
+      "default": {
+        "prefix": 6,
+        "demand": 5
+      },
+      "kernel": {
+        "prefix": 6,
+        "demand": 5
+      }
+    },
+    "final_integration": {
+      "parent": "3e24f796b",
+      "role_build_exitcode": 0,
+      "source_line_deltas": {
+        "rust_production": 2,
+        "python_production": -4,
+        "tests": -7
+      },
+      "coverage": {
+        "recorded": 295,
+        "provenance_and_comparison": 139,
+        "required": 670
+      }
+    }
+  }
+}

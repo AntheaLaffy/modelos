@@ -86,7 +86,7 @@ def capture(root, config):
     command = guest_command(config)
     with paths["gpu_lock"].open("a") as reservation:
         fcntl.flock(reservation, fcntl.LOCK_EX)
-        with launch(command, root, profile="small", lock_held=True) as vm:
+        with launch(command, root, profile="small") as vm:
             deadline = time.monotonic() + 180
             while True:
                 log = (root / "eval-boot.log").read_text(errors="replace")

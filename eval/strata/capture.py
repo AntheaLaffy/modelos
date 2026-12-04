@@ -59,7 +59,7 @@ def execute(job,config):
         with build_locks(paths['build']),paths['gpu_lock'].open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),
-                        role_memory_mib=c['memory_mib'],lock_held=True) as vm:
+                        role_memory_mib=c['memory_mib']) as vm:
                 end=time.monotonic()+3600
                 while not (root/'COMPLETE').exists():
                     if vm.poll() is not None:raise RuntimeError('source capture guest exited; see eval-boot.log/engine.log')

@@ -120,7 +120,7 @@ fn main(){
         try:
             source = root / "cache.raw"
             source.write_bytes(b"x" * 4096)
-            built = guest_module.Guest(["true"], root / "run", "cpu-only", None, False, False,
+            built = guest_module.Guest(["true"], root / "run", "cpu-only", None, False,
                                        None, None, 2048, data_disks=[source], writable_disks=[source])
             self.assertNotEqual(str(built.data_disks[0]), str(built.writable_disks[0]))
             self.assertIn("/writable/", str(built.writable_disks[0]))

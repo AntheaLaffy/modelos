@@ -79,7 +79,7 @@ def execute(job, config):
         stock.prepare(root)
         with paths["gpu_lock"].open("a") as reservation:
             fcntl.flock(reservation, fcntl.LOCK_EX)
-            with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
+            with launch(stock.payload(root), root, profile="small") as vm:
                 deadline = time.monotonic() + 600
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")

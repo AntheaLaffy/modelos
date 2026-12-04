@@ -190,7 +190,7 @@ def execute(job, config):
     try:
         with paths["gpu_lock"].open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            with launch(payload, root, profile="offload", timing_disk=disk, lock_held=True) as vm:
+            with launch(payload, root, profile="offload", timing_disk=disk) as vm:
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 ready = time.monotonic() + 1200
                 readiness_error = None

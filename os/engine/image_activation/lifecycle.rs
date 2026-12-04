@@ -904,13 +904,16 @@ impl Retained {
                     continue;
                 }
                 let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(owner.instance)) };
-                let served = match owner.acceptance.as_mut() {
-                    Some(acceptance) => acceptance.serve_fault(space, *fault),
-                    None => Ok(crate::gpu::page_tables::demand::Served::Outside),
-                }.and_then(|served| match served {
-                    crate::gpu::page_tables::demand::Served::Outside => resources.serve_fault(space, *fault),
-                    served => Ok(served),
-                });
+                let served = loop {
+                    let served = match owner.acceptance.as_mut().map(|a| a.serve_fault(space, *fault)) {
+                        None | Some(Ok(crate::gpu::page_tables::demand::Served::Outside)) => resources.serve_fault(space, *fault),
+                        Some(served) => served,
+                    };
+                    if served == Err(crate::memory::Error::NoSpace)
+                        && crate::engine::owner::registry::get(owner.instance)
+                            .is_ok_and(|instance| instance.shed_prefix(0).is_ok_and(|bytes| bytes != 0)) { continue; }
+                    break served;
+                };
                 unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
                 match served {
                     Ok(crate::gpu::page_tables::demand::Served::Mapped) => { placed = true; crate::log::note(
@@ -931,11 +934,10 @@ impl Retained {
                     crate::log::note(b"ROLE_GPU_FAULT input_replay_refused code=", &[(b"", code as u64), (b" instance=", owner.instance)]);
                 }
             }
-            let Some(resources) = owner.resources.as_mut() else {
-                continue;
-            };
-            if let Err(code) = resources.replay_faults(space) {
-                crate::log::note(b"ROLE_GPU_FAULT replay_refused code=", &[(b"", code as u64), (b" instance=", owner.instance as u64)]);
+            if let Some(resources) = owner.resources.as_mut() {
+                if let Err(code) = resources.replay_faults(space) {
+                    crate::log::note(b"ROLE_GPU_FAULT replay_refused code=", &[(b"", code as u64), (b" instance=", owner.instance as u64)]);
+                }
             }
         }
         if placed { self.write_shares(); }

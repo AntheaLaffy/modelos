@@ -605,7 +605,6 @@ def replay(job, config, oracle_result, cold=False):
                 profile="offload" if pack else "small",
                 timing_disk=Path(pack["disk"]) if pack else disk,
                 firmware_disk=Path(pack["firmware_disk"]) if pack else None,
-                lock_held=True,
             ) as vm:
                 started = True
                 # Source-pack readiness includes fresh multi-GiB Tensor loading
@@ -935,7 +934,7 @@ def oracle(job, config):
     try:
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
+            with launch(stock.payload(root), root, profile="small") as vm:
                 deadline = time.monotonic() + (600 if worker_config or config.get("attention_inventory") else 90)
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")

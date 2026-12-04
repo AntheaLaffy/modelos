@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Frozen ModelOS evaluation launcher, docs/osdi/plan.md v2.
 
-with launch(old_qemu_argv, run_dir, profile='small', lock_held=True) as vm:
+with launch(old_qemu_argv, run_dir, profile='small') as vm:
     # Direct TCP: vm.host == 10.0.2.15; guest ports have no host forwarding.
     with vm.client_affinity(): ...
 
 The caller owns readiness, requests and result markers. This module owns the
-GPU reservation (unless explicitly already held), QEMU, tap and affinities.
+GPU reservation (including an inherited lease), QEMU, tap and affinities.
 """
 
 import contextlib
@@ -259,7 +259,6 @@ class Guest:
         run_dir,
         profile="small",
         timing_disk=None,
-        lock_held=False,
         gpu=True,
         guest_host=None,
         tap_host=None,
@@ -337,7 +336,6 @@ class Guest:
         else:
             self.memory_mib = 32768 if role_memory_mib is None else role_memory_mib
         self.vcpus = PROFILES[profile]
-        self.lock_held = lock_held
         self.process = None
         self.tap = None
         self.tap_created = False
@@ -497,9 +495,12 @@ class Guest:
             for path in ["/dev/kvm", "/dev/vhost-net", "/dev/net/tun"]:
                 if not os.access(path, os.R_OK | os.W_OK):
                     raise SetupError("Workspace needs read/write " + path)
-            if self.gpu and not self.cpu_only and not self.lock_held:
+            gpu_fds = tuple(int(fd) for fd in os.listdir('/proc/self/fd')
+                if os.path.realpath('/proc/self/fd/'+fd) == str(paths['gpu_lock'])) if self.gpu else ()
+            if self.gpu and not gpu_fds:
                 self.guard = paths["gpu_lock"].open("a")
                 fcntl.flock(self.guard, fcntl.LOCK_EX)
+                gpu_fds = (self.guard.fileno(),)
             if self.gpu and not self.cpu_only:
                 require_disk_headroom()
                 if vendor() != 0x10DE or (STOP.exists() and not self.recovery_health):
@@ -653,7 +654,7 @@ class Guest:
                 stdin=subprocess.DEVNULL,
                 stdout=self.log,
                 stderr=subprocess.STDOUT,
-                pass_fds=self.memory_guard.fds,
+                pass_fds=(*self.memory_guard.fds, *gpu_fds),
             )
             deadline = time.monotonic() + 20
             while not qmp.exists():
@@ -849,7 +850,6 @@ def launch(
     run_dir,
     profile="small",
     timing_disk=None,
-    lock_held=False,
     gpu=True,
     guest_host=None,
     tap_host=None,
@@ -866,7 +866,6 @@ def launch(
         run_dir,
         profile,
         timing_disk,
-        lock_held,
         gpu,
         guest_host,
         tap_host,

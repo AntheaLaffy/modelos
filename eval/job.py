@@ -243,7 +243,6 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             root,
             profile="cpu-only" if cpu else "small",
             timing_disk=timing_disk,
-            lock_held=True,
             gpu=not cpu,
             # cpu keeps its own fixed floor; a role guest passes the receipt's size through the one rule
             # that distinguishes an explicit request from a resolved requirement.

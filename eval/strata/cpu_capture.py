@@ -76,7 +76,7 @@ def execute(job,config):
     try:
         with paths['gpu_lock'].open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),lock_held=True) as vm:
+            with launch(payload,root,profile='offload',timing_disk=Path(config['disk'])) as vm:
                 # Longer than the engine's own READY budget (the driver sets
                 # STRATA_ENGINE_READY_S), because this engine fills 23.38 GiB
                 # of expert cache before READY and a debugger's stops slow

@@ -205,7 +205,7 @@ def execute(job, config):
         with paths["gpu_lock"].open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(
-                payload, root, profile="offload", timing_disk=disk, lock_held=True
+                payload, root, profile="offload", timing_disk=disk
             ) as vm:
                 deadline = time.monotonic() + 420
                 while True:

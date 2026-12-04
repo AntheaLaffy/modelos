@@ -149,7 +149,7 @@ PY
     with paths["gpu_lock"].open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with launch(
-            qemu(root), root, profile="small", lock_held=True, recovery_health=recovery
+            qemu(root), root, profile="small", recovery_health=recovery
         ) as vm:
             deadline = time.monotonic() + 90
             while not (root / "health.json").exists():
