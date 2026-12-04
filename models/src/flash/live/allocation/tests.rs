@@ -82,21 +82,15 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             let cache = owner.map(0xef00000000, 2 << 20);
             let staging = owner.map(0xf000000000, 2 << 20);
             let mapped = MappedRange::new(&mapping, 512, layout.storage.size() as u64);
-            let mut initial = vec![-1; 48 * 512];
-            initial[7] = 0;
-            initial[513] = 1;
+            let initial = vec![-1; 48 * 512];
             let storage =
                 unsafe { core::slice::from_raw_parts_mut(cpu.add(512), layout.storage.size()) };
-            assert!(
-                unsafe { layout.initialize_with(storage, mapped, |_, _| Err(Error::Invalid)) }
-                    .is_err()
-            );
-            let frame = unsafe {
-                layout.initialize_with(storage, mapped, |layer, expert| {
-                    Ok(initial[layer as usize * g.experts as usize + expert as usize])
-                })
-            }
-            .unwrap();
+            let frame = unsafe { layout.initialize(storage, mapped) };
+            assert!(unsafe { core::slice::from_raw_parts(cpu.add(512), layout.residency.offset as usize) }
+                .iter().all(|&b| b == 0));
+            let end = (layout.residency.offset + layout.residency.bytes) as usize;
+            assert!(unsafe { core::slice::from_raw_parts(cpu.add(512 + end), layout.storage.size() - end) }
+                .iter().all(|&b| b == 0));
             assert_eq!(frame.mapped().mapping().object(), mapping.object());
             let roles = frame.roles();
             assert_eq!(roles.tok.bytes, 0);

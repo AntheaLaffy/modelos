@@ -258,11 +258,10 @@ impl<'a> NativeExecutionFrame<'a> {
         entries: &[u32],
     ) -> Result<()> {
         let live = if let Some(layout) = self.layout.ports {
-            let ports = layout.initialize_with(
+            let ports = layout.initialize(
                 self.cpu(self.layout.ports_host),
                 self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes),
-                |_, _| Ok(-1),
-            )?;
+            );
             let residency = ports.residency();
             let table = core::slice::from_raw_parts_mut(
                 ports

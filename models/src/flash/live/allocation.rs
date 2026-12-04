@@ -114,37 +114,29 @@ impl WindowPortsLayout {
             record,
         })
     }
-    /// Initialize CPU port records with placement streamed from the admitted
-    /// Expert directory; no temporary table is needed.
+    /// Initialize empty CPU ports and mark all residency entries unfilled.
     /// # Safety
     /// CPU and mapped are the same charged coherent RAM Object, MMU-fenced
     /// and exclusive. Earlier users drained. Retain it through all consumers.
     /// Both views cover this storage layout, with CPU aligned to it.
     /// This is the unmodified layout returned for these declared capacities.
-    /// The callback borrows disjoint, immutable placement whose filled slots
-    /// the activation separately transfers before publishing residency.
-    pub unsafe fn initialize_with<'a>(
+    pub unsafe fn initialize<'a>(
         self,
         cpu: &'a mut [u8],
         mapped: MappedRange<'a>,
-        mut initial: impl FnMut(u32, u32) -> Result<i32>,
-    ) -> Result<WindowPorts<'a>> {
+    ) -> WindowPorts<'a> {
         let mapped = mapped.head(self.storage.size() as u64);
-        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
-        let table = cpu.as_mut_ptr().add(self.residency.offset as usize).cast::<i32>();
-        for layer in 0..self.layers {
-            for expert in 0..self.experts {
-                table
-                    .add(layer as usize * self.experts as usize + expert as usize)
-                    .write(initial(layer, expert)?);
-            }
-        }
+        let start = self.residency.offset as usize;
+        let end = start + self.residency.bytes as usize;
+        cpu[..start].fill(0);
+        cpu[start..end].fill(0xff);
+        cpu[end..].fill(0);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok(WindowPorts {
+        WindowPorts {
             layout: self,
             cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
             mapped,
-        })
+        }
     }
 }
 

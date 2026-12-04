@@ -215,6 +215,10 @@ fn ram_complement_preserves_rank_and_excludes_only_filled_keys() {
         Ok(0)
     );
     assert!(out.iter().all(|&key| key == u32::MAX));
+    let sparse = ranked_bytes(&[0, 2, 0, 4, 1, 0]);
+    assert_eq!(ranked_catalogue(&sparse, 2, 3)
+        .profile_complement(&[0, 3, 4, 4, 6, u32::MAX], &mut out), Ok(1));
+    assert_eq!(out, [1, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX]);
     let mut short = [99; 5];
     assert_eq!(
         experts.profile_complement(&[], &mut short),
@@ -283,8 +287,8 @@ fn ram_complement_includes_ranks_past_the_gpu_candidate_table() {
         .collect();
     let mut out = std::vec![99; keys as usize];
     let count = experts.profile_complement(&resident, &mut out).unwrap();
-    assert_eq!(count, keys - resident.len() as u32);
-    let expected: std::vec::Vec<_> = (0..count).rev().collect();
+    assert_eq!(count, keys as usize - resident.len());
+    let expected: std::vec::Vec<_> = (0..count as u32).rev().collect();
     assert_eq!(&out[..count as usize], expected);
     assert!(out[count as usize..].iter().all(|&key| key == u32::MAX));
 }

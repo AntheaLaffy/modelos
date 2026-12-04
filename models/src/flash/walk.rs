@@ -278,7 +278,7 @@ impl Filler {
             *self.ple_raw.get() = Some(raw);
         }
         self.fills.source.adopt(reader, grant, granted, ram_keep,
-            |ranked| model.experts().profile_complement(resident, ranked).map(|n| n as usize))
+            |ranked| model.experts().profile_complement(resident, ranked))
     }
     /// Start reading a round's PLE rows into `out`. The round's walk (or
     /// prompt worker) waits for them at layer 0, before its release lets

@@ -132,32 +132,34 @@ impl<'a> Experts<'a> {
     /// The caller provides the whole grid so a GPU candidate limit cannot
     /// truncate the colder ranked entries. This selects keys only: their
     /// byte budget, reads and landed/kept state remain with the tier owner.
-    pub fn profile_complement(&self, resident: &[u32], out: &mut [u32]) -> Result<u32> {
+    pub fn profile_complement(&self, resident: &[u32], out: &mut [u32]) -> Result<usize> {
         let keys = usize::try_from(u64::from(self.layers()) * u64::from(self.experts()))
             .map_err(|_| Error::Capacity)?;
         let ranked = out.get_mut(..keys).ok_or(Error::Capacity)?;
         ranked.fill(u32::MAX);
-        for layer in 0..self.layers() {
-            for expert in 0..self.experts() {
-                let rank = self.initial(layer, expert)?.preferred;
-                if let Some(index) = rank.checked_sub(1).and_then(|r| usize::try_from(r).ok()) {
-                    if let Some(slot) = ranked.get_mut(index) {
-                        *slot = layer * self.experts() + expert;
-                    }
-                }
+        for key in 0..keys as u32 {
+            let rank = self.initial(key / self.experts(), key % self.experts())?.preferred;
+            if let Some(slot) = rank.checked_sub(1).and_then(|r| ranked.get_mut(r as usize)) {
+                *slot = key;
             }
         }
         let ranked = ranked.iter().take_while(|&&entry| entry != u32::MAX).count();
+        for &key in resident.iter().filter(|&&key| (key as usize) < keys) {
+            let rank = self.initial(key / self.experts(), key % self.experts())?.preferred;
+            if let Some(slot) = rank.checked_sub(1).and_then(|r| out.get_mut(r as usize)) {
+                if *slot == key { *slot = u32::MAX; }
+            }
+        }
         let mut kept = 0;
         for index in 0..ranked {
             let key = out[index];
-            if !resident.contains(&key) {
+            if key != u32::MAX {
                 out[kept] = key;
                 kept += 1;
             }
         }
         out[kept..].fill(u32::MAX);
-        Ok(kept as u32)
+        Ok(kept)
     }
     pub fn ple_key(&self) -> [u8; 16] {
         self.header.ple
