@@ -130,8 +130,8 @@ impl<'a> Rounds<'a> {
             initialize_slots: if draft.is_some() { &[] } else { b.initial_slots },
             round,
         };
-        // One retained launch bound; the original valid/total_rows and chunk
-        // tables select this Step's live split-K work without patching QMDs.
+        // Drafts retain their allocated shape across device-selected keep counts.
+        // Target split-K launches use a cached capacity for the staged blocks.
         if draft.is_some() {
             let tile = self.metadata.layout.attention_tiles[1];
             // The retained draft shape is padded once. Query tables and
@@ -141,11 +141,8 @@ impl<'a> Rounds<'a> {
                 (wave.scratch.rows() * (f.query_heads / f.kv_heads)).div_ceil(tile);
         } else if wave.inputs.summary.partition {
             let tile = self.metadata.layout.attention_tiles[usize::from(wave.inputs.verification.is_some())];
-            let partials = wave.scratch.rows() * f.attention_maximum;
-            let blocks = partials * (f.query_heads / f.kv_heads).div_ceil(tile);
-
-            wave.inputs.summary.partial_rows = partials;
-            wave.inputs.summary.blocks = blocks;
+            let capacity = wave.scratch.rows() * f.attention_maximum * (f.query_heads / f.kv_heads).div_ceil(tile);
+            wave.inputs.summary.blocks = wave.inputs.summary.blocks.next_power_of_two().min(capacity);
         }
         Ok((wave, b.written))
     }

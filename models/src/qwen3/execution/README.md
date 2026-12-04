@@ -156,8 +156,12 @@ convolution row indices, sample ranges and metadata banks; COPY ports bind
 hidden transfers and sampled prompt tails. Changing the row distribution
 within the same target/draft shape reuses the recording. Draft kernels retain
 the allocated padded shape while query tables keep their real live rows and
-padded StoreKV indices remain sink zero. Prompt chunk/launch dimensions still
-select distinct shapes. The actual 27B Image fixture compares fresh recordings
+padded StoreKV indices remain sink zero. Target split-K attention uses the next power-of-two capacity of its staged CTA
+count, capped at the charged table extent, instead of launching the full maximum
+split capacity for every physical row. The capacity is part of the retained
+Program key; original validity and merge tables remain unchanged. Drafts retain
+their padded bound across device-selected keep counts. Prompt chunk/launch
+dimensions still select distinct shapes. The actual 27B Image fixture compares fresh recordings
 and retained replay byte for byte in both Step slots; it emulates GPU/MMU and
 establishes no device performance result.
 

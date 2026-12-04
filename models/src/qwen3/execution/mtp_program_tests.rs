@@ -33,7 +33,6 @@ fn current_image() -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>, Vec<u8
     }
     (bytes, ranges, directory, payload)
 }
-
 fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Program<'_>], payload: ProgramPayload<'_>)
     -> (Vec<gpu::page_tables::Mapping>, Vec<Vec<u8>>, gpu::page_tables::Mapping, gpu::page_tables::Mapping, LocalStorage) {
     let mut code = Vec::new();
@@ -54,9 +53,7 @@ fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Pr
     let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
     (code, templates, frame, local_map, local)
 }
-
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map, 0, map.bytes()) }
-
 #[test]
 fn bound_index_width_stages_one_table_and_preserves_each_abi_upload_policy() {
     for width in [4, 8] {
@@ -231,7 +228,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!((delta.source, delta.destination, delta.bytes), (index_source + u64::from(next[0].position) * 4, pages.destination + u64::from(next[0].position) * 4, 4));
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
-        let key = flight.round.template_key(&[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS]);
+        let key = flight.round.template_key(&[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS], 1);
         let installed = (unsafe { preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }).unwrap().0.unwrap();
         let bytes = &bytes[..installed.descriptors.len()];
         let push = unsafe { core::slice::from_raw_parts(
@@ -239,6 +236,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             areas.push.bytes() as usize / 4) };
         let parameters = kernel_parameters(bytes, &push[..installed.push_words.len()],
             areas.descriptors.address());
+        let attention: Vec<_> = parameters.iter().filter(|p| p.len() == 384 && p[380] == 1).map(|p| u32::from_le_bytes(p[376..380].try_into().unwrap())).collect();
+        assert_eq!(attention, vec![1; geometry.layer_counts()[1] as usize]);
+        std::println!("target_rows={target_rows} attention_blocks_before={} attention_blocks_after=1 layers={}", qwen3_5::workspace::padded_rows(target_rows).unwrap() * model.schema().facts().attention_maximum * (model.schema().facts().query_heads / model.schema().facts().kv_heads).div_ceil(metadata_layout.attention_tiles[1]), attention.len());
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;

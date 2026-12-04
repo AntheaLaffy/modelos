@@ -133,7 +133,10 @@ indptr for each real query row. Staging directly returns the summary from
 the retained sequences and charged tables. No allocation, admission or queue is added.
 Target verification keeps the original causal entry while using decode's
 chunk planner and split merge. Its query tables hold every candidate query;
-padded matrix rows add no Request or KV sink to that plan.
+padded matrix rows add no Request or KV sink to that plan. Target decode/verify
+launches use a retained power-of-two capacity of the staged CTA count, capped
+at the charged extent. That capacity selects the cached Program; draft bounds
+stay fixed while device acceptance selects their live rows.
 
 ## Model Image inputs
 
