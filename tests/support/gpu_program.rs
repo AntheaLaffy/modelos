@@ -168,7 +168,7 @@ pub fn current(path: &str) -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>
     #[cfg(test)]
     let _lease = paths::image_lease();
     let size = f.metadata().unwrap().len();
-    let (directory, _) = paths::image_directory(std::path::Path::new(path));
+    let (directory, _, _) = paths::image_directory(std::path::Path::new(path));
     let native = directory.native.unwrap();
     let start = native.programs().map(|p| p.offset).min().unwrap();
     let end = native.programs().map(|p| p.offset + p.bytes).max().unwrap();

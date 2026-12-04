@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Decoder for retained capture sources. Every published Image uses Directory.
-use modelos_core::image::{record, Error, FileRange, Header, NativeDirectory, Result};
-use core::mem::size_of;
+use modelos_core::image::{record, Error, FileRange, NativeDirectory, Result};
 const INVALID: Error = Error::Invalid;
 fn extent(at: u64, bytes: u64, file_bytes: u64) -> bool {
     bytes != 0 && at <= file_bytes && bytes <= file_bytes - at
@@ -25,18 +24,9 @@ struct InputEnvelope {
     attention_maximum: u32,
     reserved_numerical: [u8; 32],
 }
-#[repr(C, packed)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct InputLocator {
-    magic: [u8; 8],
-    range: FileRange,
-    version: u32,
-    reserved: u32,
-}
 #[derive(Clone, Copy)]
 pub struct InputHeader {
     raw: InputEnvelope,
-    directory: InputLocator,
 }
 impl InputHeader {
     pub fn parse(page: &[u8], disk_bytes: u64) -> Result<Self> {
@@ -45,10 +35,10 @@ impl InputHeader {
         }
         let h: InputEnvelope = unsafe { record(page, 0) }?;
         if h.magic != *b"MOSNAT01"
-            || h.version != 3
+            || h.version != 2
             || h.header_bytes != 4096
             || h.bytes != disk_bytes
-            || disk_bytes & 4095 != 0
+            || disk_bytes & 511 != 0
             || h.tensors == 0
             || h.programs == 0
             || !extent(h.weights.offset, h.weights.bytes, disk_bytes)
@@ -61,20 +51,7 @@ impl InputHeader {
         {
             return Err(INVALID);
         }
-        let d: InputLocator = unsafe { record(page, size_of::<InputEnvelope>() as u64) }?;
-        if d.magic != *b"MOSDESC1"
-            || d.version != 1
-            || d.reserved != 0
-            || d.range.bytes < size_of::<Header>() as u64
-            || d.range.bytes > u32::MAX as u64
-            || !extent(d.range.offset, d.range.bytes, disk_bytes)
-        {
-            return Err(INVALID);
-        }
-        Ok(Self { raw: h, directory: d })
-    }
-    pub fn directory(&self) -> FileRange {
-        self.directory.range
+        Ok(Self { raw: h })
     }
     pub fn weights(&self) -> FileRange {
         self.raw.weights
@@ -86,9 +63,6 @@ impl InputHeader {
         self.raw.program_range
     }
     pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
-        if directory.len() as u64 != self.directory.range.bytes {
-            return Err(INVALID);
-        }
         NativeDirectory::embedded(directory, self.raw.bytes)
     }
 }

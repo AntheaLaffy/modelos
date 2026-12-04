@@ -19,7 +19,7 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     use crate::memory::state::transfer::MappedRange;
     use crate::memory::{AddressReservations, Location, Range};
     use std::collections::BTreeMap;
-    let (image, _) = paths::image_directory(&paths::native_image("8b"));
+    let (image, _, _) = paths::image_directory(&paths::native_image("8b"));
     let directory = image.native.unwrap();
     let weight_source = image.tensors.extent(0).unwrap();
     let rotary_source = image.tensors.extent(1).unwrap();

@@ -64,7 +64,6 @@ pub fn root(name: &str) -> PathBuf {
     }
 }
 
-#[cfg(test)]
 pub fn image_lease() -> [std::fs::File; 2] {
     let build = root("build");
     [PathBuf::from(format!("{}.lock", build.display())), build.join(".build.lock")].map(|path| {
@@ -107,8 +106,7 @@ pub fn asset(rest: &str) -> String {
 }
 
 /// Publish only metadata for a retained source fixture, using the real producer.
-#[cfg(test)]
-pub fn image_directory(source: &Path) -> (modelos_core::image::Directory<'static>, u64) {
+pub fn image_directory(source: &Path) -> (modelos_core::image::Directory<'static>, u64, std::vec::Vec<u8>) {
     let _lease = image_lease();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p| p.join("paths.toml").exists()).unwrap();
     let output = std::process::Command::new("python3").current_dir(root).args(["-c", r#"
@@ -118,13 +116,15 @@ from kernels.capture.image.native_descriptor import publication
 from kernels.capture.image.native_image import align,transport_header
 m=json.loads(Path(sys.argv[1]).with_name('image.json').read_text())
 m['layout']['bytes']=align(m['layout']['programs_offset']+m['layout']['programs_bytes'])
-sys.stdout.buffer.write(publication(m,transport_header(m))[1])
+page, suffix, _ = publication(m,transport_header(m))
+sys.stdout.buffer.write(page + suffix)
 "#]).arg(&source).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let bytes = output.stdout.into_boxed_slice();
+    let page = output.stdout[..4096].to_vec();
+    let bytes = output.stdout[4096..].to_vec().into_boxed_slice();
     // The locator stores the directory's original payload offset.
     let at = bytes.len() - 32;
     let total = u64::from_le_bytes(bytes[at+8..at+16].try_into().unwrap()) + (bytes.len() - 512) as u64;
     let directory = modelos_core::image::Directory::from_suffix(std::boxed::Box::leak(bytes), total).unwrap();
-    (directory, total)
+    (directory, total, page)
 }

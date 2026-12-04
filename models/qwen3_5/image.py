@@ -216,8 +216,8 @@ def main():
             # A plan exports retained capture metadata, not an Image disk.
             directory=native_descriptor.encode(prepared[0]);values=list(native_image.HEADER.unpack(native_image.transport_header(prepared[0])))
             offset=native_image.align(prepared[0]['layout']['programs_offset']+prepared[0]['layout']['programs_bytes'])
-            values[1]=3;values[3]=native_image.align(offset+len(directory))
-            header=(native_image.HEADER.pack(*values)+struct.pack('<8sQQII',b'MOSDESC1',offset,len(directory),1,0)).ljust(native_image.PAGE,b'\0')
+            values[3]=native_image.align(offset+len(directory))
+            header=native_image.HEADER.pack(*values).ljust(native_image.PAGE,b'\0')
             publication=dict(offset=offset,bytes=len(directory),image_bytes=values[3])
             manifest=dict(prepared[0],publication=publication)
             with a.plan.open('x') as f:json.dump(manifest,f,indent=2)

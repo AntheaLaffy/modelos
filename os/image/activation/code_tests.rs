@@ -148,7 +148,7 @@ fn first_program(
 ) {
     extern crate std;
     use std::io::{Read, Seek, SeekFrom};
-    let (image, _) = paths::image_directory(&paths::native_image("0.6b"));
+    let (image, _, _) = paths::image_directory(&paths::native_image("0.6b"));
     let lease = paths::image_lease();
     let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
     let directory = image.native.unwrap();

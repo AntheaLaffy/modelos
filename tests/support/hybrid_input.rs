@@ -2,7 +2,7 @@
 //! The sole published hybrid Image, or explicit retained producer metadata.
 #[path = "../../tools/native_input.rs"]
 pub mod source_input;
-use self::source_input::InputHeader;
+use modelos_core::image::Part;
 use modelos_core::gpu::program::Step;
 
 use std::{
@@ -32,13 +32,9 @@ pub fn published_input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut file = File::open(image()).unwrap();
     #[cfg(test)]
     let _lease = paths::image_lease();
-    let mut page = vec![0; 4096];
-    file.read_exact(&mut page).unwrap();
-    let h = InputHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
-    let mut directory = vec![0; h.directory().bytes as usize];
-    file.seek(SeekFrom::Start(h.directory().offset)).unwrap();
-    file.read_exact(&mut directory).unwrap();
-    let d = h.bind(&directory).unwrap();
+    let (image, _, page) = paths::image_directory(&image());
+    let directory = image.part(Part::Live).unwrap().unwrap().to_vec();
+    let d = image.native.unwrap();
     let schema = if let Some(data) = d.tensor_inline_named(b"modelos.qwen3_5").unwrap() {
         data.to_vec()
     } else {

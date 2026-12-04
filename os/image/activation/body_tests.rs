@@ -418,7 +418,7 @@ fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
             crate::gpu::Cubin::parse(rest).is_ok(),
             "module {index} parses at the prompt part's own origin"
         );
-        end = (offset + bytes).next_multiple_of(8);
+        end = offset + bytes.next_multiple_of(8);
     }
     assert_eq!(
         end,
@@ -528,7 +528,7 @@ mod metadata_admission_tests {
     fn a_cold_body_with_no_read_table_record_keeps_its_reader_and_retries_admission() {
         unsafe {
             let _host = objects::HostPool::new(64 << 20);
-            let (directory, disk_bytes) = paths::image_directory(&paths::native_image("8b"));
+            let (directory, disk_bytes, _) = paths::image_directory(&paths::native_image("8b"));
             objects::with_memory(|memory| {
                 memory.add_range(
                     Tier::Disk,

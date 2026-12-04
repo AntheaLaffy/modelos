@@ -131,7 +131,7 @@ class FrameworkReview(unittest.TestCase):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
-            backend=Backend(dict(port=8000),root/"target",root)
+            backend=Backend(dict(name="model",engine="vllm",port=8000),root/"target",root)
             backend.child=SimpleNamespace(pid=os.getpid())
             values=[SimpleNamespace(pid=os.getpid(),usedGpuMemory=123)]
             nvml=SimpleNamespace(nvmlInit=lambda:None,nvmlShutdown=lambda:None,

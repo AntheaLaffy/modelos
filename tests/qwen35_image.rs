@@ -60,15 +60,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut page = vec![0; 4096];
         stream.read_exact(&mut page)?;
         let h = InputHeader::parse(&page, bytes)?;
-        let span = h.directory();
+        let mut tail = [0; 512];
+        stream.seek(SeekFrom::End(-512))?;
+        stream.read_exact(&mut tail)?;
+        let span = modelos_core::image::Directory::directory_range(&tail, bytes)?;
         let mut directory = vec![0; span.bytes as usize];
         stream.seek(SeekFrom::Start(span.offset))?;
         stream.read_exact(&mut directory)?;
+        let image = modelos_core::image::Directory::from_suffix(&directory, bytes)?;
+        let directory = image.part(modelos_core::image::Part::Live)?.unwrap().to_vec();
         let d = h.bind(&directory)?;
-        let meta = d.tensor_named(b"modelos.qwen3_5")?;
-        let mut data = vec![0; meta.bytes as usize];
-        stream.seek(SeekFrom::Start(meta.offset))?;
-        stream.read_exact(&mut data)?;
+        let data = if let Some(data) = d.tensor_inline_named(b"modelos.qwen3_5")? {
+            data.to_vec()
+        } else {
+            let meta = d.tensor_named(b"modelos.qwen3_5")?;
+            let mut data = vec![0; meta.bytes as usize];
+            stream.seek(SeekFrom::Start(meta.offset))?;
+            stream.read_exact(&mut data)?;
+            data
+        };
         let source = h.programs();
         let mut code = vec![0; source.bytes as usize];
         stream.seek(SeekFrom::Start(source.offset))?;

@@ -46,8 +46,7 @@ mod image_stage {
     }
 
     /// A page the Image parser admits, plus the directory it names.
-    /// Offsets are the C layouts: `ModelHeader` is 216 bytes and its locator
-    /// sits directly after it; `Header` is 144 bytes.
+    /// The transport page and final-sector locator use the published layouts.
     fn image_page() -> (&'static [u8; 4096], &'static [u8], u64) {
         const DISK: u64 = 24576;
         // The directory starts at the aligned end of the program range and
@@ -55,7 +54,7 @@ mod image_stage {
         const DIRECTORY: u64 = 16384;
         let mut page = [0u8; 4096];
         page[0..8].copy_from_slice(b"MOSNAT01");
-        put_u32(8, 3, &mut page);
+        put_u32(8, 2, &mut page);
         put_u32(12, 4096, &mut page);
         put_u64(16, DISK, &mut page);
         put_u64(24, 4096, &mut page); // weights offset
@@ -68,18 +67,12 @@ mod image_stage {
         put_u32(172, 1, &mut page); // programs
         put_u32(176, 2, &mut page); // attention_backend
         put_u32(180, 4, &mut page); // attention_maximum
-        let locator = 216usize;
-        page[locator..locator + 8].copy_from_slice(b"MOSDESC1");
-        put_u64(locator + 8, DIRECTORY, &mut page);
-        put_u64(locator + 16, 8192, &mut page); // directory file length
-        put_u32(locator + 24, 1, &mut page);
-
         let mut directory: &'static mut [u8] =
-            std::boxed::Box::leak(vec![0u8; 8192].into_boxed_slice());
+            std::boxed::Box::leak(vec![0u8; 512].into_boxed_slice());
         directory[0..8].copy_from_slice(b"MOSNDS01");
-        put_u32(8, 1, &mut directory);
+        put_u32(8, 2, &mut directory);
         put_u32(12, 120, &mut directory); // Header size
-        put_u64(16, 8192, &mut directory);
+        put_u64(16, 512, &mut directory);
         put_u64(24, 77, &mut directory); // key
         put_u32(32, 1, &mut directory); // family
         put_u32(36, 8, &mut directory); // layers
@@ -125,9 +118,22 @@ mod image_stage {
         directory[226..228].copy_from_slice(b"w\0");
         directory[230..234].copy_from_slice(b"run\0");
         directory[234..239].copy_from_slice(b"main\0");
+        let mut suffix = vec![0u8; 8192];
+        suffix[..8].copy_from_slice(b"MOSFLS01");
+        for (at, value) in [(8, 11), (44, 808), (72, 112), (76, 160), (80, 208),
+                            (100, 296), (212, 296), (216, 224)] {
+            put_u32(at, value, &mut suffix);
+        }
+        put_u64(16, DIRECTORY, &mut suffix);
+        suffix[296..808].copy_from_slice(directory);
+        suffix[808..814].copy_from_slice(b"model\0");
+        suffix[8160..8168].copy_from_slice(b"MOSFLEND");
+        put_u64(8168, DIRECTORY, &mut suffix);
+        put_u64(8176, 814, &mut suffix);
+        put_u32(8184, 1, &mut suffix);
         (
             std::boxed::Box::leak(std::boxed::Box::new(page)),
-            directory,
+            std::boxed::Box::leak(suffix.into_boxed_slice()),
             DISK,
         )
     }
@@ -170,20 +176,8 @@ mod image_stage {
         }
     }
 
-    // The image_metadata stage as the engine runs it, which the platform
-    // boot no longer carries: parse the header page, bind its directory
-    // and register the Instance through the engine's owner.
-    /// The `image_metadata` stage over a disk: read the header page, then the
-    /// directory it names, then create the Instance.
-    ///
-    /// The header page is the first 4 KiB of the disk, and the directory is
-    /// wherever the header says it is; both are read into caller storage, which
-    /// is why this takes the two buffers. The Image's own words are then the
-    /// only input: no context, no measurement.
-    ///
-    /// # Safety
-    /// `page` is at least 4096 bytes and both buffers stay live through the
-    /// call; `create_image` keeps nothing past it.
+    /// Read the transport page, final-sector locator and its directory,
+    /// then register the Image. Both caller buffers stay live through parsing.
     unsafe fn create_image_from(
         source: &mut OneImage,
         page: &mut [u8; crate::disk::nvme_device::HEADER],
@@ -191,11 +185,9 @@ mod image_stage {
     ) -> crate::Result<(u64, [u8; 256])> {
         let disk_bytes = source.capacity();
         source.read(0, page)?;
-        // The header names the directory's offset and length; those are the only
-        // words needed to read it.
-        let header =
-            InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
-        let range = header.directory();
+        InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+        source.read(disk_bytes - 512, &mut directory[..512])?;
+        let range = crate::image::Directory::directory_range(&directory[..512], disk_bytes)?;
         if range.bytes as usize > directory.len() {
             return Err(crate::Error::Capacity);
         }
@@ -208,26 +200,17 @@ mod image_stage {
         )
     }
 
-    /// The `image_metadata` stage: what one Image says about itself, and the
-    /// Instance the boot creates from it.
-    ///
-    /// The boot reads three things from the disk - the header page, the
-    /// directory it names, and the disk's own length - and those are every word
-    /// an Instance needs. No context is created and nothing is measured: the
-    /// envelope, the name and the format are the Image's own declarations.
-    ///
-    /// # Safety
-    /// `page` and `directory` are the live, mapped bytes the disk read filled,
-    /// and they stay readable through the call.
+    /// Register the Image declared by the transport page and common suffix.
+    /// Both buffers stay live through the call; registration keeps no borrow.
     unsafe fn create_image(
         page: &[u8],
         directory: &[u8],
         disk_bytes: u64,
         policy: crate::Policy,
     ) -> crate::Result<(u64, [u8; 256])> {
-        let header =
-            InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
-        let bound = header.bind(directory).map_err(crate::Error::from)?;
+        InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+        let image = crate::image::Directory::from_suffix(directory, disk_bytes)?;
+        let bound = image.native.ok_or(crate::Error::Invalid)?;
         let envelope = bound.envelope();
         let name = bound.name();
         // The server's text binding is initialized in one place, by the
@@ -266,7 +249,7 @@ mod image_stage {
             let (id, name) = create_image_from(&mut source, &mut header, &mut body)
                 .expect("a disk holding one Image is enough");
             assert_eq!(&name[..5], b"model");
-            assert_eq!(source.reads, vec![(0, 4096), (16384, 8192)]);
+            assert_eq!(source.reads, vec![(0, 4096), (24064, 512), (16384, 8192)]);
             let instance = crate::engine::owner::registry::get(id).expect("it is registered");
             assert_eq!(instance.image().key(), 77);
             instance.quiesce().unwrap();
