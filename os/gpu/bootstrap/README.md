@@ -13,7 +13,9 @@ allocation is added and parsed metadata grants no hardware readiness.
 `Executor::new` takes the retained physical resources and charged scratch.
 `Mapped::after_resources` retains those already supplied ports directly;
 actual resource admission and device operations still return their errors.
-Each poll advances one operation or at most 4 KiB of a store/copy. `finish`
+Each poll advances up to 64 ready operations or 4 KiB store/copy fragments,
+yielding immediately when a register, clock or firmware reply is not ready.
+The original ordering, per-fragment flushes and 4 KiB scratch bound remain. `finish`
 requires the same exact nonempty Op and whole completed activation Step.
 It returns retained `Booted` resources, not initialized weights or model Ready.
 Cancellation drains accepted protocol work; unknown publication retains its resources.

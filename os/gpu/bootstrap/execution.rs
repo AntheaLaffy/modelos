@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Execute the existing producer tape as one Engine Op. Each poll advances one
-//! operation or at most 4 KiB of a store/copy. No sleep, allocation, recorded RX
+//! Execute the existing producer tape as one Engine Op. Each poll advances up to
+//! 64 ready operations or 4 KiB fragments, yielding on a device wait. No recorded RX
 //! injection, independent owner loop or model-Ready shortcut exists here.
 use super::{domain::Domain, record, Context};
 use crate::{
@@ -446,25 +446,25 @@ impl<H: Hardware> Device for Executor<'_, H> {
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> crate::Result<Option<Completion>> {
-        if !self.ticket.is_some() || self.complete {
+        if self.ticket.is_none() || self.complete {
             return Ok(None);
         }
-        match self.advance() {
-            Ok(true) => Ok(Some(Completion {
-                ticket: self.ticket.unwrap(),
-                result: Ok(()),
-                busy_ns: 0,
-            })),
-            Ok(false) => Ok(None),
-            Err(_) => {
-                self.complete = true;
-                Ok(Some(Completion {
-                    ticket: self.ticket.unwrap(),
-                    result: Err(crate::Error::Engine),
-                    busy_ns: 0,
-                }))
+        for _ in 0..64 {
+            let before = (self.at, self.part);
+            match self.advance() {
+                Ok(false) if before != (self.at, self.part) => continue,
+                Ok(false) => return Ok(None),
+                result => {
+                    self.complete = true;
+                    return Ok(Some(Completion {
+                        ticket: self.ticket.unwrap(),
+                        result: result.map(|_| ()).map_err(|_| crate::Error::Engine),
+                        busy_ns: 0,
+                    }));
+                }
             }
         }
+        Ok(None)
     }
 }
 /// Completed original bootstrap, retaining all actual hardware and scratch.

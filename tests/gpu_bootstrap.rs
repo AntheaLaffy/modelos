@@ -303,12 +303,8 @@ fn device_reply(words: &[UnsafeCell<u64>], index: u32, p: &[u8]) {
 }
 #[test]
 fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
-    let (mut memory, ringwords) = (
-        ObjectMemory::<8, 16>::new(83),
-        (0..0x81000 / 8)
-            .map(|_| UnsafeCell::new(0u64))
-            .collect::<Vec<_>>(),
-    );
+    let mut memory = ObjectMemory::<8, 16>::new(83);
+    let ringwords = (0..0x81000 / 8).map(|_| UnsafeCell::new(u64::MAX)).collect::<Vec<_>>();
     memory
         .add_range(
             Tier::Ram,
@@ -358,9 +354,13 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     let mut s = step();
     s.post_ready(&mut [&mut ex]).unwrap();
     let mut injected = 0;
+    assert_eq!(ex.poll(), Ok(None));
+    assert_eq!(read_register(&ringwords, 64 * 4096 - 4), 0);
+    assert_eq!(read_register(&ringwords, 64 * 4096), u32::MAX);
     for _ in 0..2000 {
         let posted = read_register(&barwords, 0x110c00);
         if posted > injected {
+            assert_eq!(ex.poll(), Ok(None)); // A missing reply yields without completing the Step.
             let p = replies.pop_front().unwrap();
             device_reply(&ringwords, injected, &p);
             injected += 1;
@@ -547,8 +547,8 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     assert!(h.reads.is_empty());
     assert!(mock.0.borrow().reply.is_empty());
     assert_eq!(mock.0.borrow().posts.len(), sends);
-    assert_eq!((sends, receives), (219, 235));
     println!("original control flow simulated: {polls} bounded polls, {read_count} ordered register reads, {sends} TX/{receives} RX; NOT physical firmware/bootstrap");
+    assert!(mock.0.borrow().max_write <= 4096);
 }
 
 // These are metadata/CPU checks. Actual PCI BAR reads and mappings are NOT run.

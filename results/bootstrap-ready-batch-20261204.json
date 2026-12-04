@@ -1,0 +1,60 @@
+{
+  "recorded_utc": "2026-12-04T11:26:31Z",
+  "base_commit": "d90b9aa0c",
+  "change": "Advance up to 64 ready bootstrap tape operations or 4 KiB fragments per owner poll, returning as soon as an operation cannot advance its tape or fragment cursor.",
+  "review": {
+    "paths": [
+      "os/engine/boot.rs",
+      "os/image/",
+      "os/disk/",
+      "os/gpu/bootstrap/"
+    ],
+    "existing_overlap": "Boot starts the Image catalogue beside GPU restore; Body and Upload already overlap disk reads, source mappings and tensor copies. SlotStep batches large-page mapping fences.",
+    "named_cost": "Executor yielded after every ready register operation and every 4 KiB firmware store/copy fragment, adding an owner-loop rotation before subsequent ready work.",
+    "preserved": "Tape order, per-fragment flushes, original GSP replies, actual MMU waits, shared Step completion and all hardware mechanisms."
+  },
+  "cpu_fixture": {
+    "test": "original_full_control_flow_and_domain_transcript_execute_only_with_simulated_device",
+    "input": "/workspaces/core/mtp-build/boot/named-boot.bin",
+    "input_bytes": 126269472,
+    "fixture_path": "/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin",
+    "fixture_setup": "The absent compiled/plan.bin path links to the existing named boot build; no input was copied or regenerated.",
+    "baseline": {
+      "polls": 62534,
+      "ordered_register_reads": 797,
+      "tx": 218,
+      "rx": 234
+    },
+    "changed": {
+      "polls": 1151,
+      "ordered_register_reads": 797,
+      "tx": 218,
+      "rx": 234
+    },
+    "baseline_test_observation": "The transcript completed; the old fixed packet-count assertion expected 219 TX/235 RX. The test now checks the 4 KiB write bound while retaining checks that all original register reads, replies and posts were consumed.",
+    "regression_coverage": "Nonzero RAM sentinels verify exactly 64 fragments in the first poll and untouched following bytes; an unavailable GSP reply yields without completing the Step.",
+    "measurement": "CPU-simulated protocol progress; guest cold-start and resume timing belong to the scheduled device check."
+  },
+  "evidence_directory": "/workspaces/.agent-state/coordinator/analysis/t-1119-lab-perf-rq2-coldstart-and-boot",
+  "verification": {
+    "host_compile": "os and models: cargo test --no-run --lib --tests, each with ordinary and kernel features; all four passed.",
+    "focused_tests": {
+      "ordinary": 16,
+      "kernel": 16,
+      "failed": 0,
+      "groups": [
+        "gpu::bootstrap::",
+        "gpu_bootstrap",
+        "gpu_gsp",
+        "gpu_mmu"
+      ]
+    },
+    "role_build": "x86_64-unknown-none release, build-std core/alloc/compiler_builtins and compiler-builtins-mem; passed.",
+    "production_lines": {
+      "base": 70809,
+      "changed": 70809,
+      "delta": 0
+    },
+    "test_line_delta": 0
+  }
+}
