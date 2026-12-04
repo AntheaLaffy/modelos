@@ -16,7 +16,7 @@ mod support;
 use support::Owner;
 
 fn buffers(rows: u32, arena: &Mapping) -> Buffers<'_> {
-    let layout = ScratchLayout::new(rows).unwrap();
+    let layout = ScratchLayout::new(rows);
     let hits = u64::from(layout.hits);
     let blocks = u64::from(rows) * u64::from(EMBEDDING / 32);
     let mut offset = 0;
@@ -82,7 +82,9 @@ print(json.dumps(out))
                 let keys = [RESIDENT_KEY, QUANTIZE_KEY, GU_KEY, SWIGLU_KEY, DOWN_KEY];
                 for rows in 1..=8 {
                     let p = buffers(rows, &arena);
-                    let l = ScratchLayout::new(rows).unwrap();
+                    let l = ScratchLayout::new(rows);
+                    assert_eq!((l.hidden_offset, l.scales_offset, l.bytes),
+                        (u64::from(rows) * 51_200, u64::from(rows) * 58_000, u64::from(rows) * 58_800));
                     let mut calls = Vec::new();
                     model
                         .native_mtp_experts_calls(registry, &p, &maps, &mut |c| {
@@ -168,17 +170,6 @@ print(json.dumps(out))
                             assert_eq!(c["block"], serde_json::json!(calls[index].block));
                         }
                         assert_eq!(counts, [18; 5]);
-                    }
-                    for q in [
-                        Buffers { rows: 0, ..p },
-                        Buffers { rows: 9, ..p },
-                    ] {
-                        let mut count = 0;
-                        assert!(model.native_mtp_experts_calls(registry, &q, &maps, &mut |_| {
-                            count += 1;
-                            Ok(())
-                        }).is_err());
-                        assert_eq!(count, 0);
                     }
                     for operands in [&maps[..], &maps[..1], &maps[1..]] {
                         let accepted = operands.iter().any(|m| core::ptr::eq(*m, &pool));

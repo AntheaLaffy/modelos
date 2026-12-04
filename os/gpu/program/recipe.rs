@@ -178,12 +178,18 @@ impl<'a> Recipe<'a> {
         let mut stages = alloc::vec::Vec::new();
         if let Some(count) = words.get(after) {
             for record in section(after + 1, u32::from_le_bytes(*count), 3)?.0 {
+                if record.word(2) as usize + record.word(3) as usize + record.word(4) as usize > REGISTERS {
+                    return Err(Error::Invalid);
+                }
                 let mut at = 7 + 2*record.word(4) as usize + 5*record.word(5) as usize;
                 let mut launches = alloc::vec::Vec::new();
                 for _ in 0..record.word(6) {
                     let length = u32::from_le_bytes(*record.0.get(at).ok_or(Error::Invalid)?) as usize;
                     let launch = Record(record.0.get(at..at + length).ok_or(Error::Invalid)?);
                     launch.0.get(..8).ok_or(Error::Invalid)?;
+                    if launch.word(5) > 32 || launch.word(6) > 24 {
+                        return Err(Error::Invalid);
+                    }
                     let role = 8 + 5*launch.word(7) as usize + launch.word(5) as usize + launch.word(6) as usize;
                     let bytes = u32::from_le_bytes(*launch.0.get(role).ok_or(Error::Invalid)?) as usize;
                     launch.0.get(..role + 1 + bytes.div_ceil(4)).ok_or(Error::Invalid)?;
@@ -287,9 +293,6 @@ impl<'a> Recipe<'a> {
         let s = &stage.record;
         let (inputs, count, constants, instructions) =
             (s.word(2) as usize, s.word(3) as usize, s.word(4) as usize, s.word(5));
-        if inputs + count + constants > REGISTERS {
-            return Err(Error::Invalid);
-        }
         let constants_at = 7;
         let program = constants_at + 2 * constants;
         let mut regs = [0i128; REGISTERS];
@@ -314,9 +317,6 @@ impl<'a> Recipe<'a> {
                 continue;
             }
             let (mut args, mut addresses) = ([0i64; 32], [0u64; 24]);
-            if n_args > args.len() || n_addresses > addresses.len() {
-                return Err(Error::Invalid);
-            }
             for (i, arg) in args.iter_mut().take(n_args).enumerate() {
                 *arg = i64::try_from(regs[launch.word(first + i) as usize]).map_err(|_| Error::Bounds)?;
             }

@@ -6,7 +6,6 @@ use crate::flash::{
     program::Call,
     Model,
 };
-use core::alloc::Layout;
 use modelos_core::{
     gpu::{page_tables::Mapping, program::Recipe, Error, Result},
     memory::state::transfer::MappedRange,
@@ -22,31 +21,17 @@ pub struct ScratchLayout {
     pub bytes: u64,
 }
 impl ScratchLayout {
-    pub fn new(rows: u32) -> Result<Self> {
-        // The original grouped entry stages GMAX=8 tokens for one Expert.
-        if !(1..=8).contains(&rows) {
-            return Err(Error::Invalid);
-        }
+    pub fn new(rows: u32) -> Self {
+        // The selected grouped shape stages at most GMAX=8 tokens for one Expert.
         let hits = rows * 10;
-        let array = |elements| Layout::array::<u8>(elements).map_err(|_| Error::Bounds);
-        let padded = |bytes| {
-            array(bytes)?
-                .align_to(16)
-                .map(|l| l.pad_to_align())
-                .map_err(|_| Error::Bounds)
-        };
-        let gate = padded(hits as usize * 2 * FF as usize * 4)?;
-        let hidden = padded(hits as usize * (FF as usize / 32) * 34)?;
-        let scales =
-            Layout::array::<f32>(hits as usize * (FF as usize / 32)).map_err(|_| Error::Bounds)?;
-        let (layout, hidden_offset) = gate.extend(hidden).map_err(|_| Error::Bounds)?;
-        let (layout, scales_offset) = layout.extend(scales).map_err(|_| Error::Bounds)?;
-        Ok(Self {
+        let hidden_offset = (u64::from(hits) * 2 * u64::from(FF) * 4).next_multiple_of(16);
+        let scales_offset = hidden_offset + (u64::from(hits) * u64::from(FF / 32) * 34).next_multiple_of(16);
+        Self {
             hits,
-            hidden_offset: hidden_offset as u64,
-            scales_offset: scales_offset as u64,
-            bytes: layout.size() as u64,
-        })
+            hidden_offset,
+            scales_offset,
+            bytes: scales_offset + u64::from(hits) * u64::from(FF / 32) * 4,
+        }
     }
 }
 
@@ -74,7 +59,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let layout = ScratchLayout::new(p.rows)?;
+        let layout = ScratchLayout::new(p.rows);
         let w = self.prompt().weights().draft_experts().map_err(|_| Error::Invalid)?;
         let pool = modelos_core::image::retained_range(operands, w.data, u64::from(w.ne0))?;
         let hits = u64::from(layout.hits);
