@@ -62,7 +62,7 @@ impl Table {
     /// A measured long Step yields to a shorter Step whose token it would
     /// delay, or whose work is on time while all of its own work is late.
     /// Unmeasured, equal-length and hardware-preemptible Steps run together.
-    pub fn choose(self, candidates: &mut [Candidate], held: &Runlists, now: u64) -> Option<Runlists> {
+    pub fn choose<I>(self, candidates: &mut [Candidate<I>], held: &Runlists, now: u64) -> Option<Runlists> {
         for at in 0..candidates.len() {
             let mine = &candidates[at];
             let held_back = mine.step_ns != 0

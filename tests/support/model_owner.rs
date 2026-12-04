@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: MIT
 //! Actual retained Engine/Step/Channel path; device fences/results are emulated.
 use modelos_core::{
-    engine::{CpuQueue, Gpu},
+    engine::{owner_loop::Candidate, CpuQueue, Gpu},
     model::Runtime,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error, Image, Work,
 };
+fn candidate<'a, 'b>(instance: &'a mut modelos_core::Instance<'b>, state: u8) -> Candidate<&'a mut modelos_core::Instance<'b>> {
+    Candidate {
+        id: 1,
+        class: modelos_core::engine::policy::schedule::Class::Latency,
+        state,
+        channel: 37,
+        in_flight: 0,
+        dispatch: false,
+        step_ns: 0,
+        deadlines: (None, None),
+        instance,
+    }
+}
 #[derive(Clone, Copy)]
 pub struct Case<'a> {
     pub phase: modelos_core::Phase,
@@ -367,20 +380,12 @@ fn drive_instance<'a>(
         prompt.fill(0); // reserve owns the earlier known input.
         handles.push(handle);
     }
-    use modelos_core::engine::owner_loop::{self, Candidate};
-    let mut candidates = [Candidate {
-        id: 1,
-        class: modelos_core::engine::policy::schedule::Class::Latency,
-        state: 1,
-        channel: 37,
-        ..Candidate::default()
-    }];
+    use modelos_core::engine::owner_loop;
     let mut owner_events = [None; owner_loop::EVENTS];
     let mut cursor = 0;
     let mut tick = |held: &mut Instance<'a>, now| {
         let pass = owner_loop::pass(
-            &mut candidates,
-            &mut [&mut *held],
+            &mut [candidate(held, 1)],
             &mut owner_events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &modelos_core::engine::policy::schedule::Table::DEFAULT,
@@ -547,7 +552,7 @@ fn drive_late_cohort<'a>(
     slots: Option<&modelos_core::model::program::BindingSlots<'a>>,
 ) {
     use modelos_core::{
-        engine::owner_loop::{self, Candidate},
+        engine::owner_loop,
         Admission,
     };
     let mut handles = Vec::new();
@@ -572,20 +577,11 @@ fn drive_late_cohort<'a>(
     for w in &work[..work.len() - 1] {
         handles.push(admit(instance, w));
     }
-    let mut candidates = [Candidate {
-        id: 1,
-        class: modelos_core::engine::policy::schedule::Class::Latency,
-        state: 1,
-        channel: 37,
-        ..Candidate::default()
-    }];
     let mut events = vec![None; work.len()];
     let mut cursor = 0;
     let mut tick = |instance: &mut modelos_core::Instance<'a>, now, state| {
-        candidates[0].state = state;
         owner_loop::pass(
-            &mut candidates,
-            &mut [&mut *instance],
+            &mut [candidate(instance, state)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &modelos_core::engine::policy::schedule::Table::DEFAULT,
@@ -695,7 +691,7 @@ fn drive_waiting_cohort<'a>(
     expected_wait: bool,
 ) {
     use modelos_core::{
-        engine::owner_loop::{self, Candidate},
+        engine::owner_loop,
         server::{
             body, serve,
             stage::{Connection, Phase},
@@ -738,13 +734,6 @@ fn drive_waiting_cohort<'a>(
     }
     let original: Vec<_> = connections.iter().map(|c| c.input.clone()).collect();
     let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 7).max().unwrap()];
-    let mut candidates = [Candidate {
-        id: 1,
-        class: modelos_core::engine::policy::schedule::Class::Latency,
-        state: 1,
-        channel: 37,
-        ..Candidate::default()
-    }];
     let mut events = vec![None; work.len()];
     let mut cursor = 0;
     let mut sequences = vec![0u32; work.len()];
@@ -785,8 +774,7 @@ fn drive_waiting_cohort<'a>(
             for flag in signal { std::ptr::write_volatile(flag.get(), 1); }
         }
         let pass = owner_loop::pass(
-            &mut candidates,
-            &mut [&mut *instance],
+            &mut [candidate(instance, 1)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &modelos_core::engine::policy::schedule::Table::DEFAULT,

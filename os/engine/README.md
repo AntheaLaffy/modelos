@@ -36,7 +36,8 @@ Only after all polls and ranked submissions does it prepare successor Steps,
 so another model's first submission or fenced token precedes speculative recording.
 Policy choice and ranked posting borrow the same Candidate slice, with its
 post-poll deadlines, Step timing and channel occupancy. Live retains candidate
-capacity; each phase borrows Instances afresh in registry order.
+capacity, pairing each candidate with its Instance in one registry walk;
+those borrows end before activation resumes.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Success and error results carry the same Pass and its published event prefix;

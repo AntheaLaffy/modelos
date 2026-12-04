@@ -20,12 +20,9 @@ use alloc::{vec, vec::Vec};
 /// slices; this initial profile is not an Image's dispatch capacity.
 pub const EVENTS: usize = 32;
 
-/// Poll before ranked posting so fenced channels can post in this pass,
-/// then prepare successors. Instances stay borrowed in candidate order
-/// throughout the pass, including priority rotation.
-pub fn pass<'a>(
-    candidates: &mut [Candidate],
-    instances: &mut [&mut Instance<'a>],
+/// Poll, post in runlist order, then prepare successors over the same borrowed Instances.
+pub fn pass(
+    candidates: &mut [Candidate<&mut Instance<'_>>],
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     schedule: &crate::engine::policy::schedule::Table,
@@ -36,9 +33,9 @@ pub fn pass<'a>(
     let result = (|| {
         // Service compute and admission/restore receipts before choosing the
         // next post. Compute-channel occupancy remains a separate observation.
-        for (candidate, instance) in candidates.iter_mut().zip(instances.iter_mut()) {
+        for Candidate { id, instance, in_flight, step_ns, deadlines, .. } in candidates.iter_mut() {
             // What the Instance's own work allocates is its own (the ledger).
-            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
+            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(*id)) };
             if instance.needs_poll() {
                 let in_flight = instance.step_in_flight();
                 let result = poll(instance, &mut events[pass.events..], now);
@@ -47,9 +44,9 @@ pub fn pass<'a>(
                 pass.events += emitted;
                 result.map_err(|(error, _)| error)?;
             }
-            candidate.in_flight = u32::from(instance.step_in_flight());
-            candidate.step_ns = instance.step_ns();
-            candidate.deadlines = instance.deadlines(now);
+            *in_flight = u32::from(instance.step_in_flight());
+            *step_ns = instance.step_ns();
+            *deadlines = instance.deadlines(now);
         }
         pass.schedule = schedule.choose(candidates, runlists, now);
         pass.posted = post_ranked(
@@ -57,22 +54,21 @@ pub fn pass<'a>(
             cursor,
             |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
             |list| runlists.get(list).unwrap().priority,
-            |index, candidate| {
+            |_, candidate| {
                 if !candidate.dispatch {
                     return Ok(0);
                 }
                 unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
-                let instance = &mut instances[index];
-                let posted = post(instance, now)?;
+                let posted = post(candidate.instance, now)?;
                 // A synchronous submit may already have retired its Step; a
                 // post counter is not authoritative channel ownership.
-                candidate.in_flight = u32::from(instance.step_in_flight());
+                candidate.in_flight = u32::from(candidate.instance.step_in_flight());
                 Ok(posted as u64)
             },
         )?;
-        for (candidate, instance) in candidates.iter().zip(instances.iter_mut()) {
+        for Candidate { id, instance, .. } in candidates.iter_mut() {
             if !instance.step_in_flight() { continue; }
-            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
+            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(*id)) };
             instance.prepare_step()?;
         }
         Ok(())
@@ -160,9 +156,10 @@ pub fn poll(
 // Instances rotate from the last one that posted, so one Instance's steady
 // stream of Steps does not starve another's.
 
-/// What the driver needs to know about one Instance.
+/// Pass facts, paired with the original Instance while executing a pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Candidate {
+pub struct Candidate<I = ()> {
+    pub instance: I,
     pub id: u64,
     pub class: crate::engine::policy::schedule::Class,
     /// The Instance's state code; 1 (ready) and 2 (running) may post.
@@ -181,7 +178,7 @@ pub struct Candidate {
 /// The state codes that may post a Step.
 pub const POSTABLE: [u8; 2] = [1, 2];
 
-impl Candidate {
+impl<I> Candidate<I> {
     /// The *other* Steps in flight on a channel this Instance's Step would
     /// collide with. This Instance's own in-flight Step does not block it; its
     /// engine refuses the post, because one Step per Step is its rule.
@@ -207,12 +204,12 @@ impl Candidate {
 /// which reaches every channel and so waits for all of them).
 ///
 /// Each priority follows the same rotation from the last successful poster.
-pub fn post_ranked(
-    all: &mut [Candidate],
+pub fn post_ranked<I>(
+    all: &mut [Candidate<I>],
     cursor: &mut u64,
-    rank: impl Fn(&Candidate) -> Option<usize>,
+    rank: impl Fn(&Candidate<I>) -> Option<usize>,
     rank_priority: impl Fn(usize) -> Priority,
-    mut post_one: impl FnMut(usize, &mut Candidate) -> Result<u64>,
+    mut post_one: impl FnMut(usize, &mut Candidate<I>) -> Result<u64>,
 ) -> Result<usize> {
     if all.is_empty() {
         return Ok(0);
@@ -338,7 +335,7 @@ pub struct Live {
     pub copy_table: crate::gpu::copy::Table,
     /// Class binding and initial hardware-preemption policy, separate from live runlist facts.
     pub schedule_table: crate::engine::policy::schedule::Table,
-    candidates: Vec<Candidate>,
+    candidates: Vec<Candidate<&'static mut Instance<'static>>>,
     post_cursor: u64,
     schedule: Option<crate::gpu::runlist::Runlists>,
     activation: Option<ActivationTurn>,
@@ -404,27 +401,29 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass,
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = live.activation_turn(now, false);
-    live.candidates.clear();
-    let mut instances: Vec<_> = crate::engine::owner::registry::entries().filter_map(|(info, metadata, instance)| {
+    live.candidates.extend(crate::engine::owner::registry::entries().filter_map(|(info, metadata, instance)| {
         let instance = instance?;
-        live.candidates.push(Candidate {
+        Some(Candidate {
             id: info.id,
             class: metadata.class,
             state: info.state as u8,
             channel: crate::step::Gpu::channel(&instance.engine),
-            ..Candidate::default()
-        });
-        Some(instance)
-    }).collect();
+            in_flight: 0,
+            dispatch: false,
+            step_ns: 0,
+            deadlines: (None, None),
+            instance,
+        })
+    }));
     let result = pass(
         &mut live.candidates,
-        &mut instances,
         &mut live.events,
         &live.runlists,
         &live.schedule_table,
         &mut live.post_cursor,
         now,
     );
+    live.candidates.clear();
     unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(0)) };
     let done = match &result { Ok(pass) | Err((_, pass)) => pass };
     if done.completed > 0 || done.events > 0 { live.activation_turn(now, true); }

@@ -28,9 +28,14 @@ fn serving(output: u32) -> TestInstance {
     serving
 }
 
-fn refs(all: &mut BTreeMap<u64, TestInstance>, reverse: bool) -> Vec<&mut Instance<'static>> {
+fn refs<'a>(candidates: &[Candidate], all: &'a mut BTreeMap<u64, TestInstance>, reverse: bool) -> Vec<Candidate<&'a mut Instance<'static>>> {
     let instances = all.values_mut().map(|held| &mut **held);
-    if reverse { instances.rev().collect() } else { instances.collect() }
+    let bind = |(candidate, instance): (&Candidate, _)| {
+        let Candidate { id, class, state, channel, in_flight, dispatch, step_ns, deadlines, .. } = *candidate;
+        Candidate { id, class, state, channel, in_flight, dispatch, step_ns, deadlines, instance }
+    };
+    if reverse { candidates.iter().zip(instances.rev()).map(bind).collect() }
+    else { candidates.iter().zip(instances).map(bind).collect() }
 }
 
 fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
@@ -46,11 +51,11 @@ fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
 #[test]
 fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let mut held = BTreeMap::from([(7, serving(2))]);
-    let mut candidates = [candidate(7, 0, 0)];
+    let candidates = [candidate(7, 0, 0)];
     let mut events = [None; EVENTS];
+    let mut borrowed = refs(&candidates, &mut held, false);
     let first = pass(
-        &mut candidates,
-        &mut refs(&mut held, false),
+        &mut borrowed,
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -58,14 +63,13 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         100,
     )
     .unwrap();
-    assert_eq!((first.posted, first.events, first.completed), (1, 0, 0));
+    assert_eq!((first.posted, first.events, first.completed, borrowed[0].in_flight), (1, 0, 0, 1));
+    drop(borrowed);
     assert!(held[&7].step_in_flight());
-    assert_eq!(candidates[0].in_flight, 1);
     held.insert(9, serving(1));
-    let mut candidates = [candidate(9, 1, 0), candidates[0]];
+    let candidates = [candidate(9, 1, 0), candidates[0]];
     let second = pass(
-        &mut candidates,
-        &mut refs(&mut held, true),
+        &mut refs(&candidates, &mut held, true),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -77,8 +81,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     assert!(events[0].is_some());
     assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 0));
     let third = pass(
-        &mut candidates,
-        &mut refs(&mut held, true),
+        &mut refs(&candidates, &mut held, true),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -89,8 +92,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     assert!(events[..2].iter().flatten().all(|event| event.terminal));
     assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 30));
     let fourth = pass(
-        &mut candidates,
-        &mut refs(&mut held, true),
+        &mut refs(&candidates, &mut held, true),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -111,14 +113,14 @@ fn a_pass_consumes_pacing_and_publishes_the_hardware_schedule() {
     let mut candidates = [candidate(2, 1, 0), candidate(1, 0, 0)];
     candidates[0].class = crate::engine::policy::schedule::Class::Batch;
     let runlists = Runlists::of([Engine::Compute; 2].into_iter());
-    let pass = pass(&mut candidates, &mut refs(&mut held, true), &mut [None; EVENTS],
+    let pass = pass(&mut refs(&candidates, &mut held, true), &mut [None; EVENTS],
         &runlists, &Table::DEFAULT, &mut 0, 5).unwrap();
     assert_eq!(pass.posted, 1);
     assert!(held[&1].step_in_flight() && !held[&2].step_in_flight());
     let planned = pass.schedule.unwrap();
     assert_eq!(planned.get(0).unwrap().priority, crate::gpu::runlist::Priority::High);
     assert_eq!(planned.get(1).unwrap().priority, crate::gpu::runlist::Priority::Low);
-    let next = super::pass(&mut candidates, &mut refs(&mut held, true), &mut [None; EVENTS],
+    let next = super::pass(&mut refs(&candidates, &mut held, true), &mut [None; EVENTS],
         &planned, &Table::DEFAULT, &mut 0, 6).unwrap();
     assert!(next.posted > 0 && held[&2].step_in_flight());
 }
@@ -135,8 +137,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     let mut events = [None; EVENTS];
     let mut cursor = 0;
     let first = pass(
-        &mut candidates,
-        &mut refs(&mut held, false),
+        &mut refs(&candidates, &mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -167,9 +168,9 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
         )
         .unwrap();
     candidates[0].state = InstanceState::Ready as u8;
+    let mut borrowed = refs(&candidates, &mut held, false);
     let second = pass(
-        &mut candidates,
-        &mut refs(&mut held, false),
+        &mut borrowed,
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -177,9 +178,9 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
         130,
     )
     .unwrap();
-    assert_eq!(second.events, 1);
+    assert_eq!((second.events, borrowed[0].in_flight), (1, 1));
+    drop(borrowed);
     assert!(held[&1].step_in_flight());
-    assert_eq!(candidates[0].in_flight, 1);
 }
 
 #[test]
@@ -188,11 +189,10 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     assert_eq!(first.submit_step(0), Ok(true));
     first.knobs.fail_prepare.set(Some(Error::Engine));
     let mut held = BTreeMap::from([(1, first)]);
-    let mut candidates = [candidate(1, 0, 1)];
+    let candidates = [candidate(1, 0, 1)];
     let mut events = [event(99, 9); EVENTS];
     let result = pass(
-        &mut candidates,
-        &mut refs(&mut held, false),
+        &mut refs(&candidates, &mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -205,8 +205,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     assert_eq!(events[0].unwrap().sequence, 1);
     assert!(!held[&1].step_in_flight());
     let next = pass(
-        &mut candidates,
-        &mut refs(&mut held, false),
+        &mut refs(&candidates, &mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -253,10 +252,10 @@ fn a_pass_keeps_collection_order_and_each_requests_sequence() {
             output: 2, first_deadline: 10, token_interval: 5 }, &[3, 4]).unwrap();
         assert_eq!(held.submit_step(0), Ok(true));
     }
-    let mut candidates = [candidate(1, 0, 1), candidate(2, 1, 1)];
+    let candidates = [candidate(1, 0, 1), candidate(2, 1, 1)];
     let mut events = [None; EVENTS];
     for sequence in 1..=2 {
-        let done = pass(&mut candidates, &mut refs(&mut held, false), &mut events,
+        let done = pass(&mut refs(&candidates, &mut held, false), &mut events,
             &Runlists::empty(), &crate::engine::policy::schedule::Table::DEFAULT,
             &mut 0, sequence as u64).unwrap();
         let order: std::vec::Vec<_> = events[..done.events].iter().flatten()
