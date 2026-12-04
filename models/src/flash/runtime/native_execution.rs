@@ -323,7 +323,7 @@ impl<'a> NativeExecutionFrame<'a> {
             [roles.seq.va, roles.flag_a.va, roles.flag.va].map(move |va|
                 modelos_core::image::retained_range(composition.operand_mappings(), va, 4)
                     .map(|range| gpu::program::CoherentFlag::after_prepare(range, layer + 1))))
-            .chain(core::iter::once(Ok(composition.prelude_copies(|_| Ok(0))?.0))), 0..0)?;
+            .chain(core::iter::once(Ok(composition.prelude_copies(|_| Ok(0))?))), 0..0)?;
         let graphs = model.image().graphs;
         let mut captured = [None; MAX_WINDOW];
         let mut at = 3 * model.experts().layers() as usize + 1;

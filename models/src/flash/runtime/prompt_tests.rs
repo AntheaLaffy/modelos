@@ -290,7 +290,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(100, &prefill);
-        let (layers, _, flag) = slot.prompt_program(&mut step, false, &mut || unsafe { pool.take(false) }).unwrap();
+        let (layers, _, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
         slot.prompt_body(round.inputs.rows(), &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
         assert_eq!((filler.fills.walked.load(core::sync::atomic::Ordering::Acquire), body.layers), (u64::from(slot.walk_round) << 16, layers as u32));
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
@@ -355,17 +355,17 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();
 }
-fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
-    struct Queue(Vec<Ticket>);
-    impl Device for Queue {
-        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-            self.0.push(ticket);
-            Ok(Posted::Accepted)
-        }
-        fn poll(&mut self) -> Result<Option<Completion>> {
-            Ok(self.0.pop().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
-        }
+struct Queue(Vec<Ticket>);
+impl Device for Queue {
+    fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        self.0.push(ticket);
+        Ok(Posted::Accepted)
     }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        Ok(self.0.pop().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
+    }
+}
+fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
     let (mut gpu, mut cpu, mut copy) = (Queue(Vec::new()), Queue(Vec::new()), Queue(Vec::new()));
     let mut devices: [&mut dyn Device; 3] = [&mut gpu, &mut cpu, &mut copy];
     step.seal();
@@ -422,18 +422,17 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
             slot.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
             assert!(unsafe { pool.take(false) }.is_none());
-            let (_, plan) = composition.prelude_copies(|_| Ok(0)).unwrap();
-            let nodes = [Node { device: 0, op: Op::Move { plan: unsafe { &*plan } }, after: 0 }];
+            composition.prelude_copies(|_| Ok(0)).unwrap();
+            let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+            let nodes = [Node { device: 0, op: Op::Move { plan: &prelude.declared }, after: 0 }];
             let mut step = Step::new(92, &nodes, &[]).unwrap();
             assert_eq!(step.post_ready(&mut [unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap()]), Ok(1));
             assert_eq!(slot.release_copy(), Err(Error::State));
-            assert!(unsafe { pool.take(false) }.is_none());
             step.complete(0, unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
             let proof = unsafe { step.retirement() }.unwrap();
             assert_eq!(slot.retire(proof, &mut []), Err(Error::State));
             assert!(unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().is_none());
             assert!(slot.copy_lease.is_none());
-            let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies: [_; MAX_COPIES] = core::array::from_fn(|i| CopyOperands {
                 source: 0x100000 + i as u64 * 4096,
                 destination: 0x200000 + i as u64 * 4096,
@@ -504,7 +503,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
             let mut step = Step::open(94, &[]);
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            slot.prompt_program(&mut step, true, &mut || unsafe { pool.take(false) }).unwrap();
+            slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 2);
             assert!(matches!(nodes[0].op, Op::Gpu));
@@ -512,15 +511,14 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             slot.release_copy().unwrap();
             composition.prelude_copies(|_| Ok(0)).unwrap();
             let mut step = Step::open(95, &[]);
-            slot.prompt_program(&mut step, true, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
+            slot.prompt_program(&mut step, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 1);
             assert!(matches!(nodes[0].op, Op::Gpu));
             drop(bound);
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");
             for count in [0, 1, MAX_COPIES, 0, 1] {
-                let (flag, plan) = composition.prelude_copies(|out| { out[..count].copy_from_slice(&copies[..count]); Ok(count) }).unwrap();
-                assert_eq!(plan, &prelude.declared as *const Move);
+                let flag = composition.prelude_copies(|out| { out[..count].copy_from_slice(&copies[..count]); Ok(count) }).unwrap();
                 let list = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), count) };
                 assert_eq!((prelude.declared.list().1 as usize, list), (count, &copies[..count]));
                 assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
@@ -542,23 +540,23 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     flag.range().address(), u32::from(count != 0), true));
                 if count != 0 {
                     let mut step = Step::open(91, &[]);
-                    let (layers, _, flag) = slot.prompt_program(&mut step, false, &mut || unsafe { pool.take(false) }).unwrap();
+                    let (layers, _, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
                     slot.prompt_body(0, &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
-                    let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
-                    let cursor = unsafe { userd.as_ptr().add(0x8c / 4) } as usize;
-                    let put = (unsafe { core::ptr::read_volatile(cursor as *const u32) } + 1) % 4;
+                    let (mut gpu, mut cpu) = (Queue(Vec::new()), Queue(Vec::new()));
+                    step.seal();
+                    let copy = unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap();
+                    assert_eq!(step.post_ready(&mut [&mut gpu, &mut cpu, copy]), Ok(3));
+                    assert!(copy.poll().unwrap().is_none());
                     let signal = unsafe { composition.host_pointer(HostBuffer::CopyCommands)
-                        .add(composition.host(HostBuffer::CopyCommands).bytes() as usize - 4) } as usize;
-                    std::thread::scope(|scope| {
-                        scope.spawn(move || { for put in [put, (put + 1) % 4] {
-                            while unsafe { core::ptr::read_volatile(cursor as *const u32) } != put { core::hint::spin_loop(); }
-                            unsafe { core::ptr::write_volatile(signal as *mut u32, 1); }
-                        } });
-                        unsafe { body.prepare().unwrap(); body.copy(&prelude.declared).unwrap(); }
-                    });
-                    let nodes = completed_nodes(&mut step);
-                    assert_eq!(nodes.len(), 2);
-                    assert!(matches!(nodes[1].op, Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }));
+                        .add(composition.host(HostBuffer::CopyCommands).bytes() as usize - 4) };
+                    unsafe { core::ptr::write_volatile(signal.cast::<u32>(), 1); }
+                    let done = copy.poll().unwrap().unwrap();
+                    assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
+                    step.complete(2, done).unwrap();
+                    for (index, device) in [&mut gpu, &mut cpu].into_iter().enumerate() {
+                        while let Some(done) = device.poll().unwrap() { step.complete(index, done).unwrap(); }
+                    }
+                    assert!(step.is_drained());
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
                     slot.release_copy().unwrap();
                 }

@@ -340,13 +340,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Option<&mut dyn modelos_core::engine::Device>,
         Option<&mut dyn modelos_core::engine::Device>,
     ) {
-        // Prompt's source worker is the sole COPY driver until its Op drains.
-        let prompt = self.native.as_ref().is_some_and(|round| round.window.is_none());
+        // The owner collects the prelude fence before handing COPY to the worker.
+        let worker_copy = self.native.as_ref().is_some_and(|round| {
+            let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<prompt::PreludeCopies>() };
+            round.window.is_none() && (prelude.declared.list().1 == 0
+                || prelude.done.load(core::sync::atomic::Ordering::Acquire) != 0)
+        });
         let body = unsafe { &*self.composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
         #[cfg(target_os = "linux")]
         if let Some(vendor) = self.vendor.as_mut() {
             return (vendor, self.cpu.as_mut().map(|c| c as &mut dyn modelos_core::Device),
-                if prompt { None } else { unsafe { &mut *body.vendor_copy.get() }.as_mut().map(|c| c as &mut dyn modelos_core::Device) });
+                if worker_copy { None } else { unsafe { &mut *body.vendor_copy.get() }.as_mut().map(|c| c as &mut dyn modelos_core::Device) });
         }
         (
             self.device
@@ -355,7 +359,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             self.cpu
                 .as_mut()
                 .map(|c| c as &mut dyn modelos_core::engine::Device),
-            if prompt { None } else { unsafe { &mut *body.copy.get() }.as_mut().map(|c| c as &mut dyn modelos_core::Device) },
+            if worker_copy { None } else { unsafe { &mut *body.copy.get() }.as_mut().map(|c| c as &mut dyn modelos_core::Device) },
         )
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {

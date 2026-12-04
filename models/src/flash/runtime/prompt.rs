@@ -42,8 +42,8 @@ pub(super) struct PreparedRound<'a> {
 /// The stage's Program waits for the flag.
 #[repr(C)]
 pub(super) struct PreludeCopies {
-    done: AtomicU32,
-    declared: Move,
+    pub(super) done: AtomicU32,
+    pub(super) declared: Move,
     list: UnsafeCell<[CopyOperands; 0]>,
 }
 impl<'a> Composition<'a> {
@@ -52,7 +52,7 @@ impl<'a> Composition<'a> {
     pub(super) fn prelude_copies(
         &self,
         fill: impl FnOnce(&mut [CopyOperands]) -> Result<usize>,
-    ) -> Result<(CoherentFlag<'a>, *const Move)> {
+    ) -> Result<CoherentFlag<'a>> {
         let span = self.host(HostBuffer::Prelude);
         let at = unsafe { self.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let capacity = (span.bytes() as usize - core::mem::size_of::<PreludeCopies>())
@@ -72,7 +72,7 @@ impl<'a> Composition<'a> {
                 u32::from(count != 0),
             )
         };
-        Ok((flag, unsafe { core::ptr::addr_of!((*at).declared) }))
+        Ok(flag)
     }
 }
 impl<'a> FlashSlot<'a> {
@@ -259,7 +259,7 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&r, slot, key)
             .and_then(|bound| {
-                let appended = self.prompt_program(step, r.window.is_some(), checkout).and_then(|(layers, seq, flag)| {
+                let appended = self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() {
                         // The walk waits for layer 0 and releases the last layer;
                         // it raises each intermediate layer's flag itself.
@@ -312,7 +312,7 @@ impl<'a> FlashSlot<'a> {
     /// All reset COPY dependencies belong to the same initial Step.
     fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let c = self.composition;
-        let (copied, _) = c.prelude_copies(|copies| {
+        let copied = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
                 copies[count] = CopyOperands {
@@ -586,7 +586,6 @@ impl<'a> FlashSlot<'a> {
     fn prompt_program(
         &mut self,
         step: &mut Step<'a>,
-        owner_copy: bool,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
         let layers = self.model.experts().layers() as usize;
@@ -602,7 +601,7 @@ impl<'a> FlashSlot<'a> {
             op: Op::Gpu,
             after: 0,
         })?;
-        if owner_copy && prelude.declared.list().1 != 0 {
+        if prelude.declared.list().1 != 0 {
             self.borrow_copy(checkout)?;
             step.append(Node {
                 device: 2,

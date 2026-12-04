@@ -868,9 +868,6 @@ impl Walk<'_> {
         let body = (kernel == PROMPT).then(|| unsafe {
             &*(args as *const super::runtime::PromptBody<'_>)
         });
-        if let Some(body) = body {
-            if let Err(error) = unsafe { body.prepare() } { return Poll::Ready(Err(error)); }
-        }
         match unsafe { &*self.fills }.poll_ple() {
             Poll::Ready(Ok(())) => {}
             other => return other,

@@ -78,15 +78,6 @@ impl<'a> PromptBody<'a> {
             core::hint::spin_loop();
         }
     }
-    /// Run reset COPY before waiting for the Program's first route doorbell.
-    pub(crate) unsafe fn prepare(&self) -> Result<()> {
-        let prelude = &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>();
-        if prelude.declared.list().1 != 0 && prelude.done.load(Ordering::Acquire) == 0 {
-            self.copy(&prelude.declared)?;
-            prelude.done.store(1, Ordering::Release);
-        }
-        Ok(())
-    }
     /// One layer on the walk's AP, after its doorbell.
     ///
     /// # Safety
@@ -211,7 +202,7 @@ impl<'a> FlashSlot<'a> {
         Ok(())
     }
     /// The chunk's layers as one Program, the worker as the one CPU Op
-    /// beside it. The prelude rides in layer 0's part.
+    /// beside the Step's declared prelude Move.
     pub(super) fn prompt_body(
         &mut self,
         rows: u32,
@@ -236,8 +227,7 @@ impl<'a> FlashSlot<'a> {
         body.walked.store(args & !0xffff, Ordering::Release);
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
-        let prelude = unsafe { &*c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
-        if pcie || prelude.declared.list().1 != 0 {
+        if pcie {
             self.borrow_copy(checkout)?;
         }
         body.ticket.set(Ticket { step: step.id(), op: step.node_count() as u16 });
