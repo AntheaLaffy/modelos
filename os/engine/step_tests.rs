@@ -48,10 +48,6 @@ fn owner_polls_fanout_backpressure_and_join() {
         .unwrap();
     let object = memory.allocate(Kind::Tensor, Tier::Disk, 512, 1).unwrap();
     let plan = memory.begin_move(object, Tier::Ram, 1).unwrap();
-    let frames = [Frame {
-        address: 8192,
-        bytes: 64,
-    }];
     let cpu_op = Op::Cpu {
         kernel: 3,
         args: 4096,
@@ -63,7 +59,7 @@ fn owner_polls_fanout_backpressure_and_join() {
     let nodes = [
         Node { device: 3, op: gpu_op, after: 0 },
         Node { device: 0, op: Op::Move { plan: &plan }, after: 0 },
-        Node { device: 2, op: Op::Network { frames: &frames }, after: 0 },
+        Node { device: 2, op: cpu_op, after: 0 },
         Node { device: 1, op: cpu_op, after: 1 },
     ];
     let mut step = Step::new(10, &nodes, &[]).unwrap();
@@ -72,27 +68,27 @@ fn owner_polls_fanout_backpressure_and_join() {
         busy: true,
         ..Queue::default()
     };
-    let mut net = Queue::default();
+    let mut worker = Queue::default();
     let mut gpu = Queue::default();
     assert!(!step.is_drained());
     // The gated CPU node waits for the GPU's fence, then for its busy queue.
     assert_eq!(
-        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut worker, &mut gpu]),
         Ok(3)
     );
     step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
-    step.complete(2, net.poll().unwrap().unwrap()).unwrap();
+    step.complete(2, worker.poll().unwrap().unwrap()).unwrap();
     assert!(cpu.ticket.is_none());
     assert_eq!(step.complete_prefix, 0, "later completions cannot open the prefix gate");
     step.complete(3, gpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.complete_prefix, 3);
     assert_eq!(
-        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut worker, &mut gpu]),
         Ok(0)
     );
     cpu.busy = false;
     assert_eq!(
-        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut worker, &mut gpu]),
         Ok(1)
     );
     step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();

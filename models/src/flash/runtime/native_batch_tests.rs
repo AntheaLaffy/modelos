@@ -249,7 +249,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         saved
     };
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(1));
-    slot.prefill = true;
+    slot.filler.set_placement(modelos_core::engine::policy::abi::Placement { prefill: 1, ..slot.filler.fills.placement.get() });
     ready[1].work = works[1]; ready[1].ready_tokens = 10;
     let (n, budget) = slot.program_facts(modelos_core::Phase::Prefill,
         &mut ready[1..], &mut demands, &mut limits).unwrap();
@@ -257,7 +257,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!((n, ready[1].ready_tokens), (1, 9));
     let r = slot.requests[1].as_mut().unwrap();
     r.count = saved;
-    slot.prefill = false;
+    slot.filler.set_placement(modelos_core::engine::policy::abi::Placement { prefill: 0, ..slot.filler.fills.placement.get() });
     assert_eq!(version(&slot, 0).unwrap().position, 2);
     let request = slot.requests[0].as_mut().unwrap();
     (request.count, request.prompt[2]) = (count, token);

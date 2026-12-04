@@ -85,7 +85,6 @@ impl<'a> FlashSlot<'a> {
             native: None,
             draft_outcome: None,
             lookup: None,
-            prefill: false,
             alone_windows: 0,
             cpu: None,
             copy_lease: None,

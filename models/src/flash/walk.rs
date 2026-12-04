@@ -84,7 +84,7 @@ pub(crate) struct Fills {
     pub(crate) completed: AtomicU64,
     abort: AtomicU32,
     /// The owner's placement table and the Image's captured PCIe share.
-    placement: Cell<modelos_core::engine::policy::abi::Placement>,
+    pub(super) placement: Cell<modelos_core::engine::policy::abi::Placement>,
     pub(crate) pcie_image: AtomicU32,
     /// The CPU source/compute wall time and the Experts with rows, since
     /// the Instance started (Strata's `ms_run` and `multi_misses`).

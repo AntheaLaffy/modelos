@@ -129,16 +129,8 @@ impl Release {
         }
     }
 }
-/// One network frame: the address the selected device queue reads or writes,
-/// and its byte length.
-#[derive(Clone, Copy, Debug)]
-pub struct Frame {
-    pub address: u64,
-    pub bytes: u32,
-}
 /// The owner resolves programs, bindings and memory from current Instance
-/// state and leases, never from a fixed Image layout or by this graph engine. Network frames may describe transmit or receive work as
-/// defined by the selected device queue.
+/// state and leases, never from a fixed Image layout or by this graph engine.
 #[derive(Clone, Copy, Debug)]
 pub enum Op<'a> {
     /// Post the owner-prepared Submission retained on this GPU device.
@@ -166,8 +158,6 @@ pub enum Op<'a> {
     /// the Step before committing a relocation or returning copy leases. The
     /// plan's flags gate the copy on its producer and publish its release.
     Move { plan: &'a Move },
-    /// Transmit or receive work, as the selected device queue defines it.
-    Network { frames: &'a [Frame] },
     /// Map the batch's slots in the GPU MMU. It completes once every map's
     /// MMU fence has; nothing uses a slot's VA before that.
     Map { batch: SlotBatch },

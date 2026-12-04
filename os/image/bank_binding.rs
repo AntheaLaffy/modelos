@@ -15,14 +15,6 @@ pub struct Bank<'a> {
     ranges: u32,
 }
 impl<'a> Bank<'a> {
-    pub const fn identity() -> Self {
-        Self {
-            rows: &[],
-            slots: 1,
-            selected: 0,
-            ranges: 0,
-        }
-    }
     pub fn new(rows: &'a [u8], slots: u32, selected: u32) -> Result<Self> {
         let stride = (slots as usize)
             .checked_add(1)
@@ -191,7 +183,7 @@ mod tests {
         assert_eq!(b.address(0x1fffc), Ok(0x1fffc));
         assert_eq!(b.select(1).address(0x1fffc), Ok(0x5fffc));
         assert_eq!(b.select(2).address(0x20010), Ok(0x100010));
-        assert_eq!(Bank::identity().address(0x10000), Ok(0x10000));
+        assert_eq!(Bank::new(&[], 1, 0).unwrap().address(0x10000), Ok(0x10000));
         // Borrowed wire data need not be naturally aligned.
         let mut unaligned = std::vec![0];
         unaligned.extend_from_slice(&rows);

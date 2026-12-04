@@ -109,7 +109,6 @@ pub(crate) struct FlashSlot<'a> {
     /// wrote for the next window.
     draft_outcome: Option<modelos_core::engine::policy::DraftOutcome>,
     lookup: Option<Lookup>,
-    prefill: bool,
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
     alone_windows: u64,
@@ -239,7 +238,6 @@ impl<'a> FlashSlot<'a> {
             native: None,
             draft_outcome: None,
             lookup: None,
-            prefill: false,
             alone_windows: 0,
             cpu,
             copy_lease: None,
@@ -424,7 +422,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(())
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
-        self.prefill = table.prefill != 0;
         self.filler.set_placement(table);
         // The Instance writes a table between Steps on the owner core,
         // where a smaller keep share gives its surplus back.
@@ -538,7 +535,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let window = window_shape.passes().next().unwrap().rows;
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut shape = window_shape;
-        if ready.len() == 1 && self.prefill {
+        if ready.len() == 1 && self.filler.fills.placement.get().prefill != 0 {
             let request = self.requests[ready[0].work.handle.slot as usize].as_ref().unwrap();
             if (request.count as u32).saturating_sub(ready[0].work.position) > window
                 && self.state_bank(request.bank).is_some() {

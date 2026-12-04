@@ -73,7 +73,7 @@ print(json.dumps(dict(calls=out,names=names)))
             let state_map = owner.map(state & !4095, (state + bytes).next_multiple_of(4096) - (state & !4095));
             let arena = owner.map(0xb800000000, 4 << 20);
             let maps = [&weights, &state_map, &arena];
-            let bank = unsafe { BankBinding::after_activation(Bank::identity(), &maps, None) };
+            let bank = unsafe { BankBinding::after_activation(Bank::new(&[], 1, 0).unwrap(), &maps, None) };
             let calls = source["calls"].as_array().unwrap();
             assert_eq!(calls.len(), 15);
             for c in calls {
