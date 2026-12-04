@@ -16,23 +16,19 @@ use modelos_core::{
 pub struct NativeWindowLayout<'a> {
     layer_layouts: super::alloc::vec::Vec<NativeLayerLayout<'a>>,
     graphs: [Graph<'a>; 3],
+    pub(super) offsets: [[u64; MAX_BUFFERS]; 2],
     pub capacity: u32,
     pub banks: u32,
     pub layers: u32,
     pub host: Layout,
     pub device: Layout,
     frames: Span,
-    parsed: Span,
     head_device: Span,
     ple_device: Span,
     commit_host: Span,
     commit_device: Span,
     target_host: Span,
     acceptance: Span,
-}
-struct WindowShape {
-    key: (u32, bool),
-    offsets: [u64; MAX_BUFFERS],
 }
 impl<'a> NativeWindowLayout<'a> {
     pub fn new(model: &Model<'a>, capacity: u32) -> Result<Self> {
@@ -42,7 +38,6 @@ impl<'a> NativeWindowLayout<'a> {
         // These are the actual retained frame descriptors, in the same charged
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
-        let parsed = append(&mut host, Layout::new::<WindowShape>())?;
         let layer_layouts = (0..layers).map(|layer| NativeLayerLayout::new(model, layer, capacity))
             .collect::<Result<super::alloc::vec::Vec<_>>>()?;
         for layout in &layer_layouts {
@@ -51,14 +46,14 @@ impl<'a> NativeWindowLayout<'a> {
         }
         let graphs = [7 + layers * 2, 6, 8 + layers * 2].map(|record| model.architecture(record).and_then(Graph::parse));
         let graphs = [graphs[0]?, graphs[1]?, graphs[2]?];
-        let mut offsets = [0; MAX_BUFFERS];
+        let mut offsets = [[0; MAX_BUFFERS]; 2];
         let ple_device = append(
             &mut device,
-            array::<u8>(graphs[0].layout(capacity, &mut offsets)?)?,
+            array::<u8>(graphs[0].layout(capacity, &mut offsets[0])?)?,
         )?;
         let head_device = append(
             &mut device,
-            array::<u8>(graphs[1].layout(capacity, &mut offsets)?)?,
+            array::<u8>(graphs[1].layout(capacity, &mut offsets[1])?)?,
         )?;
         let banks = model.live().slots.count;
         let records = u64::from(capacity) * (u64::from(capacity) + 2);
@@ -73,13 +68,13 @@ impl<'a> NativeWindowLayout<'a> {
         Ok(Self {
             layer_layouts,
             graphs,
+            offsets,
             capacity,
             banks,
             layers,
             host: host.pad_to_align(),
             device: device.pad_to_align(),
             frames,
-            parsed,
             head_device,
             ple_device,
             commit_host,
@@ -94,7 +89,7 @@ impl<'a> NativeWindowLayout<'a> {
     pub(crate) unsafe fn initialize(&'a self, cpu: &mut [u8]) {
         cpu.fill(0);
         // Layout references precede MMU binding.
-        let (prefix, mut layers) = cpu.split_at_mut((self.parsed.offset + self.parsed.bytes).next_multiple_of(256) as usize);
+        let (prefix, mut layers) = cpu.split_at_mut((self.frames.offset + self.frames.bytes).next_multiple_of(256) as usize);
         let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
         for (part, bytes) in self.layer_layouts.iter().zip(frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>())) {
             let (layer_cpu, tail) = layers.split_at_mut(part.host.size());
@@ -110,7 +105,7 @@ impl<'a> NativeWindowLayout<'a> {
     /// Bind the initialized frames once to their retained, MMU-fenced mappings.
     pub(crate) unsafe fn bind_mapping(&self, cpu: *mut u8, host: MappedRange<'a>, device: MappedRange<'a>) {
         let frames = cpu.add(self.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
-        let mut h = (self.parsed.offset + self.parsed.bytes).next_multiple_of(256);
+        let mut h = (self.frames.offset + self.frames.bytes).next_multiple_of(256);
         let mut d = 0;
         for layer in 0..self.layers {
             let frame = frames.add(layer as usize);
@@ -129,7 +124,6 @@ pub(crate) struct NativeWindowFrame<'a> {
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
     head_arena: MappedRange<'a>,
-    ple_offsets: &'a [u64; MAX_BUFFERS],
     ple_arena: MappedRange<'a>,
     commit_cpu: &'a [core::cell::UnsafeCell<i32>],
     commit_host: MappedRange<'a>,
@@ -168,16 +162,6 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<Self> {
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
-        let shape = &mut *base.add(layout.parsed.offset as usize).cast::<WindowShape>();
-        // A drained window retains its offsets until rows or Commit mode change.
-        if shape.key != (inputs.rows(), self_commit) {
-            shape.key = (0, false);
-            layout.graphs[0].layout(inputs.rows(), &mut shape.offsets)?;
-            for frame in core::slice::from_raw_parts_mut(frames, layout.layers as usize) {
-                frame.layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut frame.offsets)?;
-            }
-            shape.key = (inputs.rows(), self_commit);
-        }
         let words = |span: Span| core::slice::from_raw_parts(
             base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,
         );
@@ -186,7 +170,6 @@ impl<'a> NativeWindowFrame<'a> {
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
             head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes),
-            ple_offsets: &shape.offsets,
             ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes),
             commit_cpu: words(layout.commit_host),
             commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes),
@@ -329,7 +312,7 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn ple(&self) -> &Graph<'a> {
         &self.layout.graphs[0]
     }
-    pub fn ple_offsets(&self) -> &[u64] { self.ple_offsets }
+    pub fn ple_offsets(&self) -> &[u64] { &self.layout.offsets[0] }
     pub fn ple_arena(&self) -> MappedRange<'a> {
         self.ple_arena
     }
@@ -404,7 +387,7 @@ impl NativeWindowFrame<'_> {
             }
             (Stage::Commit { .. }, V::NATIVE_COMMIT_PLE) => {
                 let index = native_ple::decode_ple_buffer::SNAPSHOTS;
-                window.ple_arena.sub(window.ple_offsets[index as usize], window.ple().buffer_bytes(index, window.inputs.rows())?)
+                window.ple_arena.sub(window.ple_offsets()[index as usize], window.ple().buffer_bytes(index, window.inputs.rows())?)
             }
             (Stage::Commit { .. }, V::NATIVE_COMMIT_QKV | V::NATIVE_COMMIT_CONVOLVED
                 | V::NATIVE_COMMIT_GATE | V::NATIVE_COMMIT_BETA

@@ -98,6 +98,9 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                             ).stage(&tokens, active_capacity, position..position + rows)
                         }.unwrap();
                         let layout = frame.shape.layout;
+                        let mut offsets = [0; MAX_BUFFERS];
+                        frame.graph().layout(active_capacity, &mut offsets).unwrap();
+                        assert_eq!(frame.offsets(), &offsets[..]);
                         assert_eq!((frame.rows(), layout.capacity, frame.graph().fact(0).unwrap()), (rows, active_capacity, active_capacity));
                         assert_eq!(unsafe { cpu.add(layout.ple.offset as usize).read() }, 0x7b);
                         let ple = frame.live(crate::flash::vocabulary::PLE_INPUT).unwrap().unwrap();
@@ -118,8 +121,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 rows as usize * 4,
                             )
                         };
-                        // CPU fixture models an ordered prelude publication only;
-                        // this is no hardware upload/fence receipt.
+                        // CPU fixture models an ordered prelude publication, without a hardware receipt.
                         let published = unsafe { frame.positions() }.unwrap();
                         assert_eq!(published.words(), steps);
                         for (plane, heads) in layout.planes.iter().zip(layout.heads) {
@@ -227,10 +229,8 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 assert_eq!(ids, expected);
                                 previous = [previous[1], token as i32];
                             }
-                            assert_eq!(
-                                places.live(1, V::PLE_INPUT).unwrap(),
-                                (host.virtual_address() + layout.ple.offset, layout.ple.bytes)
-                            );
+                            assert_eq!(places.live(1, V::PLE_INPUT).unwrap(),
+                                (host.virtual_address() + layout.ple.offset, layout.ple.bytes));
                         }
                         assert_eq!(places.live(3, V::JOIN_TABLE), Base.live(3, V::JOIN_TABLE));
                     }

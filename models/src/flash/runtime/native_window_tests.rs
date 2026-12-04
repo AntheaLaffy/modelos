@@ -101,7 +101,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         assert_eq!(unsafe { window.commit_cpu.last().unwrap().get().read() }, -77);
                         let graph = window.ple();
                         let mut offsets = [0; MAX_BUFFERS];
-                        graph.layout(rows, &mut offsets).unwrap();
+                        graph.layout(capacity, &mut offsets).unwrap();
                         for index in 0..graph.buffers() {
                             assert_eq!(span(window.ple_arena().sub(window.ple_offsets()[index as usize], window.ple().buffer_bytes(index, window.inputs().rows()).unwrap())), (
                                 window.ple_arena().address() + offsets[index as usize],
@@ -112,12 +112,15 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let residual = window.inputs().residual().unwrap();
                         let mut prior_end = device.virtual_address();
                         let mut prior_host_end = host.virtual_address()
-                            + (layout.parsed.offset + layout.parsed.bytes).next_multiple_of(256);
+                            + (layout.frames.offset + layout.frames.bytes).next_multiple_of(256);
                         let mut gdn = 0;
                         let mut qsa = 0;
                         for layer in 0..layout.layers {
                             let frame = window.layer(layer);
                             let arena = frame.arena();
+                            offsets.fill(0);
+                            frame.graph(self_commit).layout(capacity, &mut offsets).unwrap();
+                            assert_eq!(frame.offsets(self_commit), &offsets[..]);
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
                             prior_end = arena.address() + frame.layout.device.size() as u64;
@@ -151,10 +154,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             };
                             for input in inputs {
                                 assert!(input.address() >= arena.address());
-                                assert!(
-                                    input.address() + input.bytes()
-                                        <= arena.address() + arena.bytes()
-                                );
+                                assert!(input.address() + input.bytes() <= arena.address() + arena.bytes());
                                 assert!(input.bytes() > 0);
                             }
                         }

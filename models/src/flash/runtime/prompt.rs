@@ -462,7 +462,6 @@ impl<'a> FlashSlot<'a> {
             let draft_offsets = batches.iter().map(|batch| layout(&draft_graph.unwrap(), batch.rows)).collect::<Result<Vec<_>>>()?;
             let mtp_offsets = fronts.first().map(|(frame, _, _)| *frame).or_else(|| tails.first().map(|(frame, _)| *frame))
                 .map(|frame| layout(frame.graph(), 1)).transpose()?;
-            let head_offsets = round.window.as_ref().map(|window| layout(window.head(), round.inputs.rows())).transpose()?;
             let mut sequence = if vendor_image.is_some() {
                 #[cfg(target_os = "linux")]
                 { modelos_core::gpu::program::Sequence::on_stream(self.vendor.as_mut().unwrap()) }
@@ -507,10 +506,10 @@ impl<'a> FlashSlot<'a> {
                                 "inputs" => (Some(*window.inputs().graph()), (window.inputs().arena().address(), window.inputs().offsets()), Stage::Inputs),
                                 "layer" => {
                                     let frame = window.layer(layer);
-                                    (Some(*frame.graph(window.self_commits())), (frame.arena().address(), &frame.offsets[..]), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
+                                    (Some(*frame.graph(window.self_commits())), (frame.arena().address(), frame.offsets(window.self_commits())), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
                                 }
                                 "ple" => (Some(*window.ple()), (window.ple_arena().address(), window.ple_offsets()), Stage::Head),
-                                "head" => (Some(*window.head()), (window.head_arena().address(), &head_offsets.as_ref().unwrap()[..]), Stage::Head),
+                                "head" => (Some(*window.head()), (window.head_arena().address(), &window.layout().offsets[1][..]), Stage::Head),
                                 "acceptance" => (None, (0, &[][..]), Stage::Head),
                                 "commit" if !window.self_commits() => {
                                     let banked = round.native_tail.is_none();

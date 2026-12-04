@@ -46,8 +46,8 @@ Each native layer record already connects HC, GDN/QSA and FFN, with its
 owner buffer ports in the graph facts. GDN declares both Commit variants;
 QSA shares one graph. The head includes its output copy. Activation retains
 borrowed Image graph views and the existing OS composer lowers them directly.
-Execution sizing retains native layer layouts, parsed input graphs and fixed facts;
-argument initialization and subsequent windows reuse them without reparsing. The head
+Execution sizing retains capacity-based offsets for both native layer graph forms,
+PLE and the head; subsequent windows supply actual rows without repacking their arenas. The head
 overwrites active target rows; CPU acceptance seeds overwrite their selected cells.
 MMQ rejects zero row counts/divisors and bounds its original ABI output storage.
 PLE row preparation borrows the charged destination slice and rejects excess rows.
@@ -246,8 +246,7 @@ its empty Version before Commit. Fenced Store restore adopts the copied Version
 into that same reservation. No bank occupancy scan or separate Version array remains.
 Execution failures reset the Instance after accepted work drains, without
 per-round recovery snapshots. Store SAVE/RESTORE remains the checkpoint path.
-Window rows and Commit selection key the charged window's retained layer offsets;
-unchanged shapes reuse them, and layer frames retain no separate shape record.
+Commit selection chooses each layer's graph and fixed offsets; actual rows determine buffer lengths.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter. Bank row slices
 and mapped-i32 copies use the layout's declared offsets and element counts. QSA index,
@@ -470,8 +469,8 @@ Captured and composed windows consume the same NativeInputFrame token, step
 and position records. Window position planes use the declared window capacity;
 prompt planes use prompt capacity in the same charged storage after drainage.
 Activation retains each capacity's plane layout and Image graph view in the
-charged input frame. Row filling updates only active data and recomputes that
-capacity's buffer offsets only when its active row count changes.
+charged input frame. Row filling updates active data and row parameters while
+reusing that capacity's fixed buffer offsets.
 The Image declares the three original mapped-input QMDs and their CB0 pointer
 parameters. Import binds those pointers directly, using ordinary descriptor
 relocation, without intermediate copies into captured Live input ports. Native Live work

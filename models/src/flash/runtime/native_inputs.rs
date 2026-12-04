@@ -111,7 +111,7 @@ impl<'a> NativeInputLayout<'a> {
             let mut offsets = [0; MAX_BUFFERS];
             graph.layout(capacity, &mut offsets)?;
             parsed.add(index).write(NativeInputShape {
-                layout, graph, offsets: UnsafeCell::new(offsets), rows: Cell::new(capacity), ple: Cell::new(None),
+                layout, graph, offsets, ple: Cell::new(None),
             });
         }
         Ok(())
@@ -120,8 +120,7 @@ impl<'a> NativeInputLayout<'a> {
 struct NativeInputShape<'a> {
     layout: NativeInputLayout<'a>,
     graph: Graph<'a>,
-    offsets: UnsafeCell<[u64; MAX_BUFFERS]>,
-    rows: Cell<u32>,
+    offsets: [u64; MAX_BUFFERS],
     ple: Cell<Option<u64>>,
 }
 #[derive(Clone, Copy)]
@@ -199,10 +198,6 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        if shape.rows.get() != rows {
-            shape.graph.layout(rows, &mut *shape.offsets.get())?;
-            shape.rows.set(rows);
-        }
         Ok(Self { rows, shape, ..*self })
     }
     /// Immutable admitted CPU records; no device publication is implied.
@@ -235,13 +230,13 @@ impl<'a> NativeInputFrame<'a> {
     pub fn graph(&self) -> &Graph<'a> {
         &self.shape.graph
     }
-    pub fn offsets(&self) -> &[u64] { unsafe { &*self.shape.offsets.get() } }
+    pub fn offsets(&self) -> &[u64] { &self.shape.offsets }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.shape.graph.buffer_bytes(index, self.rows)?;
-        let offset = unsafe { (*self.shape.offsets.get())[index as usize] };
+        let offset = self.shape.offsets[index as usize];
         Ok(self.device.sub(offset, bytes))
     }
     pub fn residual(&self) -> Result<MappedRange<'a>> {

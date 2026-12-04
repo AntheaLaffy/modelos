@@ -16,6 +16,7 @@ use modelos_core::{
 #[derive(Clone, Copy)]
 pub(crate) struct NativeLayerLayout<'a> {
     pub(super) graphs: [Graph<'a>; 2],
+    offsets: [[u64; MAX_BUFFERS]; 2],
     pub device: Layout,
     pub host: Layout,
     pub ports: NativeLayerBuffers,
@@ -34,8 +35,12 @@ impl<'a> NativeLayerLayout<'a> {
         let g = model.prompt().weights().geometry();
         let graph = Graph::parse(model.architecture(7 + layer * 2)?)?;
         let ports = NativeLayerBuffers::parse(&graph)?;
-        let mut offsets = [0; MAX_BUFFERS];
-        let arena_bytes = graph.layout(capacity, &mut offsets)?;
+        let graphs = [graph, if ports.gdn_commit.is_some() {
+            Graph::parse(model.architecture(8 + layer * 2)?)?
+        } else { graph }];
+        let mut offsets = [[0; MAX_BUFFERS]; 2];
+        let arena_bytes = graphs[0].layout(capacity, &mut offsets[0])?
+            .max(graphs[1].layout(capacity, &mut offsets[1])?);
         let empty = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut device = empty;
         let arena = append(&mut device, array::<u8>(arena_bytes)?)?;
@@ -49,9 +54,8 @@ impl<'a> NativeLayerLayout<'a> {
         let mut host = empty;
         let keep = append(&mut host, array::<i32>(1)?)?;
         Ok(Self {
-            graphs: [graph, if ports.gdn_commit.is_some() {
-                Graph::parse(model.architecture(8 + layer * 2)?)?
-            } else { graph }],
+            graphs,
+            offsets,
             device: device.pad_to_align(),
             host: host.pad_to_align(),
             ports,
@@ -66,7 +70,6 @@ impl<'a> NativeLayerLayout<'a> {
 /// is initialized metadata; it grants no Expert lease or transfer receipt.
 pub(crate) struct NativeLayerFrame<'a> {
     pub(super) layout: &'a NativeLayerLayout<'a>,
-    pub(super) offsets: [u64; MAX_BUFFERS],
     pub(super) host: MappedRange<'a>,
     pub(super) device: MappedRange<'a>,
 }
@@ -74,12 +77,13 @@ impl<'a> NativeLayerFrame<'a> {
     pub fn graph(&self, self_commit: bool) -> &Graph<'a> {
         &self.layout.graphs[usize::from(self_commit)]
     }
+    pub fn offsets(&self, self_commit: bool) -> &[u64] { &self.layout.offsets[usize::from(self_commit)] }
     pub fn arena(&self) -> MappedRange<'a> {
         self.device.sub(self.layout.arena.offset, self.layout.arena.bytes)
     }
     pub fn buffer(&self, index: u32, rows: u32, self_commit: bool) -> Result<MappedRange<'a>> {
         let bytes = self.graph(self_commit).buffer_bytes(index, rows)?;
-        Ok(self.arena().sub(self.offsets[index as usize], bytes))
+        Ok(self.arena().sub(self.offsets(self_commit)[index as usize], bytes))
     }
     pub fn keep(&self) -> MappedRange<'a> {
         self.host.sub(self.layout.keep.offset, self.layout.keep.bytes)
