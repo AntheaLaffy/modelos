@@ -22,8 +22,8 @@ pub(super) struct Call<'a> {
     pub block: [u32; 3],
     pub shared: u32,
     pub cluster: Option<gpu::launch::Cluster>,
-    /// Explicit state-pointer parameters in the original kernel ABI.
-    pub state: &'a [(&'a modelos_core::image::BankBinding<'a>, u32, &'a [usize])],
+    /// Bank, first row, known range ordinal and state-pointer ABI offsets.
+    pub state: &'a [(&'a modelos_core::image::BankBinding<'a>, u32, u32, &'a [usize])],
     pub patches: &'a [RowPatch],
 }
 /// Values read from the owner's current contiguous row groups at binding.
@@ -38,7 +38,7 @@ pub(super) struct RowPatch {
 }
 impl<'a> Call<'a> {
     pub(super) fn patch(mut self, patches: &'a [RowPatch]) -> Self { self.patches = patches; self }
-    pub(super) fn state(mut self, state: &'a [(&'a modelos_core::image::BankBinding<'a>, u32, &'a [usize])]) -> Self {
+    pub(super) fn state(mut self, state: &'a [(&'a modelos_core::image::BankBinding<'a>, u32, u32, &'a [usize])]) -> Self {
         self.state = state;
         self
     }
@@ -61,7 +61,7 @@ pub(super) fn copy_range<'a>(
     sequence.copy(
         source.address(),
         destination.address(),
-        u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
+        source.bytes() as u32,
         None,
     )
 }

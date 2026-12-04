@@ -147,9 +147,9 @@ impl Model<'_> {
                 (4, u64::from(g.hk)), (4, u64::from(g.hv)), (8, records.address()),
             ]);
             sink(
-                Call::with(&conv, roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(&[(group.bank, group.first, &[0])]),
+                Call::with(&conv, roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(&[(group.bank, group.first, 0, &[0])]),
             )?;
-            sink(Call::with(&step, roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(&[(group.bank, group.first, &[0])]))?;
+            sink(Call::with(&step, roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(&[(group.bank, group.first, 0, &[0])]))?;
         }
         Ok(())
     }
@@ -212,7 +212,7 @@ impl Model<'_> {
                 RowPatch { offset: 168, row: group.first, value: RowValue::Active, scale: snapshot.address() },
             ];
             sink(Call::with(&parameters, role, [1, 1, 1], [256, 1, 1], 0)
-                .state(&[(group.bank, group.first, &[296, 424, 552, 680])]).patch(&patches))?;
+                .state(&[(group.bank, group.first, 0, &[296, 424, 552, 680])]).patch(&patches))?;
         }
         Ok(())
     }
@@ -242,7 +242,7 @@ impl Model<'_> {
                 [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],
                 0,
-            ).state(&[(group.bank, group.first, &[0])]))?;
+            ).state(&[(group.bank, group.first, 0, &[0])]))?;
         }
         Ok(())
     }

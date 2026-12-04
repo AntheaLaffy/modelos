@@ -356,7 +356,7 @@ impl super::Model<'_> {
         let mut slots = ScoreRows { count: p.rows as i32, ..ScoreRows::default() };
         let offsets: [_; 8] = core::array::from_fn(|row| [64 + row * 8, 128 + row * 8]);
         let bindings: heapless::Vec<_, 8> = (0..p.rows).map(|row|
-            (groups.row(row).bank, row, &offsets[row as usize][..])).collect();
+            (groups.row(row).bank, row, 0, &offsets[row as usize][..])).collect();
         for row in 0..p.rows as usize {
             let bank = groups.row(row as u32).bank;
             slots.pooled[row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
@@ -450,7 +450,7 @@ impl super::Model<'_> {
                     [256, 1, 1],
                     0,
                 )
-                .state(&[(group.bank, group.first, &[8])]),
+                .state(&[(group.bank, group.first, 0, &[8])]),
             )?;
             let append = IndexAppend {
                 input: group.slice(p.key, width * 4).address(),
@@ -472,7 +472,7 @@ impl super::Model<'_> {
             .parameters();
             sink(
                 Call::with(&append, roles[1], [1, 1, 1], [256, 1, 1], 0)
-                    .state(&[(group.bank, group.first, &[48, 56, 64, 72])]),
+                    .state(&[(group.bank, group.first, 0, &[48, 56, 64, 72])]),
             )?;
         }
         let norm = NormRope {
@@ -609,7 +609,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&part, roles[0], [chunks, g.kv_heads, group.rows], [256, 1, 1], 0).state(&[(group.bank, group.first, &[24, 32, 40, 48, 72])]),
+                Call::with(&part, roles[0], [chunks, g.kv_heads, group.rows], [256, 1, 1], 0).state(&[(group.bank, group.first, 0, &[24, 32, 40, 48]), (group.bank, group.first, 1, &[72])]),
             )?;
             let merge = Merge {
                 accumulators,
@@ -739,7 +739,7 @@ impl super::Model<'_> {
                         [64, 1, 1],
                         0,
                     )
-                    .state(&[(group.bank, group.first, &[0, 8, 16, 24, 32])]),
+                    .state(&[(group.bank, group.first, 0, &[0, 8, 16, 24]), (group.bank, group.first, 1, &[32])]),
             )?;
         }
         Ok(())

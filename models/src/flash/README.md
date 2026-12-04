@@ -318,8 +318,10 @@ ready long prompt can retain its wider prefill shape while other Requests own
 separate state banks; a new prompt selects an unoccupied bank.
 
 Flash operations record into the shared Sequence and seal their relocation
-manifest with finish_template. The common binder patches worker and COPY
-flags from the charged frame on every binding, including cached replays.
+manifest with finish_template. State-pointer declarations carry their known device
+or metadata range ordinal, so recording patches the selected range directly.
+The common binder patches worker and COPY flags from the charged frame on every
+binding, including cached replays.
 Recording selects GroupPlan entries by their existing layer array position.
 Activation binds the frame's fixed layer flags and references once;
 subsequent Steps update only the prelude and captured dependency tail.

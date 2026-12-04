@@ -368,14 +368,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let mut sink = |call: Call<'_>| {
             let Call { entry, parameters, grid, block, shared, cluster, state, patches } = call;
             sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, cluster, entry.vendor)?;
-            for &(bank, first, offsets) in state {
+            for &(bank, first, i, offsets) in state {
                 let schema = self.model.slot_schema(bank.selected());
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
-                    let address = u64::from_le_bytes(parameters[offset..offset + 8].try_into().unwrap());
-                    let (i, base) = (0..schema.ranges()).find_map(|i| {
-                        let (_, base, bytes) = schema.range(i);
-                        (address >= base && address - base < bytes).then_some((i, base))
-                    }).expect("declared state pointer belongs to its bank");
+                    let (_, base, _) = schema.range(i);
                     sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base, 1);
                 }
             }
@@ -429,9 +425,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 )
             }
             "native_mtp_attention" => {
-                if rows != 1 {
-                    return Err(gpu::Error::Invalid);
-                }
                 self.model.native_mtp_attention_calls(self.registry,
                     &super::native_mtp_qsa::Buffers {
                         capacity: scalar(0),
@@ -954,7 +947,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                             first: row - group.first, commit: keep.is_some(),
                         }.parameters();
                         sink(Call::with(&conv, roles[1], [channels / 128, 1, 1], [128, 1, 1], 0)
-                            .state(&[(group.bank, row, &[0])]).patch(&patches))?;
+                            .state(&[(group.bank, row, 0, &[0])]).patch(&patches))?;
                     }
                 }
                 if phase == Phase::Recurrence {
@@ -962,8 +955,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     // grid.y entry; zero-width entries perform no recurrence or store.
                     let mut table = Groups { count: rows as i32, ..Groups::default() };
                     let offsets: [_; MAX_ROWS] = core::array::from_fn(|row| [112 + row * 8]);
-                    let bindings: heapless::Vec<_, { MAX_ROWS + 1 }> = core::iter::once((bank, 0, &[0][..]))
-                        .chain((0..rows).map(|row| (groups.row(row).bank, row, &offsets[row as usize][..]))).collect();
+                    let bindings: heapless::Vec<_, { MAX_ROWS + 1 }> = core::iter::once((bank, 0, 0, &[0][..]))
+                        .chain((0..rows).map(|row| (groups.row(row).bank, row, 0, &offsets[row as usize][..]))).collect();
                     let mut patches = [RowPatch { offset: 0, row: 0, value: PairRows, scale: 1 }; MAX_ROWS / 2];
                     for row in 0..rows {
                         let group = groups.row(row);
@@ -1262,7 +1255,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     let index = u32::from_le_bytes(role[..4].try_into().unwrap());
                     let state = u32::from_le_bytes(role[4..].try_into().unwrap());
                     let offset = [state.wrapping_sub(1) as usize];
-                    let bindings = [(bank, 0, &offset[..])];
+                    let bindings = [(bank, 0, 0, &offset[..])];
                     sink(Call {
                         entry: self.model.entry(self.registry, index)?, parameters, grid, block, shared,
                         cluster: None, state: &bindings[..usize::from(state != 0)], patches: &[],
