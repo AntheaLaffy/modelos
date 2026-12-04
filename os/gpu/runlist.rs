@@ -17,9 +17,8 @@
 //! builds the runlist-policy, interleave-level and preemption-mode frames, and
 //! the bring-up that owns the RM ring posts them
 //! (`gpu/bootstrap/execution.rs`). What the owner does here is derive the table
-//! from the channels it actually inherited and check that a channel agrees with
-//! the runlist it is given (`Runlists::of`, `Runlists::check`), so a priority
-//! is never applied to a context that contradicts it.
+//! from the channels it actually inherited (`Runlists::of`). The Step pacing
+//! policy reads acknowledged priorities and modes through `Runlist::preempts`.
 
 /// Which hardware engine a runlist belongs to. A copy and a compute runlist
 /// are independent, so work on two of these overlaps.

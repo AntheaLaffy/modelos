@@ -104,10 +104,12 @@ Placement keeps its sole ticket in the Instance's `Gpu` until the actual disk/GP
 Steps finish. The old model cannot admit work after detachment. Weight charges
 change only when backing retirement or re-activation has completed.
 Wake and suspended reclamation share one ordering: within the equal VRAM
-share first, then deadline, posted order and Instance id. Real buffered demand
-may borrow an idle dynamic peer's unused RAM/VRAM share through the same fenced
-park/eviction; live or queued peers and explicit shares retain their existing
+share first, then on-time before expired deadlines, posted order and Instance id.
+Live and buffered demand may borrow an idle dynamic peer's unused RAM/VRAM share
+through the same fenced park/eviction; live or queued peers and explicit shares retain their existing
 floor and record-pressure rules. Runlist priority uses current token deadlines.
+Pacing permits concurrent long work when the acknowledged compute runlists let
+the shorter Step preempt it. Shared FIFOs remain exclusive in ranked posting.
 Fenced activation receives the retained runtime reference; reactivation keeps
 placement and accounting refusal paths and returns the same reference on failure.
 The same `Gpu` holds the policy's host placement table, read directly by

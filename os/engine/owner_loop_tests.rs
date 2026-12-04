@@ -111,6 +111,7 @@ fn a_pass_consumes_pacing_and_publishes_the_hardware_schedule() {
         held.get_mut(&id).unwrap().observe(&Observation { tokens: 1, elapsed_ns, busy_ns: 0 });
     }
     let mut candidates = [candidate(1, 0, 0), candidate(2, 1, 0)];
+    candidates[1].class = crate::engine::policy::schedule::Class::Batch;
     let runlists = Runlists::of([Engine::Compute; 2].into_iter());
     let pass = pass(&mut candidates, &mut refs(&mut held), &mut [None; EVENTS],
         &runlists, &Table::DEFAULT, &mut 0, 5).unwrap();
@@ -119,6 +120,9 @@ fn a_pass_consumes_pacing_and_publishes_the_hardware_schedule() {
     let planned = pass.schedule.unwrap();
     assert_eq!(planned.get(0).unwrap().priority, crate::gpu::runlist::Priority::High);
     assert_eq!(planned.get(1).unwrap().priority, crate::gpu::runlist::Priority::Low);
+    let next = super::pass(&mut candidates, &mut refs(&mut held), &mut [None; EVENTS],
+        &planned, &Table::DEFAULT, &mut 0, 6).unwrap();
+    assert!(next.posted > 0 && held[&2].step_in_flight());
 }
 
 #[test]
@@ -301,7 +305,7 @@ fn admit_takes_a_request_through_the_plan_and_rejects_what_the_instance_would() 
 }
 
 /// Run `post_ranked` over `all` with channel-as-runlist ranks (channel -1 has
-/// none), High for channel 0 and Low otherwise, and no preemption; each post counts
+/// none), High for channel 0 and Low otherwise, each post counts
 /// one Step. Returns the posting order and the posted total.
 fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>, usize) {
     let mut order = std::vec::Vec::new();
@@ -310,7 +314,6 @@ fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>,
         cursor,
         |candidate| usize::try_from(candidate.channel).ok(),
         |rank| if rank == 0 { Priority::High } else { Priority::Low },
-        |_, _| false,
         |_, candidate| {
             order.push(candidate.id);
             candidate.in_flight += 1;
@@ -366,7 +369,6 @@ fn ranked_posting_rotates_three_tiers_without_ranking_unpostable_instances() {
                 usize::try_from(candidate.channel).ok()
             },
             |rank| if rank % 2 == high { Priority::High } else { Priority::Low },
-            |_, _| false,
             |index, _| { seen.push(index); Ok(1) },
         ).unwrap();
         let mut expected: std::vec::Vec<_> = (0..MAX_INSTANCES)
@@ -390,36 +392,19 @@ fn ranked_posting_skips_unpostable_states_and_blocked_channels() {
 }
 
 #[test]
-fn a_higher_runlist_posts_into_a_channel_it_preempts_and_errors_propagate() {
+fn ranked_posting_keeps_a_shared_fifo_exclusive_and_errors_propagate() {
+    for channel in [-1, 0] {
+        let mut all = [candidate(1, 0, 1), candidate(2, channel, 0)];
+        let (order, posted) = ranked_order(&mut all, &mut 0);
+        assert_eq!((order, posted), (std::vec![1], 1));
+    }
     let mut all = [candidate(1, 0, 1), candidate(2, 1, 0)];
-    let mut cursor = 0;
-    let mut order = std::vec::Vec::new();
-    // Channel -1 reaches everything, so 2 on channel -1 is blocked by 1's
-    // in-flight Step unless its runlist preempts the holder's.
-    all[1].channel = -1;
-    let preempting = post_ranked(
-        &mut all,
-        &mut cursor,
-        |candidate| Some(candidate.id as usize),
-        |rank| if rank == 1 { Priority::High } else { Priority::Low },
-        |mine, theirs| mine > theirs,
-        |index, candidate| {
-            order.push((index, candidate.id));
-            Ok(1)
-        },
-    )
-    .unwrap();
-    // Candidate 1 posts (own Step does not block it); 2 preempts 1's list.
-    assert_eq!(preempting, 2);
-    assert_eq!(order, std::vec![(0, 1), (1, 2)]);
-
+    assert_eq!(ranked_order(&mut all, &mut 0), (std::vec![1, 2], 2));
     let refused = post_ranked(
-        &mut all,
-        &mut cursor,
-        |candidate| Some(candidate.id as usize),
-        |rank| if rank == 1 { Priority::High } else { Priority::Low },
-        |_, _| false,
-        |index, _| if index == 0 { Err(Error::Invalid) } else { Ok(1) },
+        &mut all, &mut 0,
+        |candidate| usize::try_from(candidate.channel).ok(),
+        |rank| if rank == 0 { Priority::High } else { Priority::Low },
+        |_, _| Err(Error::Invalid),
     );
     assert!(refused.is_err());
 }

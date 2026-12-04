@@ -1097,7 +1097,7 @@ impl Retained {
         let now = crate::platform::envelope::role_now_ns();
         let share = self.equal_share(tier);
         let demanded = crate::engine::owner::registry::get(exclude)
-            .is_ok_and(|i| i.pending_state_tokens() != 0);
+            .is_ok_and(|i| i.holds_requests() || i.pending_state_tokens() != 0);
         // The floor guards VRAM bytes. When the one ledger is short of Object
         // records, parking (and the RAM eviction after it) is what frees them,
         // so the floor yields: RQ1 count-12's setup left 25 records for an
@@ -1130,7 +1130,7 @@ impl Retained {
             if !instance.engine.prefix.is_idle() {
                 continue;
             }
-            // Borrow only unused dynamic shares for actual buffered demand.
+            // Live and buffered demand may borrow unused dynamic shares.
             // Setup, fixed shares and peers with live/queued work keep the floor.
             let borrow_idle = demanded && !instance.holds_requests()
                 && instance.pending_state_tokens() == 0
@@ -1295,7 +1295,7 @@ impl Retained {
         let mut waiting = waiting.into_iter().peekable();
         waiting.peek()?;
         let share = self.equal_share(crate::memory::Tier::Vram);
-        crate::engine::policy::budget::wake_next_within(waiting, |id| {
+        crate::engine::policy::budget::wake_next_within(crate::platform::envelope::role_now_ns(), waiting, |id| {
             let need = self.vram_need(id);
             need != 0 && need > share
         })

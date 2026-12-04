@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Instance workload classes and the table consumed at channel activation.
+//! Instance classes and the table consumed at binding and between Steps.
 //! A table update never relabels or revokes an already bound/accepted channel.
 use crate::engine::owner_loop::Candidate;
 use crate::gpu::runlist::{Engine, Preemption, Priority, Runlists};
@@ -68,16 +68,19 @@ impl Table {
     /// Active latency work holds High, on-time token deadlines then id first.
     /// A measured long Step yields to a shorter Step whose token it would
     /// delay, or whose work is on time while all of its own work is late.
-    /// Unmeasured and equal-length Steps never hold each other back.
+    /// Unmeasured, equal-length and hardware-preemptible Steps run together.
     pub fn choose(self, candidates: &[Candidate], held: &Runlists, now: u64) -> Choice {
         let dispatch = candidates.iter().enumerate().fold(0, |mask, (at, mine)| {
             let held_back = mine.step_ns != 0
                 && candidates.iter().any(|other| {
                     other.step_ns != 0
                         && other.step_ns < mine.step_ns
+                        && !(self.priority && self.preemption
+                            && held.get(other.channel as usize).zip(held.get(mine.channel as usize))
+                                .is_some_and(|(short, long)| short.preempts(&long)))
                         && (other
                             .deadlines
-                            .0
+                            .1
                             .is_some_and(|due| due < now.saturating_add(mine.step_ns))
                             || (mine.deadlines.1.is_none() && other.deadlines.1.is_some()))
                 });
@@ -89,15 +92,13 @@ impl Table {
                 self.priority
                     && c.class == Class::Latency
                     && (c.deadlines.0.is_some() || c.in_flight != 0)
-                    && usize::try_from(c.channel)
-                        .ok()
-                        .is_some_and(|at| held.get(at).is_some())
+                    && held.get(c.channel as usize).is_some_and(|l| l.engine == Engine::Compute)
             })
             .min_by_key(|c| (c.deadlines.1.is_none(), c.deadlines.1.or(c.deadlines.0).unwrap_or(u64::MAX), c.id));
         let runlists = high.and_then(|high| {
             let at = high.channel as usize;
             let compute = |i| held.get(i).is_some_and(|l| l.engine == Engine::Compute);
-            if !compute(at) || !(0..Runlists::MAX).any(|i| i != at && compute(i)) {
+            if !(0..Runlists::MAX).any(|i| i != at && compute(i)) {
                 return None;
             }
             let mode = if self.preemption {
@@ -206,8 +207,20 @@ mod tests {
         let late = Candidate { deadlines: (None, None), ..long };
         assert_eq!(pick(on_time, late), 0b01);
         assert_eq!(pick(on_time, long), 0b11);
+        assert_eq!(pick(Candidate { deadlines: (Some(now - 1), None), ..short }, long), 0b11);
         assert_eq!(pick(Candidate { deadlines: (None, None), ..short }, late), 0b11);
         let off = Table { priority: false, ..Table::DEFAULT };
         assert_eq!(off.choose(&[short, long], &held, now).dispatch, 0b01);
+        let live = held.with_priority(|at| if at == 0 { Priority::High } else { Priority::Low });
+        assert_eq!(Table::DEFAULT.choose(&[short, long], &live, now).dispatch, 0b11);
+        assert_eq!(off.choose(&[short, long], &live, now).dispatch, 0b01);
+        let off = Table { preemption: false, ..Table::DEFAULT };
+        assert_eq!(off.choose(&[short, long], &live, now).dispatch, 0b01);
+        let wfi = live.with_preemption(|_| Some(Preemption::Fence));
+        assert_eq!(Table::DEFAULT.choose(&[short, long], &wfi, now).dispatch, 0b01);
+        let shared = Candidate { channel: short.channel, ..long };
+        assert_eq!(Table::DEFAULT.choose(&[short, shared], &live, now).dispatch, 0b01);
+        let captured = Candidate { channel: -1, ..long };
+        assert_eq!(Table::DEFAULT.choose(&[short, captured], &live, now).dispatch, 0b01);
     }
 }

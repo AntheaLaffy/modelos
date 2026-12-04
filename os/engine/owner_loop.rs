@@ -79,10 +79,6 @@ pub fn pass<'a>(
                 cursor,
                 |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
                 |list| runlists.get(list).unwrap().priority,
-                |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
-                    (Some(mine), Some(theirs)) => mine.preempts(&theirs),
-                    _ => false,
-                },
                 |index, candidate| {
                     if choice.dispatch & (1 << index) == 0 {
                         return Ok(0);
@@ -237,7 +233,6 @@ pub fn post_ranked(
     cursor: &mut u64,
     rank: impl Fn(&Candidate) -> Option<usize>,
     rank_priority: impl Fn(usize) -> Priority,
-    preempts: impl Fn(usize, usize) -> bool,
     mut post_one: impl FnMut(usize, &mut Candidate) -> Result<u64>,
 ) -> Result<usize> {
     if all.is_empty() {
@@ -257,15 +252,8 @@ pub fn post_ranked(
             {
                 continue;
             }
-            // Only a preempting runlist may post onto an occupied channel.
-            let postable = {
-                let mut blockers = all[index].blockers(all).peekable();
-                blockers.peek().is_none()
-                    || rank(&all[index]).is_some_and(|mine| {
-                        blockers.all(|other| rank(other).is_some_and(|theirs| preempts(mine, theirs)))
-                    })
-            };
-            if !postable {
+            // One FIFO is exclusive; preemption runs across compute runlists.
+            if all[index].blockers(all).next().is_some() {
                 continue;
             }
             let count = post_one(index, &mut all[index])?;

@@ -284,7 +284,7 @@ pub struct Waiting {
 }
 
 /// Wake Instances within their equal VRAM share before every one `over` it,
-/// then by earliest deadline, oldest posted request and lower Instance id.
+/// then by on-time before late deadlines, posted order and Instance id.
 /// A request without a deadline follows every one that has one.
 /// Under the equal-share floor a wake over
 /// its share can wait for room the in-share Instances keep, and as the head
@@ -292,13 +292,14 @@ pub struct Waiting {
 /// wake stood first while the 0.6B Images' growth re-activations waited
 /// behind it, and the copy m03 completed nothing after 200 s (937 of 1800).
 pub fn wake_next_within(
+    now: u64,
     waiting: impl IntoIterator<Item = Waiting>,
     over: impl Fn(u64) -> bool,
 ) -> Option<Waiting> {
     waiting.into_iter().min_by_key(|w| {
         (
             over(w.instance),
-            w.deadline.is_none(),
+            w.deadline.map_or(2, |due| u8::from(due < now)),
             w.deadline,
             w.posted,
             w.instance,
@@ -316,9 +317,9 @@ mod tests {
             posted,
             deadline: None,
         };
-        assert_eq!(wake_next_within([w(1, 9), w(2, 4), w(3, 7)], |_| false), Some(w(2, 4)));
-        assert_eq!(wake_next_within([w(5, 3), w(4, 3)], |_| false), Some(w(4, 3)));
-        assert_eq!(wake_next_within(core::iter::empty(), |_| false), None);
+        assert_eq!(wake_next_within(0, [w(1, 9), w(2, 4), w(3, 7)], |_| false), Some(w(2, 4)));
+        assert_eq!(wake_next_within(0, [w(5, 3), w(4, 3)], |_| false), Some(w(4, 3)));
+        assert_eq!(wake_next_within(0, core::iter::empty(), |_| false), None);
     }
     #[test]
     fn the_earliest_waiting_deadline_across_models_wakes_first() {
@@ -329,22 +330,22 @@ mod tests {
         };
         // Deadline first, whatever order the requests were posted in.
         assert_eq!(
-            wake_next_within([w(1, 1, Some(900)), w(2, 5, Some(300)), w(3, 2, Some(600))], |_| false),
+            wake_next_within(0, [w(1, 1, Some(900)), w(2, 5, Some(300)), w(3, 2, Some(600))], |_| false),
             Some(w(2, 5, Some(300)))
         );
         // Equal deadlines: the older posted request, then the lower id.
         assert_eq!(
-            wake_next_within([w(1, 7, Some(300)), w(3, 4, Some(300)), w(2, 4, Some(300))], |_| false),
+            wake_next_within(0, [w(1, 7, Some(300)), w(3, 4, Some(300)), w(2, 4, Some(300))], |_| false),
             Some(w(2, 4, Some(300)))
         );
         // A request without a deadline sorts after every one that has one.
         assert_eq!(
-            wake_next_within([w(1, 1, None), w(2, 9, Some(u64::MAX))], |_| false),
+            wake_next_within(0, [w(1, 1, None), w(2, 9, Some(u64::MAX))], |_| false),
             Some(w(2, 9, Some(u64::MAX)))
         );
         // None carries one: the oldest posted request.
         assert_eq!(
-            wake_next_within([w(5, 8, None), w(6, 3, None), w(4, 3, None)], |_| false),
+            wake_next_within(0, [w(5, 8, None), w(6, 3, None), w(4, 3, None)], |_| false),
             Some(w(4, 3, None))
         );
     }
@@ -631,14 +632,15 @@ mod room_cover_tests {
         // Instance 2 is over its share: due first, it still waits for 7.
         let over = |id| id == 2;
         let waiting = [w(2, 1, Some(10)), w(7, 5, Some(90))];
-        assert_eq!(wake_next_within(waiting, over), Some(w(7, 5, Some(90))));
-        // Among over-share wakes alone, the deadline order holds.
+        assert_eq!(wake_next_within(0, waiting, over), Some(w(7, 5, Some(90))));
+        // Within a share class, on-time work precedes an expired deadline.
         let all = |_| true;
         assert_eq!(
-            wake_next_within([w(3, 4, Some(50)), w(2, 1, Some(10))], all),
-            Some(w(2, 1, Some(10)))
+            wake_next_within(50, [w(3, 4, Some(50)), w(2, 1, Some(10))], all),
+            Some(w(3, 4, Some(50)))
         );
-        assert_eq!(wake_next_within(core::iter::empty(), over), None);
+        assert_eq!(wake_next_within(50, [w(2, 1, Some(10)), w(3, 4, None)], all), Some(w(2, 1, Some(10))));
+        assert_eq!(wake_next_within(0, core::iter::empty(), over), None);
     }
     #[test]
     fn ram_pressure_preserves_in_share_neighbours_before_park_and_eviction() {
