@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use modelos_core::gpu::page_tables::Mapping;
 use crate::flash;
-use crate::flash::state;
-use modelos_core::image::{BankBinding, Part};
+use modelos_core::gpu::page_tables::Mapping;
+use modelos_core::image::BankBinding;
 use modelos_core::memory::{Kind, Range, Tier};
 use std::{
     alloc::{alloc, dealloc},
@@ -38,8 +37,6 @@ fn native_context_sized_requests_keep_disjoint_tokens_past_16k_and_reuse_storage
         let geometry=serde_json::json!({"n":g.n,"hc":g.hc,"layers":g.layers,"experts":g.experts,"top_k":g.top_k,"ff":g.ff,
             "heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,"rope_dims":g.rope_dims,
             "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});
-        // Existing directory/Live producers declare 256K and two requests.
-        // Borrowed immutable modules/weights are not executed by this test.
         let mut child=std::process::Command::new("python3")
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"),"/.."))
             .arg("-c").arg(r#"
@@ -68,11 +65,16 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(model.live().slots.count,2);
         let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
         let composition=CompositionLayout::new(&model,&graph,170,2048).unwrap();
-        let layout=NativeExecutionLayout::new(&model,composition).unwrap();
+        let cpus = &modelos_core::platform::processor::CPUS;
+        let previous = cpus.swap(4, core::sync::atomic::Ordering::AcqRel);
+        let layout = NativeExecutionLayout::new(&model,composition);
+        cpus.store(previous, core::sync::atomic::Ordering::Release);
+        let layout = layout.unwrap();
         assert_eq!((layout.sequence_capacity,layout.sequences.bytes),(262143,2*262143*4));
         assert!(layout.sequences.offset>=layout.ports_host.offset+layout.ports_host.bytes);
+        assert!(layout.helpers.offset >= layout.sequences.offset + layout.sequences.bytes && layout.helpers.offset % core::mem::align_of::<crate::flash::walk::Scratch>() as u64 == 0 && layout.helpers.offset + layout.helpers.bytes <= layout.frame.size() as u64);
         let allocation=Layout::from_size_align(layout.frame.size().next_multiple_of(4096),layout.frame.align()).unwrap();
-        let cpu=unsafe { alloc(allocation) };assert!(!cpu.is_null());
+        let cpu=unsafe { alloc(allocation) };assert!(!cpu.is_null()); unsafe { cpu.add(layout.helpers.offset as usize).write_bytes(0xa5, layout.helpers.bytes as usize) };
         let mut owner=support::Owner::new();
         let physical=Range { address:cpu as u64,bytes:allocation.size() as u64 };
         owner.memory.add_range(Tier::Ram,physical).unwrap();
@@ -88,6 +90,9 @@ with patch.object(flash_image,'directory',configured):
         let mut arguments=unsafe { NativeExecutionArguments::initialize(&layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         arguments.host = Some(full(&host));
         let (composition,frame)=arguments.finish(graph,full(&device), &preparation).unwrap();
+        assert_eq!(frame.helpers.len(), 2);
+        assert_eq!(frame.helpers.as_ptr().cast::<u8>(), unsafe { cpu.add(layout.helpers.offset as usize) });
+        assert!(unsafe { core::slice::from_raw_parts(frame.helpers.as_ptr().cast::<u8>(), layout.helpers.bytes as usize) }.iter().all(|&byte| byte == 0));
         let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
         let frame = unsafe { &*frame_owner };
         let leases = core::array::from_fn::<_, 2, _>(|_| frame.preparation.slots().reserve().unwrap());
@@ -136,7 +141,6 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.prompt(work(1)).unwrap()[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[16384],29);
         assert!(slot.reserve(work(3),&first,1).is_err());
-        // Both producers use the same one-row-per-bank slot contract.
         {
             use modelos_core::engine::policy::batch::*;
             let works = [work(1), work(2)];
@@ -154,8 +158,6 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(intent.entries.iter().map(|entry| entry.useful_tokens).collect::<Vec<_>>(), [1, 1]);
             for passes in intent.request_passes() { assert_eq!(passes[0].target_rows, 1); }
         }
-        // A committed consumed prefix and its retained key extend beyond the
-        // old inline limit. No state tensor or GPU completion is emulated.
         let step = super::super::tests::metadata_step();
         let proof = unsafe { step.retirement().unwrap() };
         let reservation = &slot.requests[0].as_ref().unwrap().reservation;
@@ -171,8 +173,6 @@ with patch.object(flash_image,'directory',configured):
         slot.reserve(work(3),&[17,18],3).unwrap();
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt.as_ptr(),a);
         assert_eq!(slot.prompt(work(3)).unwrap(), &[17,18]);
-        // Only the admitted prefix is observable; reusing a bank leaves its
-        // initialized tail alone until a later publication writes that cell.
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[32766],29);
         slot.release(work(3)).unwrap();slot.release(work(2)).unwrap();

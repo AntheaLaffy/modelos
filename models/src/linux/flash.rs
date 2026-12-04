@@ -130,6 +130,9 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     bytes(&state_source).fill(0);
     model.initialize_metadata(Some((range(&state_source), core::slice::from_raw_parts(
         state_source.virtual_address() as *const UnsafeCell<u8>, state.metadata_source_bytes as usize))), range(&state_destination), range(&kv))?;
+    let count = driver.workers.min(crate::flash::walk::MAX_HELPERS as u32 + 1);
+    let mut workers = Workers { running: Arc::new(AtomicBool::new(true)), threads: Vec::new(),
+        previous: modelos_core::platform::processor::CPUS.swap(count + 1, Ordering::AcqRel) };
     let execution = model.execution_layout(0, driver.compute_units)?;
     let arguments = allocate(driver, execution.frame.size() as u64, true)?;
     let workspace = allocate(driver, execution.workspace_bytes, false)?;
@@ -228,9 +231,6 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     model.initial_content(&mappings)?;
     status((driver.sync)())?;
     model.initialize_inputs(range(&kv), &mut [], &mut pool, objects::with_memory(|memory| memory as *mut _))?;
-    let count = driver.workers.min(crate::flash::walk::MAX_HELPERS as u32 + 1);
-    let mut workers = Workers { running: Arc::new(AtomicBool::new(true)), threads: Vec::new(),
-        previous: modelos_core::platform::processor::CPUS.swap(count + 1, Ordering::AcqRel) };
     for core in 1..=count {
         let running = workers.running.clone();
         workers.threads.push(thread::Builder::new().stack_size(2 << 20).spawn(move || {

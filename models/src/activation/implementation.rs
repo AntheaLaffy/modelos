@@ -89,7 +89,6 @@ pub struct FlashContext<'a> {
         UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a>>>;
         1 + flash::walk::MAX_HELPERS
     ],
-    helper_scratch: UnsafeCell<Option<modelos_core::memory::MemoryRegion<modelos_core::memory::CoherentRam>>>,
     /// `layer * experts + expert` per cache slot the residency table names,
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
@@ -137,50 +136,28 @@ impl<'a> FlashContext<'a> {
         // the CPU share with it: a helper walk on a
         // ring of its own, with its own scratch (the "every stage on every
         // core" rule, and the design's CPU workers).
-        let helpers = (core as usize - 1).min(flash::walk::MAX_HELPERS);
-        let scratch_bytes = core::mem::size_of::<flash::walk::Scratch>() as u64;
-        if helpers != 0 && (*self.helper_scratch.get()).is_none() {
-            if let Ok(buffer) = modelos_core::memory::MemoryRegion::allocate(
-                modelos_core::memory::Kind::Expert,
-                scratch_bytes * helpers as u64,
-                4096,
-            ) {
-                core::ptr::write_bytes(
-                    buffer.pointer(),
-                    0,
-                    (scratch_bytes * helpers as u64) as usize,
-                );
-                *self.helper_scratch.get() = Some(buffer);
-            }
-        }
         let mut devices = [const { None }; flash::walk::MAX_HELPERS];
-        if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
-            for h in 0..helpers {
-                let scratch = buffer
-                    .pointer()
-                    .add(h * scratch_bytes as usize)
-                    .cast::<flash::walk::Scratch>();
-                let mut helper = walk.helper(scratch);
-                let helper = (*self.walks[h + 1].get()).insert(alloc::boxed::Box::new(move |k, a, r| helper.run(k, a, r)));
-                let Ok((device, assignment)) =
-                    modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
-                        &mut *self.queues[h + 1].get(),
-                        &mut **helper,
-                    )
-                else {
-                    break;
-                };
-                let assignment = (*self.assignments[h + 1].get()).insert(assignment);
-                if assignment.publish(h as u32 + 2).is_err() {
-                    *self.assignments[h + 1].get() = None;
-                    break;
-                }
-                #[cfg(all(feature = "kernel", target_os = "none"))]
-                if modelos_core::platform::processor::wake(h as u32 + 2).is_err() {
-                    break;
-                }
-                devices[h] = Some(device);
+        for (h, scratch) in native.helpers.iter().enumerate() {
+            let mut helper = walk.helper(scratch.get());
+            let helper = (*self.walks[h + 1].get()).insert(alloc::boxed::Box::new(move |k, a, r| helper.run(k, a, r)));
+            let Ok((device, assignment)) =
+                modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
+                    &mut *self.queues[h + 1].get(),
+                    &mut **helper,
+                )
+            else {
+                break;
+            };
+            let assignment = (*self.assignments[h + 1].get()).insert(assignment);
+            if assignment.publish(h as u32 + 2).is_err() {
+                *self.assignments[h + 1].get() = None;
+                break;
             }
+            #[cfg(all(feature = "kernel", target_os = "none"))]
+            if modelos_core::platform::processor::wake(h as u32 + 2).is_err() {
+                break;
+            }
+            devices[h] = Some(device);
         }
         let walk = (*self.walks[0].get()).insert(alloc::boxed::Box::new(move |k, a, r| walk.run(k, a, r)));
         let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
@@ -593,7 +570,6 @@ impl modelos_core::model::Factory for Models {
                 1 + flash::walk::MAX_HELPERS],
             walks: [const { UnsafeCell::new(None) }; 1 + flash::walk::MAX_HELPERS],
             assignments: [const { UnsafeCell::new(None) }; 1 + flash::walk::MAX_HELPERS],
-            helper_scratch: UnsafeCell::new(None),
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
             cache_va: core::cell::Cell::new(0),

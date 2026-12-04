@@ -6,7 +6,7 @@ use super::{
     NativeInputFrame, Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowLayout, MAX_WINDOW,
 };
-use crate::{activation::preparation::Preparation, flash::Model};
+use crate::{activation::preparation::Preparation, flash::{walk::{Scratch, MAX_HELPERS}, Model}};
 use crate::flash::state::allocation::{array, Span};
 use core::{
     alloc::Layout,
@@ -38,6 +38,7 @@ pub struct NativeExecutionLayout<'a> {
     workers: Span,
     ports_host: Span,
     pub(super) sequences: Span,
+    helpers: Span,
 }
 impl<'a> NativeExecutionLayout<'a> {
     pub(crate) fn preparation_layout(
@@ -111,6 +112,10 @@ impl<'a> NativeExecutionLayout<'a> {
             &mut frame,
             array::<u32>(u64::from(sequence_capacity) * u64::from(banks))?,
         )?;
+        let helpers = append(&mut frame, array::<Scratch>(
+            modelos_core::engine::cpu::dispatch::online_workers().saturating_sub(1)
+                .min(MAX_HELPERS) as u64,
+        )?)?;
         Ok(Self {
             composition,
             window,
@@ -127,6 +132,7 @@ impl<'a> NativeExecutionLayout<'a> {
             workers,
             ports_host,
             sequences,
+            helpers,
         })
     }
 }
@@ -166,7 +172,7 @@ impl<'a> NativeExecutionArguments<'a> {
         native
             .as_mut_ptr()
             .add((layout.sequences.offset - layout.window_host.offset) as usize)
-            .write_bytes(0, layout.sequences.bytes as usize);
+            .write_bytes(0, (layout.helpers.offset + layout.helpers.bytes - layout.sequences.offset) as usize);
         let cpu: &[UnsafeCell<u8>] = core::slice::from_raw_parts(native.as_ptr().cast(), native.len());
         Ok(Self {
             layout,
@@ -200,6 +206,10 @@ impl<'a> NativeExecutionArguments<'a> {
                 host,
                 workspace,
                 preparation,
+                helpers: unsafe { core::slice::from_raw_parts(
+                    self.cpu.as_ptr().add((self.layout.helpers.offset - self.layout.window_host.offset) as usize).cast(),
+                    self.layout.helpers.bytes as usize / core::mem::size_of::<Scratch>(),
+                ) },
                 flags: core::cell::Cell::new([core::ptr::null_mut(); 4]),
                 readbacks: core::cell::Cell::new([core::ptr::null_mut(); 3]),
                 captured: UnsafeCell::new([None; MAX_WINDOW]),
@@ -216,6 +226,8 @@ pub struct NativeExecutionFrame<'a> {
     pub(super) host: MappedRange<'a>,
     pub(super) workspace: MappedRange<'a>,
     pub(super) preparation: &'a Preparation<'a>,
+    /// Disjoint scratch borrowed by the AP helpers until the frame retires.
+    pub(crate) helpers: &'a [UnsafeCell<Scratch>],
     /// Actual coherent CPU aliases, bound once with the retained Live ports.
     pub(crate) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
     /// PLE output, device error and residency in their retained CPU backing.
