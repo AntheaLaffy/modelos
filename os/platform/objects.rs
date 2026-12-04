@@ -54,15 +54,10 @@ pub unsafe fn with_memory<T>(run: impl FnOnce(&mut ObjectMemory<OBJECTS, RANGES>
 
 /// The current RAM Object's direct-map alias, valid until the Object moves or is freed.
 /// # Safety
-/// One owner core after direct-map setup, with exclusive CPU access to the Object.
-pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
-    match with_memory(|memory| memory.get(id)) {
-        Ok(object) if need != 0 && object.location.address != 0 && object.location.tier == Tier::Ram && object.bytes >= need => {
-            map_base().checked_add(object.location.address)
-                .map_or(core::ptr::null_mut(), |address| address as *mut u8)
-        }
-        _ => core::ptr::null_mut(),
-    }
+/// One owner core after direct-map setup, with exclusive CPU access to a live RAM Object.
+pub unsafe fn ram_cpu_address(id: ObjectId) -> *mut u8 {
+    let object = with_memory(|memory| memory.get(id)).unwrap();
+    (map_base() + object.location.address) as *mut u8
 }
 
 /// The base the CPU alias adds to a physical address. In the guest it is the

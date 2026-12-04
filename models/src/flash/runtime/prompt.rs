@@ -565,7 +565,7 @@ impl<'a> FlashSlot<'a> {
         let bound = unsafe {
             modelos_core::model::program::bind(installed.unwrap(), slot, commands, (copies, &arguments), workers)
         }?;
-        self.device.as_mut().ok_or(Error::State)?.prepare(unsafe { bound.submission(round.operands) })?;
+        self.device.as_mut().ok_or(Error::State)?.prepare(unsafe { bound.submission(round.operands) });
         Ok(bound)
     }
     fn prompt_program(

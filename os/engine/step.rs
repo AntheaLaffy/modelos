@@ -506,7 +506,7 @@ impl<'a> Gpu<'a> {
             _ => Err(Error::State),
         };
         let result = if let Some(job) = self.training.as_mut() {
-            native.device_mut().clear_prepared()?;
+            native.device_mut().clear_prepared();
             if let Some(status) = unsafe { crate::platform::objects::with_memory(|m| job.finish(m, &proof)) }? {
                 self.training_result = Some((status, u64::from(status == Status::Complete)));
                 self.training = None;

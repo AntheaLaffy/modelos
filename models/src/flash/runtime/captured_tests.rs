@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory() as d:
         let (control, bank) = modelos_core::image::staged_banks(model.image()).next().unwrap();
         let tensors = if control { model.image().controls() } else { &model.image().tensors };
         let alias = tensors.alias(tensors.bank(bank).alias);
-        let expected = unsafe { modelos_core::platform::objects::ram_cpu_address(staging[0].object(), staging[0].bytes()) };
+        let expected = unsafe { modelos_core::platform::objects::ram_cpu_address(staging[0].object()) };
         assert_eq!(model.bind_host(&mappings, crate::flash::Role { va: alias.va + 8, bytes: 4 }).unwrap(),
             unsafe { expected.add(modelos_core::image::BANK_ALIGN as usize + 8) });
         unsafe { frame.bind_window_ports(&model, &composition, &mappings,

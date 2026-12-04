@@ -228,7 +228,7 @@ impl<'c> Code<'c> {
             &mut held,
             ram.asks,
             |bytes, alignment| MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment),
-            |owner| super::retirement::buffer(owner),
+            |owner| MemoryRegion::retire_slot(owner).map_err(|_| Error::Engine),
         );
         [self.metadata, self.source] = held;
         if !admitted? {
@@ -411,8 +411,8 @@ impl<'c> Code<'c> {
             return Ok(false);
         }
         self.mapped = 0;
-        super::retirement::buffer(&mut self.source)?;
-        super::retirement::buffer(&mut self.metadata)?;
+        MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
         Ok(true)
     }
 }
@@ -516,7 +516,7 @@ impl<'c> Code<'c> {
         self.uploaded.write(Some(uploaded));
         // The CPU BAR writes have drained; the existing tensor Step/channel
         // continues to Resources, which still owns its initialization Move.
-        super::retirement::buffer(&mut self.source)?;
+        MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
         self.appended = true;
         self.fence = Some(self.id);
         self.done = true;

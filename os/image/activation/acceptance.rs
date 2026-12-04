@@ -39,12 +39,6 @@ struct MetadataLayout {
 #[path = "acceptance_tests.rs"]
 mod tests;
 
-fn pages(bytes: usize) -> Result<usize> {
-    bytes
-        .checked_add(4095)
-        .map(|n| n & !4095)
-        .ok_or(Error::Capacity)
-}
 // Match physical and virtual alignment so the original PageTables can use
 // large leaves for the argument frame's full granules and small leaves for
 // its tail. The command and template spans live in this same frame.
@@ -98,7 +92,7 @@ impl Acceptance {
             align_of::<&Mapping>(),
         )?;
         let (arguments, end) = region(end, 1, execution.frame.size(), execution.frame.align())?;
-        let bytes = pages(end)?;
+        let bytes = end.checked_next_multiple_of(4096).ok_or(Error::Capacity)?;
         let alignment = metadata_alignment(bytes)
             .max(align_of::<Allocation>())
             .max(execution.frame.align());
@@ -412,7 +406,7 @@ impl Acceptance {
             return Ok(false);
         }
         self.mapped = 0;
-        super::retirement::buffer(&mut self.metadata)?;
+        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
         Ok(true)
     }
 }

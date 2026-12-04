@@ -65,7 +65,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
                 let proof = unsafe { task.retirement() }.unwrap();
                 assert_eq!(proof.status(), Status::Complete);
                 assert_eq!(job.finish(&mut owner.memory, &proof).unwrap(), (phase == 2).then_some(Status::Complete));
-                device.clear_prepared().unwrap();
+                device.clear_prepared();
                 spare = task.into_storage();
                 assert_eq!(device.channel().count(), 0);
             }
@@ -97,7 +97,7 @@ fn cancellation_drains_the_accepted_program_without_posting_backward_or_optimize
         unsafe { core::ptr::write_volatile(signal.get(), 7); task.poll(&mut [&mut device]) }.unwrap();
         let proof = unsafe { task.retirement() }.unwrap();
         assert_eq!(job.finish(&mut owner.memory, &proof).unwrap(), Some(Status::Cancelled));
-        device.clear_prepared().unwrap();
+        device.clear_prepared();
         assert_eq!(device.channel().count(), 0);
         assert_eq!(registers.entry(1), 0, "cancellation never posts backward");
     }

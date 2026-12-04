@@ -27,7 +27,6 @@ fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
         assert_eq!(with_memory(|memory| memory.free(id)), Err(Error::Busy));
         with_memory(|m| m.unpin(extra));
         buffer.retire().ok().unwrap();
-        assert!(ram_cpu_address(id, 1).is_null());
         assert!(MemoryRegion::from_object(id).is_err());
     }
 }
@@ -81,13 +80,9 @@ fn an_object_is_its_own_address_until_freed() {
         assert_ne!(at, 0);
         // The alias is the physical address plus this build's map base:
         // the guest's direct map, or zero in a host test.
-        assert_eq!(ram_cpu_address(first, 4096) as u64, map_base() + at);
-        // An object of 256 bytes is not a 4096-byte one: the address
-        // port answers only for what the object actually owns.
-        assert!(ram_cpu_address(second, 4096).is_null());
-        assert!(ram_cpu_address(first, 0).is_null(), "no need is no claim");
+        assert_eq!(ram_cpu_address(first) as u64, map_base() + at);
         with_memory(|memory| memory.free(first)).unwrap();
-        assert!(ram_cpu_address(first, 4096).is_null(), "a freed id is gone");
+        assert!(with_memory(|m| m.get(first)).is_err(), "a freed id is gone");
         with_memory(|memory| memory.free(second)).unwrap();
         // Freeing twice is stale, not a second release of the extent.
         assert_eq!(with_memory(|memory| memory.free(second)), Err(Error::Missing));

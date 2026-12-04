@@ -258,7 +258,8 @@ impl<'a> FlashSlot<'a> {
     pub(super) fn clear_program(&mut self) -> Result<()> {
         #[cfg(target_os = "linux")]
         if let Some(vendor) = self.vendor.as_mut() { return vendor.clear(); }
-        self.device.as_mut().ok_or(Error::State)?.clear_prepared()
+        self.device.as_mut().ok_or(Error::State)?.clear_prepared();
+        Ok(())
     }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()

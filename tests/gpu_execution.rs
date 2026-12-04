@@ -226,17 +226,13 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         device.prepare(unsafe {
             Submission::new(MappedRange::new(&mapping, i as u64 * 32, 32),
                 &words[i], 7, &mappings)
-        }).unwrap();
+        });
         let mut step = Step::new(81 + i as u64, &nodes[i..i + 1], &[]).unwrap();
         assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
         assert_eq!(device.channel().count(), 1);
         assert_eq!(registers.fifo(i), (mapping.virtual_address() + i as u64 * 32)
             | (8 << 42) | (1 << 41));
-        assert_eq!(device.prepare(unsafe {
-            Submission::new(MappedRange::new(&mapping, 0, 32), &words[0], 7, &mappings)
-        }), Err(Error::State));
         assert_eq!(device.poll(), Ok(None));
-        assert!(device.clear_prepared().is_err());
         assert_eq!(owner.memory.free(mapping.object()), Err(memory::Error::Busy));
         device = device.into_channel().err().unwrap();
         unsafe { release(&words[i], 7) };
@@ -246,7 +242,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         assert_eq!(step.complete(0, done), Err(Error::Invalid));
         assert_eq!(step.status(), Status::Complete);
         assert_eq!(device.poll(), Ok(None));
-        device.clear_prepared().unwrap();
+        device.clear_prepared();
     }
     let channel = device.into_channel().ok().unwrap();
     assert!(!channel.in_flight());

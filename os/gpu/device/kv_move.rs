@@ -4,7 +4,7 @@
 use crate::{
     gpu::{copy, device::{mover::Mover, space::{Reservation, Space}},
         execution::GpuDevice, page_tables::{Mapping, PendingUpdate}, program::CopyOperands},
-    image::activation::retirement::{self, Allocation},
+    image::activation::retirement::Allocation,
     memory::{CoherentRam, MemoryRegion, Move, Tier},
     platform::objects,
     step::{Device, Node, Op, Status, Step},
@@ -177,7 +177,7 @@ impl BlockMove {
             }
             Phase::Finish => {
                 if !self.command.retire(space)? { return Ok(false) }
-                retirement::buffer(&mut self.frame)?;
+                MemoryRegion::retire_slot(&mut self.frame).map_err(|_| Error::Engine)?;
                 return Ok(true);
             }
         }

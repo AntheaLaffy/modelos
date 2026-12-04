@@ -191,7 +191,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
             device[start..start + bytes].copy_from_slice(&commands.descriptor_bytes[at..at + bytes]);
         }
         assert_eq!(&device[..program.descriptors.len()], &commands.descriptor_bytes[..image.bytes]);
-        gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
+        gpu.prepare(unsafe { bound.submission(&mappings) });
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
         let mut open = crate::step::Step::open(serial, &[]);
@@ -209,7 +209,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
         assert_eq!(slots.first.image.get(), if cancel { 1 } else { 3 });
-        gpu.clear_prepared().unwrap();
+        gpu.clear_prepared();
         let BoundProgram { slot, commands: Commands::Recording(returned, _), .. } = step.retire().ok().unwrap() else { unreachable!() };
         drop(slot);
         storage = Storage { descriptors: areas.descriptors, descriptor_source: areas.descriptor_source, push: areas.push,
@@ -365,7 +365,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         assert_eq!(&commands.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
         let mut gpu = GpuDevice::new(channel_fifo(2).0);
         let mappings = [mapping];
-        gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
+        gpu.prepare(unsafe { bound.submission(&mappings) });
         let nodes = [Node {
             device: 0,
             op: Op::Gpu,
@@ -400,7 +400,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         let done = unsafe { flight.retirement() }.unwrap();
         assert_eq!(done.id(), serial);
         assert!(done.succeeded());
-        gpu.clear_prepared().unwrap();
+        gpu.clear_prepared();
         drop(flight.retire().ok().unwrap());
     }
     assert_eq!(slots.reserve().unwrap().storage().rows.address(), original.rows.address());

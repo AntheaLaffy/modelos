@@ -83,11 +83,7 @@ impl Clear {
             }
             return Some(taken);
         }
-        let mut device = self.device.take()?;
-        if device.clear_prepared().is_err() {
-            self.device = Some(device);
-            return None;
-        }
+        let device = self.device.take()?;
         match device.into_channel() {
             Ok(channel) => Some(Taken {
                 id: self.meta.0,
@@ -159,7 +155,7 @@ impl Clear {
                 let push =
                     crate::memory::state::transfer::MappedRange::new(maps[0], offset, (words.len() as u64) * 4);
                 let submission = Submission::new(push, signal, 1, maps);
-                self.device.as_mut().unwrap().prepare(submission)?;
+                self.device.as_mut().unwrap().prepare(submission);
                 slots.space.begin_counter_clear();
                 step.append(Node {
                     device: 1,
@@ -176,7 +172,7 @@ impl Clear {
                 };
                 return Ok(false);
             }
-            self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
+            self.device.as_mut().ok_or(Error::State)?.clear_prepared();
             self.step = None;
             self.clearing = false;
             return space

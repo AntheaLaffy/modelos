@@ -756,7 +756,7 @@ impl Store {
                     }],
                     &[],
                 )?;
-                native.device_mut().clear_prepared()?;
+                native.device_mut().clear_prepared();
 
                 // The complete copy and its Step are ready to post. Only now
                 // register the SAVE key or take the Snapshot's transfer pin.

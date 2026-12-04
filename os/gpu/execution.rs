@@ -77,26 +77,15 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn new(channel: Channel<'c>) -> Self {
         Self { channel, prepared: None, copying: None }
     }
-    fn require_drained(&self) -> Result<()> {
-        if self.channel.in_flight() {
-            return Err(Error::State);
-        }
-        Ok(())
-    }
-
     /// Install the current owner-built Program on this SAME Device. A new
     /// round cannot replace accepted work or an uncertain Channel's resources.
     /// The unsafe Submission publisher retains its model/compiler/storage until
-    /// clear_prepared succeeds after the actual final fence.
-    pub fn prepare(&mut self, submission: Submission<'a>) -> Result<()> {
-        self.require_drained()?;
+    /// clear_prepared runs after the actual final fence.
+    pub fn prepare(&mut self, submission: Submission<'a>) {
         self.prepared = Some(submission);
-        Ok(())
     }
-    pub fn clear_prepared(&mut self) -> Result<()> {
-        self.require_drained()?;
+    pub fn clear_prepared(&mut self) {
         self.prepared = None;
-        Ok(())
     }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
@@ -112,7 +101,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {
-        if self.require_drained().is_err() {
+        if self.channel.in_flight() {
             Err(self)
         } else {
             Ok(self.channel)

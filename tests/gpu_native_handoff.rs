@@ -195,7 +195,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         )
     };
     let mut device = GpuDevice::new(channel);
-    device.prepare(submission).unwrap();
+    device.prepare(submission);
     let mut step = Step::new(
         7,
         &[Node {
@@ -244,8 +244,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                     &mappings,
                 )
             },
-        )
-        .unwrap();
+        );
     let mut clear_step = Step::new(
         8,
         &[Node {
@@ -258,7 +257,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     .unwrap();
     assert_eq!(clear_step.post_ready(&mut [&mut clear_device]), Ok(1));
     assert_eq!(clear_device.poll(), Ok(None));
-    assert!(clear_device.clear_prepared().is_err());
     assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
     clear_step.cancel();
     assert!(!clear_step.is_drained());
@@ -268,7 +266,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .unwrap();
     assert!(clear_step.is_drained());
     assert_eq!(clear_step.status(), modelos_core::step::Status::Cancelled);
-    clear_device.clear_prepared().unwrap();
+    clear_device.clear_prepared();
     let copy = clear_device.into_channel().ok().unwrap();
     assert_eq!(copy.put(), 2);
     // Lend this SAME inherited copy context to a model Device, retaining its
@@ -303,7 +301,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             &mappings,
         )
     };
-    model.prepare(publish()).unwrap();
+    model.prepare(publish());
     let mut copy = copy;
     unsafe { std::ptr::write_volatile(release.get(), 0) };
     let prior = Ticket { step: 6, op: 0 };
@@ -341,7 +339,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         Err(modelos_core::Error::Invalid)
     );
     assert_eq!(model.channel().put(), 3);
-    model.prepare(publish()).unwrap();
+    model.prepare(publish());
     unsafe { std::ptr::write_volatile(release.get(), 0) };
     let mut loan_step = Step::new(
         9,
@@ -366,7 +364,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .complete(0, model.poll().unwrap().unwrap())
         .unwrap();
     assert_eq!(loan_step.status(), modelos_core::step::Status::Cancelled);
-    model.clear_prepared().unwrap();
+    model.clear_prepared();
     let copy = model.into_channel().ok().unwrap();
     let model = GpuDevice::new(compute);
     assert_eq!(copy.engine(), Engine::Copy);

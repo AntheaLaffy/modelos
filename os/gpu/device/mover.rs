@@ -161,7 +161,7 @@ impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
                     channel.link = channel.link.max(rate);
                 }
             }
-            self.device.borrow_mut().clear_prepared()?;
+            self.device.borrow_mut().clear_prepared();
         }
         Ok(completion)
     }

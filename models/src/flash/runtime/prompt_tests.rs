@@ -320,7 +320,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
         assert_eq!(nodes.len(), 2 + helpers);
-        slot.device.as_mut().unwrap().clear_prepared().unwrap();
+        slot.device.as_mut().unwrap().clear_prepared();
         drop(bound);
         unsafe { filler.finish_prompt_inputs() }.unwrap();
         slot.release_copy().unwrap();
@@ -360,7 +360,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!((slot.native.as_ref().unwrap().inputs.tokens().to_vec(), slot.native.as_ref().unwrap().groups[0].unwrap().work.position), before);
             assert!(native.preparation().slots().reserve().is_none(), "the Step and its successor own both binding slots");
             drop(prepared);
-            slot.device.as_mut().unwrap().clear_prepared().unwrap();
+            slot.device.as_mut().unwrap().clear_prepared();
             assert!(native.preparation().slots().reserve().is_some(), "an unposted ticket returns its slot");
             slot.native = None;
             unsafe { filler.finish_prompt_inputs() }.unwrap();

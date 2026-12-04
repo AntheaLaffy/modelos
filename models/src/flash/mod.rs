@@ -107,7 +107,7 @@ impl<'a> Model<'a> {
                     (range.mapping(), role.va - range.mapping().virtual_address())
                 };
                 let offset = mapping.object_offset() + offset;
-                return Ok(unsafe { modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + role.bytes).add(offset as usize) });
+                return Ok(unsafe { modelos_core::platform::objects::ram_cpu_address(mapping.object()).add(offset as usize) });
             }
         }
         Err(Error::Invalid)

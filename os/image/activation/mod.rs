@@ -327,7 +327,7 @@ impl Activation {
                 state.directory_buffer = buffer;
                 let part = state.segment.unwrap().initializer();
                 let range = Directory::directory_range(bytes, part.bytes)?;
-                retirement::buffer(&mut state.directory_buffer)?;
+                MemoryRegion::retire_slot(&mut state.directory_buffer).map_err(|_| Error::Engine)?;
                 state.phase = Phase::Directory;
                 self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
                 Ok(false)
@@ -339,7 +339,7 @@ impl Activation {
                 if state.phase == Phase::Directory {
                     let range = directory.retained_range()?;
                     if range.bytes > bytes.len() as u64 {
-                        retirement::buffer(&mut state.directory_buffer)?;
+                        MemoryRegion::retire_slot(&mut state.directory_buffer).map_err(|_| Error::Engine)?;
                         state.phase = Phase::Payload;
                         self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
                         return Ok(false);
@@ -377,7 +377,7 @@ impl Activation {
                     as *mut dyn crate::model::Model<'static>,
             );
         }
-        retirement::buffer(&mut state.model_storage)
+        MemoryRegion::retire_slot(&mut state.model_storage).map_err(|_| Error::Engine)
     }
     /// `(remaining, in flight)` of the disk transfer, for a deadline that
     /// must say whether the device is moving or stuck.

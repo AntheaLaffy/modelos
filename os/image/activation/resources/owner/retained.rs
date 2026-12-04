@@ -148,7 +148,7 @@ impl<'c> Resources<'c> {
             if self.kv_layout.state.metadata_bytes == 0 {
                 0
             } else {
-                page(self.kv_layout.state.metadata_bytes)?
+                self.kv_layout.state.metadata_bytes.checked_next_multiple_of(4096).ok_or(Error::Capacity)?
             },
         )
     }
@@ -163,7 +163,7 @@ impl<'c> Resources<'c> {
         } else {
             0
         };
-        let metadata = page(self.kv_layout.state.metadata_bytes)?;
+        let metadata = self.kv_layout.state.metadata_bytes.checked_next_multiple_of(4096).ok_or(Error::Capacity)?;
         Ok((0..count)
             .map(move |k| {
                 (
@@ -321,7 +321,7 @@ impl<'c> Resources<'c> {
                 Err(_) => return Err(Error::Engine),
             }
             self.tail = None;
-            super::super::retirement::buffer(&mut self.tail_buffer)?;
+            MemoryRegion::retire_slot(&mut self.tail_buffer).map_err(|_| Error::Engine)?;
         }
         self.map.unmap(SlotBatch::of(self.slots, (0..self.kv_count).map(kv_slot)), space)
     }

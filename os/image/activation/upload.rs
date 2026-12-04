@@ -500,8 +500,8 @@ impl<'c> Upload<'c> {
             return Ok(false);
         }
         self.mapped = 0;
-        super::retirement::buffer(&mut self.command)?;
-        super::retirement::buffer(&mut self.metadata)?;
+        MemoryRegion::retire_slot(&mut self.command).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
         Ok(true)
     }
 }

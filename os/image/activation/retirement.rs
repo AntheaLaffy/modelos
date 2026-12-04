@@ -5,8 +5,7 @@ use crate::{
     gpu::device::space::{Mapped, Pending, Reservation, Space, Unmapping},
     memory::{ObjectId, Tier},
     platform::objects,
-    memory::{CoherentRam, MemoryRegion},
-    Error, Result,
+    Error,
 };
 /// One Image allocation slot shared by initialization and retirement owners.
 /// It stores original capabilities, not another object table or allocator.
@@ -133,12 +132,6 @@ impl Allocation {
         }
         Ok(true)
     }
-}
-
-/// # Safety
-/// Every original CPU/device/mapping user has actually drained or retired.
-pub(crate) unsafe fn buffer(slot: &mut Option<MemoryRegion<CoherentRam>>) -> Result<()> {
-    MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)
 }
 
 #[cfg(test)]
@@ -516,7 +509,7 @@ mod backing_tests {
                 assert_eq!(memory.get(replacement).unwrap().bytes, 8 * MIB);
                 memory.free(replacement).unwrap();
             });
-            super::buffer(&mut buffer).unwrap();
+            MemoryRegion::retire_slot(&mut buffer).unwrap();
             objects::with_memory(|m| assert!(m.get(borrowed).is_err()));
         }
     }

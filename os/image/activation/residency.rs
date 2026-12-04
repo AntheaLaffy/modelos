@@ -269,7 +269,7 @@ impl Residency {
         if !self.retire_to(0, space)? {
             return Ok(false);
         }
-        super::retirement::buffer(&mut self._frame)?;
+        MemoryRegion::retire_slot(&mut self._frame).map_err(|_| Error::Engine)?;
         Ok(true)
     }
     /// Retire the mappings of parts `keep..` as one batch under one MMU

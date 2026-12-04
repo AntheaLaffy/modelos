@@ -176,7 +176,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         );
         mover.device.prepare(crate::gpu::execution::Submission::new(
             MappedRange::new(&maps[2], 0, 16), signal, 1, &live,
-        ).with_timing(timing)).unwrap();
+        ).with_timing(timing));
         let program = Op::Gpu;
         let ticket = Ticket { step: 8, op: 0 };
         let mut share = crate::gpu::channel::Share { outstanding: 3, views: 2 };

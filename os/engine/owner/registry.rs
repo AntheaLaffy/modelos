@@ -151,11 +151,10 @@ unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspac
     let layout = InstanceWorkspaceLayout::for_image(image)?;
     let id = crate::platform::objects::with_memory(|memory| memory.allocate(crate::memory::Kind::Program, crate::memory::Tier::Ram, layout.bytes as u64, 8))
         .map_err(|_| Error::Engine)?;
-    // Publish ownership before inspecting the address. Failed admission still
-    // has the original registry Entry, never an unreachable accepted Object.
+    // Publish ownership before binding the workspace; failed admission keeps it reachable.
     (*entry).workspace_owner = id;
     (*entry).workspace_bytes = layout.bytes as u64;
-    let raw = crate::platform::objects::ram_cpu_address(id, layout.bytes as u64);
+    let raw = crate::platform::objects::ram_cpu_address(id);
     InstanceWorkspace::bind(image, raw, layout.bytes)
 }
 unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
@@ -178,11 +177,7 @@ pub unsafe fn prepare(
     let id = *addr_of!(NEXT) + 1;
     let owner = crate::platform::objects::with_memory(|memory| memory.allocate(crate::memory::Kind::Program, crate::memory::Tier::Ram, size_of::<Entry>() as u64, align_of::<Entry>() as u64))
         .map_err(|_| Error::Engine)?;
-    let p = crate::platform::objects::ram_cpu_address(owner, size_of::<Entry>() as u64).cast::<Entry>();
-    if p.is_null() {
-        let _ = crate::platform::objects::with_memory(|memory| memory.free(owner));
-        return Err(Error::Engine);
-    }
+    let p = crate::platform::objects::ram_cpu_address(owner).cast::<Entry>();
     addr_of_mut!((*p).owner).write(owner);
     addr_of_mut!((*p).id).write(id);
     addr_of_mut!((*p).workspace_owner).write(ObjectId {

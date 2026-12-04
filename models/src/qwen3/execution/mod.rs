@@ -172,7 +172,7 @@ impl<'a> Binding<'a> {
         }
         let posted = (|| {
             if let Some(bound) = bound.as_ref() {
-                self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.mappings) }).map_err(stage(9))?;
+                self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.mappings) });
             }
             step.append(modelos_core::step::Node { device: 0, op: modelos_core::step::Op::Gpu, after: 0 }).map_err(stage(10))
         })();
@@ -213,7 +213,7 @@ impl<'a> Binding<'a> {
         }
     }
     fn clear_prepared(&mut self) -> Result<()> {
-        if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
+        if let Some(device) = self.device.as_mut() { device.clear_prepared(); }
         #[cfg(target_os = "linux")]
         if let Some(vendor) = self.vendor.as_mut() { vendor.clear()?; }
         Ok(())

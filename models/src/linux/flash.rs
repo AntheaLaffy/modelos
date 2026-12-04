@@ -193,7 +193,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
         while !resident.fill(index, &mut cursor, &mut landed, &mut reader,
             |slot, parts| model.cache_parts(slot, parts), |slot| model.cache_slot_offset(slot))? {}
         let bytes = resident.target(index).unwrap().0;
-        let source = objects::ram_cpu_address(resident.staging().unwrap(), bytes);
+        let source = objects::ram_cpu_address(resident.staging().unwrap());
         status((driver.upload)(cache_maps[index].virtual_address(), source, bytes as usize))?;
     }
     let cache_refs = cache_maps.iter().collect::<Vec<_>>();

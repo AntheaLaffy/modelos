@@ -728,12 +728,6 @@ pub(crate) fn mapping_progress(
     }
 }
 
-fn page(bytes: u64) -> Result<u64> {
-    bytes
-        .checked_add(4095)
-        .map(|n| n & !4095)
-        .ok_or(Error::Capacity)
-}
 /// Original Memory backing held while old Requests and mappings drain.
 /// There is no initialized second pool, and Drop grants no release or fence.
 #[must_use = "Keep the charged next-state backing through activation or recovery"]
@@ -894,7 +888,7 @@ impl<'c> Resources<'c> {
         Ok([
             Ask::kv(if reserved { 0 } else { backing }, ZERO_BYTES),
             Ask::kv(local_bytes, ZERO_BYTES),
-            Ask::from((page(kv.state.metadata_bytes)?, 4096)),
+            Ask::from((kv.state.metadata_bytes.checked_next_multiple_of(4096).ok_or(Error::Capacity)?, 4096)),
         ])
     }
     /// Read-only cold-activation demand before optional resident placement.
@@ -1011,15 +1005,11 @@ impl<'c> Resources<'c> {
             let metadata = Metadata::new(retained, layout.entries,
                 copy_capacity)?;
             let words = crate::gpu::dma::batch_words(copy_capacity).map_err(|_| Error::Capacity)?;
-            let commands = page(
-                words
-                    .checked_mul(4)
-                    .and_then(|n| n.checked_add(4))
-                    .ok_or(Error::Capacity)? as u64,
-            )?;
+            let commands = (words.checked_mul(4).and_then(|n| n.checked_add(4))
+                .ok_or(Error::Capacity)? as u64).checked_next_multiple_of(4096).ok_or(Error::Capacity)?;
             let ram = [
                 metadata.ask,
-                Ask::from((page(templates_bytes as u64)?, 4096)),
+                Ask::from(((templates_bytes as u64).checked_next_multiple_of(4096).ok_or(Error::Capacity)?, 4096)),
                 Ask::from((ZERO_BYTES, ZERO_BYTES)),
                 Ask::from((commands, 4096)),
                 Ask::from((crate::image::activation::large(state.input_bytes as u64)?, ZERO_BYTES)),
@@ -1304,7 +1294,7 @@ impl<'c> Resources<'c> {
         let grew = self.reserve_experts().is_ok();
         if grew { tier.grow(&grant, &mut self.expert_grant); }
         else { self.requirements.expert = previous; }
-        for slot in &mut self.expert_grant { super::retirement::buffer(slot)?; }
+        for slot in &mut self.expert_grant { MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?; }
         Ok(grew)
     }
     fn own(&self) -> usize {
@@ -2297,17 +2287,17 @@ impl<'c> Resources<'c> {
                 }
             }
         }
-        for slot in &mut self.expert_grant { super::retirement::buffer(slot)?; }
-        super::retirement::buffer(&mut self.templates)?;
-        super::retirement::buffer(&mut self.zero)?;
-        super::retirement::buffer(&mut self.command)?;
-        super::retirement::buffer(&mut self.input_arena)?;
-        super::retirement::buffer(&mut self.native_arena)?;
-        super::retirement::buffer(&mut self.backup)?;
-        super::retirement::buffer(&mut self.metadata)?;
+        for slot in &mut self.expert_grant { MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?; }
+        MemoryRegion::retire_slot(&mut self.templates).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.zero).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.command).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.input_arena).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.native_arena).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.backup).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
         {
             self.tail = None;
-            super::retirement::buffer(&mut self.tail_buffer)?;
+            MemoryRegion::retire_slot(&mut self.tail_buffer).map_err(|_| Error::Engine)?;
         }
         Ok(true)
     }
