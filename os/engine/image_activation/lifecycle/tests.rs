@@ -14,7 +14,7 @@ impl Retained {
 mod vram_footprint_tests {
     use super::super::native_vram_claim;
     use crate::engine::policy::budget::{self, Claim, Measured};
-    use crate::image::activation::resources::Resources;
+    use crate::image::activation::resources::held_vram;
     use crate::memory::{self, Kind, Range, Tier};
     #[test]
     fn native_share_counts_fixed_code_and_split_local_objects_before_dividing_room() {
@@ -74,10 +74,10 @@ mod vram_footprint_tests {
             memory.stats(Tier::Ram),
             memory.occupancy(),
         );
-        let resident = Resources::fixed_vram_in(
+        let resident = held_vram(
             &memory,
-            [weights, rotary, code, weights, metadata].into_iter(),
-            slots.into_iter(),
+            [weights, rotary, code, weights, metadata].into_iter()
+                .chain(slots.into_iter().flatten().filter(|id| *id != kv_a && *id != kv_b)),
         );
         assert_eq!(
             resident,
@@ -142,10 +142,10 @@ mod vram_footprint_tests {
         for (tier, expected) in [(Tier::Ram, 22 * MIB), (Tier::Vram, 24 * MIB)] {
             let movement = memory.begin_move(rotary, tier, 2 * MIB).unwrap();
             memory.commit_move(movement).unwrap();
-            assert_eq!(Resources::fixed_vram_in(
+            assert_eq!(held_vram(
                 &memory,
-                [weights, rotary, code, weights, metadata].into_iter(),
-                slots.into_iter(),
+                [weights, rotary, code, weights, metadata].into_iter()
+                    .chain(slots.into_iter().flatten().filter(|id| *id != kv_a && *id != kv_b)),
             ), expected);
         }
     }

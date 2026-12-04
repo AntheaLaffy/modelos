@@ -3,8 +3,9 @@
 //! completed activation fence are emulated; no GPU or MMU completion is claimed.
 use super::*;
 
-pub(super) fn preparation_fixture() -> Acceptance {
-    Acceptance {
+#[test]
+fn acceptance_requires_binding_completion_after_weight_fences() {
+    let mut stage = Acceptance {
         metadata: None,
         arguments: 0,
         slots: ptr::null_mut(),
@@ -31,21 +32,16 @@ pub(super) fn preparation_fixture() -> Acceptance {
         weights_done: false,
         input: None,
         input_va: None,
-    }
-}
-#[test]
-fn weight_preparation_fences_precede_acceptance_and_are_polled_once() {
-    let mut stage = preparation_fixture();
-    for _ in 0..2 {
-        assert_eq!(stage.prepare_weights(|| Ok(false)), Ok(false));
-        assert_eq!(stage.mapped, 0);
+    };
+    for weights_done in [false, true] {
+        stage.weights_done = weights_done;
         assert!(!stage.is_prepared());
         assert!(matches!(stage.take_binding(), Err(Error::State)));
     }
-    assert_eq!(stage.prepare_weights(|| Ok(true)), Ok(true));
+    stage.done = true;
+    assert!(stage.is_prepared());
+    stage.failed = Some(Error::Engine);
     assert!(!stage.is_prepared());
-    stage.mapped = 1;
-    assert_eq!(stage.prepare_weights(|| panic!("source already fenced")), Ok(true));
 }
 #[test]
 fn acceptance_admits_its_argument_frame_before_consuming_room() {

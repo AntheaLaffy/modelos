@@ -102,7 +102,7 @@ impl Metadata {
 }
 
 /// VRAM held by the distinct Objects behind `ids`, each counted once.
-fn held_vram<const O: usize, const R: usize>(
+pub(crate) fn held_vram<const O: usize, const R: usize>(
     memory: &memory::ObjectMemory<O, R>,
     ids: impl Iterator<Item = memory::ObjectId>,
 ) -> u64 {
@@ -225,7 +225,7 @@ mod pressure_tests {
             .unwrap();
         memory.free(a).unwrap();
         memory.free(b).unwrap();
-        let kv = Resources::reserve_state(&mut memory, 20 << 20, 16384, 1, Tier::Vram).unwrap();
+        let kv = KvBacking::reserve_from(&mut memory, Tier::Vram, 20 << 20, ZERO_BYTES, 16384, 1).unwrap();
         assert_eq!(kv.tier(), Tier::Ram);
         assert_eq!(
             kv.extents()
@@ -335,7 +335,7 @@ mod pressure_tests {
         assert!(kv_over_room(8 << 20, others, 24 << 20));
         assert!(!kv_over_room(4 << 20, others, 24 << 20));
         assert!(!kv_over_room(1 << 40, others, 0), "no share, no cap");
-        let kv = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1, Tier::Ram).unwrap();
+        let kv = KvBacking::reserve_from(&mut memory, Tier::Ram, 8 << 20, ZERO_BYTES, 8192, 1).unwrap();
         assert_eq!(kv.tier(), Tier::Ram);
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 << 20);
     }
@@ -345,7 +345,7 @@ mod pressure_tests {
         let old_kv = memory
             .allocate(Kind::Tensor, Tier::Vram, 16 << 20, ZERO_BYTES)
             .unwrap();
-        let held = Resources::reserve_state(&mut memory, 12 << 20, 16384, 1, Tier::Vram).unwrap();
+        let held = KvBacking::reserve_from(&mut memory, Tier::Vram, 12 << 20, ZERO_BYTES, 16384, 1).unwrap();
         assert!(held
             .extents()
             .iter()
@@ -367,7 +367,7 @@ mod pressure_tests {
         assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &fresh).is_none());
         fresh.retire(&mut memory).ok().unwrap();
         // VRAM that holds only part of it moves nothing.
-        let held = Resources::reserve_state(&mut memory, 12 << 20, 16384, 1, Tier::Ram).unwrap();
+        let held = KvBacking::reserve_from(&mut memory, Tier::Ram, 12 << 20, ZERO_BYTES, 16384, 1).unwrap();
         let part = memory
             .allocate(Kind::Tensor, Tier::Vram, 8 << 20, ZERO_BYTES)
             .unwrap();
@@ -394,7 +394,7 @@ mod pressure_tests {
         }
         let before = memory.stats(Tier::Vram);
         assert_eq!((before.free_bytes, before.largest_free), (24 << 20, 8 << 20));
-        let kv = Resources::reserve_state(&mut memory, 20 << 20, 8192, 1, Tier::Vram).unwrap();
+        let kv = KvBacking::reserve_from(&mut memory, Tier::Vram, 20 << 20, ZERO_BYTES, 8192, 1).unwrap();
         assert_eq!(kv.tier(), Tier::Vram);
         assert_eq!(
             kv.extents()
@@ -2064,7 +2064,7 @@ impl<'c> Resources<'c> {
         let (tokens, granule) = (layout.state.kv_tokens, layout.state.page_tokens);
         // Allocation is the budget decision, before changing lifecycle state.
         match unsafe {
-            objects::with_memory(|m| Self::reserve_state(m, bytes, tokens, granule, first))
+            objects::with_memory(|m| KvBacking::reserve_from(m, first, bytes, ZERO_BYTES, tokens, granule))
         } {
             Ok(backing) => Ok(Some(ReservedState {
                 layout,
@@ -2079,22 +2079,8 @@ impl<'c> Resources<'c> {
             }
         }
     }
-    /// Use the KV's pool and MMU owner in the fastest tier, from `first`,
-    /// that holds the requested state, in one extent or in pieces
-    /// (`KvBacking::reserve_from`) mapped as one VA range. RAM remains
-    /// directly GPU-addressable; it neither changes KV precision nor adds a
-    /// swap/copy execution path.
-    pub(crate) fn reserve_state<const O: usize, const R: usize>(
-        memory: &mut memory::ObjectMemory<O, R>,
-        bytes: u64,
-        tokens: u32,
-        granule: u32,
-        first: Tier,
-    ) -> memory::Result<KvBacking> {
-        KvBacking::reserve_from(memory, first, bytes, ZERO_BYTES, tokens, granule)
-    }
     /// The held growth reserved again in VRAM, by the rule a growth itself
-    /// follows (`reserve_state`), when VRAM holds all of it; `None` keeps the
+    /// follows (`KvBacking::reserve_from`), when VRAM holds all of it; `None` keeps the
     /// held one (a KV is one tier, `KvBacking::reserve_from`). A growth is reserved while the KV it
     /// replaces still holds its VRAM, so with VRAM full it lands in RAM, and
     /// the park that applies it gives that VRAM back. agentx-27b-modelos on
@@ -2120,7 +2106,7 @@ impl<'c> Resources<'c> {
         if before >= held.bytes() {
             return None;
         }
-        let fresh = Self::reserve_state(memory, bytes, tokens, granule, Tier::Vram).ok()?;
+        let fresh = KvBacking::reserve_from(memory, Tier::Vram, bytes, ZERO_BYTES, tokens, granule).ok()?;
         if in_vram(&fresh) == fresh.bytes() {
             Some(fresh)
         } else {
@@ -2135,27 +2121,19 @@ impl<'c> Resources<'c> {
     pub(crate) fn fixed_vram_bytes(&self) -> u64 {
         unsafe {
             objects::with_memory(|memory| {
-                Self::fixed_vram_in(
+                held_vram(
                     memory,
                     self.upstream
                         .iter()
                         .chain(self.tensors)
                         .map(|mapping| mapping.object())
                         .chain(self.prepare_backings.iter().flat_map(|_|
-                            (SLOTS..SLOTS + PREPARE_BACKINGS).filter_map(|index| (*self.slots.add(index)).id))),
-                    (0..SLOTS).map(|index| (*self.slots.add(index)).id),
+                            (SLOTS..SLOTS + PREPARE_BACKINGS).filter_map(|index| (*self.slots.add(index)).id)))
+                        .chain((0..SLOTS).filter(|&slot| !is_kv_slot(slot))
+                            .filter_map(|index| (*self.slots.add(index)).id)),
                 )
             })
         }
-    }
-    pub(crate) fn fixed_vram_in<const O: usize, const R: usize>(
-        memory: &memory::ObjectMemory<O, R>,
-        kept: impl Iterator<Item = memory::ObjectId>,
-        slots: impl Iterator<Item = Option<memory::ObjectId>>,
-    ) -> u64 {
-        held_vram(memory, kept.chain(slots.enumerate().filter_map(|(slot, id)| {
-            id.filter(|_| !is_kv_slot(slot))
-        })))
     }
     /// Whether this live activation's KV grown to `state` goes straight to
     /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the

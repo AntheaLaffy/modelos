@@ -234,7 +234,10 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
-            if !self.prepare_weights(|| resources.model.poll_weights())? {
+            if !self.weights_done {
+                self.weights_done = resources.model.poll_weights()?;
+            }
+            if !self.weights_done {
                 return Ok(false);
             }
             self.advance(resources, space)
@@ -243,10 +246,6 @@ impl Acceptance {
             self.failed = Some(e);
         }
         result
-    }
-    fn prepare_weights(&mut self, poll: impl FnOnce() -> Result<bool>) -> Result<bool> {
-        if !self.weights_done { self.weights_done = poll()?; }
-        Ok(self.weights_done)
     }
     unsafe fn advance(
         &mut self,

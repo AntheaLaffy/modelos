@@ -10,6 +10,6 @@ mod owner;
 mod plan;
 mod prepare;
 
-pub(crate) use owner::{mapping_progress, Growth, ReservedState, Resources};
+pub(crate) use owner::{held_vram, mapping_progress, Growth, ReservedState, Resources};
 pub use plan::{resource_plan, Requirements, ResourcePlan};
 pub use prepare::{ProgramImage, TemplateSources};
