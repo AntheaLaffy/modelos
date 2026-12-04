@@ -5,7 +5,7 @@ use super::{
     binding::Layer, forward::{Round, Wave}, image::Schema, layers::Scratch, metadata::Port, sampling, state,
     workspace,
 };
-use crate::qwen3::native::metadata::{KvAssignment, Metadata};
+use crate::qwen3::native::metadata::Metadata;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::Result,
@@ -54,7 +54,7 @@ impl<'a> Rounds<'a> {
         &self,
         work: &[Work],
         prompt_words: &[u32],
-        assignments: &[KvAssignment<'a>],
+        reservations: &[&modelos_core::memory::KvReservation],
         decode_rows: u32,
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
@@ -73,7 +73,8 @@ impl<'a> Rounds<'a> {
             },
             prompt_words,
             prompt_stride: f.sequence,
-            assignments,
+            reservations,
+            kv: self.metadata.kv,
         };
         // Prompt retains the original direct EXTEND recipe. Generated Decode
         // uses the original graph planner's split-KV and merge, including its

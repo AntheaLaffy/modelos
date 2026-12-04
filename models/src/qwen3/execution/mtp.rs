@@ -6,7 +6,6 @@ use super::{
     read_cells, Binding, RetainedRound, Source,
 };
 use crate::{
-    qwen3::native::metadata::KvAssignment,
     qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use crate::activation::preparation::StepStorage;
@@ -19,7 +18,7 @@ use modelos_core::{
         self,
         program::{CopyOperands, CopySlot},
     },
-    memory::state::transfer::MappedRange,
+    memory::{KvReservation, state::transfer::MappedRange},
     model::program::{ProgramStep, CompletedStep, SlotLease},
     Error, Phase, Result, Work,
 };
@@ -58,7 +57,7 @@ pub(super) struct MtpRound<'a> {
     prompt: [u32; ROWS],
     capacity: [u32; ROWS],
     known: [&'a [UnsafeCell<u32>]; ROWS],
-    assignments: &'a [KvAssignment<'a>],
+    assignments: &'a [&'a KvReservation],
     first_draft: u32,
 }
 impl<'a> MtpRound<'a> {
@@ -182,7 +181,7 @@ pub(crate) struct Flight<'a> {
 #[repr(C)]
 struct Prepared<'a> {
     flight: MaybeUninit<Flight<'a>>,
-    assignments: [MaybeUninit<KvAssignment<'a>>; ROWS],
+    assignments: [MaybeUninit<&'a KvReservation>; ROWS],
     candidates: [UnsafeCell<u32>; ROWS],
     arguments: &'a [u64],
     indices: u64,
@@ -296,9 +295,10 @@ impl<'a> Binding<'a> {
             let extra_cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             let prepared = extra_cpu.add(layout.frame).cast::<Prepared<'a>>();
             let frame = core::ptr::addr_of_mut!((*prepared).flight).cast::<Flight<'a>>();
-            let assignment_cpu = core::ptr::addr_of_mut!((*prepared).assignments).cast::<KvAssignment<'a>>();
+            let assignment_cpu = core::ptr::addr_of_mut!((*prepared).assignments).cast::<&'a KvReservation>();
             for (i, &w) in batch.iter().enumerate() {
-                assignment_cpu.add(i).write(self.inputs.assignment(w, rounds.metadata.kv));
+                // The owner retains this reservation through every pass of the Step.
+                assignment_cpu.add(i).write(&*(self.inputs.reservation(w) as *const _));
             }
             let assignments = core::slice::from_raw_parts(assignment_cpu, batch.len());
             core::ptr::addr_of_mut!((*prepared).candidates).write(core::array::from_fn(|_| UnsafeCell::new(0)));

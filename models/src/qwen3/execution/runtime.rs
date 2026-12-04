@@ -233,8 +233,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
         };
         unsafe {
             let inputs = &mut self.inputs;
-            let assignments = inputs.cpu.add(inputs.layout.assignments).cast::<crate::qwen3::native::metadata::KvAssignment<'a>>();
-            for (i, &w) in batch.iter().enumerate() { assignments.add(i).write(inputs.assignment(w, rounds.inputs.kv)); }
+            let assignments = inputs.cpu.add(inputs.layout.assignments).cast::<&'a modelos_core::memory::KvReservation>();
+            // The owner retains these arena reservations until the Step fence.
+            for (i, &w) in batch.iter().enumerate() { assignments.add(i).write(&*(inputs.reservation(w) as *const _)); }
             inputs.assigned = core::slice::from_raw_parts(assignments, batch.len());
         }
         let (_, copies, sampled) = slot.program.unwrap();
@@ -277,7 +278,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
         }
         if validation.is_err() {
             for assignment in self.inputs.assigned {
-                unsafe { assignment.reservation().release_writer_after_fence() };
+                unsafe { assignment.release_writer_after_fence() };
             }
         }
         self.clear_prepared()?;

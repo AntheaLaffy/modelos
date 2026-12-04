@@ -181,7 +181,7 @@ addresses. With MTP, activation charges the fixed candidate state for all
 Request leases and starts positional KV at one prompt Step. The common owner
 grows that pool from pending demand up to the 262,144-token Image ceiling,
 using the same GPU-mapped pool in RAM when a larger VRAM extent does not fit.
-Its checkpoint projector borrows the common `KvAssignment`, reads
+Its checkpoint projector borrows the original KV reservation and shared Mapping, reads
 only the committed Version prefix and emits the shared opaque `Region` ABI.
 The caller retains the existing row lease and excludes writers until the
 common copy completion. The projector allocates nothing and grants no read

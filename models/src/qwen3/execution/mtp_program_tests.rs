@@ -218,7 +218,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(pages.bytes, native.inputs.reservation(work).capacity() * 4);
         let at = (index_source - input_map.virtual_address()) as usize;
         let staged = unsafe { core::slice::from_raw_parts(input_base.add(at).cast::<u32>(), pages.bytes as usize / 4) };
-        assert_eq!(staged, &(0..pages.bytes / 4).map(|p| flight.round.assignments[0].reservation().slot(p)).collect::<Vec<_>>());
+        assert_eq!(staged, &(0..pages.bytes / 4).map(|p| flight.round.assignments[0].slot(p)).collect::<Vec<_>>());
         let next = [Work { position: work.position + 1, ..work }];
         let delta = native.inputs.index_copies(&next, pages.destination, core::iter::once(work.position + 2)).next().unwrap();
         assert_eq!((delta.source, delta.destination, delta.bytes), (index_source + u64::from(next[0].position) * 4, pages.destination + u64::from(next[0].position) * 4, 4));

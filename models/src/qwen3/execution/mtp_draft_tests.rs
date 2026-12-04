@@ -41,7 +41,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         KvDemand { request: 1, tokens: 128 + 128 },
     ).unwrap();
     unsafe { lease.initialize_after_fence() };
-    let assignments = [KvAssignment::from_memory(&lease, whole(&state))];
+    let assignments = [&lease];
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 512).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x5000000000, metadata_layout.bytes());
     let cpu: Vec<_> = (0..metadata_layout.bytes() + 64).map(|_| UnsafeCell::new(0xa5u8)).collect();

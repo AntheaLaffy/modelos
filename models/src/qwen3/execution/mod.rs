@@ -168,7 +168,7 @@ impl<'a> Binding<'a> {
         };
         let assignments = self.inputs.assigned;
         for (work, assignment) in work.iter().zip(assignments) {
-            assignment.reservation().begin_write(step.id(), work.position);
+            assignment.begin_write(step.id(), work.position);
         }
         let posted = (|| {
             if let Some(bound) = bound.as_ref() {
@@ -179,7 +179,7 @@ impl<'a> Binding<'a> {
         if let Err(error) = posted {
             self.clear_prepared()?;
             for assignment in self.inputs.assigned {
-                unsafe { assignment.reservation().release_writer_after_fence() };
+                unsafe { assignment.release_writer_after_fence() };
             }
             return Err(error);
         }

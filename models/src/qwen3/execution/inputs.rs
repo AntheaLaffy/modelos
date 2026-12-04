@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! One charged arena owns known prompts, private Memory pins, current model
 //! argument views and canonical Commit scratch. No allocator or polling loop.
-use super::qwen3;
 use crate::qwen3_5::speculation::Speculation;
 use core::{
     cell::{Cell, UnsafeCell},
     alloc::Layout,
-    mem::MaybeUninit,
     ptr, slice,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -20,7 +18,6 @@ use modelos_core::{
     platform::objects,
     Error, Result, Work,
 };
-use qwen3::native::metadata::KvAssignment;
 struct InputSlot {
     prompt: u32,
     reservation: Option<KvReservation>,
@@ -66,7 +63,7 @@ impl InputsLayout {
             ids: if index_width == 8 { place::<u64>(&mut bytes, total)? } else { place::<u32>(&mut bytes, total)? },
             index_width,
             slots: place::<InputSlot>(&mut bytes, count)?,
-            assignments: place::<MaybeUninit<KvAssignment<'_>>>(&mut bytes, count)?,
+            assignments: place::<&KvReservation>(&mut bytes, count)?,
             commits: place::<Commit>(&mut bytes, count)?,
             bytes: 0, count, sequence: sequence as usize,
         };
@@ -83,7 +80,7 @@ pub struct Inputs<'a> {
     // Reborrow original owner storage only during serialized pool operations.
     pool: *mut KvPool<{ objects::RANGES }>,
     memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
-    pub(super) assigned: &'a [KvAssignment<'a>],
+    pub(super) assigned: &'a [&'a KvReservation],
     index_table: Cell<Option<(u32, u64)>>,
     _exclusive: core::marker::PhantomData<&'a mut [u64]>,
 }
@@ -234,10 +231,6 @@ impl<'a> Inputs<'a> {
         *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
         Ok(())
     }
-    pub(super) unsafe fn assignment(&self, w: Work, kv: MappedRange<'a>) -> KvAssignment<'a> {
-        let slot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(w.handle.slot as usize);
-        KvAssignment::from_memory(slot.reservation.as_ref().unwrap(), kv)
-    }
     /// Publish only the target's accepted input prefix, after every pass of
     /// the enclosing Step (including selected state copies) really fenced.
     pub(super) unsafe fn commit_work(
@@ -256,11 +249,11 @@ impl<'a> Inputs<'a> {
                 w.count as usize,
             );
             let keep = keeps.get(i).copied().unwrap_or(w.count);
-            records.add(i).write(a.reservation().commit_item(done, tokens, keep));
+            records.add(i).write(a.commit_item(done, tokens, keep));
         }
         commit_batch(records, self.assigned.len() as u32);
         for a in self.assigned {
-            a.reservation().release_writer_after_fence();
+            a.release_writer_after_fence();
         }
     }
 }

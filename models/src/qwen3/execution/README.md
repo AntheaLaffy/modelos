@@ -35,14 +35,15 @@ lowering, output read loop or model-side CUDA command cache remains.
 
 After every model's polls and submissions, the owner prepares dense and hybrid
 successor rows, COPY operands and immutable Programs in the other charged slot. Hybrid candidate
-tokens and assignment views stay in that slot, accessed through the lease's
+tokens and original reservation references stay in that slot, accessed through the lease's
 extra CPU alias. The predecessor's admitted passes
 supply the successor's MTP capacity; actual tokens and acceptance tables are
 filled at seal. Preparation never claims a writer
 or changes the preceding Step's input frame. Seal patches returned decode tokens,
-adopts the prepared assignment views and claims KV writers through the shared
+adopts those references and claims KV writers through the shared
 device handoff. One admitted slot uses the same path serially. Workspace layouts
-remain cached per `(rows, prompt)` in the original preparation.
+remain cached per `(rows, prompt)` in the original preparation. Each metadata batch
+borrows the shared KV Mapping once; Port/Rounds retain it through the Step fence.
 
 After the device fence, sampled tokens are read and validated once into the
 caller's output scratch. The entire batch must pass before Commit, which consumes that approved completion;

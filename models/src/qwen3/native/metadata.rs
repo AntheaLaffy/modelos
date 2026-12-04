@@ -4,36 +4,6 @@
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::Work;
 
-/// Memory's already-reserved logical tokens in one actual mapped KV pool.
-/// The reservation and Mappings remain held through every reader's fence.
-pub struct KvAssignment<'a> {
-    kv: MappedRange<'a>,
-    reservation: &'a modelos_core::memory::KvReservation,
-}
-impl<'a> KvAssignment<'a> {
-    /// Bind the Memory reservation and the KV's
-    /// one range over every extent's mapped Object. This borrows its non-Copy
-    /// pin; it cannot be released while this view lives. Valid Version still
-    /// depends on the provider's actual fences.
-    pub fn from_memory(
-        reservation: &'a modelos_core::memory::KvReservation,
-        kv: MappedRange<'a>,
-    ) -> Self {
-        Self {
-            kv,
-            reservation,
-        }
-    }
-
-    /// The exact non-Copy Memory owner, retained through writer retirement.
-    pub(crate) fn reservation(&self) -> &'a modelos_core::memory::KvReservation {
-        self.reservation
-    }
-    pub fn kv(&self) -> MappedRange<'a> {
-        self.kv
-    }
-}
-
 /// Exact dynamic offsets within ONE owner-charged coherent input buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -99,7 +69,9 @@ pub struct Metadata<'a> {
     pub prompt_words: &'a [u32],
     pub prompt_stride: u32,
     /// Exactly one actual KV reservation per Work row group.
-    pub assignments: &'a [KvAssignment<'a>],
+    pub reservations: &'a [&'a modelos_core::memory::KvReservation],
+    /// One actual mapped KV pool shared by every reservation in this batch.
+    pub kv: MappedRange<'a>,
 }
 fn word(out: &mut [u8], at: u64, value: u32) {
     let at = at as usize;

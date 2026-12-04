@@ -11,7 +11,7 @@ use modelos_core::{
     Handle, Work,
 };
 use modelos_models::{
-    qwen3::native::metadata::{KvAssignment, Metadata},
+    qwen3::native::metadata::Metadata,
     qwen3_5::{
         image::Schema,
         metadata::{Draft, Layout, Round},
@@ -82,10 +82,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         work.push(w);
         reservations.push(r);
     }
-    let assignments: Vec<_> = reservations
-        .iter()
-        .map(|r| KvAssignment::from_memory(r, whole(&map)))
-        .collect();
+    let assignments: Vec<_> = reservations.iter().collect();
     let destination = owner.map(0x800000000, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
     let round = |work, decode_rows| Round {
@@ -94,7 +91,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             decode_rows,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| None,
     };
@@ -221,10 +218,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             r
         })
         .collect();
-    let assignments: Vec<_> = reservations
-        .iter()
-        .map(|r| KvAssignment::from_memory(r, whole(&map)))
-        .collect();
+    let assignments: Vec<_> = reservations.iter().collect();
     let mut prompts = vec![0; 16 * schema.facts().sequence as usize];
     for (i, w) in work.iter().enumerate() {
         prompts[w.handle.slot as usize * schema.facts().sequence as usize] = 101 + i as u32;
@@ -247,7 +241,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             decode_rows: 0,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| None,
     }
@@ -315,7 +309,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             decode_rows: 2,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| Some(2),
     }
@@ -448,10 +442,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             }
             reservations.push(r);
         }
-        let assignments: Vec<_> = reservations
-            .iter()
-            .map(|r| KvAssignment::from_memory(r, whole(&map)))
-            .collect();
+        let assignments: Vec<_> = reservations.iter().collect();
         let destination = owner.map(0x800000000, layout.bytes());
         let dest = MappedRange::new(&destination, 0, layout.bytes());
         let mut out = vec![0xa5; layout.bytes() as usize];
@@ -460,7 +451,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             decode_rows: leading as u32,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         };
         let written = Round {
             common: common(&work),
@@ -607,7 +598,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
                 .collect();
             support::publish_kv(&reservation, 0, &prefix, position);
         }
-        let assignments = [KvAssignment::from_memory(&reservation, whole(&map))];
+        let assignments = [&reservation];
         let work = [Work {
             handle,
             request: 17,
@@ -623,7 +614,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             decode_rows: u32::from(decode),
             prompt_words: &words,
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         };
         let written = Round {
             common,
@@ -720,10 +711,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             r
         })
         .collect();
-    let assignments: Vec<_> = reservations
-        .iter()
-        .map(|r| KvAssignment::from_memory(r, whole(&map)))
-        .collect();
+    let assignments: Vec<_> = reservations.iter().collect();
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
@@ -734,7 +722,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             // Verification IDs must come from candidates, never prompt storage.
             prompt_words: &[],
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| None,
     };
@@ -872,7 +860,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         .reserve(&mut owner.memory, handle, KvDemand { request: 17, tokens: 3 + 4 })
         .unwrap();
     unsafe { reservation.initialize_after_fence() };
-    let assignments = [KvAssignment::from_memory(&reservation, whole(&map))];
+    let assignments = [&reservation];
     reservation.begin_write(77, 0);
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes());
@@ -890,7 +878,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
             decode_rows: 0,
             prompt_words: &[],
             prompt_stride: schema.facts().sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| None,
     };
@@ -1005,7 +993,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     unsafe { reservation.initialize_after_fence() };
     let prefix = vec![101; 262141];
     support::publish_kv(&reservation, 0, &prefix, 262141);
-    let assignments = [KvAssignment::from_memory(&reservation, whole(&map))];
+    let assignments = [&reservation];
     let work = [Work {
         handle,
         request: 1,
@@ -1019,7 +1007,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             decode_rows: 0,
             prompt_words: &[],
             prompt_stride: f.sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| Some(
             plan::decode_chunk_size(
@@ -1088,7 +1076,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             decode_rows: 1,
             prompt_words: &[],
             prompt_stride: f.sequence,
-            assignments: &assignments,
+            reservations: &assignments, kv: whole(&map),
         },
         chunk: |_| Some(chunk),
     }

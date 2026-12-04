@@ -273,7 +273,7 @@ impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
         }
         let mut initial_count = 0;
         let mut row = 0;
-        for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
+        for (i, (w, a)) in b.work.iter().zip(b.reservations).enumerate() {
             if let Some(v) = &verification {
                 put(out, span(Field::Accepted), i, v.previous[i].unwrap_or(1));
                 for column in 0..l.state.mtp_columns() {
@@ -307,7 +307,7 @@ impl<C: Fn(u32) -> Option<u32>> Round<'_, C> {
                     _ if i < b.decode_rows as usize => w.token,
                     _ => b.prompt_words[w.handle.slot as usize * b.prompt_stride as usize + position as usize],
                 };
-                for (field, value) in [(Field::Ids, token), (Field::Store, a.reservation().slot(position))] {
+                for (field, value) in [(Field::Ids, token), (Field::Store, a.slot(position))] {
                     let at = span(field).offset as usize + row * 8;
                     out[at..at + 8].copy_from_slice(&u64::from(value).to_le_bytes());
                 }

@@ -335,7 +335,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
     use modelos_core::{memory::state::transfer::MappedRange, Work};
     use modelos_models::qwen3::{
         execution::NativeInputs,
-        native::metadata::{KvAssignment, Layout, Metadata},
+        native::metadata::{Layout, Metadata},
     };
     let mut owner = support::Owner::new();
     let mut pool = split_pool(&mut owner);
@@ -378,19 +378,18 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         // and the Mappings after it, one VA range.
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20);
-        let heads = KvAssignment::from_memory(&r, MappedRange::over(&head, &[], 0, 8192));
-        assert!(core::ptr::eq(heads.kv().mapping(), &head));
-        let assignments = [KvAssignment::from_memory(&r, kv)];
+        let heads = MappedRange::over(&head, &[], 0, 8192);
+        assert!(core::ptr::eq(heads.mapping(), &head));
         // A layer's K or V plane across a seam binds through both extents.
         let seam = base + (2 << 20);
-        let plane = assignments[0].kv().sub((2 << 20) - 4096, 8192);
+        let plane = kv.sub((2 << 20) - 4096, 8192);
         assert_eq!(
             (plane.address(), plane.bytes(), plane.mappings().count()),
             (seam - 4096, 8192, 2)
         );
         assert!(core::ptr::eq(plane.mapping(), &maps[0]));
         assert!(core::ptr::eq(plane.mappings().nth(1).unwrap(), &maps[1]));
-        let last = assignments[0].kv().sub(4 << 20, 2 << 20);
+        let last = kv.sub(4 << 20, 2 << 20);
         assert!(core::ptr::eq(last.mapping(), &maps[2]) && last.mappings().count() == 1);
         // The native metadata port initializes over the same KV range.
         let destination = MappedRange::new(&input, 0, layout.bytes);
