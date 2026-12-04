@@ -91,39 +91,11 @@
    "immutable": true
   },
   {
-   "path": "{data:venv_sglang}",
-   "immutable": true
-  },
-  {
    "path": "{data:qwen3-0_6b_hf}",
    "immutable": true
   },
   {
    "path": "{data:qwen38-27b-nvfp4}",
-   "immutable": true
-  },
-  {
-   "path": "{data:nvidia_mps}",
-   "immutable": true
-  },
-  {
-   "path": "bench/scripts/vllm-shared-timeslice.sh",
-   "immutable": true
-  },
-  {
-   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
-   "immutable": true
-  },
-  {
-   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
-   "immutable": true
-  },
-  {
-   "path": "bench/scripts/vllm-27b-nvfp4.sh",
-   "immutable": true
-  },
-  {
-   "path": "bench/scripts/vllm-shared-timeslice.sh",
    "immutable": true
   },
   {

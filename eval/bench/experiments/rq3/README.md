@@ -45,7 +45,7 @@ scheduling deltas; preparation or class labels do not establish engagement.
 Only five chat requests are available: empiricalP99 is not a stable population
 tail. Agent requests/hour here is not complete AgentX sessions/jobs/hour.
 
-The budget pair uses exactly `rq1-large-count-2-modelos-sample20`'s traffic and
+The budget pair runs in RQ3 and uses exactly `rq1-large-count-2-modelos-sample20`'s traffic and
 the small-model fixed twin's equal-share rule:33755758592/2=16877879296bytes.
 This is native placement intent for later activation/growth. Existing placement
 does not retroactively migrate (`os/engine/owner/mod.rs::set_instance_vram_share`),
@@ -122,8 +122,12 @@ within 840 seconds, and puts deferred groups first in its next scheduled RQ3
 batch. The native RQ3 allocation remains 840 seconds within its 900-second
 envelope; main's 1800-second outer batch deadline and failure isolation remain.
 RQ3 native groups precede pending baselines so Linux setup cannot consume their
-whole allocation; queued baseline observations remain present. Hardware caps retain 70 seconds
-(90 for g485 copy-off); each mixed-chat arm gets 240 seconds, covering the
+whole allocation. Pending controls are admitted only with their full 840-second
+cap inside the 1740-second point allocation of the existing 1800-second hourly
+batch; the rest remain in `deferred_jobs` for later scheduled batches. Hardware
+caps retain 70 seconds (90 for g485 27B copy-off), except Flash copy and budget
+arms, which each receive 420 seconds and rotate as whole 840-second pairs.
+Each mixed-chat arm gets 240 seconds, covering the
 recorded 122.401/130.730-second setup plus original arrivals through 40 seconds.
 A group that does not fit defers the rest, so smaller hardware groups cannot
 repeatedly displace the scheduling triples. No per-request timeout, input/output
@@ -142,7 +146,13 @@ Figure extraction retains chat P99 TTFT separately from the mixed aggregate,
 and independent agent requests/hour over the raw replay span through the last
 answer. It does not turn these requests into complete-session jobs. Off arms
 are available as controls only for the matching mechanism/model/corpus/SLO;
-matched Linux scheduling controls retain their own original boundaries.
+this includes both `no-priority` and `no-preemption` scheduling arms. The original
+full-trace MPS/time-slice controls export the same fields from their original
+`rq3-chat-06b` and `rq3-agent-27b` role IDs, retaining their distinct corpus.
+Current budget measurements keep their own commit instead of acquiring an older
+RQ1 budget row with the same point name. Historical RQ1 budget receipts remain
+available when the current batch does not run that pair.
+Matched Linux scheduling controls retain their own original boundaries.
 Interrupted workers can still supply their retained window summaries, labelled
 with their original partial state, exit code, censoring and missing outputs.
 

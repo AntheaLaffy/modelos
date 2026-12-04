@@ -233,6 +233,25 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
         self.assertEqual(len(report['parts']['RQ3']['planned_jobs']), 4)
 
+    def test_rq3_reserves_one_full_control_after_the_native_pair(self):
+        report, launched = self.batch(part='RQ3', caps=[420, 420, 840, 840])
+        part = report['parts']['RQ3']
+        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a'])
+        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [420, 420, 840])
+        self.assertEqual([j['names'] for j in part['deferred_jobs']], [['baseline-b']])
+        self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
+
+    def test_budget_pair_has_one_execution_path_in_rq3(self):
+        with patch.object(suite, 'timing', return_value={}), \
+                patch.dict(os.environ, RUNNER_NAME='modelos-g485'):
+            jobs, _ = suite.plan({})
+        budget = [j for j in jobs['RQ3'] if j['names'][0].startswith('rq3-budget-')]
+        self.assertEqual([j['names'][0] for j in budget],
+                         ['rq3-budget-large-off-sample20', 'rq3-budget-large-on-sample20'])
+        self.assertEqual(sum(j['limit_s'] for j in budget), 840)
+        self.assertTrue(all(j['window_s'] is None for j in budget))
+        self.assertFalse(any('rq3-budget-' in name for j in jobs['RQ1'] for name in j['names']))
+
 
 class StageFigures(unittest.TestCase):
     def extract(self, root, part, jobs, configs):
@@ -294,7 +313,7 @@ class StageFigures(unittest.TestCase):
                 configs[name] = dict(engine='modelos', corpus=model+'.jsonl')
                 jobs.append(dict(points=[name], job=str(folder)))
             rows, document = self.extract(root, 'RQ2', jobs, configs)
-            self.assertIn('| RQ2 stage CDF | 20 | 0 | 20 |', document)
+            self.assertIn('| RQ2 stage CDF | 20 | 0 | 24 |', document)
             for row in rows:
                 for action in ('park', 'wake'):
                     self.assertEqual(row['metrics'][action+'_submit_s']['p99'], 0)
@@ -340,6 +359,30 @@ class Rq3Figures(unittest.TestCase):
             self.assertEqual(selected['chat_ttft_ms']['selection_statistic'], 'p99')
             self.assertEqual(selected['agent_requests_per_hour']['measurement']['value'], 360)
             self.assertEqual(selected['agent_requests_per_hour']['commit'], 'receipt-commit')
+
+    def test_native_priority_and_preemption_arms_are_matching_controls(self):
+        def replay(chat):
+            return dict(measurements=dict(requests=10, complete=10,
+                models=[dict(model_id='rq3-chat', requests=5, due_to_first_p99_ms=chat)]))
+        with tempfile.TemporaryDirectory() as temporary:
+            name = 'rq3-chat-flash-on-sample20'
+            report = self.report(Path(temporary), [(name, replay(5), False),
+                ('rq3-chat-flash-no-priority-sample20', replay(10), False),
+                ('rq3-chat-flash-no-preemption-sample20', replay(20), False)])
+            row = self.extract(report)[name]
+            self.assertEqual(row['strongest_baseline']['chat_ttft_ms']['point'],
+                             'rq3-chat-flash-no-priority-sample20')
+
+    def test_original_mps_roles_export_chat_and_independent_agent_metrics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            name = 'rq3-mps-priority-chat-agent'
+            report = self.report(Path(temporary), [(name, dict(measurements=dict(
+                requests=10, complete=10, models=[dict(model_id='rq3-chat-06b', requests=5,
+                due_to_first_p99_ms=20), dict(model_id='rq3-agent-27b', requests=5, complete=4)]),
+                raw=[dict(done_offset_ns=60*10**9)]), True)])
+            row = self.extract(report)[name]
+            self.assertEqual(row['metrics']['chat_ttft_ms']['p99'], 20)
+            self.assertEqual(row['metrics']['agent_requests_per_hour']['value'], 240)
 
     def test_a_partial_window_survives_a_worker_failure(self):
         with tempfile.TemporaryDirectory() as temporary:

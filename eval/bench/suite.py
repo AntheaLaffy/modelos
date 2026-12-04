@@ -160,8 +160,7 @@ def plan(history):
             + [f"rq1-rate-{r}{fixed}-modelos" for r in ("0_125", "0_25", "1", "2", "4")]
             + [f"rq1-slo-{s}{fixed}-modelos" for s in ("0_5", "0_3")]
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
-    add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)]
-        + [f"rq3-budget-large-{state}-sample20" for state in ("off", "on")], 660, window=None)
+    add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)], 660, window=None)
     for model in ("27b", "flash"):
         add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
@@ -171,10 +170,13 @@ def plan(history):
         for mechanism in ("copy", "pages", "faults", "counters"):
             for state in ("off", "on"):
                 add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20",
+                    420 if model == 'flash' and mechanism == 'copy' else
                     90 if state == 'off' and mechanism == 'copy' and os.environ.get('RUNNER_NAME') != 'modelos-lab' else 70, window=2)
     for model in ("flash", "27b"):
         for state in ("on", "no-priority", "no-preemption"):
             add("RQ3", f"rq3-chat-{model}-{state}-sample20", 240, window=None)
+    for state in ('off', 'on'):
+        add("RQ3", f"rq3-budget-large-{state}-sample20", 420, window=None)
     for name, entry in bench.manifest().items():
         if part := entry.get('baseline_part'):
             add(part, name, scene(name).get('whole_run_timeout_s', 1200), window=None, vendor=True)
@@ -382,10 +384,11 @@ def outputs(cfg, job):
                    label+'/'+str(row.get('case_id')))
             if row.get('complete'):
                 fields(row, ('ttft_ms', 'tpot_ms'), label+'/'+str(row.get('case_id')))
-        if {r.get('model_id') for r in planned} == {'rq3-chat', 'rq3-agent'}:
+        roles = {r.get('model_id') for r in planned}
+        if roles in ({'rq3-chat', 'rq3-agent'}, {'rq3-chat-06b', 'rq3-agent-27b'}):
             models = {r['model_id']: r for r in measured.get('models') or []}
-            fields(models.get('rq3-chat', {}), ('due_to_first_p99_ms',), label+'.chat')
-            fields(models.get('rq3-agent', {}), ('requests', 'complete'), label+'.agent')
+            fields(models.get(next(r for r in roles if r.startswith('rq3-chat')), {}), ('due_to_first_p99_ms',), label+'.chat')
+            fields(models.get(next(r for r in roles if r.startswith('rq3-agent')), {}), ('requests', 'complete'), label+'.agent')
         if window.get('slo'):
             fields(measured.get('scaled_slo') or {}, ('attainment', 'requests'), label+'.scaled_slo')
         if any(r.get('prefix_group') for r in planned):
@@ -707,13 +710,13 @@ def figure_numbers(report, history=()):
             if part == 'RQ3':
                 for model_row in measured.get('models') or []:
                     role = model_row.get('model_id')
-                    if role == 'rq3-chat':
+                    if role in ('rq3-chat', 'rq3-chat-06b'):
                         metrics['chat_ttft_ms'] = dict(median=None,
                             p50=model_row.get('due_to_first_p50_ms'), p99=model_row.get('due_to_first_p99_ms'),
                             n=model_row.get('requests'), unit='ms', source=source,
                             boundary='Chat model due-to-first-token interval; original replay model summary')
                     span = max((r.get('done_offset_ns') or 0 for r in observed), default=0)
-                    if role == 'rq3-agent' and span and not measured.get('partial'):
+                    if role in ('rq3-agent', 'rq3-agent-27b') and span and not measured.get('partial'):
                         scalar('agent_requests_per_hour', model_row['complete']*3600e9/span,
                             'requests/hour', model_row.get('requests'),
                             'Completed independent agent requests over the replay arrival window plus response drain; not full sessions', source)
@@ -800,14 +803,15 @@ def figure_numbers(report, history=()):
                 name = row['scene']
                 if row.get('metrics') and (name.startswith('rq3-budget-large-')
                         or name in ('activation-modelos-27b', 'activation-modelos-flash')):
-                    related[name] = dict(row, related_mechanism='vram_budget' if name.startswith('rq3-budget-') else 'os_physical_memory')
+                    if not any(current['scene'] == name for current in numbers):
+                        related[name] = dict(row, related_mechanism='vram_budget' if name.startswith('rq3-budget-') else 'os_physical_memory')
         numbers.extend(related.values())
         report['parts']['RQ3']['related_sources'] = list(related.values())
     vendors = [dict(job, scene=job['points'][0], part=part, commit=report['commit'], run_id=report.get('run_id'))
                for part, result in report['parts'].items() for job in result['jobs']
                if job.get('job') and job['points'] in [j['names'] for j in result['planned_jobs'] if j.get('vendor')]]
     baselines = [row for row in numbers if row['scene'] in [v['scene'] for v in vendors]
-                 or row['scene'].startswith('rq3-') and '-off-sample20' in row['scene']]
+                 or re.match(r'rq3-.*-(off|no-priority|no-preemption)-sample20$', row['scene'])]
     for prior in history:
         baselines.extend(row for row in prior.get('baselines', []) if row.get('metrics') and any(
             r.get('related_mechanism') and (row['part'], row['model']) == (r['part'], r['model'])
@@ -1022,6 +1026,7 @@ def main():
             items = [j for j in items if 'flash' not in j['names'][0]
                 and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
         items = [j for j in items if not j.get('vendor')]
+        deferred = []
         if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
             # Keep whole off/on pairs and scheduling triples at their setup caps.
             # Remaining points lead the next scheduled batch under the same 900 s bound.
@@ -1040,8 +1045,9 @@ def main():
                     remaining -= cost
                 else:
                     deferred.extend(group)
-        items = items + pending if part in ('RQ1', 'RQ3') else pending + items
-        if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab' and items:
+        if part not in ('RQ1', 'RQ3'):
+            items = pending + items
+        if part == 'RQ3' and items:
             items[0]['deferred_jobs'] = deferred
         jobs, selected = {part: items}, {part: seconds}
     for part, items in jobs.items():
@@ -1058,19 +1064,21 @@ def main():
             if item['window_s'] is not None and part != 'RQ3':
                 item['window_s'] *= scale
     if args.part:
-        if part == 'RQ1' and pending:
-            # Preserve the rotating ModelOS point's full cap, then one missing
-            # baseline's full cap. Controls and other baselines remain pending
-            # for later batches instead of consuming this point's window.
+        if part in ('RQ1', 'RQ3') and pending:
+            # RQ1 preserves its rotating point and one control; RQ3 preserves
+            # its native group, then admits controls at their full setup caps.
             native = [j for j in jobs[part] if not j.get('vendor')]
-            items, deferred, remaining = native[:1], [], 1740-sum(j['limit_s'] for j in native[:1])
-            for item in [*pending[:1], *native[1:]]:
+            items = native[:1] if part == 'RQ1' else native
+            deferred = items[0].get('deferred_jobs', []) if items else []
+            remaining = 1740-sum(j['limit_s'] for j in items)
+            for item in [*(pending[:1] if part == 'RQ1' else pending), *(native[1:] if part == 'RQ1' else [])]:
                 if item['limit_s'] > remaining:
                     deferred.append(item)
                 else:
                     items.append(item)
                     remaining -= item['limit_s']
-            deferred.extend(pending[1:])
+            if part == 'RQ1':
+                deferred.extend(pending[1:])
             if items:
                 items[0]['deferred_jobs'] = deferred
             jobs[part] = items
