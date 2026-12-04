@@ -4,7 +4,9 @@
 pins. `RangeAllocator` and `AddressReservations` are the same range/ticket
 mechanism for backing bytes, GPU VA domains and logical KV token domains.
 Logical reservations attach tickets to the allocator's sorted live ranges,
-without a second copy of each reserved range. Exclusions splice that same
+without a second copy of each reserved range. First-fit inserts at the gap
+it finds; exact imports use the same allocation path bounded to that range.
+Exclusions splice that same
 ordered geometry before the first lease.
 Devices own mapping, DMA and completion; Memory owns publication and reuse.
 Live mappings keep backing busy until their device fences drain.

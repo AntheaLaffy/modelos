@@ -102,7 +102,6 @@ pub fn pass<'a>(
         }
         Ok(())
     })();
-    order_events(&mut events[..pass.events]);
     result.map(|()| pass).map_err(|error| (error, pass))
 }
 
@@ -285,21 +284,6 @@ pub fn post_ranked(
 #[cfg(test)]
 #[path = "owner_loop_tests.rs"]
 mod tests;
-/// Stably order the contiguous event prefix collected by the pass, without allocation.
-fn order_events(slots: &mut [Option<Event>]) {
-    let key = |event: &Option<Event>| {
-        let event = event.as_ref().unwrap();
-        (event.request, event.sequence)
-    };
-    for at in 1..slots.len() {
-        let mut cursor = at;
-        while cursor > 0 && key(&slots[cursor - 1]) > key(&slots[cursor]) {
-            slots.swap(cursor - 1, cursor);
-            cursor -= 1;
-        }
-    }
-}
-
 /// Admit one decoded request, sizing it through the policy hooks. A body is
 /// `id, count, budget, prompt...` per request, repeated.
 ///

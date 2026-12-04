@@ -114,8 +114,9 @@ Instance policy hooks and Join and published to the bound model between Steps.
 An empty ready set releases preparation without entering the native planner.
 The owner supplies the Image batch bound directly; selection packs only ready
 Requests within that bound, without a preliminary ready-count traversal. `owner_loop::pass` accepts
-caller-sized publication storage; event packing and ordering retain its full
-length. The serving owner now grows publication storage from registered Image widths.
+caller-sized publication storage and delivers events in collection order,
+preserving each Request's sequence without sorting across Requests. The serving
+owner grows publication storage from registered Image widths.
 The actual-Image B128 CPU port remains distinct from a physical B128 run.
 
 Policy counter snapshots reuse the Instance's retained input buffer. Each

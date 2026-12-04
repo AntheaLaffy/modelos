@@ -244,26 +244,23 @@ fn event(request: u32, sequence: u32) -> Option<Event> {
 }
 
 #[test]
-fn collected_events_are_stably_ordered_by_request_then_sequence() {
-    let mut earlier = event(1, 4).unwrap();
-    earlier.token = 7;
-    let mut later = earlier;
-    later.token = 8;
-    let mut slots = [event(2, 1), event(1, 5), Some(earlier), event(2, 0), Some(later), event(9, 9)];
-    order_events(&mut slots[..5]);
-    let order: std::vec::Vec<_> = slots[..5]
-        .iter()
-        .map(|slot| {
-            let slot = slot.unwrap();
-            (slot.request, slot.sequence)
-        })
-        .collect();
-    assert_eq!(order, [(1, 4), (1, 4), (1, 5), (2, 0), (2, 1)]);
-    assert_eq!((slots[0].unwrap().token, slots[1].unwrap().token), (7, 8));
-    assert_eq!(slots[5].unwrap().request, 9);
-    // Nothing collected is nothing written.
-    order_events(&mut slots[..0]);
-    assert_eq!(slots[0].unwrap().token, 7);
+fn a_pass_keeps_collection_order_and_each_requests_sequence() {
+    let mut held = BTreeMap::from([(1, instance(crate::Policy::Deadline, 1)), (2, instance(crate::Policy::Deadline, 1))]);
+    for (id, held) in &mut held {
+        held.admit(Admission { session: *id, sharing_scope: 1, request: (3 - id) as u32,
+            output: 2, first_deadline: 10, token_interval: 5 }, &[3, 4]).unwrap();
+        assert_eq!(held.submit_step(0), Ok(true));
+    }
+    let mut candidates = [candidate(1, 0, 1), candidate(2, 1, 1)];
+    let mut events = [None; EVENTS];
+    for sequence in 1..=2 {
+        let done = pass(&mut candidates, &mut refs(&mut held), &mut events,
+            &Runlists::empty(), &crate::engine::policy::schedule::Table::DEFAULT,
+            &mut 0, sequence as u64).unwrap();
+        let order: std::vec::Vec<_> = events[..done.events].iter().flatten()
+            .map(|event| (event.session, event.request, event.sequence, event.terminal)).collect();
+        assert_eq!(order, [(1, 2, sequence, sequence == 2), (2, 1, sequence, sequence == 2)]);
+    }
 }
 
 #[test]

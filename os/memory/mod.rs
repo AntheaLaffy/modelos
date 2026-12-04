@@ -66,29 +66,6 @@ impl<const R: usize> RangeAllocator<R> {
         self.region_count = self.region_count + 1 - left - right;
         Ok(())
     }
-    fn reserve(&mut self, range: Range) -> Result<()> {
-        let end = range.end()?;
-        if !self.regions[..self.region_count]
-            .iter()
-            .any(|r| range.address >= r.address && end <= r.address + r.bytes)
-        {
-            return Err(Error::Invalid);
-        }
-        if self.live[..self.live_count]
-            .iter()
-            .any(|r| r.overlaps(range))
-        {
-            return Err(Error::NoSpace);
-        }
-        if self.live_count == R {
-            return Err(Error::Capacity);
-        }
-        let at = self.live[..self.live_count].partition_point(|r| r.address < range.address);
-        self.live.copy_within(at..self.live_count, at + 1);
-        self.live[at] = range;
-        self.live_count += 1;
-        Ok(())
-    }
     fn take(&mut self, bytes: u64, alignment: u64, within: Option<Range>) -> Result<Range> {
         let bounds = within
             .map(|r| r.end().map(|end| (r.address, end)))
@@ -106,8 +83,8 @@ impl<const R: usize> RangeAllocator<R> {
             if cursor >= end {
                 continue;
             }
-            for occupied in self.live[..self.live_count].iter().copied()
-                .chain(core::iter::once(Range { address: end, bytes: 0 }))
+            for (at, occupied) in self.live[..self.live_count].iter().copied()
+                .chain(core::iter::once(Range { address: end, bytes: 0 })).enumerate()
             {
                 if occupied.address + occupied.bytes <= cursor {
                     continue;
@@ -115,7 +92,9 @@ impl<const R: usize> RangeAllocator<R> {
                 if let Some(start) = cursor.checked_next_multiple_of(alignment) {
                     if start.checked_add(bytes).is_some_and(|n| n <= occupied.address.min(end)) {
                         let range = Range { address: start, bytes };
-                        self.reserve(range)?;
+                        self.live.copy_within(at..self.live_count, at + 1);
+                        self.live[at] = range;
+                        self.live_count += 1;
                         return Ok(range);
                     }
                 }
@@ -283,7 +262,7 @@ impl<const R: usize> AddressReservations<R> {
             return Err(Error::Invalid);
         }
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
-        self.ranges.reserve(range)?;
+        self.ranges.take(range.bytes, alignment, Some(range))?;
         Ok(self.record(ticket, range))
     }
     /// Current allocation accounting in this domain's caller-defined units.
@@ -728,7 +707,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// and be free; importing never silently adopts an overlapping live object.
     pub fn import(&mut self, kind: Kind, tier: Tier, range: Range) -> Result<ObjectId> {
         let at = self.available_slot()?;
-        self.pools[tier as usize].reserve(range)?;
+        self.pools[tier as usize].take(range.bytes, 1, Some(range))?;
         Ok(self.insert(
             at,
             kind,
@@ -958,7 +937,7 @@ mod tests {
                 available[region.address as usize..(region.address + region.bytes) as usize].fill(true);
             }
             for allocation in allocations {
-                pool.reserve(allocation).unwrap();
+                pool.take(allocation.bytes, 1, Some(allocation)).unwrap();
             }
             let mut held = 0;
             for (index, allocation) in allocations.iter().enumerate() {
@@ -983,7 +962,7 @@ mod tests {
         let mut high = RangeAllocator::<2>::new();
         high.add_range(Range { address: u64::MAX - 30, bytes: 30 }).unwrap();
         assert_eq!(high.stats_aligned(64).largest_free, 0);
-        high.reserve(Range { address: u64::MAX - 7, bytes: 7 }).unwrap();
+        high.take(7, 1, Some(Range { address: u64::MAX - 7, bytes: 7 })).unwrap();
         assert_eq!(high.stats_aligned(16).largest_free, 8);
     }
     fn memory() -> ObjectMemory<8, 16> {
