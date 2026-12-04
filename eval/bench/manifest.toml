@@ -1983,6 +1983,8 @@ backs = "docs/osdi/experiments.md; operator quotes 470, 473 and 485"
 note = "5 fresh guests; 128/1 cold boundary on Flash; ModelOS twin of cold-start-flash-llamacpp-sample20, the Image carries Qwen3-0.6B beside Flash."
 
 [experiment.cold-start-27b-sglang-sample20]
+baseline_campaign = "rq2-wiring-20261204"
+baseline_runner = "modelos-lab"
 baseline_part = "RQ2"
 claim = "RQ2: 27B cold start"
 kind = "perf"
@@ -1993,6 +1995,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.cold-start-27b-vllm-sample20]
+baseline_campaign = "rq2-wiring-20261204"
 baseline_part = "RQ2"
 claim = "RQ2: 27B cold start"
 kind = "perf"
@@ -2039,6 +2042,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Count8:one27B plus7FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained."
 
 [experiment.activation-27b-vllm-sleep1-sample20]
+baseline_campaign = "rq2-wiring-20261204"
 baseline_part = "RQ2"
 claim = "RQ2: 27B actual vLLM sleep/wake"
 kind = "perf"
@@ -2049,6 +2053,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "ActualvLLMsleeplevel1, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. DirectFlash-predecessor lifecycle twin, onepark/wake and128/1proof. Thetarget starts beforeFlash is started by/begin; this failure alone cannotattribute the available KV budget to simultaneouslyresidentFlash. Theassociatedlongcompanion keeps alloriginal strata and reports requestsabove73600 separately."
 
 [experiment.activation-27b-vllm-sleep1-long-sample20]
+baseline_campaign = "rq2-wiring-20261204"
 baseline_part = "RQ2"
 claim = "RQ2: 27B sleep/wake with long context"
 kind = "perf"
@@ -2059,6 +2064,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "ActualvLLMsleeplevel1, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. One27Bbackend, noFlashresident in this companion; initialized,parked,thenrealwake beforefive unchanged AgentXrequests448/27648/48064/75520/156224tokens. The75520and156224 prompts exceed73600 and are retained as offered context-cap refusals, notomitted orshortened; checkactualHTTP/response receipts. Onlyfirstrequest includeswake."
 
 [experiment.activation-27b-vllm-sleep2-sample20]
+baseline_campaign = "rq2-wiring-20261204"
 baseline_part = "RQ2"
 claim = "RQ2: 27B actual vLLM sleep/wake"
 kind = "perf"
@@ -2069,6 +2075,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "ActualvLLMsleeplevel2, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. DirectFlash-predecessor lifecycle twin, onepark/wake and128/1proof. Thetarget starts beforeFlash is started by/begin; this failure alone cannotattribute the available KV budget to simultaneouslyresidentFlash. Theassociatedlongcompanion keeps alloriginal strata and reports requestsabove73600 separately."
 
 [experiment.activation-27b-vllm-sleep2-long-sample20]
+baseline_campaign = "rq2-wiring-20261204"
 baseline_part = "RQ2"
 claim = "RQ2: 27B sleep/wake with long context"
 kind = "perf"
@@ -2303,6 +2310,7 @@ backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
 
 [experiment.agentx-flash-strata-sessions20]
+baseline_campaign = "rq2-wiring-20261204"
 baseline_part = "RQ2"
 claim = "RQ4: whole-session AgentX flash"
 kind = "perf"
@@ -2502,6 +2510,7 @@ baseline_part = "RQ3"
 backs = "docs/osdi/experiments.md RQ3"
 
 [experiment.cold-start-flash-strata-sample20]
+baseline_campaign = "rq2-wiring-20261204"
 claim = "RQ2: Flash cold start on Strata"
 kind = "perf"
 case = "cold-start-flash-strata-sample20"
@@ -2509,6 +2518,7 @@ baseline_part = "RQ2"
 backs = "docs/osdi/experiments.md RQ2"
 
 [experiment.activation-sllm-native]
+baseline_campaign = "rq2-wiring-20261204"
 claim = "RQ2: native ServerlessLLM loading"
 kind = "perf"
 case = "activation-sllm-native"
@@ -2516,6 +2526,7 @@ baseline_part = "RQ2"
 backs = "docs/osdi/experiments.md RQ2"
 
 [experiment.cold-start-sllm-native]
+baseline_campaign = "rq2-wiring-20261204"
 claim = "RQ2: native ServerlessLLM loading"
 kind = "perf"
 case = "cold-start-sllm-native"

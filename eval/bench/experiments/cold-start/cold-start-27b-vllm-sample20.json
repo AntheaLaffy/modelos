@@ -30,7 +30,6 @@
  "python": "/workspaces/venvs/perf-sglang/bin/python",
  "client_environment": "/workspaces/venvs/perf-sglang",
  "server_script": "bench/scripts/vllm-27b-nvfp4.sh",
- "disk": "{data:strata_pack}",
  "artifacts": [
   {
    "path": "{data:qwen38-27b-nvfp4}",
@@ -50,10 +49,6 @@
   },
   {
    "path": "bench/corpora/qwen35-nvfp4/long.jsonl",
-   "immutable": true
-  },
-  {
-   "path": "{data:strata_pack}",
    "immutable": true
   },
   {

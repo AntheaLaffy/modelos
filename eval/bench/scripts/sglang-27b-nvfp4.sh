@@ -27,7 +27,7 @@ mkdir -p "$HOME"
 export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
 # deep_gemm (which SGLang 0.5.23 loads for SM120) asserts on a missing CUDA
 # home; this is the matched install the flashinfer build itself recorded.
-export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
+export CUDA_HOME=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13
 # ninja builds SGLang's own JIT kernels and lives in the venv bin.
 export PATH="/workspaces/venvs/perf-sglang/bin:$CUDA_HOME/bin:$PATH"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false

@@ -77,7 +77,7 @@ class Backend:
             argv += [str(v) for v in self.model.get('extra_argv', [])]
             if self.model['engine']=='vllm':
                 if not self.model.get('together'):argv+=['--enable-sleep-mode']
-        env.update({k:self.expand(v) for k,v in self.model.get('env',{}).items()})
+        env.update(MODELOS_REPOSITORY=str(ROOT), **{k:self.expand(v) for k,v in self.model.get('env',{}).items()})
         if self.model['engine']=='vllm':
             # Honor each deployment's short IPC namespace before ZMQ binds.
             if env.get('VLLM_RPC_BASE_PATH'):
@@ -436,8 +436,21 @@ def recorded_together(job,cfg,activation):
         save(job/(stem+'-config.json'),current)
         with (job/(stem+'.log')).open('w') as log:
             rc=subprocess.run([str(job/'loadgen'),str(job/(stem+'-config.json'))],stdout=log,stderr=subprocess.STDOUT).returncode
-        if rc:raise RuntimeError('Recorded mixed replay client failed; see '+stem+'.log')
         measured=json.loads((job/(stem+'.json')).read_text())
+        if (cfg.get('bench') or {}).get('experiment', '').startswith('activation-') and mode.get('recorded_replay'):
+            transitions=[json.loads(line) for line in (job/'lifecycle/transitions.jsonl').read_text().splitlines()]
+            observed=[json.loads(line) for line in (job/(stem+'-observed.jsonl')).read_text().splitlines()]
+            wakes=[row for row in transitions if row['operation']=='activate']
+            samples=[]
+            for wake in wakes[:1]:
+                first=next((r for r in observed if r['model_id']==wake['model_id'] and r.get('first_token_monotonic_ns')),None)
+                if first:
+                    samples.append(dict(case_id=first['case_id'], completed=first['complete'],
+                        activation_to_first_ns=round(first['ttft_ms']*1e6),
+                        control_to_ready_ns=wake['end_ns']-wake['start_ns']))
+            save(job/'lifecycle/activation.json',dict(samples=samples,
+                boundary='Recorded request due time to first HTTP/SSE token, including dispatch, queue and wake; ready is the guest activation call duration. Original AgentX requests and transition journal retained; no cross-clock subtraction.'))
+        if rc:raise RuntimeError('Recorded mixed replay client failed; see '+stem+'.log')
         windows.append(dict(label=window.get('label',stem),measurements=measured))
         if mode.get('windows'):(job/'window-results.json').write_text(json.dumps(windows)+'\n')
     result=dict(pass_=all(w['measurements']['complete']==w['measurements']['requests'] for w in windows),diagnostic=True,

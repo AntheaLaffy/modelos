@@ -545,21 +545,20 @@ def measurements(job, inputs):
     if config["engine"] != "modelos" and not config.get("payload"):
         from eval.stock import prepare, payload
 
+        import shlex
         if config.get("lifecycle"):
-            import shlex
             worker=REPO / "eval/lifecycle.py"
-            argv=[str(paths["venvs"] / "perf-vllm/bin/python"),str(worker),str(job)]
+            argv=[config["python"],str(worker),str(job)]
             (job/"guest.sh").write_text("set -eu\nexec "+shlex.join(argv)+"\n")
         else:
             script = Path(config["server_script"])
             declared = {item["path"] for item in config["artifacts"]}
             if str(script) not in declared:
                 raise ValueError("Missing or changed accepted baseline server_script path")
-            # llama.cpp reads its GGUF from the read-only models share; the
-            # existing kernel/initrd guest needs no unrelated raw model disk.
-            if not config.get("disk") and config["engine"] != "llamacpp":
-                raise ValueError("Specify the accepted baseline local raw disk")
             shutil.copyfile(script, job / "guest.sh")
+        with (job/"guest.sh").open("r+") as script:
+            text=script.read();script.seek(0)
+            script.write("export MODELOS_REPOSITORY="+shlex.quote(str(REPO))+"\n"+text)
         mode=config.get("lifecycle",{})
         configured_mount=mode.get("disk_mount")
         mount=(Path(configured_mount) if isinstance(configured_mount,str) else job/"lifecycle/model") if configured_mount else None

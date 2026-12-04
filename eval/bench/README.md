@@ -238,7 +238,12 @@ The quote 667 coverage and component inventory is in
 `analysis/baselines-once-20261204.md` and
 `results/bench/baselines-once-20261204.json`. The manifest's `baseline_part` field
 is the only baseline queue. Campaign launch markers are separate from successful
-measurement receipts; legacy markers do not suppress a supplement.
+measurement receipts; legacy markers do not suppress a supplement. RQ2 repairs use
+the manifest's `baseline_campaign` subdirectory. Complete successful receipts
+always take precedence, including the existing 27B llama.cpp cold result.
+`baseline_runner` assigns 27B SGLang cold exclusively to lab; other supplemental
+scenes default to g485. The current rotation advances through pending scenes within its existing
+slot, then continues native work, retaining deferred jobs at the deadline.
 
 W2 baseline scenes run all 18 original rate/length windows in one guest per
 engine, using the same recorded-arrival client and exact two-second source
@@ -261,3 +266,11 @@ in their original `values.strata_baseline` block and are not launched again.
 Both native and baseline window receipts retain each labelled point in the
 index and figure export. Server-reported prefix hits appear as
 `cached_input_tokens`; an absent server counter stays absent.
+
+RQ2 figure controls match the model and decision family, retaining each original
+corpus, timing boundary and `same_corpus` flag. The 128/1 lifecycle control and
+448/16 AgentX activation are visibly different workloads. Flash fresh-Strata
+receipts use their target's model identity. The Strata sessions control uses the
+same N=1 session ordering as native; it is not selected for N=2/4. Long vLLM sleep
+replays retain the first wake observation when later offered contexts fail, with
+request due-to-token and activation-call durations reported separately.

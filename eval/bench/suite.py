@@ -31,6 +31,10 @@ BATCHES = {"RQ1-small": ("RQ1", 1200), "RQ1-large": ("RQ1", 1500),
 ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/'baseline-once'/os.environ.get('MODELOS_BASELINE_CAMPAIGN', 'remaining-20261204')
 
 
+def once_marker(name):
+    return ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+'.json')
+
+
 def receipts(prior=()):
     found = {}
     for line in (ROOT / "results/index.jsonl").read_text().split('\n'):
@@ -138,8 +142,8 @@ def plan(history):
                                raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
                                **{k: r[k] for k in ('runner', 'run_url', 'run_id', 'censored', 'missing_outputs', 'stages', 'stage_fields', 'stages_attempted') if k in r}))
             return
-        if vendor and os.environ.get('RUNNER_NAME') == 'modelos-lab':
-            return  # g485 owns once-only baselines across both hourly runners.
+        if vendor and os.environ.get('RUNNER_NAME') in ('modelos-g485', 'modelos-lab') and os.environ['RUNNER_NAME'] != bench.manifest()[names[0]].get('baseline_runner', 'modelos-g485'):
+            return
         jobs[part].append(dict(names=names, limit_s=seconds, window_s=window,
                                vendor=vendor, timing=timing(names, history)))
 
@@ -169,12 +173,34 @@ def plan(history):
     return jobs, reused
 
 
+def session_rows(source, n):
+    rows = [json.loads(line) for line in Path(source).read_text().splitlines() if line.strip()]
+    sessions, tails = {}, [None] * n
+    for row in rows:
+        session = row['prefix_group']
+        if session not in sessions:
+            lane = len(sessions) % n
+            sessions[session] = lane
+            if tails[lane]:
+                row['after'] = [*row.get('after', []), tails[lane]]
+        lane = sessions[session]
+        row['client'] = f'session-{lane}'
+        tails[lane] = row['case_id']
+    return rows
+
+
 def prepare(item, out, real_traffic=False):
     """Only parameter changes to existing scenes and original request prefixes."""
     names = item["names"]
     cfg = scene(names[0])
     if item.get('vendor'):
-        return cfg  # Baselines retain the frozen scene, repeats and corpus.
+        if names == ['agentx-flash-strata-sessions20']:
+            target = out/'flash-strata-sessions-1.jsonl'
+            target.write_text(''.join(json.dumps(r)+'\n' for r in session_rows(absolute(cfg['corpus']), 1)))
+            cfg['corpus'] = cfg['lifecycle']['corpus'] = str(target)
+            cfg['artifacts'].append(dict(path=str(target), immutable=True))
+            cfg['boundary'] += ' RQ2 N=1: the same session-tail serialization as native flash-sessions-1; all original turns, gaps and request lengths retained.'
+        return cfg
     if 'source_control' in cfg:
         return cfg
     cfg.update(closed_repeats=1, open_repeats=1)
@@ -218,18 +244,7 @@ def prepare(item, out, real_traffic=False):
             throughput='values.measurements.measurements.windows.measurements.jobs.jobs_per_hour_per_gpu')
         mode['windows'] = []
         for n in (1, 2, 4):
-            rows = [json.loads(line) for line in Path(windows[0]["corpus"]).read_text().split('\n') if line.strip()]
-            sessions, tails = {}, [None] * n
-            for row in rows:
-                session = row['prefix_group']
-                if session not in sessions:
-                    lane = len(sessions) % n
-                    sessions[session] = lane
-                    if tails[lane]:
-                        row['after'] = [*row.get('after', []), tails[lane]]
-                lane = sessions[session]
-                row['client'] = f'session-{lane}'
-                tails[lane] = row['case_id']
+            rows = session_rows(windows[0]["corpus"], n)
             target = out / f"flash-sessions-{n}.jsonl"
             target.write_text("".join(json.dumps(r)+"\n" for r in rows))
             cfg["artifacts"].append(dict(path=str(target), immutable=True))
@@ -563,14 +578,24 @@ def figure_numbers(report, history=()):
         except (OSError, ValueError):
             return {}
 
+    def identity(name, cfg):
+        cfg = cfg if 'engine' in cfg else cfg.get('lifecycle', cfg)
+        mode = cfg.get('scene') or cfg.get('lifecycle') or cfg
+        text = (name+' '+(str(mode.get('model', ''))+' '+str((mode.get('models') or [{}])[-1].get('name', '')) if name.startswith(('activation-', 'cold-start-')) else '')).lower()
+        return dict(model='27b' if '27b' in text else 'flash' if 'flash' in text else
+                '0.6b' if name.startswith(('cold-start-', 'activation-')) else 'mixed',
+                corpus=mode.get('activation_corpus') or (mode['models'][-1].get('corpus') if mode.get('models') and not mode.get('recorded_replay') else mode.get('corpus', cfg.get('corpus'))))
+
     def summarize(part, name, job, commit, fallback=None, provenance=None):
         folder = Path(job)
         linux = read(folder/'source-control/data/done.json')
         perf = read(folder/'perf-done.json') or linux or fallback or {}
         cfg = scene(name)
+        if 'engine' not in cfg and cfg.get('lifecycle'):
+            cfg = cfg['lifecycle']
         mode = cfg.get('scene') or cfg.get('lifecycle') or cfg
-        model = ('27b' if '27b' in name else 'flash' if 'flash' in name else
-                 '0.6b' if name.startswith('cold-start-') else 'mixed')
+        metadata = identity(name, cfg)
+        model = metadata['model']
         windows = perf.get('windows') or perf.get('measurements') or {}
         while isinstance(windows, dict) and isinstance(windows.get('measurements'), dict):
             windows = windows['measurements']
@@ -593,7 +618,7 @@ def figure_numbers(report, history=()):
             row = dict(part=part, point=label, scene=name, model=model, commit=commit, job=job,
                        source=str(folder/'perf-done.json') if (folder/'perf-done.json').is_file() else str(folder/'source-control/data/done.json') if linux else provenance,
                        boundary=perf.get('boundary'),
-                       corpus=mode.get('corpus', cfg.get('corpus')),
+                       corpus=metadata['corpus'],
                        replay=(measured.get('config') or {}).get('replay'), partial=measured.get('partial', False), metrics={})
             if label.endswith('-sessions20'):
                 row['corpus'] = scene(label)['corpus']
@@ -620,7 +645,7 @@ def figure_numbers(report, history=()):
                 ('activation-cost.json', perf.get('activation') or {}),
                 ('parking.json', perf.get('parking') or dict(samples=(perf.get('activation') or {}).get('parks'),
                     boundary=(perf.get('activation') or {}).get('boundary'))),
-                ('lifecycle/activation.json', perf.get('activation') or {})):
+                ('lifecycle/activation.json', perf.get('activation') or dict(samples=perf.get('lifecycle') if isinstance(perf.get('lifecycle'), list) else [], boundary=perf.get('boundary')))):
                 data = read(folder/filename) or data
                 observations = [s for s in data.get('samples') or [] if s.get('completed') is not False and not s.get('initial')]
                 boundary = data.get('boundary', perf.get('boundary'))
@@ -721,6 +746,8 @@ def figure_numbers(report, history=()):
         references.extend(dict(part='RQ4', scene=name) for name, entry in bench.manifest().items()
             if (entry.get('baseline_part') == 'RQ4' or name == 'agentx-flash-strata-sessions20')
             and not any(r.get('part') == 'RQ4' and r.get('scene') == name for r in references))
+    references.extend(dict(scene=name, part='RQ2') for name in indexed if 'RQ2' in report['parts']
+        and bench.manifest().get(name, {}).get('baseline_part') == 'RQ2')
     for reused in references:
         name = reused.get('scene') or reused.get('baseline')
         if not name or 'modelos' in name:
@@ -738,12 +765,19 @@ def figure_numbers(report, history=()):
                                   metrics={}, n=0))
     report['baselines'] = list({(row['part'], row['scene'], row.get('job', row.get('receipt')), row['point']): row for row in baselines}.values())
     for row in report['baselines']:
+        if row['scene'] in bench.manifest():
+            row.update(identity(row['scene'], scene(row['scene'])))
         row.setdefault('run_id', next((p.get('run_id') or (p.get('run_url') or '').rsplit('/', 1)[-1] for p in history
             if any(Path(j.get('job') or '').name == Path(row.get('job') or row.get('receipt') or '').name for v in p.get('parts', {}).values() for j in v['jobs'])), None))
         row['n'] = {key: value.get('n') for key, value in row['metrics'].items()} if row['metrics'] else 0
     def comparison(row):
         point = row['point']
         rq1 = re.match(r'rq1-(?:large-)?(?:count|rate|slo)-[\d_]+', point)
+        if row['part'] == 'RQ2':
+            # RQ2 compares decision mechanisms. Keep each original workload and
+            # boundary visible, including the 128/1 and AgentX activation pair.
+            return ('sessions-1' if point == 'flash-sessions-1' or point == 'agentx-flash-strata-sessions20'
+                    else 'cold-start' if point.startswith('cold-start-') else point.split('-')[0],)
         return (rq1[0] if rq1 else point if point.startswith('w2-') else point.split('-')[0], Path(row.get('corpus') or '').name,
                 (row.get('slo') or {}).get('scale'))
 
@@ -759,9 +793,10 @@ def figure_numbers(report, history=()):
                     reverse=key.startswith(('jobs_per_hour', 'slo_', 'capacity_', 'reused_input')))[0]
                 row['strongest_baseline'][key] = {k: best.get(k) for k in
                     ('point', 'model', 'commit', 'job', 'source', 'boundary', 'corpus')}
-                row['strongest_baseline'][key].update(measurement=best['metrics'][key], selection_statistic=field)
+                row['strongest_baseline'][key].update(measurement=best['metrics'][key], selection_statistic=field,
+                    same_corpus=Path(best.get('corpus') or '').name == Path(row.get('corpus') or '').name)
         row['baseline_selection'] = ('Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; '
-            'model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline.')
+            'RQ2 matches model and decision mechanism; original corpora, boundaries and same_corpus are retained. Other RQs also match point family, corpus basename and SLO scale. Empty means no measured matching baseline.')
     report['figure_numbers'] = numbers
 
 
@@ -769,9 +804,9 @@ def run_job(item, cfg, out, deadline, build):
     name = item["names"][0]
     job = paths["jobs"] / f"bench-{name}-{time.time_ns()}"
     if item.get('vendor'):
-        ONCE.mkdir(parents=True, exist_ok=True)
+        once_marker(name).parent.mkdir(parents=True, exist_ok=True)
         try:
-            with (ONCE/(name+'.json')).open('x') as marker:
+            with once_marker(name).open('x') as marker:
                 json.dump(dict(id=job.name, commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
                     run_id=os.environ.get('GITHUB_RUN_ID', job.name), runner=os.environ.get('RUNNER_NAME'),
                     raw_data=[str(job)], values={}), marker)
@@ -895,7 +930,7 @@ def main():
     if args.part:
         part, seconds = BATCHES[args.part]
         items = jobs[part]
-        pending = [j for j in items if j.get('vendor') and not (ONCE/(j['names'][0]+'.json')).exists()]
+        pending = [j for j in items if j.get('vendor') and not once_marker(j['names'][0]).exists()]
         if part == 'RQ1':
             cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
             if args.part == 'RQ1-small':
