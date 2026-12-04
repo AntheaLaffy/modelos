@@ -176,7 +176,7 @@ class PerfWorker(unittest.TestCase):
                 class Guest:
                     host = 'guest'
                     pid = 4242
-                    record = dict(vhost_threads=[])
+                    record = dict(vhost_threads=[], vcpus=[dict(index=0, tid=os.getpid())])
                     run_dir = job / 'guest'
 
                     def __enter__(self):

@@ -36,6 +36,15 @@ def flatten(value, prefix=''):
             yield path, child, value.get('n')
 
 
+def distribution(values, unit, boundary, source):
+    values = sorted(v for v in values if numeric(v))
+    if not values:
+        return {}
+    n = len(values)
+    return dict(p50=values[(50*n+99)//100-1], p99=values[(99*n+99)//100-1],
+        n=n, unit=unit, boundary=boundary, source=source)
+
+
 def collect(root):
     records, documents = [], []
     stage_files = {path: json.loads(path.read_text())
@@ -61,6 +70,45 @@ def collect(root):
                     source=str(provenance.get('file', source))+'#'+str(provenance.get('line', '?')),
                     boundary='Original request '+request.get('case_id', '')+'; shape='+request['shape']+
                              '; complete='+str(request.get('complete'))))), report, source, date)
+
+    index = root/'results/index.jsonl'
+    for line in index.read_text().splitlines() if index.is_file() else ():
+        receipt = json.loads(line)
+        name = receipt.get('bench', {}).get('experiment', receipt.get('case', ''))
+        if name not in ('qwen38-27b-nvfp4-modelos', 'flash-sharegpt-1client', 'flash-sharegpt-4clients',
+                        'agentx-27b-modelos-sessions20', 'agentx-flash-modelos-sessions20'):
+            continue
+        source = str(index.relative_to(root))+'#'+receipt['id']
+        values = receipt.get('values') or {}
+        measured = values.get('session_replay') or values.get('measurements') or {}
+        while isinstance(measured.get('measurements'), dict):
+            measured = measured['measurements']
+        model = '27b' if '27b' in name else 'flash'
+        row = dict(scene=name, point=name, part='RQ4', model=model, baseline=False,
+            commit=receipt.get('commit'), job=str(Path(receipt['raw_data'][0]).parent) if receipt.get('raw_data') else receipt['id'],
+            source=source, partial=measured.get('partial', False))
+        if name.endswith('-sessions20'):
+            jobs = measured.get('jobs') or {}
+            row.update(corpus=f'bench/corpora/agentx-eval-{model}-sessions20.jsonl',
+                requests=dict(offered=measured.get('planned_requests'), complete=measured.get('complete_requests')),
+                metrics={k: dict(value=jobs.get(k), n=jobs.get('offered'), unit='jobs/hour', boundary=jobs.get('boundary'))
+                         for k in ('jobs_per_hour_per_user', 'jobs_per_hour_per_gpu')})
+            add(row, source, source, receipt.get('date', ''))
+        elif model == 'flash':
+            point = 'rq4-flash-sharegpt-c'+('4' if name.endswith('4clients') else '1')
+            add(dict(row, point=point, corpus=(measured.get('config') or {}).get('replay'),
+                metrics={key+'_ms': dict(p50=measured.get(key+'_p50_ms'), p99=measured.get(key+'_p99_ms'),
+                    n=measured.get('requests'), unit='ms', boundary=measured.get('dispatch_boundary') or measured.get('boundary'))
+                    for key in ('ttft', 'tpot')}), source, source, receipt.get('date', ''))
+        else:
+            loops = measured.get('closed_loops') or (measured.get('closed') or {}).get('closed_loops') or []
+            for shape, batch in (('128/128', 1), ('2048/128', 1), ('128/128', 16)):
+                observed = [r for r in loops if f"{r['input_tokens']}/{r['output_tokens']}" == shape and r['batch'] == batch]
+                add(dict(row, point=f'rq4-27b-{shape}-c{batch}', corpus='bench/corpora/qwen35-nvfp4/'+('long' if shape.startswith('2048') else 'short')+'.jsonl',
+                    metrics=dict(ttft_ms=distribution([r.get('client_ttft_s')*1000 for r in observed if numeric(r.get('client_ttft_s'))],
+                        'ms', 'Closed batch send to first token; one observation per batch repeat', source),
+                        tpot_ms=distribution([r['client_stream_tail_s']*1000/(r['output_tokens']-1) for r in observed if numeric(r.get('client_stream_tail_s'))],
+                        'ms', 'Closed batch first token through final SSE divided by output tokens minus one', source))), source, source, receipt.get('date', ''))
 
     for path in sorted([*(root/'results/bench').glob('*.json'),
                         *(root/'results').glob('m2-w3-cpu-*/m2-w3.json')]):
@@ -402,6 +450,8 @@ def render(root):
         'It is not a percentage of completed experiments. For RQs, Recorded counts ModelOS coordinates; '
         'Recorded baselines counts available comparator coordinates separately, without asserting a match. '
         'In particular, W2 baseline windows never fill ModelOS W2 measurements. '
+        'RQ4 closed batches retain per-batch TTFT/tail boundaries and never supply full-session jobs/hour. '
+        'W1 sessions20 index receipts retain their original planned-session denominator and partial-window flag; sample20 independent requests do not supply session throughput. '
         'Baseline-only motivation has no ModelOS requirement. '
         'For M2/M3/M4 and RQ5 generality, the provenance and comparison column checks provenance only, with no paired comparator required. '
         'M3 layout constants have no sampling n; sessions_over_room uses the recorded session count. '

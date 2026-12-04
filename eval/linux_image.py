@@ -106,7 +106,7 @@ def freeze(config, storage):
 
 class Cycles:
     """Hardware cycles of the inference owner thread, excluding load/setup."""
-    def __init__(self):
+    def __init__(self, tid=0, guest=False):
         self.fd = None
         self.error = None
         self.timing = None
@@ -114,13 +114,23 @@ class Cycles:
         if platform.machine() != 'x86_64':
             self.error = 'perf_event_open syscall number unavailable for this architecture'
             return
-        # perf_event_attr: PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES;
-        # disabled, pinned, exclude_hv; read enabled/running times too.
-        # User and kernel cycles both count.
-        attr = C.create_string_buffer(struct.pack('<IIQQQQQ', 0, 64, 0, 0, 0, 3, 1 | (1 << 2) | (1 << 6)), 64)
+        # Hybrid hosts require the PMU belonging to the pinned owner CPU.
+        kind, event = 0, 0  # PERF_TYPE_HARDWARE, CPU_CYCLES
+        affinity = os.sched_getaffinity(tid)
+        for pmu in Path('/sys/bus/event_source/devices').glob('cpu_*'):
+            cpus = pmu/'cpus'
+            if cpus.is_file() and len(affinity) == 1:
+                members = {cpu for span in cpus.read_text().strip().split(',')
+                           for cpu in range(int(span.split('-')[0]), int(span.split('-')[-1])+1)}
+                if affinity <= members:
+                    kind, event = int((pmu/'type').read_text()), 0x3c
+                    break
+        # disabled, pinned, exclude_hv; guest-only excludes host execution.
+        flags = 1 | (1 << 2) | (1 << 6) | (1 << (19 if guest else 20))
+        attr = C.create_string_buffer(struct.pack('<IIQQQQQ', kind, 64, event, 0, 0, 3, flags), 64)
         libc = C.CDLL(None, use_errno=True)
         libc.syscall.restype = C.c_long
-        fd = libc.syscall(298, C.byref(attr), 0, -1, -1, 0)
+        fd = libc.syscall(298, C.byref(attr), tid, -1, -1, 0)
         if fd < 0:
             self.error = os.strerror(C.get_errno())
         else:

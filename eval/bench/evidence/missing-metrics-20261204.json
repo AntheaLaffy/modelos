@@ -1,0 +1,192 @@
+{
+  "base_commit": "4d4315a03e1b84ed807983c9cacabda30ea9f055",
+  "scope": "Metric extraction and existing hourly scheduling only. No guest, GPU run, additional slot, request-length change, frozen paper edit or original-data deletion.",
+  "findings": {
+    "rq5": {
+      "receipts": [
+        "results/bench/20261204T153010Z-b376ed121-modelos-lab.json",
+        "results/bench/20261204T170010Z-1e48f792c-modelos-g485.json"
+      ],
+      "kernel_text": "No producer field in these receipts. New submissions read the linked ELF .text while holding the canonical build lock and carry the value/source into perf-done.json.",
+      "cycles": "The lab receipt has null cpu_cycles/cpu_cycle_mask at both guest snapshots; lab kvm.enable_pmu=N. A pinned guest-only perf event on QEMU vCPU 0 now supplies real hardware cycles when the in-guest fixed counter is absent. Hybrid host events select the owner core PMU. Enabled/running times and errors remain recorded; no elapsed-time conversion or scaling.",
+      "linux": "Both same-Image Linux scenes pass configuration dry-run and are selected in their next existing RQ5-M1 windows with 1740-second caps. Actual native/Linux serving cycles remain to be measured."
+    },
+    "rq4": {
+      "w1": "sample20 has independent requests, not complete sessions. Original sessions20 index receipts retain zero completed full sessions, positive measured spans and jobs_per_hour_per_gpu=0.0. No full-session latency exists for jobs_per_hour_per_user.",
+      "prefix": "Historical native receipts have no per-request prefix count. The first actual Request submit now records committed prefix tokens, joined by trace ID into perf-done.json and figure metrics; no historical zero is inferred.",
+      "concurrency": "Original batch and Flash request receipts recover latency fields with their exact original boundaries. Full-session jobs/hour is not inferred from a closed request batch."
+    },
+    "rq2": "Flash session counts 1/2/4 become independent selections. Missing native Flash cold-start and activation are included in the existing g485 RQ2 batch. No automatic RQ3 is added."
+  },
+  "coverage": {
+    "before": {
+      "recorded": 295,
+      "required": 670,
+      "provenance_and_comparison": 139,
+      "rq4_w1": 5,
+      "rq4_concurrency": 0
+    },
+    "after": {
+      "recorded": 317,
+      "required": 670,
+      "provenance_and_comparison": 139,
+      "rq4_w1": 7,
+      "rq4_concurrency": 20
+    },
+    "recovered": "20 concurrency latency coordinate/statistic pairs and two original W1 sessions20 GPU job-throughput zeros. No new RQ5 serving measurements."
+  },
+  "validation": {
+    "python_focused": 80,
+    "submission_focused": 4,
+    "rust_prefix_tests": 38,
+    "host_builds": [
+      "os ordinary",
+      "os kernel",
+      "models ordinary",
+      "models kernel"
+    ],
+    "role": "x86_64-unknown-none release passed",
+    "test_line_delta": 0,
+    "rust_production_line_delta": 0,
+    "direct_configuration_dry_runs": 10,
+    "lab_full_rq4_dry_run": "passed all three selected shapes",
+    "lab_full_rq5_dry_run": "passed same-Image Linux selection",
+    "g485_full_rq2_dry_run_on_lab": "Flash declared files are not present on lab. The three Flash session configurations and both Flash concurrency configurations pass direct dry-run without provisioning these large files.",
+    "cpu_probe": {
+      "scope": "CPU-only sampler function probe on lab CPU 20. No guest or GPU started; these are not RQ5 serving observations.",
+      "kvm_enable_pmu": "N",
+      "observations": [
+        {
+          "exclude_host": false,
+          "cycles": 67556336,
+          "timing": {
+            "enabled_ns": 14737888,
+            "running_ns": 14737888
+          },
+          "error": null
+        },
+        {
+          "exclude_host": true,
+          "cycles": 0,
+          "timing": {
+            "enabled_ns": 26901462,
+            "running_ns": 26901462
+          },
+          "error": null
+        }
+      ]
+    },
+    "evidence": "/workspaces/modelos/evidence/t-1722-*"
+  },
+  "existing_hourly_plans": {
+    "modelos-lab": {
+      "RQ4": [
+        {
+          "scene": "agentx-27b-modelos-sample20",
+          "selection": "rq4-27b-128/128-c1",
+          "cap_s": 540
+        },
+        {
+          "scene": "agentx-27b-modelos-sample20",
+          "selection": "rq4-27b-2048/128-c1",
+          "cap_s": 540
+        },
+        {
+          "scene": "agentx-27b-modelos-sample20",
+          "selection": "rq4-27b-128/128-c16",
+          "cap_s": 540
+        }
+      ],
+      "RQ2": [
+        {
+          "scene": "activation-27b-vllm-sleep2-long-sample20",
+          "selection": null,
+          "cap_s": 1200
+        },
+        {
+          "scene": "activation-modelos-27b",
+          "selection": null,
+          "cap_s": 300
+        },
+        {
+          "scene": "cold-start-27b-modelos-sample20",
+          "selection": null,
+          "cap_s": 210
+        }
+      ],
+      "RQ5-M1": [
+        {
+          "scene": "rq5-27b-linux-image-sample20",
+          "selection": null,
+          "cap_s": 1740
+        }
+      ]
+    },
+    "modelos-g485": {
+      "RQ4": [
+        {
+          "scene": "agentx-flash-modelos-sample20",
+          "selection": "rq4-flash-sharegpt-c1",
+          "cap_s": 840
+        },
+        {
+          "scene": "agentx-flash-modelos-sample20",
+          "selection": "rq4-flash-sharegpt-c4",
+          "cap_s": 840
+        }
+      ],
+      "RQ2": [
+        {
+          "scene": "agentx-flash-modelos-sessions20",
+          "selection": "flash-sessions-1",
+          "cap_s": 210
+        },
+        {
+          "scene": "agentx-flash-modelos-sessions20",
+          "selection": "flash-sessions-2",
+          "cap_s": 210
+        },
+        {
+          "scene": "agentx-flash-modelos-sessions20",
+          "selection": "flash-sessions-4",
+          "cap_s": 210
+        },
+        {
+          "scene": "activation-modelos-flash",
+          "selection": null,
+          "cap_s": 300
+        },
+        {
+          "scene": "cold-start-flash-modelos-sample20",
+          "selection": null,
+          "cap_s": 180
+        },
+        {
+          "scene": "activation-modelos-27b",
+          "selection": null,
+          "cap_s": 300
+        },
+        {
+          "scene": "cold-start-27b-modelos-sample20",
+          "selection": null,
+          "cap_s": 210
+        }
+      ],
+      "RQ5-M1": [
+        {
+          "scene": "rq5-flash-linux-image-sample20",
+          "selection": null,
+          "cap_s": 1740
+        }
+      ]
+    }
+  },
+  "next_slots_utc": [
+    "2026-12-04 18:00 g485 RQ2: Flash sessions 1/2/4, activation wake stages and cold-start",
+    "2026-12-04 19:30 lab RQ4: 27B original concurrency shapes",
+    "2026-12-04 20:30 lab RQ5-M1: 27B same-Image Linux",
+    "2026-12-04 21:00 g485 RQ4: Flash original c1/c4 concurrency",
+    "2026-12-04 22:00 g485 RQ5-M1: Flash same-Image Linux"
+  ],
+  "remaining": "Actual hardware serving counters, ELF measurements attached to those serving jobs, Flash cold/wake completions, and full-session completions are produced only by the existing scheduled windows. Native RQ5 follows its Linux peer by last-attempt rotation. No new measurement is claimed here."
+}

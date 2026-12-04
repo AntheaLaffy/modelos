@@ -173,6 +173,9 @@ def plan(history):
     add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)], 660, window=None)
     for model in ("27b", "flash"):
         add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
+        floor = jobs['RQ4'][-1]
+        shapes = ('128/128-c1', '2048/128-c1', '128/128-c16') if model == '27b' else ('sharegpt-c1', 'sharegpt-c4')
+        jobs['RQ4'].extend(dict(floor, selection=f'rq4-{model}-{shape}', limit_s=540 if model == '27b' else 840) for shape in shapes)
         add("RQ5-M1", f"rq5-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
         add("RQ2", f"activation-modelos-{model}", 300, window=None)
@@ -208,17 +211,24 @@ def hourly_jobs(batch, jobs, history):
         points = []
         for item in items:
             name = item['names'][0]
-            if not item.get('vendor') and name.startswith('agentx-'):
+            if item.get('selection'):
+                points.append(item)
+            elif not item.get('vendor') and name.startswith('agentx-'):
                 model = '27b' if '27b' in name else 'flash'
                 points.extend(dict(item, selection=f'w2-{model}-{variant}-rate-{rate:g}',
                     limit_s=420 if model == 'flash' else 300)
                     for variant in ('1x', 'in2x', 'out2x') for rate in (.125, .25, .5, 1, 2, 4))
-                points.append(dict(item, selection=name, limit_s=1740))
+                points.extend(dict(item, selection=label, limit_s=1740) for label in
+                    (name, name.replace('-sample20', '-sessions20')))
             elif name in ('agentx-27b-vllm-sample20', 'agentx-27b-sglang-sample20'):
                 points.extend(dict(item, selection=w['label']) for w in scene(name)['lifecycle']['windows'])
             else:
                 points.append(item)
         items = points
+    elif part == 'RQ2':
+        items = [point for item in items for point in
+                 ([dict(item, selection=f'flash-sessions-{n}') for n in (1, 2, 4)]
+                  if item['names'] == ['agentx-flash-modelos-sessions20'] else [item])]
     revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%H', '--',
         'os', 'models', 'kernel'], text=True).strip() if part == 'RQ1' else None
     current = {}
@@ -254,10 +264,10 @@ def hourly_jobs(batch, jobs, history):
                 core = not (name.startswith(('rq1-count-2-', 'rq1-count-8-', 'rq1-rate-0_125-', 'rq1-large-'))
                     and '-fixed-' not in name)
             elif part == 'RQ4':
-                core = not name.startswith(('agentx-', 'w2-')) or '-mtp' in name or name.endswith('-sessions20')
+                core = 1 if name.startswith('w2-') else 0
             elif part == 'RQ2':
                 # A completed native observation must yield to missing controls.
-                return complete, 0 if '27b' in name else 1, last
+                return complete, 0 if not item.get('vendor') else 1, last
             elif part == 'RQ5-M1':
                 core = 0 if not item.get('vendor') or 'linux-image' in name else 1 if name in M1_SCENES else 2
             else:
@@ -306,6 +316,18 @@ def prepare(item, out, real_traffic=False):
     """Only parameter changes to existing scenes and original request prefixes."""
     names = item["names"]
     cfg = scene(names[0])
+    selection = item.get('selection', '')
+    if selection.startswith('rq4-'):
+        if selection.startswith('rq4-27b-'):
+            cfg = scene('qwen38-27b-nvfp4-modelos')
+            shape, batch = selection.removeprefix('rq4-27b-').split('-c')
+            cfg.update(closed_shapes=[[shape, int(batch)]], closed_repeats=1, figure_point=selection)
+        else:
+            n = int(selection.rsplit('-c', 1)[1])
+            cfg = scene(f'flash-sharegpt-{n}client'+('s' if n > 1 else ''))
+            cfg['scene']['windows'] = [dict(label=selection, corpus=absolute(cfg['corpus']),
+                timeout_ms=cfg['request_timeout_ms'])]
+        return cfg
     if item.get('vendor'):
         if item.get('selection'):
             mode = cfg['lifecycle']
@@ -372,22 +394,6 @@ def prepare(item, out, real_traffic=False):
         model = "27b" if "27b" in names[0] else "flash"
         if real_traffic:
             cfg.setdefault("build_options", []).append("--trace")
-        if model == "27b" and not real_traffic:
-            floor = scene("qwen38-27b-nvfp4-modelos")
-            for key in ("corpus", "reference_corpus", "long_corpus", "closed_shapes", "python", "client_environment", "reference_engine"):
-                if key in floor:
-                    cfg[key] = floor[key]
-            cfg["artifacts"].extend(floor.get("artifacts", []))
-        elif not real_traffic:
-            agent = cfg['scene']['windows']
-            cfg['scene']['windows'] = []
-            for n in (1, 4):
-                source = scene(f"flash-sharegpt-{n}client" + ("s" if n > 1 else ""))
-                cfg["scene"]["windows"].append(dict(label=f"flash-sharegpt-{n}client" + ('s' if n > 1 else ''),
-                    corpus=absolute(source["corpus"]), closed_clients=source['scene'].get('closed_clients', False),
-                    timeout_ms=source.get('request_timeout_ms', 120000)))
-                cfg["artifacts"].extend(source.get("artifacts", []))
-            cfg['scene']['windows'].extend(agent)
         # Replay one original source prefix at every rate. W2's frozen
         # corpora are Poisson at 1 rps; scaling arrivals preserves that process.
         source_window = 2 if real_traffic else 10
@@ -418,6 +424,10 @@ def prepare(item, out, real_traffic=False):
         cfg.pop('closed_shapes', None)
         if cfg.get('lifecycle'):
             cfg['lifecycle'].pop('closed_shapes', None)
+    mode = cfg.get('scene') or cfg.get('lifecycle') or {}
+    if selection and mode.get('windows'):
+        mode['windows'] = [w for w in mode['windows'] if w['label'] == selection]
+        cfg['corpus'] = mode['windows'][0]['corpus']
     cfg["boundary"] = (cfg.get("boundary", "") +
         " Quote565 suite: original request lengths; arrival prefix only; one repeat. "
         "W2 source-prefix arrivals are divided by the labelled Poisson rate. "
@@ -532,7 +542,7 @@ def outputs(cfg, job):
         return missing
     perf = read('perf-done.json')
     if any(w.get('label', '').startswith('rq5-') for w in cfg.get('scene', {}).get('windows', [])):
-        fields(perf, ('cpu_cycles', 'threads', 'interrupts'), 'RQ5.ModelOS')
+        fields(perf, ('cpu_cycles', 'threads', 'interrupts', 'kernel_text_bytes'), 'RQ5.ModelOS')
     if cfg.get('cold_start'):
         samples = read('cold-start.json').get('samples') or []
         if len(samples) != cfg['cold_start']['samples']:
@@ -549,7 +559,7 @@ def outputs(cfg, job):
     else:
         for n, window in enumerate((cfg.get('scene') or cfg.get('lifecycle') or {}).get('windows') or []):
             replay(window, f'window-{n}')
-        if not (cfg.get('scene') or cfg.get('lifecycle') or {}).get('windows'):
+        if not cfg.get('closed_shapes') and not (cfg.get('scene') or cfg.get('lifecycle') or {}).get('windows'):
             replay(cfg, 'requests')
         if cfg.get('closed_shapes'):
             loops = (read('closed.json').get('result') or {}).get('closed_loops') or []
@@ -710,7 +720,7 @@ def figure_numbers(report, history=()):
         folder = Path(job)
         linux = read(folder/'source-control/data/done.json')
         perf = read(folder/'perf-done.json') or linux or fallback or {}
-        cfg = scene(name)
+        cfg = read(folder/'inputs.json').get('perf') or scene(name)
         if 'engine' not in cfg and cfg.get('lifecycle'):
             cfg = cfg['lifecycle']
         mode = cfg.get('scene') or cfg.get('lifecycle') or cfg
@@ -732,10 +742,10 @@ def figure_numbers(report, history=()):
         if not selected and len(windows) == 1 and not name.startswith('rq1-'):
             selected = windows
         if not windows:
-            selected = [dict(label=name, measurements=perf.get('measurements') or perf)]
+            selected = [dict(label=cfg.get('figure_point', name), measurements=perf.get('measurements') or perf)]
         rows = []
         for window in selected:
-            label = window.get('label', name)
+            label = window.get('label', cfg.get('figure_point', name))
             measured = read(folder/'requests.json') if not windows else {}
             measured = measured or window.get('measurements') or {}
             while isinstance(measured.get('measurements'), dict):
@@ -836,6 +846,15 @@ def figure_numbers(report, history=()):
             for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
                 samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in breakdown if r.get(key) is not None],
                     's', phase_boundary, row['source'])
+            if 'cached_input_tokens' not in metrics:
+                samples('cached_input_tokens', [r.get('cached_input_tokens') for r in breakdown], 'tokens',
+                    'Guest committed prefix tokens at the first Request submit; joined by trace_id', row['source'])
+            closed = (perf.get('closed') or {}).get('closed_loops', [])
+            samples('ttft_ms', [r['client_ttft_s']*1000 for r in closed if r.get('client_ttft_s') is not None],
+                'ms', 'Closed batch send to first token; one observation per batch repeat', row['source'])
+            samples('tpot_ms', [r['client_stream_tail_s']*1000/(r['output_tokens']-1) for r in closed
+                if r.get('client_stream_tail_s') is not None and r.get('output_tokens', 0) > 1],
+                'ms', 'Closed batch first token through final SSE divided by output tokens minus one', row['source'])
             slo = measured.get('scaled_slo') or {}
             if label.startswith('rq1-'):
                 row['measurements'] = {key: measured.get(key) for key in
@@ -861,7 +880,7 @@ def figure_numbers(report, history=()):
             for key, unit in (('cpu_cycles', 'cycles'), ('threads', 'threads'), ('interrupts', 'interrupts'),
                               ('kernel_text_bytes', 'bytes'), ('kernel_modules_text_bytes', 'bytes')):
                 scalar(key, perf.get(key), unit, 1, perf.get(dict(cpu_cycles='cycle_boundary',
-                    threads='thread_boundary', interrupts='interrupt_boundary').get(key, 'boundary')), row['source'])
+                    threads='thread_boundary', interrupts='interrupt_boundary', kernel_text_bytes='kernel_text_boundary').get(key, 'boundary')), row['source'])
             engine = (perf.get('counters') or {}).get('engine') or {}
             scalar('reused_input_bytes', engine.get('reused_input_bytes'), 'bytes', 1,
                    'Engine counter over serving snapshots', row['source'])

@@ -31,6 +31,14 @@ A job writes its inputs, its source revision, its raw output and a `done.json`.
 Request phase timing joins the logged final output sequence with the client's
 completed output count. Decode time remains null when that final timestamp is
 absent; a complete single-token output can report zero.
+The first Request submit also records the committed prefix token count. It is
+joined to client observations by trace ID; missing historical counts stay null.
+Submission reads the linked kernel ELF `.text` under the existing build lock
+and carries its byte count and source into `perf-done.json`. Owner cycles use
+the guest architectural counter when available, otherwise a pinned hardware
+counter on vCPU 0 with host execution excluded. Hybrid CPUs select that core's
+PMU. Raw cycles, enabled/running times and errors are retained; there is no
+time-to-cycle conversion or multiplex scaling.
 Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
 is a suite, and `boot.py` supplies its modes rather than a second controller.
 The device-check and CI path is `modelos bench run` → `modelos test perf` →

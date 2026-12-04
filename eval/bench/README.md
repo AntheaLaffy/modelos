@@ -17,7 +17,8 @@ python3 eval/bench/paper_summary.py      # committed paper receipts and coverage
 ```
 
 `paper_summary.py` reads `results/bench/*.json` (including the baseline campaign),
-the M1–M3 evidence and the committed M4 host-readiness receipt. It writes
+the M1–M3 evidence, the committed M4 host-readiness receipt, and original
+`results/index.jsonl` session-job and concurrency observations. It writes
 `results/paper-summary-20261204.md` with each frozen figure coordinate's latest
 and best recorded values, matching strongest baseline, original commit, sample
 count and missing fields. It never runs a benchmark. Receipt inventory and
@@ -96,7 +97,16 @@ bindings. `rotating_points` records every original candidate.
 
 Hourly RQ4 runs each native W2 coordinate independently of the long W1 sample:
 300 seconds per 27B point and 420 per Flash point, inside the same slot. The
-five original W1 requests keep a separate 1740-second candidate. The non-MTP
+five original W1 requests keep a separate 1740-second candidate.
+The full sessions20 replay and each original concurrency shape are independent
+candidates too. Missing W1 and concurrency points precede repeated W2 points.
+RQ2 selects Flash sessions 1/2/4 independently, preserving the same source turns,
+tool gaps and observation windows. Closed batches report batch TTFT and
+first-to-final token time with their own boundaries; they do not report full
+session jobs/hour. Independent sample20 requests also cannot fill full-session
+job throughput. Original sessions20 jobs, including recorded zero throughput,
+retain every planned session in the denominator.
+The non-MTP
 vLLM/SGLang controls also keep W1 and every W2 window as
 separate candidates, with one launch marker per selected coordinate and the
 original whole-run cap and engine arguments. The `selection` field preserves

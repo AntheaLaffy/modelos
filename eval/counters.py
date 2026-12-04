@@ -33,7 +33,7 @@ def stages(job, requests=True, offset=0):
                 live[key] = row
                 if row.get('trace_id'): admitted[row['trace_id']] = row
             elif key in live:
-                if kind == 'REQUEST_STARTED': live[key]['start_ns'] = row['start_ns']
+                if kind == 'REQUEST_STARTED': live[key].update(row)
                 elif row['sequence'] == 1: live[key]['first_ns'] = row['now_ns']
                 if kind == 'REQUEST_OUTPUT': live[key].update(last_ns=row['now_ns'], last_sequence=row['sequence'])
     wakes, breakdown = {}, []
@@ -45,7 +45,7 @@ def stages(job, requests=True, offset=0):
             source = json.loads(raw)
             owner = admitted.get(source.get('trace_id'), {})
             row = dict(case_id=source['case_id'], request_index=source.get('request_index'),
-                source=str(path), trace_id=source.get('trace_id'), instance=owner.get('instance'),
+                source=str(path), trace_id=source.get('trace_id'), instance=owner.get('instance'), cached_input_tokens=owner.get('cached_input_tokens'),
                 **dict.fromkeys(('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')))
             start, first, last = (owner.get(k) for k in ('start_ns', 'first_ns', 'last_ns'))
             if start is not None:

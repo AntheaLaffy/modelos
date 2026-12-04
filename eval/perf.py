@@ -676,6 +676,9 @@ def scene(job, inputs, cfg):
             except RuntimeError as error:
                 execution_start = dict(error=repr(error))
             save(job/'execution-start.json', execution_start)
+            from eval.linux_image import Cycles
+            owner_cycles = clients.enter_context(closing(Cycles(tid=vm.record['vcpus'][0]['tid'], guest=True)))
+            owner_cycles.start()
             cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
             # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
             # model by construction, and the standard closed client selects rows by shape. A replay maps each row
@@ -839,6 +842,7 @@ def scene(job, inputs, cfg):
                     cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600),
                     cfg['scene'].get('activation_corpus'))
             stats, management, stats_error = _post_traffic_stats(control)
+            guest_cycles = owner_cycles.stop()
             execution = dict.fromkeys(('cpu_cycles', 'threads', 'interrupts'))
             mask = stats.get('cpu_cycle_mask')
             if mask is not None and mask == execution_start.get('cpu_cycle_mask') and all(
@@ -852,6 +856,11 @@ def scene(job, inputs, cfg):
                 cycle_boundary='Owner core architectural unhalted cycles between HTTP snapshots; excludes AP workers, includes traffic setup/control and owner waits; missing when the guest has no fixed cycle counter',
                 thread_boundary='Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks',
                 interrupt_boundary='All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded')
+            execution['cpu_cycles_perf'] = dict(value=guest_cycles, timing=owner_cycles.timing,
+                error=owner_cycles.error, owner_tid=vm.record['vcpus'][0]['tid'], exclude_host=True)
+            if execution['cpu_cycles'] is None:
+                execution.update(cpu_cycles=guest_cycles,
+                    cycle_boundary='Hardware unhalted cycles of guest vCPU 0 via perf_event_open on its pinned QEMU thread; enabled after the initial HTTP snapshot, disabled after the final snapshots; excludes host/KVM execution and AP workers; no time conversion or multiplex scaling')
             scoped = decode_instances(profile_start.get('instance_profiles', []),
                                       management.get('instance_profiles', []))
             save(job/'profile.json', dict(stats=stats, counters=decode(stats),
@@ -888,7 +897,8 @@ def guest(job):
     cfg = inputs.get("perf") or inputs["lifecycle"]
     if (job / "perf-prepared.json").exists():
         cfg = dict(cfg, **json.loads((job / "perf-prepared.json").read_text()))
-    result = dict(pass_=False, diagnostic=True)
+    result = dict(pass_=False, diagnostic=True, **{k: v for k, v in inputs.get('build', {}).items()
+        if k.startswith('kernel_text_')})
     try:
         verify(cfg)
         if cfg.get("scene"):

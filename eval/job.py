@@ -1198,6 +1198,11 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             from tools.paths import build_locks
             with build_locks(build_dir):
                 build = build_record(build_dir)
+                from eval.rq5_static import text_section
+                elf = build_dir/'vmlinux'
+                if elf.is_file():
+                    build = dict(build, kernel_text_bytes=text_section(str(elf), 'readelf')[1],
+                        kernel_text_source=str(elf), kernel_text_boundary='Linked kernel ELF .text section, read under the build lock before submission')
                 from kernels.capture.image.disk import retain_images
                 image_guard = retain_images(Path(build["disk"]).parent)
                 # A job's own copy of the kernel it ran. A hard link is not

@@ -1436,7 +1436,7 @@ impl<'a> Instance<'a> {
                 r.started_ns = submitted_ns;
                 crate::log::defer_note(b"ROLE_REQUEST_STARTED session=", &[
                     (b"", r.admission.session), (b" request=", u64::from(w.request)),
-                    (b" start_ns=", r.started_ns),
+                    (b" start_ns=", r.started_ns), (b" cached_input_tokens=", u64::from(r.position)),
                 ]);
             }
             if crate::log::trace::ON {
