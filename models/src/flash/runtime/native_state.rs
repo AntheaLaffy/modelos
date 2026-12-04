@@ -78,27 +78,22 @@ impl FlashSlot<'_> {
             position: 0,
         }; MAX_REQUESTS];
         let mut count = 0;
-        // Validate every device output before any Commit.
+        // Device outputs are validated above; stage owner-private data with each Commit.
         for (group, keep) in groups.clone() {
             out[count] = group.answer.unwrap_or_else(|| {
                 targets[(group.first + if group.known { keep - 1 } else { 0 }) as usize]
             });
-            let reservation = &self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation;
-            if group.reset { unsafe { reservation.initialize_after_fence() }; }
-            commits[count] = reservation.commit_item(proof,
-                unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), keep as usize) }, keep);
-            count += 1;
-        }
-        unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
-        for (index, (group, keep)) in groups.enumerate() {
-            let end = (group.work.position + keep) as usize;
             let request = self.requests[group.work.handle.slot as usize].as_mut().unwrap();
+            if group.reset { unsafe { request.reservation.initialize_after_fence() }; }
+            commits[count] = request.reservation.commit_item(proof,
+                unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), keep as usize) }, keep);
+            let end = (group.work.position + keep) as usize;
             if !group.known {
                 request.prompt[group.work.position as usize + 1..=end].copy_from_slice(
                     &targets[group.first as usize..(group.first + keep) as usize],
                 );
             } else if group.answer.is_none() {
-                request.prompt[end] = out[index];
+                request.prompt[end] = out[count];
             }
             request.drafts = drafts;
             request.draft_count = r
@@ -106,14 +101,18 @@ impl FlashSlot<'_> {
                 .as_ref()
                 .map_or(0, |tail| tail.generated as usize);
             request.drafts_at = end as u32;
-            if trace::ON {
-                let version = request.reservation.version();
+            count += 1;
+        }
+        unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
+        if trace::ON {
+            for (group, keep) in groups {
+                let version = self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.version();
                 trace::positions(
                     b"TRACE_COMMIT before=",
                     &[
                         (b"", u64::from(group.work.position)),
                         (b" after=", version.position),
-                        (b" end=", end as u64),
+                        (b" end=", u64::from(group.work.position + keep)),
                         (b" bank=", group.bank as u64),
                     ],
                 );

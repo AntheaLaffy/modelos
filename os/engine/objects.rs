@@ -1470,7 +1470,6 @@ impl<'a> Instance<'a> {
                 ]);
             }
         }
-        self.output[..count].fill(u32::MAX);
         self.flight = Some(Flight {
             phase, first, count, step: self.engine.serial, posted_at: now,
             publish_cursor: 0, publish_ticket: None, answered: false,
