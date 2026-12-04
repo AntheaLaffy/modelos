@@ -1,0 +1,150 @@
+{
+  "date_utc": "2026-12-04",
+  "source_commit": "997b47eb07298ec37036f0890f5b59463a20a14d",
+  "recording_commit": "4c788f374",
+  "receipt": "results/bench/20261204T120009Z-997b47eb0-modelos-g485.json",
+  "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796385612520374521",
+  "observations": [
+    {
+      "request_index": 0,
+      "case_id": "ax-25-2208",
+      "input_tokens": 448,
+      "output_tokens": 24,
+      "complete": true,
+      "ttft_ms": 9734.798216,
+      "tpot_ms": 49.49326517391304,
+      "trace_id": 494903184491426,
+      "complete_latency_ms": 10873.187881,
+      "queue_ns": 2205462,
+      "activation_ns": 0,
+      "prefill_ns": 9701917496,
+      "decode_ns": 1141202461
+    },
+    {
+      "request_index": 1,
+      "case_id": "ax-11-897",
+      "input_tokens": 27648,
+      "output_tokens": 0,
+      "complete": false,
+      "ttft_ms": null,
+      "tpot_ms": null,
+      "trace_id": 494914057691507,
+      "complete_latency_ms": 180151.406608,
+      "queue_ns": 27963641,
+      "activation_ns": 0,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "request_index": 2,
+      "case_id": "ax-11-1084",
+      "input_tokens": 48064,
+      "output_tokens": 0,
+      "complete": false,
+      "ttft_ms": null,
+      "tpot_ms": null,
+      "trace_id": 495094209095481,
+      "complete_latency_ms": 184271.031519,
+      "queue_ns": 4148394316,
+      "activation_ns": 0,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "request_index": 3,
+      "case_id": "ax-1-3195",
+      "input_tokens": 75520,
+      "output_tokens": 0,
+      "complete": false,
+      "ttft_ms": null,
+      "tpot_ms": null,
+      "trace_id": 495278480125975,
+      "complete_latency_ms": 181356.98049,
+      "queue_ns": 1234392216,
+      "activation_ns": 0,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "request_index": 4,
+      "case_id": "ax-38-2229",
+      "input_tokens": 156224,
+      "output_tokens": 0,
+      "complete": false,
+      "ttft_ms": null,
+      "tpot_ms": null,
+      "trace_id": 495459837105515,
+      "complete_latency_ms": 180586.995111,
+      "queue_ns": 475300239,
+      "activation_ns": 0,
+      "prefill_ns": null,
+      "decode_ns": null
+    }
+  ],
+  "named_cost": {
+    "name": "Execution traces synchronously drained COM1 on the serving owner",
+    "path": "os/log/trace.rs:record",
+    "trigger": "The frozen job was built with trace. Every fault packet and every Step Object record appended to the RAM ring and immediately called ring::flush, which waits for UART transmitter credit before the owner can resume GPU fault service, worker sources, network or Step progress.",
+    "evidence": {
+      "retained_head_bytes": 374909,
+      "decoded_fault_packets_in_head": 2006,
+      "first_to_last_fault_device_timestamp_ns": 3041438496,
+      "termination_cpu0_dx": "0x3fd (COM1 line-status register)",
+      "termination_cpu0_rip": "0xffffffff811260a4",
+      "last_retained_step": 76
+    },
+    "change": "Remove the kernel-only synchronous trace flush. Trace uses the existing deferred ring and per-serving-pass nonblocking UART drain; host tests now exercise that same record path.",
+    "boundary": "This proves a synchronous owner cost. It does not establish how much of the recorded 180-second long-request timeouts it explains. No post-change GPU latency or completion result is claimed."
+  },
+  "evidence_limit": {
+    "original_boot_log_bytes": 2048849,
+    "retained_ranges": [
+      [
+        0,
+        374909
+      ],
+      [
+        1673939,
+        2048849
+      ]
+    ],
+    "missing_range": [
+      374909,
+      1673939
+    ],
+    "needed": "Original middle includes the long Requests and is required to identify their last completed/posted chunk, expert/source state, fault progress and any cancellation/reset. Existing-file retrieval is recorded in test-requests.md; no repeated measurement was launched.",
+    "termination_fault_get": 531,
+    "termination_fault_put": 531,
+    "termination_boundary": "These register values are after window-1 traffic, and do not describe the earlier long-request timeouts."
+  },
+  "comparison_scope": "The W2 52-163 ms / TPOT 5.4-8.8 ms records in the referenced 11:00 receipt are from agentx-flash-strata-sample20. They retain their Strata scene conditions. This native Flash job has its own measurements above.",
+  "preserved": "Original kernels, Section 5 hardware mechanisms, benchmark settings, request lengths/budgets, paper, design and all existing raw data.",
+  "trace_retention": "The existing fixed ring keeps accepted lines in order and counts whole lines rejected on overflow. Rare/direct output retains its existing ordered flush. Deferred trace publication can therefore omit detailed lines at the existing ring capacity; no claim of complete per-packet trace retention is made.",
+  "remaining": "Exact long-request timeout root cause and device completion/TTFT/TPOT confirmation require the missing original log and the next existing scheduled scene. The UART fix alone is not reported as resolving those timeouts.",
+  "host_fixture_boundary": "Unmodified 7b2511cbe initially fails all 14 selected Flash runtime tests because flash-parts.raw is missing. Restoring the canonical raw and module fixture reveals the missing original capture family/data.json; original failures and each attempt remain in local evidence. Touched OS logging and fault/demand checks pass independently.",
+  "validation_evidence": "/workspaces/.agent-state/coordinator/analysis/t-1239-lab-fix-flash-agentx-180s-hang",
+  "production_line_delta": -5,
+  "test_line_delta": 0,
+  "host_validation": {
+    "focused_tests": {
+      "plain": 24,
+      "kernel": 24,
+      "kernel_trace": 24,
+      "failures": 0
+    },
+    "baseline_kernel_trace_log_tests": 15,
+    "no_run": [
+      "os plain",
+      "os kernel",
+      "models plain",
+      "models kernel"
+    ],
+    "role": [
+      "x86_64-unknown-none release",
+      "x86_64-unknown-none release with trace"
+    ],
+    "build_jobs": 2,
+    "test_threads": 1,
+    "trace_feature_boundary": "The trace-enabled bare-metal build checks the changed production path that a plain role build optimizes away."
+  }
+}

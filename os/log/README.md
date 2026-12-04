@@ -11,8 +11,11 @@ The existing Cargo `trace` feature enables per-round `ROLE_ROUND_PROFILE`
 and per-row `TRACE_REQUEST` records through this same ring and UART. Both carry
 `instance`/`step`; request rows carry the admitted session/request and actual
 position/row count. Fields are hexadecimal. The widest profile is 290 bytes
-including newline, within the 320-byte formatter buffer. Trace flush timing is
-part of that diagnostic build condition; the feature remains off by default.
+including newline, within the 320-byte formatter buffer. Trace recording uses
+the same deferred ring and bounded UART drain as admission records. Recording
+fault packets and Step object tables never synchronously flushes the UART; whole-line overflow
+retains the ring's dropped count, and rare/direct output keeps its existing
+ordered flush. The feature remains off by default.
 
 Dependencies are core atomics and the actual UART port. No clock, allocator,
 model policy or second output implementation lives here. The boot envelope

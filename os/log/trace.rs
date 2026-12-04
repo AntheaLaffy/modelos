@@ -5,8 +5,8 @@
 //!
 //! Off by default. `ON` is then false, every entry returns before it formats
 //! anything, and the compiler drops the calls, so a production build pays
-//! nothing. On, each line goes to the deferred RAM ring and the serial line
-//! as `log::note` lines do. It replaces the temporary notes a correctness
+//! nothing. On, each line goes to the deferred RAM ring; the serving pass
+//! drains ready UART credit. It replaces the temporary notes a correctness
 //! investigation added and removed (`0126b6309`, `8854d30f0`, `e926d7e86`).
 use crate::gpu::page_tables::Mapping;
 use crate::memory::Object;
@@ -64,8 +64,8 @@ pub unsafe fn step_objects(step: u64, mappings: &[&Mapping]) {
     }
 }
 
-/// Format and keep one line when `on`; nothing at all when off. A host has
-/// no serial port, so there the line stays in the ring for a test to read.
+/// Format and keep one line when `on`; nothing at all when off. Recording
+/// never waits for UART credit, including while the owner services GPU faults.
 pub(crate) fn record(on: bool, label: &[u8], values: &[(&[u8], u64)]) {
     if !on {
         return;
@@ -73,9 +73,4 @@ pub(crate) fn record(on: bool, label: &[u8], values: &[(&[u8], u64)]) {
     let mut line = [0u8; LINE];
     let at = super::fields(&mut line, label, values);
     super::ring::record(&line[..at]);
-    #[cfg(all(feature = "kernel", target_os = "none"))]
-    {
-        // Safety: the owner core, as every trace caller.
-        unsafe { super::ring::flush() };
-    }
 }
