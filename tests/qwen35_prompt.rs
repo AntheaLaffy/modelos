@@ -184,7 +184,7 @@ fn exercise(record: bool, whole: bool) {
         Vec::new()
     };
     let payload = if record {
-        support::current(hybrid_input::image().to_str().unwrap()).2
+        support::current(hybrid_input::image().to_str().unwrap()).3
     } else {
         Vec::new()
     };

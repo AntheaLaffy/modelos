@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Current immutable Images and real ObjectMemory/PTE mapping ownership.
 //! Hardware completion is emulated; no tensor payload or GPU work is read.
-#[path = "../tools/native_input.rs"]
-pub mod source_input;
-use self::source_input::InputHeader;
+#[path = "support/gpu_program.rs"]
+mod support;
 use modelos_models::qwen;
 use image::{MappedPart, NativeBinding};
 use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
@@ -19,21 +18,6 @@ use std::{
 };
 #[path = "support/paths.rs"]
 mod paths;
-fn current(model: &str) -> (InputHeader, Vec<u8>) {
-    let path = paths::present(paths::native_image(model));
-    let mut f = File::open(path).unwrap();
-    let _lease = paths::image_lease();
-    let size = f.metadata().unwrap().len();
-    let mut page = [0; 4096];
-    f.read_exact(&mut page).unwrap();
-    assert!(InputHeader::parse(&page, size - 4096).is_err());
-    let header = InputHeader::parse(&page, size).unwrap();
-    let span = header.directory();
-    let mut data = vec![0; span.bytes as usize];
-    f.seek(SeekFrom::Start(span.offset)).unwrap();
-    f.read_exact(&mut data).unwrap();
-    (header, data)
-}
 #[derive(Default)]
 struct Mmu {
     words: BTreeMap<(u32, u64), u64>,
@@ -140,8 +124,12 @@ impl Owner {
 fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
     for (name, hidden, layers) in [("0.6b", 1024, 28), ("8b", 4096, 36)] {
         let _lease = paths::image_lease();
-        let (header, data) = current(name);
-        let directory = header.bind(&data).unwrap();
+        let (bytes, ranges, data, _) = support::current(&paths::present(paths::native_image(name)));
+        let mut file = File::open(paths::native_image(name)).unwrap();
+        let mut tail = [0; 512];
+        file.seek(SeekFrom::End(-512)).unwrap(); file.read_exact(&mut tail).unwrap();
+        assert!(image::Directory::directory_range(&tail, bytes - 4096).is_err());
+        let directory = image::NativeDirectory::embedded(&data, bytes).unwrap();
         let mut owner = Owner::new();
         let envelope = directory.envelope();
         let disk = std::fs::metadata(paths::present(paths::native_image(name)))
@@ -150,19 +138,19 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
         assert_eq!(envelope.bytes, disk);
         assert_ne!(envelope.bytes, data.len() as u64);
         assert_eq!(envelope.key, directory.metadata().key);
-        let weights = owner.map(0x100000000, header.weights().bytes);
-        let rotary = owner.map(0x1000000000, header.rotary().bytes);
+        let weights = owner.map(0x100000000, ranges[0].bytes);
+        let rotary = owner.map(0x1000000000, ranges[1].bytes);
         let id = weights.object();
         {
             let parts = [
                 MappedPart {
                     more: &[],
-                    source: header.weights(),
+                    source: ranges[0],
                     mapping: &weights,
                 },
                 MappedPart {
                     more: &[],
-                    source: header.rotary(),
+                    source: ranges[1],
                     mapping: &rotary,
                 },
             ];
@@ -192,42 +180,42 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
         owner.unmap(rotary);
         owner.memory.free(rid).unwrap();
         assert_eq!(owner.memory.get(id), Err(Error::Missing));
-        assert!(header.bind(&data[..data.len() - 1]).is_err());
+        assert!(image::NativeDirectory::embedded(&data[..data.len() - 1], bytes).is_err());
     }
 }
 #[test]
 fn opaque_inputs_keep_byte_extents() {
-    let (header, mut data) = current("0.6b");
-    let directory = header.bind(&data).unwrap();
+    let (bytes, ranges, mut data, _) = support::current(&paths::present(paths::native_image("0.6b")));
+    let directory = image::NativeDirectory::embedded(&data, bytes).unwrap();
     let original = directory.tensor(0).unwrap();
     let original = (original.offset, original.bytes);
     let at = directory.metadata().tensors as usize;
     // Change only this in-memory directory fixture, never the retained Image.
     data[at + 24..at + 32].fill(0);
     data[at + 32..at + 36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
-    let raw = header.bind(&data).unwrap().tensor(0).unwrap();
+    let raw = image::NativeDirectory::embedded(&data, bytes).unwrap().tensor(0).unwrap();
     assert_eq!((raw.offset, raw.bytes), original);
     assert_eq!((raw.rows, raw.columns, raw.dtype), (0, 0, image::RAW_BYTES));
 }
 
 #[test]
 fn the_directory_refuses_zero_kv_heads_but_accepts_a_tensor_spanning_parts() {
-    let (header, mut data) = current("0.6b");
-    let at = header.bind(&data).unwrap().metadata().tensors as usize;
-    let weights = header.weights();
+    let (bytes, ranges, mut data, _) = support::current(&paths::present(paths::native_image("0.6b")));
+    let at = image::NativeDirectory::embedded(&data, bytes).unwrap().metadata().tensors as usize;
+    let weights = ranges[0];
     let mut bad = data.clone();
     bad[52..56].fill(0);
-    assert!(header.bind(&bad).is_err());
+    assert!(image::NativeDirectory::embedded(&bad, bytes).is_err());
     data[at + 8..at + 16].copy_from_slice(&(weights.offset + weights.bytes - 8).to_le_bytes());
     data[at + 16..at + 24].copy_from_slice(&16u64.to_le_bytes());
-    assert!(header.bind(&data).is_ok());
+    assert!(image::NativeDirectory::embedded(&data, bytes).is_ok());
 }
 
 #[test]
 fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
-    let (old, mut data) = current("0.6b");
-    let tensor_at = old.bind(&data).unwrap().metadata().tensors as usize;
-    assert!(old.bind(&data).unwrap().tensor_inline(0).unwrap().is_none());
+    let (bytes, _, mut data, _) = support::current(&paths::present(paths::native_image("0.6b")));
+    let tensor_at = image::NativeDirectory::embedded(&data, bytes).unwrap().metadata().tensors as usize;
+    assert!(image::NativeDirectory::embedded(&data, bytes).unwrap().tensor_inline(0).unwrap().is_none());
     let payload = [0, 0xff, b'H', b'O', b'S', b'T', 0, 0xfe];
     let inline = data.len() as u32;
     data.extend_from_slice(&payload);
@@ -238,17 +226,7 @@ fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     data[tensor_at + 24..tensor_at + 32].fill(0);
     data[tensor_at + 32..tensor_at + 36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
     data[tensor_at + 36..tensor_at + 40].copy_from_slice(&inline.to_le_bytes());
-    let mut stream = File::open(paths::present(paths::native_image("0.6b"))).unwrap();
-    let lease = paths::image_lease();
-    let mut page = [0; 4096];
-    stream.read_exact(&mut page).unwrap();
-    drop(lease);
-    let locator = page.windows(8).position(|s| s == b"MOSDESC1").unwrap();
-    let bytes = (old.directory().offset + total + 4095) & !4095;
-    page[16..24].copy_from_slice(&bytes.to_le_bytes());
-    page[locator + 16..locator + 24].copy_from_slice(&total.to_le_bytes());
-    let header = InputHeader::parse(&page, bytes).unwrap();
-    let d = header.bind(&data).unwrap();
+    let d = image::NativeDirectory::embedded(&data, bytes).unwrap();
     assert_eq!(d.tensor_inline(0).unwrap().unwrap(), payload);
     let name = d.tensor(0).unwrap().name;
     let span = d.tensor_inline_named(name).unwrap().unwrap();
@@ -257,16 +235,16 @@ fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     let mut bad = data.clone();
     bad[tensor_at..tensor_at + 4].copy_from_slice(&(inline + 1).to_le_bytes());
     assert!(
-        header.bind(&bad).is_err(),
+        image::NativeDirectory::embedded(&bad, bytes).is_err(),
         "Opaque bytes cannot supply a tensor name"
     );
     let mut bad = data.clone();
     bad[tensor_at + 36..tensor_at + 40].copy_from_slice(&(inline + 1).to_le_bytes());
-    assert!(header.bind(&bad).is_err());
+    assert!(image::NativeDirectory::embedded(&bad, bytes).is_err());
     let mut bad = data.clone();
     bad[tensor_at + 32..tensor_at + 36].copy_from_slice(&0u32.to_le_bytes());
-    assert!(header.bind(&bad).is_err());
+    assert!(image::NativeDirectory::embedded(&bad, bytes).is_err());
     let mut bad = data.clone();
     bad[tensor_at + 4..tensor_at + 8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(header.bind(&bad).is_err());
+    assert!(image::NativeDirectory::embedded(&bad, bytes).is_err());
 }

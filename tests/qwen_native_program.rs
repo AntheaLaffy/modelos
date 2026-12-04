@@ -209,20 +209,20 @@ fn actual_image_projection(
     binding_slots: usize,
 ) {
     let _ram = modelos_core::platform::objects::HostPool::new(64 << 20);
-    let (h, d, data) = current(path);
-    let directory = h.bind(&d).unwrap();
+    let (bytes, ranges, d, data) = current(path);
+    let directory = modelos_core::image::NativeDirectory::embedded(&d, bytes).unwrap();
     let mut owner = Owner::new();
-    let weights = owner.map(0x100000000, h.weights().bytes);
-    let rotary = owner.map(0x1000000000, h.rotary().bytes);
+    let weights = owner.map(0x100000000, ranges[0].bytes);
+    let rotary = owner.map(0x1000000000, ranges[1].bytes);
     let parts = [
         MappedPart {
             more: &[],
-            source: h.weights(),
+            source: ranges[0],
             mapping: &weights,
         },
         MappedPart {
             more: &[],
-            source: h.rotary(),
+            source: ranges[1],
             mapping: &rotary,
         },
     ];
@@ -248,7 +248,7 @@ fn actual_image_projection(
     .unwrap();
     let model = &selected;
     let facts = model.binding.directory().metadata();
-    let payload = ProgramPayload::new(h.programs(), &data);
+    let payload = ProgramPayload::new(ranges[2], &data);
     let sources: Vec<_> = model.binding.directory().programs().map(Result::unwrap).collect();
     let mut code = Vec::new();
     let mut templates = Vec::new();
@@ -258,7 +258,7 @@ fn actual_image_projection(
     // program (the cached owner); the others name that same mapping.
     let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let mut slot = Vec::new();
-    let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(h.programs(), &data));
+    let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(ranges[2], &data));
     for (i, s) in sources.iter().enumerate() {
         let module = gpu::Cubin::parse(payload.module(*s)).unwrap();
         let bytes = if s.function_only {
@@ -667,7 +667,7 @@ fn actual_image_projection(
         image_envelope.rows = *counts.iter().max().unwrap();
         image_envelope.batch = counts.len() as u32;
     }
-    let image = modelos_core::Image::declared(&image_envelope, h.weights().bytes)
+    let image = modelos_core::Image::declared(&image_envelope, ranges[0].bytes)
         .unwrap()
         .named(model.binding.directory().name().unwrap())
         .unwrap();

@@ -83,22 +83,11 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
 
 #[test]
 fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
-    use std::io::{Read, Seek, SeekFrom};
     // Read only the existing Image directory; tensor payload and GPU execution
     // are outside this routing regression.
     let path = paths::present(paths::native_image("0.6b"));
-    let mut file = std::fs::File::open(path).unwrap();
-    let lease = paths::image_lease();
-    let mut header = [0; 4096];
-    file.read_exact(&mut header).unwrap();
-    let h =
-        source_input::InputHeader::parse(&header, file.metadata().unwrap().len()).unwrap();
-    let extent = h.directory();
-    let mut raw = vec![0; extent.bytes as usize];
-    file.seek(SeekFrom::Start(extent.offset)).unwrap();
-    file.read_exact(&mut raw).unwrap();
-    drop(lease);
-    let directory = h.bind(&raw).unwrap();
+    let (bytes, ranges, raw, _) = support::current(&path);
+    let directory = modelos_core::image::NativeDirectory::embedded(&raw, bytes).unwrap();
     assert!(
         directory.tensor_inline_named(b"modelos.qwen3_5").is_err(),
         "the absent optional schema is a lookup error"
@@ -108,17 +97,17 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
         .native_layout(&directory)
         .expect("Qwen3 remains routable without the hybrid schema");
     let mut owner = support::Owner::new();
-    let weights = owner.map(0x100000000, h.weights().bytes);
-    let rotary = owner.map(0x1000000000, h.rotary().bytes);
+    let weights = owner.map(0x100000000, ranges[0].bytes);
+    let rotary = owner.map(0x1000000000, ranges[1].bytes);
     let parts = [
         MappedPart {
             more: &[],
-            source: h.weights(),
+            source: ranges[0],
             mapping: &weights,
         },
         MappedPart {
             more: &[],
-            source: h.rotary(),
+            source: ranges[1],
             mapping: &rotary,
         },
     ];

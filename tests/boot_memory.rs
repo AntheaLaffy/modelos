@@ -514,7 +514,7 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
         .unwrap();
     let mut pieces = 0;
     for model in ["0.6b", "8b"] {
-        let (directory, bytes) = paths::image_directory(model);
+        let (directory, bytes) = paths::image_directory(&paths::native_image(model));
         let weights = directory.tensors.extent(0).unwrap();
         let source = ModelSource::Native { image: BootSegment { kind: 0, device: 7, physical: 0,
             bytes, sector: 0, crc: 0, source_device: 0 } };

@@ -22,15 +22,15 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     for image in [paths::native_image("0.6b"), paths::native_image("8b"), paths::root("local_nvme").join("assets/qwen3guard-gen-0.6b-native-image-recipe-r3/image.bin"), paths::root("local_nvme").join("assets/qwen3guard-gen-8b-native-image-recipe-r3/image.bin")] {
     let _ram = modelos_core::platform::objects::HostPool::new(32 << 20);
     let path = paths::present(image);
-    let (header, directory, payload) = support::current(&path);
-    let directory = header.bind(&directory).unwrap();
+    let (bytes, ranges, directory, payload) = support::current(&path);
+    let directory = modelos_core::image::NativeDirectory::embedded(&directory, bytes).unwrap();
     let mut owner = support::Owner::new();
-    let weights = owner.map(0x100000000,header.weights().bytes);
-    let rotary = owner.map(0x1000000000,header.rotary().bytes);
-    let parts = [MappedPart { more:&[],source:header.weights(),mapping:&weights },
-        MappedPart { more:&[],source:header.rotary(),mapping:&rotary }];
+    let weights = owner.map(0x100000000,ranges[0].bytes);
+    let rotary = owner.map(0x1000000000,ranges[1].bytes);
+    let parts = [MappedPart { more:&[],source:ranges[0],mapping:&weights },
+        MappedPart { more:&[],source:ranges[1],mapping:&rotary }];
     let model = Model::bind_dense(NativeBinding::new(directory,&parts)).unwrap();
-    let payload = ProgramPayload::new(header.programs(),&payload);
+    let payload = ProgramPayload::new(ranges[2],&payload);
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap).filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared:0x5000000000,local:0x5800000000 };
     let (mut code, mut templates) = (Vec::new(), Vec::new());

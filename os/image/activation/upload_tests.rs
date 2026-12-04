@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Tensor placement and retained upload ownership.
-#[path = "../../../tools/native_input.rs"]
-pub mod source_input;
-use self::source_input::InputHeader;
 extern crate std;
 use super::*;
-use std::{fs::File, io::Read};
 mod paths {
     extern crate std;
     include!(concat!(
@@ -22,25 +18,14 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     };
     use crate::memory::state::transfer::MappedRange;
     use crate::memory::{AddressReservations, Location, Range};
-    use std::{
-        collections::BTreeMap,
-        io::{Seek, SeekFrom},
-    };
-    let mut file = File::open(paths::present(paths::native_image("8b"))).unwrap();
-    let lease = paths::image_lease();
-    let mut page = [0; 4096];
-    file.read_exact(&mut page).unwrap();
-    let header =
-        source_input::InputHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
-    let mut bytes = std::vec![0; header.directory().bytes as usize];
-    file.seek(SeekFrom::Start(header.directory().offset))
-        .unwrap();
-    file.read_exact(&mut bytes).unwrap();
-    drop(lease);
-    let directory = header.bind(&bytes).unwrap();
+    use std::collections::BTreeMap;
+    let (image, _) = paths::image_directory(&paths::native_image("8b"));
+    let directory = image.native.unwrap();
+    let weight_source = image.tensors.extent(0).unwrap();
+    let rotary_source = image.tensors.extent(1).unwrap();
     let targets = [
-        super::super::large(header.weights().bytes).unwrap(),
-        super::super::large(header.rotary().bytes).unwrap(),
+        super::super::large(weight_source.bytes).unwrap(),
+        super::super::large(rotary_source.bytes).unwrap(),
     ];
     assert_eq!(targets[0], 0x3d0800000);
     let total = 0x7dc000000u64;
@@ -157,12 +142,12 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     );
     let parts = [
         MappedPart {
-            source: header.weights(),
+            source: weight_source,
             mapping: &maps[0],
             more: &more,
         },
         MappedPart {
-            source: header.rotary(),
+            source: rotary_source,
             mapping: &maps[2],
             more: &[],
         },

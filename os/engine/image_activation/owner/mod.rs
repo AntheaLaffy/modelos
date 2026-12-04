@@ -1760,7 +1760,7 @@ mod cold_tests {
             unsafe {
                 let _host = crate::platform::objects::HostPool::new(64 << 20);
                 let mut entries = Entries(vec![]);
-                let (directory, disk_bytes) = paths::image_directory("8b");
+                let (directory, disk_bytes) = paths::image_directory(&paths::native_image("8b"));
                 let (source, neighbour) = crate::platform::objects::with_memory(|memory| {
                     memory.add_range(Tier::Disk, Range { address: 0, bytes: disk_bytes }).unwrap();
                     let disk = memory.allocate(Kind::Tensor, Tier::Disk, disk_bytes, 512).unwrap();

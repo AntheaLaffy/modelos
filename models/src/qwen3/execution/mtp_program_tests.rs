@@ -21,15 +21,17 @@ mod paths {
     extern crate std;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
 }
-fn current_image() -> (support::source_input::InputHeader, Vec<u8>, Vec<u8>) {
-    let (mut header, mut directory, payload) = support::current(paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin").to_str().unwrap());
+fn current_image() -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>, Vec<u8>) {
+    let (mut bytes, mut ranges, mut directory, payload) = support::current(paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin").to_str().unwrap());
     if let Some(root) = std::env::var_os("MODELOS_HYBRID_PREVIEW") {
         let root = std::path::PathBuf::from(root);
         let page = std::fs::read(root.join("header.bin")).unwrap();
-        header = support::source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
+        let header = support::source_input::InputHeader::parse(&page, bytes).unwrap();
+        ranges = [header.weights(), header.rotary(), header.programs()];
         directory = std::fs::read(root.join("directory.bin")).unwrap();
     }
-    (header, directory, payload)
+    (bytes, ranges, directory, payload)
 }
 
 fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Program<'_>], payload: ProgramPayload<'_>)
@@ -82,15 +84,15 @@ fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) ->
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
 fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
-    let (header, directory, payload_bytes) = current_image();
-    let directory = header.bind(&directory).unwrap();
+    let (bytes, ranges, directory, payload_bytes) = current_image();
+    let directory = modelos_core::image::NativeDirectory::embedded(&directory, bytes).unwrap();
     let mut owner = support::Owner::new();
-    let weights = owner.map(0x100000000, header.weights().bytes);
-    let rotary = owner.map(0x1000000000, header.rotary().bytes);
-    let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
-        MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
+    let weights = owner.map(0x100000000, ranges[0].bytes);
+    let rotary = owner.map(0x1000000000, ranges[1].bytes);
+    let parts = [MappedPart { more: &[], source: ranges[0], mapping: &weights },
+        MappedPart { more: &[], source: ranges[1], mapping: &rotary }];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
-    let payload = ProgramPayload::new(header.programs(), &payload_bytes);
+    let payload = ProgramPayload::new(ranges[2], &payload_bytes);
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
@@ -464,15 +466,15 @@ fn verification_row_distributions_share_the_original_recording() {
     }
 }
 fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> Vec<(usize, Vec<u8>, Vec<u32>)> {
-    let (header, directory, payload_bytes) = current_image();
-    let directory = header.bind(&directory).unwrap();
+    let (bytes, ranges, directory, payload_bytes) = current_image();
+    let directory = modelos_core::image::NativeDirectory::embedded(&directory, bytes).unwrap();
     let mut owner = support::Owner::new();
-    let weights = owner.map(0x100000000, header.weights().bytes);
-    let rotary = owner.map(0x1000000000, header.rotary().bytes);
-    let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
-        MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
+    let weights = owner.map(0x100000000, ranges[0].bytes);
+    let rotary = owner.map(0x1000000000, ranges[1].bytes);
+    let parts = [MappedPart { more: &[], source: ranges[0], mapping: &weights },
+        MappedPart { more: &[], source: ranges[1], mapping: &rotary }];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
-    let payload = ProgramPayload::new(header.programs(), &payload_bytes);
+    let payload = ProgramPayload::new(ranges[2], &payload_bytes);
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };

@@ -2,7 +2,6 @@
 //! Shared actual ObjectMemory/PageTables CPU fixture; no hardware evidence.
 #[path = "../../tools/native_input.rs"]
 pub mod source_input;
-use self::source_input::InputHeader;
 extern crate std;
 use self::std::{
     collections::BTreeMap,
@@ -161,21 +160,25 @@ pub fn preparation(storage: modelos_core::model::program::SlotStorage<'_>) -> mo
         readback: &mut [], signal: &mut [], relocations: &mut [], extra: &mut [],
     }
 }
-pub fn current(path: &str) -> (InputHeader, Vec<u8>, Vec<u8>) {
+/// Current production declarations over the retained, unchanged source banks.
+#[cfg(test)]
+pub fn current(path: &str) -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>, Vec<u8>) {
+    use modelos_core::image::{FileRange, Part};
     let mut f = File::open(path).unwrap();
     #[cfg(test)]
     let _lease = paths::image_lease();
     let size = f.metadata().unwrap().len();
-    let mut h = [0; 4096];
-    f.read_exact(&mut h).unwrap();
-    let h = InputHeader::parse(&h, size).unwrap();
-    let mut read = |r: modelos_core::image::FileRange| {
-        let mut data = vec![0; r.bytes as usize];
-        f.seek(SeekFrom::Start(r.offset)).unwrap();
-        f.read_exact(&mut data).unwrap();
-        data
-    };
-    (h, read(h.directory()), read(h.programs()))
+    let (directory, _) = paths::image_directory(std::path::Path::new(path));
+    let native = directory.native.unwrap();
+    let start = native.programs().map(|p| p.unwrap().offset).min().unwrap();
+    let end = native.programs().map(|p| { let p = p.unwrap(); p.offset + p.bytes }).max().unwrap();
+    let programs = FileRange { offset: start, bytes: end - start };
+    let ranges = [directory.tensors.extent(0).unwrap(), directory.tensors.extent(1).unwrap(), programs];
+    let raw = directory.part(Part::Live).unwrap().unwrap().to_vec();
+    let mut data = vec![0; programs.bytes as usize];
+    f.seek(SeekFrom::Start(programs.offset)).unwrap();
+    f.read_exact(&mut data).unwrap();
+    (size, ranges, raw, data)
 }
 
 /// Retire the emulated snapshot copy through its accepted Step.

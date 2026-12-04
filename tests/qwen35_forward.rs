@@ -65,7 +65,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         if verify {
             hybrid_input::preview_programs(h.programs())
         } else {
-            support::current(hybrid_input::image().to_str().unwrap()).2
+            support::current(hybrid_input::image().to_str().unwrap()).3
         }
     } else {
         Vec::new()

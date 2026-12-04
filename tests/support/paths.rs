@@ -108,9 +108,8 @@ pub fn asset(rest: &str) -> String {
 
 /// Publish only metadata for a retained source fixture, using the real producer.
 #[cfg(test)]
-pub fn image_directory(model: &str) -> (modelos_core::image::Directory<'static>, u64) {
+pub fn image_directory(source: &Path) -> (modelos_core::image::Directory<'static>, u64) {
     let _lease = image_lease();
-    let source = native_image(model);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p| p.join("paths.toml").exists()).unwrap();
     let output = std::process::Command::new("python3").current_dir(root).args(["-c", r#"
 import json,sys

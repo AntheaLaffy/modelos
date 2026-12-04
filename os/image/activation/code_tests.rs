@@ -2,9 +2,6 @@
 //! Metadata/lifetime fixture for the actual Code park transition. The module
 //! allocation is real ObjectMemory; upload completion is CPU-emulated, and no
 //! executable module, MMU completion, GPU DMA or Ready capability is claimed.
-#[path = "../../../tools/native_input.rs"]
-pub mod source_input;
-use self::source_input::InputHeader;
 use super::*;
 use crate::image::ProgramPayload;
 use crate::engine::{Device, Step};
@@ -165,14 +162,8 @@ fn first_program(
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
     let lease = paths::image_lease();
-    let mut page = [0; 4096];
-    file.read_exact(&mut page).unwrap();
-    let header = source_input::InputHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
-    let span = header.directory();
-    let mut directory = std::vec![0; span.bytes as usize];
-    file.seek(SeekFrom::Start(span.offset)).unwrap();
-    file.read_exact(&mut directory).unwrap();
-    let directory = header.bind(&directory).unwrap();
+    let (image, _) = paths::image_directory(&paths::native_image("0.6b"));
+    let directory = image.native.unwrap();
     let program = directory.program(0).unwrap();
     let mut bytes = std::vec![0; program.bytes as usize];
     file.seek(SeekFrom::Start(program.offset)).unwrap();

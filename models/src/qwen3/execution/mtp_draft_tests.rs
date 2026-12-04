@@ -24,14 +24,14 @@ fn whole(map: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
 #[ignore = "actual sole 27B Image; real metadata and Memory with emulated MMU"]
 fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
-    let (header, directory, _) = support::current(image.to_str().unwrap());
-    let directory = header.bind(&directory).unwrap();
+    let (bytes, ranges, directory, _) = support::current(image.to_str().unwrap());
+    let directory = modelos_core::image::NativeDirectory::embedded(&directory, bytes).unwrap();
     let mut owner = support::Owner::new();
-    let weights = owner.map(0x100000000, header.weights().bytes);
-    let rotary = owner.map(0x1000000000, header.rotary().bytes);
+    let weights = owner.map(0x100000000, ranges[0].bytes);
+    let rotary = owner.map(0x1000000000, ranges[1].bytes);
     let parts = [
-        MappedPart { more: &[], source: header.weights(), mapping: &weights },
-        MappedPart { more: &[], source: header.rotary(), mapping: &rotary },
+        MappedPart { more: &[], source: ranges[0], mapping: &weights },
+        MappedPart { more: &[], source: ranges[1], mapping: &rotary },
     ];
     let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), schema).unwrap();

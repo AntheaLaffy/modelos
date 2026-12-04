@@ -9,8 +9,8 @@ mod source;
 mod paths;
 #[test]
 fn publication_keeps_original_and_compiler_attention_resources_in_one_recipe() {
-    let (h, mut raw, _) = source::current(&paths::present(paths::native_image("0.6b")));
-    let d = h.bind(&raw).unwrap();
+    let (bytes, _, mut raw, _) = source::current(&paths::present(paths::native_image("0.6b")));
+    let d = modelos_core::image::NativeDirectory::embedded(&raw, bytes).unwrap();
     assert_eq!(super::recipe::record(None, Some(d)).0, super::recipe::matrix());
     let h = d.metadata();
     let indices: Vec<_> = (0..h.program_count).filter_map(|i| { let p = d.program(i).unwrap(); [b"attention1".as_slice(), b"attention2", b"prefill_attention"].contains(&p.role).then_some((i, p.role == b"attention1")) }).collect();

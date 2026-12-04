@@ -529,7 +529,7 @@ mod metadata_admission_tests {
     fn a_cold_body_with_no_read_table_record_keeps_its_reader_and_retries_admission() {
         unsafe {
             let _host = objects::HostPool::new(64 << 20);
-            let (directory, disk_bytes) = paths::image_directory("8b");
+            let (directory, disk_bytes) = paths::image_directory(&paths::native_image("8b"));
             objects::with_memory(|memory| {
                 memory.add_range(
                     Tier::Disk,

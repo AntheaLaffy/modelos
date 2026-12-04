@@ -18,20 +18,20 @@ fn actual() {
         paths::native_image("8b"),
         paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin"),
     ] {
-        let (h, data, payload_bytes) = support::current(&paths::present(path));
-        let directory = h.bind(&data).unwrap();
+        let (bytes, ranges, data, payload_bytes) = support::current(&paths::present(path));
+        let directory = modelos_core::image::NativeDirectory::embedded(&data, bytes).unwrap();
         let mut owner = support::Owner::new();
-        let weights = owner.map(0x100000000, h.weights().bytes);
-        let rotary = owner.map(0x1000000000, h.rotary().bytes);
+        let weights = owner.map(0x100000000, ranges[0].bytes);
+        let rotary = owner.map(0x1000000000, ranges[1].bytes);
         let parts = [
             MappedPart {
                 more: &[],
-                source: h.weights(),
+                source: ranges[0],
                 mapping: &weights,
             },
             MappedPart {
                 more: &[],
-                source: h.rotary(),
+                source: ranges[1],
                 mapping: &rotary,
             },
         ];
@@ -39,7 +39,7 @@ fn actual() {
             .tensor_named(b"modelos.qwen3_5")
             .is_err()
             .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
-        let payload = ProgramPayload::new(h.programs(), &payload_bytes);
+        let payload = ProgramPayload::new(ranges[2], &payload_bytes);
         let sources: Vec<_> = directory.programs().map(Result::unwrap).collect();
         let programs: &[modelos_core::image::Program<'_>] = &sources;
         let (layout, modules) = model_modules::metadata(programs, payload);
