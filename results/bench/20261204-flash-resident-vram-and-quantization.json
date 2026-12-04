@@ -1,0 +1,96 @@
+{
+  "date": "2026-12-04",
+  "source_base_commit": "4d4315a03e1b84ed807983c9cacabda30ea9f055",
+  "status": "Host validation complete; existing scheduled device confirmation pending",
+  "observed_before": {
+    "commit": "1e48f792c78d2dfd87046b0ad49a5c8db80d0118",
+    "scene": "rq5-flash-modelos-sample20",
+    "tpot_p50_ms": 13.186137494623654,
+    "tpot_p99_ms": 20.77020008695652,
+    "strongest_baseline_tpot_p50_ms": 6.830380127118644,
+    "source": "results/bench/20261204T170010Z-1e48f792c-modelos-g485.json"
+  },
+  "changes": [
+    {
+      "change": "Resident routed results and native device group plans remain in idle VRAM staging through combine",
+      "boundary": "Composed rounds with a fully resident dictionary and Resident Join on every layer; mixed and captured rounds retain their original output and worker protocol",
+      "prompt": "Route COPY publishes H directly; omit the unused CPU expert input mirror",
+      "storage": "Size both staging intervals before computing E-9 capacity; reuse only after the final Expert combine"
+    },
+    {
+      "change": "Native FFN shares the original plain Q8_1 quantized input between shared and routed Experts",
+      "boundary": "Remove the second quantizer and its buffer from connected GDN/QSA layer graphs; preserve the original kernels, router, math and MTP acceptance"
+    }
+  ],
+  "host_observations": {
+    "graph_variants_checked": 84,
+    "native_quantizer_launches_removed_per_window": 48,
+    "quantized_workspace_bytes_removed_per_window_row": 138240,
+    "resident_routed_output_bytes_per_row": 4915200,
+    "resident_cross_pcie_output_write_and_read_bytes_avoided_per_row": 9830400,
+    "expert_argument_recording_cases": 768,
+    "boundary": "Command, argument and layout analysis only; no device latency measurement"
+  },
+  "validation": {
+    "compile_configurations": 4,
+    "role_target": "x86_64-unknown-none",
+    "role_release_passed": true,
+    "focused_core_per_feature": 11,
+    "focused_models_per_feature": 9,
+    "features": [
+      "ordinary",
+      "kernel"
+    ],
+    "standard_fixture": "Four selected failures before the change: missing family/data.json. Retained-catalogue comparison passes seven tests and returns Invalid in the same existing complete MTP preparation test before and after the change. The passing subset includes E-9 staging and graph/row ordering.",
+    "new_selected_failures": 0
+  },
+  "line_delta": {
+    "files": [
+      {
+        "path": "models/src/flash/native_layer_tests.rs",
+        "production_delta": 0,
+        "test_delta": 0
+      },
+      {
+        "path": "models/src/flash/runtime/composition.rs",
+        "production_delta": 4,
+        "test_delta": 0
+      },
+      {
+        "path": "models/src/flash/runtime/native_batch_tests.rs",
+        "production_delta": 0,
+        "test_delta": 0
+      },
+      {
+        "path": "models/src/flash/runtime/prompt.rs",
+        "production_delta": -9,
+        "test_delta": 0
+      },
+      {
+        "path": "models/src/flash/runtime/prompt_tests.rs",
+        "production_delta": 0,
+        "test_delta": 0
+      },
+      {
+        "path": "models/src/flash/vocabulary.rs",
+        "production_delta": 2,
+        "test_delta": 0
+      },
+      {
+        "path": "tools/arch/flash.py",
+        "production_delta": -1,
+        "test_delta": 0
+      }
+    ],
+    "production_rust_delta": -3,
+    "production_python_delta": -1,
+    "test_delta": 0
+  },
+  "remaining": [
+    "TPOT below 8 ms and prefill below 500 ms require the existing scheduled device rotation; no new GPU period was started.",
+    "Large prompt grouping still returns route IDs to the host; grouped Expert vector kernels and sequential MTP front/draft launches remain on the critical path. The existing resident-plan kernel has a 128-entry bound and cannot replace large prompt grouping directly."
+  ],
+  "frozen_settings_changed": false,
+  "hardware_mechanisms_removed": false,
+  "image_copies_created": 0
+}

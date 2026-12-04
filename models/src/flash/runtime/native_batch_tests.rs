@@ -30,7 +30,7 @@ fn round<'a>(operands: &'a [&'a Mapping], plan: NativeBatch<'a>, lease: &os_mode
     PromptRound {
         captured: None,
         groups: groups(lease, &plan.groups[..plan.count]),
-        device_plan: false,
+        resident: false, device_plan: false,
         operands,
         inputs: *window.inputs(),
         window: Some(window),

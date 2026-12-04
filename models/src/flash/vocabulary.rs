@@ -140,14 +140,15 @@ pub fn write_mtp_records(
 /// The plan and its membership arrays may be discarded after recording.
 /// Mappings and exchange flags retain their independent Program lifetime.
 pub struct GroupPlan<'plan, 'a, 'image> {
-    /// The whole dictionary is resident; only the device plans its groups.
+    /// Resident results stay in VRAM; windows also plan their groups there.
+    pub resident: bool,
     pub device_plan: bool,
-    /// The retained Live table this plan names, not a host pointer in the graph.
+    /// The retained group-plan storage, in coherent RAM or resident VRAM.
     pub table: MappedRange<'a>,
     pub routed: MappedRange<'a>,
     pub slots: MappedRange<'a>,
     /// Original fused GU/Q81 + down over the owner's already-published tables.
-    pub groups: &'plan super::native_moe::DeclaredGroups<'a, 'image>,
+    pub groups: super::native_moe::DeclaredGroups<'a, 'image>,
     pub work: super::native_moe::GroupWork<'a>,
     /// Input download/H before SHARED; X wait before combine.
     pub exchange: Option<CpuExchange<'plan, 'a>>,
@@ -427,7 +428,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_expert_input" => {
-                if let Some(cpu) = &exchange {
+                if let Some(cpu) = exchange.filter(|_| !self.plans[layer as usize].resident) {
                     let g = self.model.prompt().weights().geometry();
                     let bytes = product(&[u64::from(rows), u64::from(g.n), 4])?;
                     sequence.copy(
@@ -592,7 +593,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     (8, range(0)?.address()), (4, u64::from(rows * g.top_k)), (4, u64::from(g.top_k)),
                     (8, live.residency.va + u64::from(layer) * u64::from(g.experts) * 4),
                     (4, u64::from(g.experts)), (8, live.plan.cache_base), (8, live.residency.offsets_va()),
-                    (8, live.plan.cache_blob), (8, live.roles.plan.va), (8, u64::from(live.plan.cap)),
+                    (8, live.plan.cache_blob), (8, self.plans.get(layer as usize).map_or(live.roles.plan.va, |p| p.table.address())), (8, u64::from(live.plan.cap)),
                     (8, 0), (4, 0), (8, live.roles.plan_err.va),
                 ]);
                 sink(Command::Kernel { role: (role(super::native_moe::RESIDENT_PLAN_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [1, 1, 1], block: [128, 1, 1], shared: 0 })
@@ -1051,7 +1052,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "route_readback" if self.plans.get(layer as usize).is_some_and(|p| p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
                 let (source, destination) = (range(0)?, range(1)?);
-                sequence.copy(source.address(), destination.address(), source.bytes() as u32, None, None).map(|_| ())
+                sequence.copy(source.address(), destination.address(), source.bytes() as u32,
+                    exchange.filter(|_| self.plans[layer as usize].resident && op == "route_readback").map(|cpu| cpu.h), None).map(|_| ())
             }
 
             "expert_groups" => {

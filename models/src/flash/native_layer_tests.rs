@@ -106,21 +106,21 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                         assert_eq!(addr(ports.injection), ffn[5].value);
                         assert_eq!(
                             addr(ports.expert_q81),
-                            find("native_expert_quantize")[1].value
+                            calls[ffn_at..].iter().find(|c| c.0 == "native_quantize").unwrap().1[1].value
                         );
                         assert_eq!(addr(ports.route_ids), find("native_router")[1].value);
                         assert_eq!(addr(ports.route_weights), find("native_router")[2].value);
                         if ports.qsa_commit.is_some() {
                             assert!(ports.gdn_commit.is_none());
                             let ids = ports.qsa_commit.unwrap();
-                            assert_eq!(graph.buffers(), 38);
+                            assert_eq!(graph.buffers(), 37);
                             assert_eq!(addr(ids[0]), find("native_qsa_index")[0].value);
                             assert_eq!(addr(ids[1]), find("native_qsa_index")[4].value);
                         } else {
                             assert!(ports.qsa_commit.is_none());
                             let ids = ports.gdn_commit.unwrap();
                             let gdn = find("native_gdn_phase");
-                            assert_eq!(graph.buffers(), 32);
+                            assert_eq!(graph.buffers(), 31);
                             assert_eq!(addr(ids[0]), gdn[1].value);
                             assert_eq!(addr(ids[1]), gdn[4].value);
                             for (id, operand, columns) in [

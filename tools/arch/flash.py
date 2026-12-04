@@ -253,7 +253,7 @@ def native(g, layer, kind, pooled, block=4, head=None):
         buffers = [(label, size, [constant(facts[t[1]]) if t[0] == 2 else t for t in dims])
                    for label, size, dims in buffers]
         ffn = 5 + len(buffers)
-        owner_ports = [ffn + i for i in (15, 2, 14, 6, 7)]
+        owner_ports = [ffn + i for i in (14, 2, 8, 6, 7)]
         owner_ports += [5 + i for i in ((2, 8) if kind == 'qsa' else (2, 4, 5, 6, 3, 7))]
         rows = [('attn_low', g['lr']), ('attn_scales', g['hc']), ('attn_injection', g['hc']),
                 ('attn_mixed', g['n']), ('attn_partials', g['hc'] * (2 * (g['lr'] + g['hc']) + 1))]
@@ -271,7 +271,7 @@ def native(g, layer, kind, pooled, block=4, head=None):
                 ('router_logits', g['experts'], 4), ('route_ids', g['top_k'], 4),
                 ('route_weights', g['top_k'], 4), ('shared_q81', n // 32, 36),
                 ('shared_gate', ff, 4), ('shared_up', ff, 4), ('shared_hidden_q81', ff // 32, 36),
-                ('shared', n, 4), ('shared_scalar', 1, 4), ('expert_q81', n // 32, 36),
+                ('shared', n, 4), ('shared_scalar', 1, 4),
                 ('combined', n, 4)]
         operations = [
             ('native_hc', 1, [c(1), c(1), l(49), *map(b, range(5)), l(50), l(51)]),
@@ -286,11 +286,10 @@ def native(g, layer, kind, pooled, block=4, head=None):
             ('native_mmvq', 2, [b(11), c(0), b(12), c(31), c(0)]),
             ('native_mmvf', 2, [b(3), b(13), c(28), c(0)]),
             ('native_shared_scale', 2, [b(13), b(12)]),
-            ('native_expert_quantize', 2, [b(3), b(14), c(n)]),
             ('expert_groups', 7, [l(0), l(8), l(9)]),
-            ('native_combine', 3, [l(4), b(7), b(12), b(15)])]
+            ('native_combine', 3, [l(4), b(7), b(12), b(14)])]
         if layer == 0 or layer + 1 == g['layers']:
-            operations += [('native_hc_write', 3, [l(49), b(15), b(2)])]
+            operations += [('native_hc_write', 3, [l(49), b(14), b(2)])]
         ffn_buffers = [(name, size, [ROWS, constant(width), ONE]) for name, width, size in rows]
         ffn_stages = [(op, layer, layer, 0, 0, segment, ports) for op, segment, ports in operations]
         return graph(owner_ports, hc_buffers + buffers + ffn_buffers, hc_stages + stages + ffn_stages)

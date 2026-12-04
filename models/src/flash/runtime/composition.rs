@@ -111,7 +111,11 @@ impl<'a> CompositionLayout<'a> {
                 4,
             ]));
         }
-        let mut stream_bytes = bytes(&[blob, super::super::walk::prompt::GROUP as u64]);
+        // The packed Live plan has two (32*cap + 8*staging + 32) byte halves.
+        let plan_bytes = model.live().roles.plan.bytes.max(64 * u64::from(model.live().plan.cap)
+            + 16 * u64::from(model.live().plan.staging_cap) + 128);
+        let mut stream_bytes = bytes(&[blob, super::super::walk::prompt::GROUP as u64]).max(
+            (bytes(&[u64::from(rows), u64::from(g.top_k), u64::from(g.n), 4]) + plan_bytes).div_ceil(2).next_multiple_of(256));
         let mut draft_capacity = 0;
         if let Some(options) = model.prompt().weights().draft_options() {
             let facts = arch::draft_facts(model, 64, units)?;

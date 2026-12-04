@@ -95,7 +95,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             handle: modelos_core::Handle { slot: 0 }, request: 1 };
         let batches = [157, 158, 159].map(|position| [Work { position, ..work }]);
         let prefill = [Work { position: 0, count: 157, ..work }];
-        let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).collect();
+        let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).chain(&weight_maps).collect();
         maps.extend([&host, &workspace, &local]);
         let [bank, other_bank] = [0, 1].map(|i| unsafe { modelos_core::image::BankBinding::after_activation(
             model.slot_schema(i), &maps, None) });
@@ -119,7 +119,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 },
             0, &[]) }.unwrap();
         for flag in native.flags.get() {
-            assert!(control_pages.iter().any(|&(page, layout)|
+            assert!((cpu as usize..cpu as usize + layout.frame.size()).contains(&(flag as usize)) || control_pages.iter().any(|&(page, layout)|
                 (flag as usize) >= page as usize && (flag as usize) < page as usize + layout.size()));
         }
         let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
@@ -157,11 +157,11 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             key.dimensions[..4].copy_from_slice(&[u64::from(round.inputs.rows()), u64::from(draft.0) | (u64::from(draft.1) << 32),
                 round.captured.map_or(0, |e| u64::from(e.0) + 1), u64::from(round.window.is_some_and(|w| w.self_commits()))
                 | ((if round.window.is_none() { 2 } else { u64::from(round.device_plan) }) << 1) | (u64::from(round.native_tail.is_some()) << 3)
-                | (u64::from(round.inputs.rows() > 1 && round.native_tail.as_ref().is_some_and(|tail| tail.known)) << 4)]);
+                | (u64::from(round.inputs.rows() > 1 && round.native_tail.as_ref().is_some_and(|tail| tail.known)) << 4) | (u64::from(round.resident) << 5)]);
             key
         };
         let mut previous = None;
-        for (position, rows, generated) in [(155, 5, 0), (157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
+        for (position, rows, generated, resident) in [(155, 5, 0, false), (157, 1, 0, false), (158, 1, 4, false), (159, 5, 4, false), (170, 5, 4, false), (171, 5, 4, true), (172, 5, 4, true)] {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
             let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
                 native.inputs.stage(&tokens, layout.window.capacity, position..position + rows), rows == 1,
@@ -191,7 +191,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     work: Work { position, count: rows, ..work }, bank: &bank,
                     first: 0, rows, known: generated == 0, answer: None, reset: position == 155 || position == 158,
                 }]),
-                device_plan: false,
+                resident, device_plan: resident,
                 operands: &maps, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
@@ -220,13 +220,13 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 "bank selection is binding data, not command geometry");
             round.groups[0].bank = &bank;
             let installed = unsafe { native.preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }.unwrap().0.unwrap() as *const _;
-            if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
+            if position == 170 || position == 172 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
         let sequence: std::vec::Vec<_> = (0..400).collect();
         slot.reserve(work, &sequence, 128).unwrap();
         let mut prompt_installed = None;
-        for position in [17, 33] {
+        for position in [17, 33, 49] {
             let rows = 260;
             let inputs = unsafe { composition.inputs.stage(&sequence[position as usize..(position + rows) as usize], composition.layout().capacity, position..position + rows) };
             let work = Work { position, count: rows, token: sequence[position as usize],
@@ -245,7 +245,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     work, bank: &bank, first: 0, rows,
                     known: true, answer: None, reset: false,
                 }]),
-                device_plan: false,
+                resident: position == 49, device_plan: false,
                 operands: &maps, inputs, window: None,
                 native_tail: None,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
@@ -256,7 +256,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
             let installed = unsafe { native.preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }.unwrap().0.unwrap() as *const _;
-            if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
+            if let Some(previous) = prompt_installed { if position == 49 { assert_ne!(previous, installed); } else { assert_eq!(previous, installed); } }
             prompt_installed = Some(installed);
         }
         slot.release(work).unwrap();

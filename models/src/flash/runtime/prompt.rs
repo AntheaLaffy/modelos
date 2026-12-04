@@ -20,6 +20,7 @@ pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
     pub(super) groups: &'a mut [BankGroup<'a>],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
+    pub(super) resident: bool,
     pub(super) device_plan: bool,
     operands: &'a [&'a Mapping],
     pub(super) inputs: NativeInputFrame<'a>,
@@ -110,13 +111,14 @@ impl<'a> FlashSlot<'a> {
         let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
         let frame = self.native_execution;
         let c = self.composition;
-        let device_plan = captured.is_none() && !prompt
+        let resident = captured.is_none()
             && self.filler.resident.get() == self.model.experts().layers() * self.model.experts().experts()
             && (0..self.model.experts().layers()).all(|layer| unsafe {
                 c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
             });
+        let device_plan = resident && !prompt;
         let mut key = *key;
-        if device_plan { key.dimensions[3] |= 2; }
+        key.dimensions[3] |= (u64::from(resident) << 5) | (u64::from(device_plan) << 1);
         let operands = c.operand_mappings();
         let window = *window;
         let inputs = if let Some(window) = window {
@@ -186,7 +188,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let r = PromptRound {
-            groups: &mut plan.groups[..plan.count], captured, device_plan,
+            groups: &mut plan.groups[..plan.count], captured, resident, device_plan,
             operands,
             inputs,
             window,
@@ -320,11 +322,22 @@ impl<'a> FlashSlot<'a> {
             // Recording shares the live group tables; replay binds current row data.
             let plan = model.live().plan;
             let port = |va, bytes| retained_range(operands, va, bytes).map_err(|_| Error::Invalid);
-            let table = |i: usize| port(plan.arrays[i], plan.sizes[i]);
+            // Resident layers reuse idle staging until their final combine;
+            // E-9 only reuses this region after the prompt body drains on GPU.
+            let routed = if round.resident {
+                c.device(DeviceBuffer::StreamRing).head(u64::from(round.inputs.rows())
+                    * u64::from(model.live().top_k) * u64::from(model.prompt().weights().geometry().n) * 4)
+            } else if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? }
+                else { c.host(HostBuffer::Routed) };
+            let group_table = if round.device_plan {
+                c.device(DeviceBuffer::StreamRing).sub(routed.bytes(), roles.plan.bytes)
+            } else if round.window.is_some() { port(roles.plan.va, roles.plan.bytes)? }
+                else { c.host(HostBuffer::GroupCounts) };
+            let table = |i: usize| group_table.sub(plan.arrays[i] - roles.plan.va, plan.sizes[i]);
             let tables = if layers == 0 { None } else { Some(if round.window.is_some() {
                 GroupTables {
-                    counts: table(0)?, starts: table(1)?, destinations: table(2)?,
-                    tokens: table(3)?, pointers: table(4)?,
+                    counts: table(0), starts: table(1), destinations: table(2),
+                    tokens: table(3), pointers: table(4),
                 }
             } else {
                 GroupTables {
@@ -335,17 +348,6 @@ impl<'a> FlashSlot<'a> {
                     pointers: c.host(HostBuffer::GroupPointers),
                 }
             }) };
-            let mut declared: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
-                [const { MaybeUninit::uninit() }; MAX_LAYERS];
-            for l in 0..layers {
-                declared[l].write(
-                    unsafe { DeclaredGroups::new(model, l as u32, round.inputs.rows(), tables.unwrap()) },
-                );
-            }
-            // Every element below `layers` is initialized above; none needs Drop.
-            let declared = unsafe {
-                core::slice::from_raw_parts(declared.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
-            };
             let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
             // Graphs without retained row layouts are placed once for this recording.
@@ -359,39 +361,28 @@ impl<'a> FlashSlot<'a> {
                 let buffer = crate::flash::arch::buffer::EXPERT_Q81;
                 Some(c.arena.sub(prompt_offsets.as_ref().unwrap()[buffer as usize], c.graph.buffer_bytes(buffer, round.inputs.rows())?))
             } else { None };
-            for (l, groups) in declared.iter().enumerate() {
-                // The groups write the routed rows into the walk's `ymiss`,
-                // beside the CPU share; the combine reads them both there.
-                let work = match round.window {
+            for l in 0..layers {
+                let (mixed, hidden) = match round.window {
                     Some(window) => {
                         let frame = window.layer(l as u32);
-                        GroupWork {
-                            mixed: frame.buffer(frame.layout.ports.expert_q81, window.inputs().rows(), window.self_commits())?,
-                            hidden: frame.device.sub(frame.layout.hidden.offset, frame.layout.hidden.bytes),
-                            output: port(roles.ymiss.va, roles.ymiss.bytes)?,
-                            staged: false, sub16: true,
-                        }
+                        (frame.buffer(frame.layout.ports.expert_q81, window.inputs().rows(), window.self_commits())?,
+                            frame.device.sub(frame.layout.hidden.offset, frame.layout.hidden.bytes))
                     },
-                    None => GroupWork {
-                        mixed: mixed.unwrap(),
-                        hidden: c.device(DeviceBuffer::QuantizedHidden),
-                        output: c.host(HostBuffer::Routed),
-                        staged: false, sub16: true,
-                    },
+                    None => (mixed.unwrap(), c.device(DeviceBuffer::QuantizedHidden)),
                 };
-                let [h, tables, x_ready] = &workers[3*l..3*l+3] else { unreachable!() };
+                let work = GroupWork { mixed, hidden, output: routed, staged: false, sub16: true };
+                let [h, tables_ready, x_ready] = &workers[3*l..3*l+3] else { unreachable!() };
                 let (strategy, targets) = c.join_ranges(l as u32);
                 plans[l].write(GroupPlan {
-                    device_plan: round.device_plan,
-                    table: c.host(HostBuffer::GroupCounts),
-                    routed: if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? } else { c.host(HostBuffer::Routed) },
+                    resident: round.resident, device_plan: round.device_plan,
+                    table: group_table, routed,
                     slots: c.host(HostBuffer::Slots),
-                    groups,
+                    groups: unsafe { DeclaredGroups::new(model, l as u32, round.inputs.rows(), tables.unwrap()) },
                     work,
                     exchange: Some(CpuExchange {
                         input: if round.window.is_some() { port(roles.x.va, roles.x.bytes)? } else { c.host(HostBuffer::Input) },
                         h,
-                        tables,
+                        tables: tables_ready,
                         x: x_ready,
                     }),
                     join: JoinPolicy { strategy, targets },
