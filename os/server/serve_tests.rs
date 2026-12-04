@@ -875,10 +875,9 @@ fn a_frame_the_send_buffer_takes_in_parts_reaches_the_peer_whole_and_in_order() 
         "every token, then [DONE]"
     );
     for (at, frame) in frames[..OUTPUT as usize].iter().enumerate() {
-        let head = std::format!("data: {{\"completion_tokens\":{},", at + 1);
-        assert!(frame.starts_with(&head), "frame {} in order", at + 1);
+        let finish = if at + 1 == OUTPUT as usize { "\"length\"" } else { "null" };
+        assert_eq!(frame, &std::format!("data: {{\"completion_tokens\":{},\"text\":\"{}\",\"finish_reason\":{finish}}}\n\n", at + 1, "x".repeat(700 * (at + 1))));
     }
-    assert!(frames[OUTPUT as usize - 1].contains("\"finish_reason\":\"length\""));
     assert_eq!(frames[OUTPUT as usize], "data: [DONE]\n\n");
 }
 #[test]

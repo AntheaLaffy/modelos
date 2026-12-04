@@ -68,11 +68,11 @@ fn a_json_response_states_its_own_length() {
 #[test]
 fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
     let mut out = [0u8; 128];
-    let n = http::chunk_parts(&[b"data: x\n\n"], &mut out).unwrap();
-    // 9 payload bytes is 9 in hex, so the size line is "9\r\n".
-    assert_eq!(&out[..n], b"9\r\ndata: x\n\n\r\n");
+    out[http::CHUNK_HEAD..http::CHUNK_HEAD + 9].copy_from_slice(b"data: x\n\n");
+    let frame = http::chunk(9, &mut out).unwrap();
+    assert_eq!(&out[frame], b"9\r\ndata: x\n\n\r\n");
     let mut small = [0u8; 4];
-    assert!(http::chunk_parts(&[b"data: x\n\n"], &mut small).is_none());
+    assert!(http::chunk(9, &mut small).is_none());
 }
 #[test]
 fn every_lifecycle_route_names_its_verb_and_its_instance() {
@@ -370,16 +370,16 @@ fn a_json_head_needs_room_for_its_whole_text_and_the_end_event_is_fixed() {
 }
 
 #[test]
-fn chunk_parts_join_in_order_and_size_the_chunk_in_unpadded_hex() {
+fn chunks_frame_retained_payloads_in_unpadded_hex() {
     let mut out = [0u8; 64];
-    let n = http::chunk_parts(&[b"ab", b"", b"cde"], &mut out).unwrap();
-    assert_eq!(&out[..n], b"5\r\nabcde\r\n");
-    let n = http::chunk_parts(&[], &mut out).unwrap();
-    assert_eq!(&out[..n], b"0\r\n\r\n");
-    let sixteen = [b'x'; 16];
-    let n = http::chunk_parts(&[&sixteen[..10], &sixteen[10..]], &mut out).unwrap();
-    assert_eq!(&out[..n], b"10\r\nxxxxxxxxxxxxxxxx\r\n");
-    // Exactly the frame fits; one byte less does not.
-    assert!(http::chunk_parts(&[&sixteen], &mut out[..n]).is_some());
-    assert!(http::chunk_parts(&[&sixteen], &mut out[..n - 1]).is_none());
+    for (payload, expected) in [
+        (b"".as_slice(), b"0\r\n\r\n".as_slice()),
+        (b"xxxxxxxxxxxxxxxx", b"10\r\nxxxxxxxxxxxxxxxx\r\n"),
+    ] {
+        out[http::CHUNK_HEAD..http::CHUNK_HEAD + payload.len()].copy_from_slice(payload);
+        let frame = http::chunk(payload.len(), &mut out).unwrap();
+        assert_eq!(&out[frame.clone()], expected);
+        assert!(http::chunk(payload.len(), &mut out[..frame.end]).is_some());
+        assert!(http::chunk(payload.len(), &mut out[..frame.end - 1]).is_none());
+    }
 }

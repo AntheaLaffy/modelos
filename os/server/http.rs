@@ -368,27 +368,19 @@ Transfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n";
 /// The terminal SSE event and the HTTP zero chunk.
 pub(crate) const SSE_END: &[u8] = b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
 
-/// Frame borrowed payload pieces through the same HTTP encoder, without a
-/// temporary allocation. The fallback SSE producer supplies prefix/text/tail.
-pub fn chunk_parts(parts: &[&[u8]], out: &mut [u8]) -> Option<usize> {
-    let payload_bytes = parts
-        .iter()
-        .try_fold(0usize, |n, p| n.checked_add(p.len()))?;
+/// Reserved space before a payload for the longest chunk size and CRLF.
+pub const CHUNK_HEAD: usize = 2 * core::mem::size_of::<usize>() + 2;
+
+/// Frame the payload already written at `CHUNK_HEAD`, returning its wire span.
+pub fn chunk(payload_bytes: usize, out: &mut [u8]) -> Option<core::ops::Range<usize>> {
+    let end = CHUNK_HEAD.checked_add(payload_bytes)?.checked_add(2)?;
+    out.get_mut(end - 2..end)?.copy_from_slice(b"\r\n");
     let mut text = [0u8; 2 * core::mem::size_of::<usize>()];
     hex::encode_to_slice(payload_bytes.to_be_bytes(), &mut text).ok()?;
     let lead = text.iter().take_while(|d| **d == b'0').count();
     let size = &text[lead.min(text.len() - 1)..];
-    if out.len() < size.len().checked_add(4)?.checked_add(payload_bytes)? {
-        return None;
-    }
-    out[..size.len()].copy_from_slice(size);
-    out[size.len()..size.len() + 2].copy_from_slice(b"\r\n");
-    let start = size.len() + 2;
-    let mut end = start;
-    for part in parts {
-        out[end..end + part.len()].copy_from_slice(part);
-        end += part.len();
-    }
-    out[end..end + 2].copy_from_slice(b"\r\n");
-    Some(end + 2)
+    let start = CHUNK_HEAD - size.len() - 2;
+    out[start..CHUNK_HEAD - 2].copy_from_slice(size);
+    out[CHUNK_HEAD - 2..CHUNK_HEAD].copy_from_slice(b"\r\n");
+    Some(start..end)
 }

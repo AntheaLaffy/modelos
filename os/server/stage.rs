@@ -74,8 +74,10 @@ pub struct Connection {
     pub terminal_rows: [Option<crate::Event>; crate::server::body::MAX_REQUESTS],
     /// A socket owns its original buffered request bytes, including any following request.
     pub input: Vec<u8>,
-    /// Framed bytes its transport has yet to accept.
+    /// Framed output retained until the transport accepts the whole queue.
     pub unsent: Vec<u8>,
+    /// Prefix already accepted by the transport; retained until the queue drains.
+    pub send_at: usize,
     /// Why its Instance refused this request for good: it is answered with
     /// an explicit error (`serve::reply`) and never admitted.
     pub refusal: Option<Refusal>,
@@ -129,6 +131,7 @@ impl Connection {
         terminal_rows: [None; crate::server::body::MAX_REQUESTS],
         input: Vec::new(),
         unsent: Vec::new(),
+        send_at: 0,
         refusal: None,
     };
     /// Retire the served request and keep bytes belonging to the next request.

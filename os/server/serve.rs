@@ -389,7 +389,8 @@ fn send(index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     if rest.is_empty() {
         return taken;
     }
-    if owed.len().saturating_add(rest.len()) > UNSENT_BYTES || owed.try_reserve(rest.len()).is_err()
+    if (owed.len() - connection.send_at).saturating_add(rest.len()) > UNSENT_BYTES
+        || owed.try_reserve(rest.len()).is_err()
     {
         connection.gone = true;
         owed.clear();
@@ -403,72 +404,62 @@ fn send(index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
 /// first, as far as the transport takes it. A gone peer's bytes are dropped.
 fn send_owed(index: usize, connection: &mut Connection) -> usize {
     let owed = &mut connection.unsent;
-    if connection.gone {
-        owed.clear();
+    if owed.is_empty() {
         return 0;
     }
-    let mut taken = 0;
-    while taken < owed.len() {
-        match unsafe { stack::write(index as u32, &owed[taken..]) } {
-            Ok(0) => break,
-            Ok(n) if n <= owed.len() - taken => taken += n,
-            _ => {
-                connection.gone = true;
-                owed.clear();
-                return taken;
-            }
+    let taken = if connection.gone { 0 } else {
+        match unsafe { stack::write(index as u32, &owed[connection.send_at..]) } {
+            Ok(n) if n <= owed.len() - connection.send_at => n,
+            _ => { connection.gone = true; 0 }
         }
+    };
+    connection.send_at += taken;
+    if connection.gone || connection.send_at == owed.len() {
+        owed.clear();
+        connection.send_at = 0;
     }
-    owed.copy_within(taken.., 0);
-    owed.truncate(owed.len() - taken);
     taken
 }
 
-/// Frame one event into the second half of `output` and return its length, or `None` when the
-/// event writes nothing.
+/// Render and frame one event in place, returning its wire span when it writes.
 fn frame_event(
     event: &Event,
     last: bool,
     held: u32,
     output: &mut Vec<u8>,
     decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
-) -> Result<Option<usize>> {
-    let mut bytes = 0;
+) -> Result<Option<core::ops::Range<usize>>> {
+    let mut frame = http::CHUNK_HEAD..http::CHUNK_HEAD;
     if held != 0 {
         // The decoder knows the output budget: its final token already
         // returns the completed frame. Cancellation consumes no token.
         let op = if event.cancelled { 17 } else { 16 };
         let mut render = op;
-        let payload = loop {
-            let half = output.len() / 2;
+        loop {
+            let room = output.len() - http::CHUNK_HEAD - 2 - http::SSE_END.len();
             let Some(bytes) = decode(
                 event.request, render, event.sequence,
-                if event.cancelled { 1 } else { event.token }, &mut output[..half],
-            )? else { break None; };
-            // Keep payload and HTTP framing in separate halves. A render retry
-            // reads the decoder's retained text without consuming another token.
-            let required = (bytes + 2 * core::mem::size_of::<usize>() + 4 + http::SSE_END.len()) * 2;
+                if event.cancelled { 1 } else { event.token }, &mut output[http::CHUNK_HEAD..http::CHUNK_HEAD + room],
+            )? else { break; };
+            let required = http::CHUNK_HEAD + bytes + 2 + http::SSE_END.len();
             if required > output.len() {
                 output.try_reserve(required - output.len())?;
                 output.resize(required, 0);
             }
-            if bytes <= half { break Some(bytes); }
+            if bytes <= room {
+                frame = http::chunk(bytes, output).ok_or(Error::Capacity)?;
+                break;
+            }
             render = if op == 16 { 18 } else { 19 };
-        };
-        if let Some(n) = payload {
-            let half = output.len() / 2;
-            let (piece_at, frame_at) = output.split_at_mut(half);
-            bytes = http::chunk_parts(&[&piece_at[..n]], frame_at).ok_or(Error::Capacity)?;
         }
     }
     // A missing decoder still closes the body's final terminal.
     if last {
-        let at = output.len() / 2 + bytes;
-        output.get_mut(at..at + http::SSE_END.len()).ok_or(Error::Capacity)?
+        output.get_mut(frame.end..frame.end + http::SSE_END.len()).ok_or(Error::Capacity)?
             .copy_from_slice(http::SSE_END);
-        bytes += http::SSE_END.len();
+        frame.end += http::SSE_END.len();
     }
-    Ok((bytes != 0).then_some(bytes))
+    Ok((!frame.is_empty()).then_some(frame))
 }
 
 pub fn drain(
@@ -493,8 +484,6 @@ pub fn drain(
             written += send(index, connection, http::SSE_HEAD);
             connection.head_sent = true;
         }
-        // The token's text and the whole frame are separate regions of the
-        // caller's buffer, so framing never reads what it is writing.
         for event in events.iter().flatten() {
             if event.session != connection.session
                 || connection.terminal_rows[..connection.ended as usize]
@@ -513,9 +502,8 @@ pub fn drain(
                     output,
                     &mut decode,
                 ) {
-                    Ok(Some(bytes)) => {
-                        let at = output.len() / 2;
-                        written += send(index, connection, &output[at..at + bytes]);
+                    Ok(Some(frame)) => {
+                        written += send(index, connection, &output[frame]);
                     }
                     Ok(None) => {}
                     Err(_) => {

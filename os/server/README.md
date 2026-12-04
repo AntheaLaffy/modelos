@@ -39,8 +39,9 @@ the decoded slices, and refusal replies use the connection's retained Instance.
 Core's last successful Event contains the final token. Drain feeds each token
 to the retained decoder once; at the output budget it returns the final JSON
 directly, followed by the normal DONE/zero
-chunk. Every SSE payload uses the one HTTP chunk encoder. The owner confirms
-publication first. After the terminal frame is accepted and transport flush
+chunk. The decoder writes each SSE payload directly behind reserved HTTP
+chunk headroom; the one chunk encoder fills its head and tail in place. The
+owner confirms publication first. After the terminal frame is accepted and transport flush
 succeeds, drain separately acknowledges the Request to release its input/KV
 reservation. A failed flush or release retains that exact handle in the same
 connection; it does not repeat the frame or let placement free live data.
@@ -50,9 +51,10 @@ Deferred admission records retain the complete-body and successful-admission
 clock endpoints. Terminal flush records retain the framing and transport-poll
 endpoints before release; these are owner-clock boundaries, not peer ACKs.
 A frame the transport takes only in part keeps its remainder on its
-connection (`stage::Connection::unsent`) and leaves before any later byte, so no
-chunk is ever cut; the terminal releases its Request only after its own bytes
-left. A stream that cannot go on whole (more than `serve::UNSENT_BYTES` owed,
+connection (`stage::Connection::unsent`); `send_at` advances over accepted bytes
+without shifting its tail, and the queue clears only when fully sent. Pending
+bytes leave before any later byte, so no chunk is ever cut; the terminal
+releases its Request only after its own bytes left. A stream that cannot go on whole (more than `serve::UNSENT_BYTES` owed,
 or a frame that cannot be built) is written no more, its Requests are
 cancelled, and its socket is reset once they release.
 
