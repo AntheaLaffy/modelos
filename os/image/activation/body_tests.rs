@@ -138,15 +138,16 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
                 objects::with_memory(|m| m.pin(source.object())).unwrap()));
             let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
             read.weight = weight;
+            read.arena = 1;
             if weight {
                 let mut disk = SourceDisk::without_io_fixture(4096);
                 disk.lanes = 3;
                 disk._pin = Some(objects::with_memory(|m| m.pin(source.object())).unwrap());
                 body.weight_disk = Some(disk);
             }
-            body.arenas.push(Arena::default());
+            body.arenas.resize_with(2, Arena::default);
             if !owned {
-                body.arenas[0].buffer = read.buffer.take();
+                body.arenas[1].buffer = read.buffer.take();
                 read.destination = 256 + leading as u64;
             }
             body.reads = &mut read;
@@ -160,9 +161,9 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Running);
             body.finish_fenced(10).unwrap();
             assert_eq!(body.current, 0);
-            assert!(!read.finished);
+            assert_eq!(body.piece(0, 0).ok().map(|p| p.1.is_some()), owned.then_some(false));
             assert!(body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
-            let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
+            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
             if !owned && leading != 0 {
                 assert_ne!(*target.pointer().add(256), 0x5a,
                     "accepted data cannot restore alias neighbours before its fence");
@@ -170,10 +171,10 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             body.step.as_mut().unwrap().poll(&mut ports).unwrap();
             body.finish_fenced(20).unwrap();
             assert_eq!(body.current, 1);
-            assert!(read.finished);
+            assert_eq!(body.piece(0, 0).ok().map(|p| p.1.is_some()), owned.then_some(true));
             assert!(!body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
             assert_eq!(body.read_bytes, transfer);
-            if owned { assert_eq!(body.read_source(0).unwrap().bytes().len(), logical as usize); }
+            if owned { assert_eq!(body.piece(0, 0).unwrap().0, read.buffer.as_ref().unwrap().object()); assert_eq!(body.read_source(0).unwrap().bytes().len(), logical as usize); }
             body.finish_fenced(30).unwrap();
             assert_eq!(body.read_bytes, transfer, "a completion is consumed exactly once");
             assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Ready);
@@ -181,7 +182,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             body.seal_gpu().unwrap();
             body.seal_gpu().unwrap();
             assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Complete);
-            let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
+            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
             let payload = if owned { leading } else { 256 + leading };
             assert_eq!(
                 core::slice::from_raw_parts(target.pointer().add(payload), logical as usize),
@@ -197,7 +198,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             body.step = None;
             let id = target.object();
             let extra = objects::with_memory(|m| m.pin(id)).unwrap();
-            let slot = if owned { &mut read.buffer } else { &mut body.arenas[0].buffer };
+            let slot = if owned { &mut read.buffer } else { &mut body.arenas[1].buffer };
             assert!(MemoryRegion::retire_slot(slot).is_err());
             assert_eq!(slot.as_ref().unwrap().object(), id);
             objects::with_memory(|m| m.unpin(extra));
@@ -211,7 +212,6 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
       }
     }
 }
-
 
 
 #[test]

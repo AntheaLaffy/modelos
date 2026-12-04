@@ -158,7 +158,7 @@ pub struct Residency {
 }
 impl Residency {
     /// Charge one frame for `count` parts and describe each with `part`.
-    /// Nothing is reserved or mapped yet; `poll` does that, one part at a time.
+    /// Nothing is reserved or mapped yet; `poll` prepares the MMU batch.
     /// # Safety
     /// Every part's Object stays allocated and pinned by its own owner until
     /// this Residency's mappings have been retired.
@@ -208,42 +208,16 @@ impl Residency {
         }
         Ok(this)
     }
-    /// Reserve and map the next part at its VA, or progress its MMU fence.
-    /// A part whose map fenced lets the next part's map post in the same
-    /// call: the MMU takes one invalidate at a time. True once every part is
-    /// mapped.
+    /// Prepare every part's PTEs before waiting on the batch's MMU fences.
+    /// SlotStep shares a later invalidate among maps without their own fence.
     pub fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        while self.mapped < self.count {
-            let part = unsafe { *self.parts.add(self.mapped) };
-            let slot = unsafe { &mut *self.slots.add(self.mapped) };
-            if let Some(p) = slot.pending.take() {
-                match p.finish(space) {
-                    Ok(m) => {
-                        slot.mapped = Some(m);
-                        // The slot is in this owner's charged frame, which the
-                        // activation retains for the mappings' whole life.
-                        let mapping = slot.mapped.as_ref().ok_or(Error::State)?.mapping();
-                        unsafe {
-                            self.refs
-                                .add(self.mapped)
-                                .write(&*(mapping as *const Mapping))
-                        };
-                        self.mapped += 1;
-                        continue;
-                    }
-                    Err((memory::Error::Busy, p)) => {
-                        slot.pending = Some(p);
-                        return Ok(false);
-                    }
-                    Err((_, p)) => {
-                        slot.pending = Some(p);
-                        return Err(self.fail());
-                    }
-                }
-            }
+        for i in self.mapped..self.count {
+            let part = unsafe { *self.parts.add(i) };
+            let slot = unsafe { &mut *self.slots.add(i) };
+            if slot.pending.is_some() || slot.mapped.is_some() { continue; }
             // The part appears at the VA the Image declares, not one the broker
             // picks: its launches address it there. A staging part has none.
             let align = part.alignment();
@@ -269,7 +243,15 @@ impl Residency {
                     return Err(self.fail());
                 }
             }
-            return Ok(false);
+        }
+        if !unsafe { self.map.map(SlotBatch::new(self.slots, 0, self.count), space) }
+            .map_err(|_| self.fail())? { return Ok(false); }
+        while self.mapped < self.count {
+            let slot = unsafe { &*self.slots.add(self.mapped) };
+            let mapping = slot.mapped.as_ref().unwrap().mapping();
+            // The charged frame retains these owners through every reader.
+            unsafe { self.refs.add(self.mapped).write(&*(mapping as *const Mapping)); }
+            self.mapped += 1;
         }
         Ok(true)
     }
@@ -302,11 +284,18 @@ impl Residency {
         keep: usize,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if self.mapped > keep {
-            if !self.map.unmap(SlotBatch::new(self.slots, keep, self.mapped), space)? {
+        // A failed batch may still hold accepted maps beyond the published
+        // prefix. Fence them before unmapping or releasing the frame.
+        if (0..self.count).any(|i| (*self.slots.add(i)).pending.is_some()) {
+            if !self.map.map(SlotBatch::new(self.slots, 0, self.count), space)? {
                 return Ok(false);
             }
-            self.mapped = keep;
+        }
+        if self.count > keep {
+            if !self.map.unmap(SlotBatch::new(self.slots, keep, self.count), space)? {
+                return Ok(false);
+            }
+            self.mapped = self.mapped.min(keep);
         }
         self.count = self.count.min(keep);
         Ok(true)
@@ -372,7 +361,7 @@ impl Residency {
     pub fn count(&self) -> usize {
         self.count
     }
-    /// How many parts are mapped: on a failure, the index of the one refused.
+    /// How many parts have published their fenced mapping references.
     pub fn progress(&self) -> usize {
         self.mapped
     }

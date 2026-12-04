@@ -1,12 +1,13 @@
 # Native tensor activation
 
-`Upload::new` consumes one original inherited Channel, borrowing each Body read's original RAM Object after its disk fence. `poll` uses the same private Space/MMU,
+`Upload::new` consumes one original inherited Channel, borrowing each Body read's original RAM Object. `poll` uses the same private Space/MMU,
 CAB5 builder, GpuDevice and whole Step to initialize weights/rotary in VRAM.
 Native staging pieces already come from the header extent; their destination
 is the piece offset minus that extent offset.
-Every currently fenced source joins the targets in one MMU slot batch;
-mapping references are published once when that batch fences. Source/destination
-PTE fences precede CE submission. Final SYS release and whole-Step identity
+All reserved sources join the targets in one MMU slot batch beside disk reads;
+mapping references are published once when that batch fences. Each COPY borrows
+its payload directly from Body only after that piece's disk fence, without a
+second source descriptor table. Source/destination PTE fences precede CE submission. Final SYS release and whole-Step identity
 precede `tensor_parts` or channel hand-back. Partial and
 unknown ownership is retained; no Drop frees or resets resources.
 

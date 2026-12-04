@@ -116,7 +116,6 @@ unsafe fn bank_moves(body: &Body, mappings: &[&Mapping]) -> Result<alloc::vec::V
 pub struct Upload<'c> {
     cache: Option<CacheStream>,
     ranges: [crate::image::FileRange; 2],
-    sources: *mut LoadedPart,
     source_count: usize,
     weights_count: usize,
     pub(super) target_counts: [usize; 2],
@@ -184,8 +183,8 @@ impl<'c> Upload<'c> {
             (tier, memory::Ask::kv(if tier == Tier::Ram && aligned[i] { 0 } else { bytes[i] }, LARGE))
         })
     }
-    /// Reserve target resources while Body reads. Source mappings and CE work
-    /// are admitted only after each exact disk Step fences. Consume one actual
+    /// Reserve and map source and target resources while Body reads. CE work
+    /// waits for each exact disk Step fence. Consume one actual
     /// inherited channel exactly once. Failure returns its
     /// SAME owner, including allocations made before refusal.
     /// # Safety
@@ -269,7 +268,6 @@ impl<'c> Upload<'c> {
         let mut this = Self {
             cache,
             ranges,
-            sources: ptr::null_mut(),
             source_count,
             weights_count,
             target_counts: [0; 2],
@@ -352,15 +350,14 @@ impl<'c> Upload<'c> {
             (self.map_count, size_of::<Allocation>(), align_of::<Allocation>()),
             (self.map_count + external.len(), size_of::<&Mapping>(), align_of::<&Mapping>()),
             (count, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
-            (self.source_count, size_of::<LoadedPart>(), align_of::<LoadedPart>()),
         ];
-        let mut offsets = [0; 4];
+        let mut offsets = [0; 3];
         let (mut end, mut alignment) = (0, 1);
         for (offset, (count, bytes, align)) in offsets.iter_mut().zip(regions) {
             (*offset, end) = region(end, count, bytes, align)?;
             alignment = alignment.max(align);
         }
-        let [slots, refs, copies, sources] = offsets;
+        let [slots, refs, copies] = offsets;
         self.metadata = Some(
             MemoryRegion::allocate(
                 crate::memory::Kind::Program,
@@ -373,7 +370,6 @@ impl<'c> Upload<'c> {
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
         self.copies = base.add(copies).cast();
-        self.sources = base.add(sources).cast();
         for i in 0..self.map_count {
             self.slots.add(i).write(Allocation::new());
         }
@@ -389,7 +385,7 @@ impl<'c> Upload<'c> {
                     .map_err(|_| Error::Capacity)?;
                 if ask.bytes == 0 {
                     for piece in 0..body.piece_count(i as u32) {
-                        found.push(body.fenced_part(i as u32, piece)?.ok_or(Error::State)?.object());
+                        found.push(body.piece(i as u32, piece)?.0);
                     }
                 } else {
                     let (ids, count) = objects::with_memory(|memory| {
@@ -673,7 +669,7 @@ impl Upload<'static> {
     /// copies are one Step of disk and DMA Ops, the copies on the channel's
     /// copy engine (`gpu::device::mover`). A staging piece crossing a target
     /// extent becomes one Move per intersection. Targets and command map first;
-    /// each source maps once its own load fenced.
+    /// source maps overlap disk reads and COPY waits for each load's fence.
     unsafe fn advance(
         &mut self,
         body: &mut Body,
@@ -692,6 +688,7 @@ impl Upload<'static> {
             0
         } else {
             if self.mapped < self.base_maps() + self.source_count {
+                if body.disk_in_flight() { body.step_pass()?; }
                 self.map_next(body, space)?;
             }
             if self.mapped < self.base_maps() {
@@ -721,7 +718,11 @@ impl Upload<'static> {
             }
         } else {
             while self.source_appended + self.base_maps() < self.mapped {
-                for movement in self.piece_moves(self.source_appended)? {
+                let index = self.source_appended;
+                let kind = u32::from(index >= self.weights_count);
+                let piece = index - if kind == 0 { 0 } else { self.weights_count };
+                let Some(part) = body.piece(kind, piece)?.1 else { break };
+                for movement in self.piece_moves(index, &part)? {
                     let movement = self.bind_copies(movement);
                     self.append_move(body, movement)?;
                 }
@@ -761,20 +762,15 @@ impl Upload<'static> {
         );
         Ok(true)
     }
-    /// Map all currently fenced sources and targets in one MMU batch. The
+    /// Map all reserved sources and targets in one MMU batch beside disk I/O. The
     /// fixed slot range also retains any partial batch across owner passes.
     unsafe fn map_next(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
         for index in self.mapped.saturating_sub(self.base_maps())..self.source_count {
             let slot = &mut *self.slots.add(self.base_maps() + index);
             if slot.id.is_none() {
-                let (kind, piece) = if index < self.weights_count {
-                    (0, index)
-                } else {
-                    (1, index - self.weights_count)
-                };
-                let Some(part) = body.fenced_part(kind, piece)? else { break };
-                slot.id = Some(part.object());
-                self.sources.add(index).write(part);
+                let kind = u32::from(index >= self.weights_count);
+                let piece = index - if kind == 0 { 0 } else { self.weights_count };
+                slot.id = Some(body.piece(kind, piece)?.0);
             }
             if slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
                 match space.reserve_object(slot.id.unwrap(), 2 << 20) {
@@ -814,8 +810,7 @@ impl Upload<'static> {
     }
     /// Piece `index` as a Memory Move: from its RAM backing at the piece's
     /// own offset into its VRAM target at the staged destination.
-    unsafe fn piece_moves(&self, index: usize) -> Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
-        let part = &*self.sources.add(index);
+    unsafe fn piece_moves(&self, index: usize, part: &LoadedPart) -> Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
         let target = usize::from(index >= self.weights_count);
         let base = part.source.offset - self.ranges[target].offset;
         let source = (*self.slots.add(self.base_maps() + index)).mapped.as_ref().unwrap().mapping();

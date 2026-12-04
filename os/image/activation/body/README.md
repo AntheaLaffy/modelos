@@ -6,6 +6,8 @@ extents or graph banks into canonical pinned RAM. Body retains one StepTicket;
 its poll advances the Image disk, weight lanes and GPU in the same device order.
 Read records retain Plan directly: logical payload excludes sector padding,
 while disk transfers use Plan.transfer. `poll` performs one bounded owner action.
+`piece` supplies the reserved Object for Upload's early mapping, and supplies
+its original RAM payload only after that piece's disk fence.
 Code borrows module bytes directly from the Directory's retained suffix through
 ProgramPayload; it does not resolve them through a second arena lookup.
 

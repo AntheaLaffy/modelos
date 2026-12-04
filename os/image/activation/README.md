@@ -49,7 +49,10 @@ charged metadata frame. A graph model binding parses and retains its Program
 list once, including callable imports; Body and the Linux adapter borrow it.
 Code and placement reuse that list, the module layout and allocation asks.
 Execution sizing is retained beside device demand for room retries and
-Acceptance. Body polls its bank placement before reading streamed banks.
+Acceptance. Body batches bank and staging PTE preparation before waiting on
+the original MMU fences, then begins reading streamed banks. Residency uses
+the shared SlotStep to fence pending maps together; failed partial placement
+drains those maps and retires every reserved slot before releasing its frame.
 RAM admission includes the shared metadata layout; graph activation reserves
 no second Program array. The original owners retain storage through the last reader.
 Both parsed formats transfer through `Activation::take_parts`; their registered
