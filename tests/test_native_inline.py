@@ -1,5 +1,7 @@
 """Generic native-directory readonly RAW inputs, using inert host records."""
 import json
+import struct
+from eval.bench.inputs import provision
 from tools.arch import publish
 import tempfile
 from pathlib import Path
@@ -15,7 +17,17 @@ class NativeInline(unittest.TestCase):
             old['runtime_descriptor']['format']='modelos-native-descriptor-v1'
             (root/'image.json').write_text(json.dumps(old));disk=root/'image.bin'
             inode=disk.stat().st_ino;tail=old['runtime_descriptor']['offset'];before=disk.read_bytes()
-            new=publish.publish(root,root,{})
+            with disk.open('r+b') as stream:
+                stream.seek(8);stream.write(struct.pack('<I',3))
+            configs=[('rq1-count-2-modelos',dict(native_models=[dict(directory=str(root))]))]
+            self.assertEqual(provision(root,configs,root),[])
+            self.assertEqual(struct.unpack_from('<I',disk.read_bytes(),8)[0],3)
+            self.assertEqual(provision(root,configs,root,fetch=True),[])
+            modified=disk.stat().st_mtime_ns
+            self.assertEqual(provision(root,configs,root,fetch=True),[])
+            self.assertEqual(disk.stat().st_mtime_ns,modified)
+            new=json.loads((root/'image.json').read_text())
+            self.assertEqual(struct.unpack_from('<I',disk.read_bytes(),8)[0],2)
             self.assertEqual(new['runtime_descriptor']['format'],'modelos-image-directory-v11')
             data=b'HOST RECORD';new=publish.publish(root,root,{'modelos.arch':data})
             self.assertEqual(bytes.fromhex(new['layout']['tensors'][-1]['inline_bytes']),data)

@@ -39,7 +39,7 @@
      "--start-cluster"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -85,7 +85,7 @@
      "18001"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",

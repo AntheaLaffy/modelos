@@ -102,6 +102,19 @@ def provision(root, configs, out, fetch=False):
                             metadata = json.loads(descriptor.read_text())
                             for member in metadata.get('files', []) + ([metadata['payload']] if 'payload' in metadata else []):
                                 require(str(descriptor.parent/member['file']), owner)
+                            if fetch and name == 'image.json' and str(descriptor) not in parsed:
+                                # Refresh the selected Image in place before dry admission and
+                                # the record reader consume its current directory/transport ABI.
+                                from kernels.capture.image.native_descriptor import read_published
+                                from tools.arch.publish import publish
+                                try:
+                                    with (descriptor.parent/metadata['payload']['file']).open('rb') as source:
+                                        read_published(metadata, source)
+                                except ValueError:
+                                    publish(child, child, {})
+                                except FileNotFoundError:
+                                    pass  # require() already recorded the missing payload.
+                                parsed.add(str(descriptor))
                     else:
                         require(child, owner)
                 elif key not in ('oracle_provenance', 'loadgen_provenance', 'env'):

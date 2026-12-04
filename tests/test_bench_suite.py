@@ -59,6 +59,7 @@ class HourlySuite(unittest.TestCase):
                 (suite, 'run_job', run),
                 (suite, 'figure_inputs', lambda *args: None),
                 (suite, 'figure_numbers', lambda *args: None),
+                (suite.bench, 'manifest', lambda: {j['names'][0]: {} for j in jobs}),
                 (suite.bench, 'cmd_run', dry_run)):
                 stack.enter_context(patch.object(owner, name, replacement))
             stack.enter_context(patch('eval.bench.inputs.provision', provision))
@@ -136,6 +137,7 @@ class HourlySuite(unittest.TestCase):
                 with patch.object(suite, 'ROOT', root), patch.object(suite, 'ONCE', root/'once'), \
                      patch.dict(suite.paths, jobs=root/'jobs'), \
                      patch.object(suite.subprocess, 'check_output', return_value='fixture-commit'), \
+                     patch.object(suite.bench, 'manifest', return_value={'fixture': {}}), \
                      patch.object(suite.bench, 'cmd_run', submit):
                     item = dict(names=['fixture'], limit_s=11 if timeout else 30, vendor=not timeout)
                     result = suite.run_job(item,

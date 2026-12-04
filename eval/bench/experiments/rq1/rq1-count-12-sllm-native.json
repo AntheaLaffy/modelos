@@ -39,7 +39,7 @@
      "--start-cluster"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -135,7 +135,7 @@
      "18001"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -166,7 +166,7 @@
      "18002"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -197,7 +197,7 @@
      "18003"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -228,7 +228,7 @@
      "18004"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -259,7 +259,7 @@
      "18005"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -290,7 +290,7 @@
      "18006"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -321,7 +321,7 @@
      "18007"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -352,7 +352,7 @@
      "18008"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -383,7 +383,7 @@
      "18009"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -414,7 +414,7 @@
      "18010"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",
@@ -445,7 +445,7 @@
      "18011"
     ],
     "env": {
-     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
      "HF_HUB_OFFLINE": "1",
      "TRANSFORMERS_OFFLINE": "1",
      "TOKENIZERS_PARALLELISM": "false",

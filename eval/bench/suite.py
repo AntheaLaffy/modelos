@@ -278,7 +278,7 @@ def prepare(item, out, real_traffic=False):
         logical = next(key for key, name in budget['model_names'].items() if name == cfg['scene']['model'])
         for variant in ('1x', 'in2x', 'out2x'):
             source = ROOT/'eval/bench/corpora'/f'sharegpt-{variant}-{model}.jsonl'
-            rows = [json.loads(line) for line in source.read_text().splitlines() if line.strip()]
+            rows = [json.loads(line) for line in source.read_text().split('\n') if line.strip()]
             slo = dict(budget['slo'], models={rows[0]['model_id']: budget['slo']['models'][logical]})
             for rate in (.125, .25, .5, 1, 2, 4):
                 label = f'w2-{model}-{variant}-rate-{rate:g}'
@@ -349,7 +349,7 @@ def outputs(cfg, job):
     def replay(window, stem):
         label = window.get('label', stem)
         try:
-            planned = [json.loads(line) for line in Path(absolute(window['corpus'])).read_text().splitlines() if line.strip()]
+            planned = [json.loads(line) for line in Path(absolute(window['corpus'])).read_text().split('\n') if line.strip()]
         except (KeyError, OSError, ValueError) as error:
             missing.append(f'{label}: planned corpus: {error}')
             return
@@ -363,7 +363,7 @@ def outputs(cfg, job):
         if stem == 'requests' and not raw.exists():
             raw = job/'observed.jsonl'
         try:
-            observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
+            observed = [json.loads(line) for line in raw.read_text().split('\n') if line.strip()]
         except (OSError, ValueError) as error:
             observed = []
             missing.append(f'{raw}: {error}')
@@ -396,7 +396,7 @@ def outputs(cfg, job):
         fields(result, ('tpot_ns', 'cpu_cycles', 'threads', 'interrupts', 'same_image_linux', 'kernel_text_bytes', 'kernel_modules_text_bytes'), 'RQ5.Linux')
         if not result.get('complete'):
             missing.append('RQ5.Linux: complete original requests')
-        planned = [json.loads(line) for line in Path(absolute(cfg['source_control']['inputs']['corpus'])).read_text().splitlines() if line.strip()]
+        planned = [json.loads(line) for line in Path(absolute(cfg['source_control']['inputs']['corpus'])).read_text().split('\n') if line.strip()]
         actual = result.get('requests') or []
         if [row.get('case_id') for row in actual] != [row['case_id'] for row in planned]:
             missing.append('RQ5.Linux: every original request')
@@ -466,7 +466,7 @@ def figure_inputs(report, history=()):
                 path = Path(job['job'])/'window-0.json'
                 data = json.loads(path.read_text()) if path.is_file() else {}
                 raw = path.with_name('window-0-observed.jsonl')
-                observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()] if raw.is_file() else []
+                observed = [json.loads(line) for line in raw.read_text().split('\n') if line.strip()] if raw.is_file() else []
                 rq3['page_observations'].append(dict(scene=name, source=str(path),
                     commit=report['commit'], censored=job.get('censored'),
                     measurements={key: data.get(key) for key in
@@ -670,7 +670,7 @@ def figure_numbers(report, history=()):
             raw = folder/(f"window-{windows.index(window)}-observed.jsonl" if windows else 'requests-observed.jsonl')
             if not raw.exists() and not windows:
                 raw = folder/'observed.jsonl'
-            observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()] if raw.is_file() else measured.get('request_timings') or []
+            observed = [json.loads(line) for line in raw.read_text().split('\n') if line.strip()] if raw.is_file() else measured.get('request_timings') or []
             row['requests'] = dict(offered=n, complete=measured.get('complete'))
             if linux:
                 for key in ('ttft', 'tpot'):
@@ -693,6 +693,11 @@ def figure_numbers(report, history=()):
                     if r.get('source', str(raw)) == str(raw) and r.get('case_id') in case_ids and r.get(key) is not None], 's',
                     'Per-request owner stage duration', row['source'])
             slo = measured.get('scaled_slo') or {}
+            if label.startswith('rq1-'):
+                row['measurements'] = {key: measured.get(key) for key in
+                    ('ttft_p50_ms', 'ttft_p99_ms', 'tpot_p50_ms', 'tpot_p99_ms')}
+                row['measurements'].update(slo_attainment=slo.get('attainment'),
+                    slo_models_at_90pct=slo.get('models_at_90pct'))
             for key in ('attainment', 'models', 'models_at_90pct'):
                 scalar('slo_'+key, slo.get(key), 'fraction' if key == 'attainment' else 'models',
                        slo.get('requests'), slo.get('boundary'), source)
@@ -729,7 +734,7 @@ def figure_numbers(report, history=()):
     numbers = []
     for part, result in report['parts'].items():
         for job in result['jobs']:
-            if not job.get('job') or job.get('error'):
+            if not job.get('job'):
                 continue
             for name in job['points']:
                 rows = summarize(part, name, job['job'], report['commit'])
