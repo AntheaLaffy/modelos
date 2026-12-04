@@ -1214,8 +1214,14 @@ impl<'a> Instance<'a> {
             sequence: 0,
             deadline: a.first_deadline,
         };
-        self.engine.native.as_mut().ok_or(Error::State)?
-            .reserve(r.work(), prompt, a.output)?;
+        let native = self.engine.native.as_mut().ok_or(Error::State)?;
+        match native.reserve(r.work(), prompt, a.output) {
+            Err(Error::Capacity) => {
+                self.engine.prefix.invalidate_kv();
+                native.reserve(r.work(), prompt, a.output)?;
+            }
+            result => result?,
+        }
         self.engine.planned_slot = None;
         self.requests[slot] = Some(r);
         self.admission_cursor = (slot + 1) % limit;

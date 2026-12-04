@@ -200,18 +200,6 @@ impl<'a> Binding<'a> {
         result
     }
 
-    fn checkpoint_view(&self, w: Work) -> Result<crate::qwen::checkpoint::Checkpoint<'_, 'a>> {
-        let reservation = self.inputs.reservation(w);
-        match &self.model {
-            Source::Hybrid(rounds) => Ok(crate::qwen::checkpoint::Checkpoint::hybrid(
-                rounds.model.schema(), rounds.geometry(), rounds.state, reservation)),
-            Source::Qwen(rounds) => {
-                let facts = rounds.model.binding.directory().metadata();
-                crate::qwen::checkpoint::Checkpoint::dense(rounds.inputs.kv, rounds.layers,
-                    facts.kv_heads, facts.head_dim, reservation)
-            }
-        }
-    }
     fn clear_prepared(&mut self) -> Result<()> {
         if let Some(device) = self.device.as_mut() { device.clear_prepared(); }
         #[cfg(target_os = "linux")]

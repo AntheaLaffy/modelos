@@ -300,26 +300,29 @@ impl<'a> Runtime<'a> for Binding<'a> {
         }
         Ok(self.inputs.reservation(work).version())
     }
+    fn committed_kv(&self, work: Work) -> Option<&modelos_core::memory::KvReservation> {
+        matches!(self.model, Source::Qwen(_)).then(|| self.inputs.reservation(work))
+    }
     fn checkpoint_layout(
-        &self,
-        w: Work,
-        copy: os_model::StateCopy,
+        &self, w: Work, copy: os_model::StateCopy,
     ) -> Result<Option<os_model::CheckpointLayout>> {
-        let prompt = match copy {
-            os_model::StateCopy::Restore(_) => self.inputs.prompt(w),
-            _ => self.inputs.consumed(w),
-        };
-        self.checkpoint_view(w)?.layout(copy, prompt)
+        match self.model {
+            Source::Hybrid(rounds) => crate::qwen::checkpoint::Checkpoint::hybrid(
+                rounds.model.schema(), rounds.geometry(), rounds.state, self.inputs.reservation(w),
+            ).layout(copy),
+            Source::Qwen(_) => Ok(None),
+        }
     }
     fn checkpoint(
-        &self,
-        w: Work,
-        _copy: os_model::StateCopy,
-        layout: os_model::CheckpointLayout,
-        schema: &mut [u8],
-        regions: &mut [modelos_core::memory::Region],
+        &self, w: Work, _copy: os_model::StateCopy, layout: os_model::CheckpointLayout,
+        schema: &mut [u8], regions: &mut [modelos_core::memory::Region],
     ) -> Result<()> {
-        self.checkpoint_view(w)?.encode(layout, schema, regions)
+        match self.model {
+            Source::Hybrid(rounds) => crate::qwen::checkpoint::Checkpoint::hybrid(
+                rounds.model.schema(), rounds.geometry(), rounds.state, self.inputs.reservation(w),
+            ).encode(layout, schema, regions),
+            Source::Qwen(_) => Err(Error::State),
+        }
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !self.is_idle() {

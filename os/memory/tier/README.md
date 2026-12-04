@@ -34,11 +34,15 @@ one CompletedStep supplies the SAVE/RESTORE outcome. The public contract is
 `Engine`'s prefix methods; this module adds no owner loop, kernel, allocator
 namespace, cache index or runtime test export.
 
-Qwen selects an immutable append prefix from known inputs and available host
-headroom. Memory retains the sole radix, counted reader leases and Snapshot pins.
+Dense Qwen lends committed ranges to the sole radix under the KV pool's original
+extent pins and logical leases. Hits adopt those slots and Version without a
+RAM frame or payload COPY. Writers append into private slots; Request readers
+retain the ranges even after radix eviction. Detaching the model hides these
+entries before retiring its KV pool and mappings. Hybrid/Flash recurrent state
+keeps the Snapshot path below, including its actual transfer fences.
 Frames use original RamBuffer Objects, Image Mapping/retirement capabilities
 and COPY operands posted through Move/Mover on the original model channel. Only the exact drained Step may publish
-a radix entry or a private consumed Version. Cached frames survive park;
+a snapshot radix entry or a copied private consumed Version. Cached frames survive park;
 old compiler Mapping references are removed before rebinding. Once an invalid
 entry, readers and mapping drain, backing retirement clears its key and workspaces.
 A later SAVE in the same scope reuses that Frame's slot, Box and Vec capacities;

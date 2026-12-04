@@ -156,13 +156,6 @@ impl<'a> Inputs<'a> {
         let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, w.handle, demand)?;
         // The pool initialization fenced before this exclusive fresh Version.
         unsafe { reservation.initialize_after_fence() };
-        for n in 0..reservation.capacity() {
-            unsafe {
-                let at = self.cpu.add(self.layout.ids + (self.bank(w) + n as usize) * self.layout.index_width as usize);
-                if self.layout.index_width == 8 { at.cast::<u64>().write(u64::from(reservation.slot(n))); }
-                else { at.cast::<u32>().write(reservation.slot(n)); }
-            }
-        }
         unsafe {
             ptr::copy_nonoverlapping(prompt.as_ptr(), self.word_ptr(self.bank(w)), prompt.len());
         }
@@ -171,7 +164,17 @@ impl<'a> Inputs<'a> {
             reservation: Some(reservation),
             ..InputSlot::EMPTY
         };
+        if self.layout.index_width != 8 { self.write_indices(w); }
         Ok(())
+    }
+    fn write_indices(&self, w: Work) {
+        for n in 0..self.reservation(w).capacity() {
+            unsafe {
+                let at = self.cpu.add(self.layout.ids + (self.bank(w) + n as usize) * self.layout.index_width as usize);
+                if self.layout.index_width == 8 { at.cast::<u64>().write(u64::from(self.reservation(w).slot(n))); }
+                else { at.cast::<u32>().write(self.reservation(w).slot(n)); }
+            }
+        }
     }
     /// Retain a single Request's full reservation; only hybrid refreshes its rows.
     pub(super) fn index_copies<'s>(
@@ -180,6 +183,7 @@ impl<'a> Inputs<'a> {
     ) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 's {
         let width = self.layout.index_width;
         let retained = work.len() == 1 && self.index_table.get() == Some((work[0].handle.slot, destination));
+        if width == 8 && !retained { for &w in work { self.write_indices(w); } }
         let mut offset = 0;
         work.iter().zip(counts).filter(move |_| width != 8 || !retained).map(move |(w, count)| {
             let start = if retained { u64::from(w.position) * u64::from(width) } else { 0 };

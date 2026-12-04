@@ -28,7 +28,8 @@ use crate::{
     step::{Node, Step},
     Error, Result, Work,
 };
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, rc::Rc, vec::Vec};
+use crate::memory::state::kv::KvPrefix;
 use core::{cell::UnsafeCell, mem::size_of, ptr, slice};
 mod medium;
 mod movement;
@@ -58,11 +59,12 @@ struct Frame {
     copy: memory::Move,
     schema: Vec<u8>,
     snapshot: Option<Snapshot>,
+    borrowed: Option<Rc<KvPrefix>>,
     planned: bool,
 }
 impl Frame {
     fn charge(&self) -> u64 {
-        size_of::<Self>() as u64
+        size_of::<Self>() as u64 + self.borrowed.as_ref().map_or(0, |p| p.bytes())
             + (self.key.capacity() * 4
                 + self.schema.capacity()
                 + self.regions.capacity() * size_of::<crate::memory::Region>()) as u64
@@ -75,12 +77,22 @@ impl Frame {
     fn entry(&mut self) -> *mut index::Entry {
         &mut self.entry
     }
+    unsafe fn begin_save(&mut self, cache: &mut index::Cache, slot: usize, backing: index::Backing) -> Result<()> {
+        if !self.registered {
+            index::extend_nodes(cache, self.nodes.as_mut_ptr(), 2);
+            self.registered = true;
+        }
+        index::begin_save(cache, self.entry(), &self.key, self.layout.version.position, backing)?;
+        self.entry.slot = slot;
+        Ok(())
+    }
     /// Hide a ready entry, retaining its radix key while readers still hold it.
     /// Accepted saves and moves retain the invalidated entry until their fence.
     unsafe fn invalidate_entry(&mut self) {
         if !self.entry.cache.is_null() {
             index::invalidate_entry(self.entry());
         }
+        if self.entry.cache.is_null() { self.borrowed = None; }
     }
     /// Retire the backing after the radix entry, readers and GPU view drain.
     unsafe fn retire_backing(&mut self) -> Result<()> {
@@ -89,6 +101,7 @@ impl Frame {
         }
         MemoryRegion::retire_slot(&mut self.buffer)?;
         self.snapshot = None;
+        self.borrowed = None;
         self.planned = false;
         self.key.clear();
         self.schema.clear();
@@ -356,16 +369,9 @@ impl Store {
         self.scopes.push(unsafe { cache.assume_init() });
         Ok(self.scopes.len() - 1)
     }
-    /// The retained token prefix a save keeps and its layout. A model that can project
-    /// an earlier prefix (an attention cache) keeps the prompt's last token but
-    /// one, so an identical prompt reuses all but that token. A model whose
-    /// state exists only at its consumed position (a GDN recurrence) cannot;
-    /// as SGLang's hybrid radix cache does, it keeps the consumed prompt with
-    /// the state it holds. A later prompt that extends it reuses it, and an
-    /// identical one falls back to a shorter entry, because an entry must
-    /// leave a token to compute (`acquire_prefix`). The fallback is taken
-    /// once, so a budget-halved length never returns to it.
-    /// Retain a producing Work and choose a model-proved prefix within budget.
+    /// Retain a committed Dense range or a recurrent snapshot within the
+    /// Instance's budget. Dense may select an earlier prefix; recurrent state
+    /// can only retain its consumed position. Leave one input for identical prompts.
     pub fn start_save(
         &mut self,
         native: &dyn Runtime<'_>,
@@ -376,9 +382,11 @@ impl Store {
         if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
             return Ok(PrefixPublish::Skipped);
         }
-        let Some(full) = native.checkpoint_layout(work, StateCopy::Save)? else {
-            return Ok(PrefixPublish::Skipped);
-        };
+        let dense = native.committed_kv(work);
+        let full = if let Some(kv) = dense {
+            CheckpointLayout { version: kv.version(), schema_bytes: 0, space: Default::default() }
+        } else if let Some(layout) = native.checkpoint_layout(work, StateCopy::Save)? { layout }
+        else { return Ok(PrefixPublish::Skipped); };
         let prompt = native.prompt(work)?;
         let sequence = native.consumed(work)?;
         let position = u32::try_from(full.version.position)?;
@@ -394,12 +402,12 @@ impl Store {
         };
         let mut consumed = false;
         while n != 0 {
-            let layout = if n == position {
+            let layout = if dense.is_some() || n == position {
                 Some(full)
             } else {
                 native.checkpoint_layout(work, StateCopy::SavePrefix(n))?
             };
-            let layout = match layout {
+            let mut layout = match layout {
                 Some(layout) => layout,
                 None if !consumed && n < position && position as usize <= sequence.len() => {
                     consumed = true;
@@ -408,8 +416,11 @@ impl Store {
                 }
                 None => return Ok(PrefixPublish::Skipped),
             };
-            let frame = crate::memory::state::transfer::frame_layout(layout.space)?;
-            let estimate = frame.bytes + if let Some(slot) = reuse {
+            let borrowed = dense.map(|kv| kv.prefix(n, sequence));
+            if let Some(prefix) = &borrowed { layout.version = prefix.version; }
+            let mut frame = crate::memory::state::transfer::frame_layout(layout.space)?;
+            if dense.is_some() { frame.bytes = 0; }
+            let estimate = frame.bytes + borrowed.as_ref().map_or(0, |p| p.bytes()) + if let Some(slot) = reuse {
                 let f = &self.frames[slot];
                 metadata(
                     (n as usize).saturating_sub(f.key.capacity()),
@@ -447,6 +458,7 @@ impl Store {
                             copy: memory::Move::EMPTY,
                             schema: Vec::new(),
                             snapshot: None,
+                            borrowed: None,
                             planned: false,
                         }));
                         self.frames.len() - 1
@@ -460,6 +472,7 @@ impl Store {
                 f.regions.resize(layout.space.region_capacity as usize, crate::memory::Region::default());
                 f.schema.resize(layout.schema_bytes, 0);
                 f.layout = layout;
+                f.borrowed = borrowed;
                 f.frame = frame;
                 f.map = SlotStep::default();
                 f.planned = true;
@@ -492,10 +505,10 @@ impl Store {
         };
         let slot = unsafe { (*lease.entry).slot };
         let frame = &self.frames[slot];
-        let source = if frame.entry.backing.tier == Tier::Disk as u32 {
-            Tier::Disk
-        } else {
-            Tier::Ram
+        let source = match frame.entry.backing.tier {
+            n if n == Tier::Disk as u32 => Tier::Disk,
+            n if n == Tier::Vram as u32 => Tier::Vram,
+            _ => Tier::Ram,
         };
         self.pending = Some(Pending {
             source,
@@ -550,12 +563,7 @@ impl Store {
             Ok(PrefixRestore::Miss)
         } else {
             Ok(PrefixRestore::Restored(PrefixReceipt {
-                consumed: self.frames[op.slot]
-                    .snapshot
-                    .as_ref()
-                    .ok_or(Error::State)?
-                    .version()
-                    .position as u32,
+                consumed: self.frames[op.slot].layout.version.position as u32,
                 source: op.source,
             }))
         };
@@ -573,6 +581,13 @@ impl Store {
             unsafe { f.invalidate_entry() };
         }
         Ok(())
+    }
+    /// A detached binding will retire its KV pool and mappings. Hide only
+    /// entries borrowing those ranges; copied recurrent snapshots survive wake.
+    pub(crate) fn invalidate_kv(&mut self) {
+        for f in &mut self.frames {
+            if f.borrowed.is_some() { unsafe { f.invalidate_entry() }; }
+        }
     }
     /// One service turn, from the existing Image owner and original Space.
     /// # Safety
@@ -683,6 +698,24 @@ impl Store {
                 op.done = true;
                 return Ok(true);
             }
+            if let Some(prefix) = &f.borrowed {
+                let tier = objects::with_memory(|m| m.get(native.committed_kv(op.work).unwrap().object()))?.location.tier;
+                let result = if op.kind == Kind::Save {
+                    f.begin_save(&mut self.scopes[f.scope], op.slot,
+                        index::Backing { bytes: 0, tier: tier as u32 })?;
+                    index::finish_save(f.entry(), true);
+                    f.planned = false;
+                    op.published = true;
+                    op.done = true;
+                    Ok(true)
+                } else {
+                    native.committed_kv(op.work).unwrap().borrow_prefix(prefix.clone());
+                    op.finish_restore(f, Ok(()))
+                };
+                Self::record(if op.kind == Kind::Save { b"saved" } else { b"restored" },
+                    op.work, f.layout.version.position, 0, tier as u32);
+                return result;
+            }
             // A model may decline the copy (Capacity), as a mapping may.
             let copy = match op.kind {
                 Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
@@ -749,23 +782,10 @@ impl Store {
                 // register the SAVE key or take the Snapshot's transfer pin.
                 let prefix = slice::from_raw_parts_mut(cpu, f.layout.schema_bytes);
                 let transfer = if op.kind == Kind::Save {
-                    let c = &mut *self.scopes[f.scope];
-                    if !f.registered {
-                        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2);
-                        f.registered = true;
-                    }
-                    let backing = index::Backing {
+                    f.begin_save(&mut self.scopes[f.scope], op.slot, index::Backing {
                         bytes: f.buffer.as_ref().unwrap().physical().bytes,
                         tier: Tier::Ram as u32,
-                    };
-                    index::begin_save(
-                        c,
-                        f.entry(),
-                        &f.key,
-                        f.layout.version.position,
-                        backing,
-                    )?;
-                    f.entry.slot = op.slot;
+                    })?;
                     let save = match objects::with_memory(|m| {
                         Snapshot::prepare_save(m, object, f.layout.version, &f.schema, prefix)
                     }) {
@@ -805,7 +825,7 @@ impl Store {
             Status::Failed(_) => Err(Error::Engine),
             Status::Complete if op.kind == Kind::Restore && !op.cancelled => {
                 native.restore(op.work, &f.layout.version, &done).map(|()| {
-                    Self::record(b"restored", op.work, f.layout.version.position, f.layout.space.payload_bytes);
+                    Self::record(b"restored", op.work, f.layout.version.position, f.layout.space.payload_bytes, Tier::Ram as u32);
                 })
             }
             _ => Ok(()),
@@ -826,12 +846,12 @@ impl Store {
             if published { b"saved" } else { b"save_cancelled" },
             op.work,
             f.layout.version.position,
-            f.layout.space.payload_bytes,
+            f.layout.space.payload_bytes, Tier::Ram as u32,
         );
         op.done = true;
         adoption.map(|()| true)
     }
-    fn record(what: &[u8], work: Work, tokens: u64, bytes: u64) {
+    fn record(what: &[u8], work: Work, tokens: u64, bytes: u64, tier: u32) {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             use crate::log::{put, put_hex, ring};
@@ -846,11 +866,12 @@ impl Store {
                 at = put(&mut line, at, label);
                 at = put_hex(&mut line, at, value);
             }
-            at = put(&mut line, at, b" tier=ram; original_step_and_radix\n");
+            at = put(&mut line, at, b" tier=");
+            at = put(&mut line, at, if tier == Tier::Vram as u32 { b"vram\n" } else { b"ram\n" });
             ring::record(&line[..at]);
         }
         #[cfg(not(all(feature = "kernel", target_os = "none")))]
-        let _ = (what, work, tokens, bytes);
+        let _ = (what, work, tokens, bytes, tier);
     }
 }
 
@@ -936,7 +957,6 @@ mod tests {
                 registered: false,
                 layout: CheckpointLayout {
                     version,
-                    frozen: version,
                     schema_bytes: 32,
                     space,
                 },
@@ -948,6 +968,7 @@ mod tests {
                 copy: memory::Move::EMPTY,
                 schema: alloc::vec![5; 32],
                 snapshot: None,
+                borrowed: None,
                 planned: false,
             });
             let c = &mut *self.scopes[scope];
@@ -1106,7 +1127,6 @@ mod tests {
             let frame = crate::memory::state::transfer::frame_layout(space).unwrap();
             let layout = CheckpointLayout {
                 version,
-                frozen: version,
                 schema_bytes: 32,
                 space,
             };
@@ -1134,6 +1154,7 @@ mod tests {
                 copy: memory::Move::EMPTY,
                 schema,
                 snapshot: Some(snapshot),
+                borrowed: None,
                 planned: false,
             });
             let c = &mut *store.scopes[scope];

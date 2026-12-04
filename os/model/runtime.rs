@@ -25,17 +25,14 @@ pub enum StateCopy {
     /// Project a fresh private destination for this saved consumed Version.
     Restore(Version),
 }
-/// Model-derived snapshot metadata over one retained private reservation.
-/// `space` covers the complete frozen root, including positional KV and maps;
+/// Model-derived mutable-state snapshot metadata over one retained reservation.
+/// `space` covers its frozen state, including positional KV and maps;
 /// Snapshot retains its Object across release, activation retirement and Moves.
 /// The Engine owns buffers, transfers and publication through its real Step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckpointLayout {
     /// Exact consumed-input Version to retain through the transfer.
     pub version: Version,
-    /// Producing state that must remain frozen through SAVE drainage. For a
-    /// selected append prefix this differs from the saved consumed position.
-    pub frozen: Version,
     /// Opaque model schema bytes supplied to Memory Snapshot.
     pub schema_bytes: usize,
     /// Caller-owned region/map workspace and payload geometry.
@@ -200,6 +197,9 @@ pub trait Runtime<'a> {
     ) -> Result<()>;
     /// Observe the canonical private consumed-input Version.
     fn version(&self, work: Work) -> Result<Version>;
+    /// Dense append-only state can lend its committed slots under the original
+    /// Memory leases. Mutable recurrent state keeps its snapshot projection.
+    fn committed_kv(&self, _work: Work) -> Option<&crate::memory::KvReservation> { None }
     /// Query model-owned state projection without allocating or granting a
     /// cache hit. None means this binding supplies no snapshot codec.
     fn checkpoint_layout(&self, _work: Work, _copy: StateCopy) -> Result<Option<CheckpointLayout>> {

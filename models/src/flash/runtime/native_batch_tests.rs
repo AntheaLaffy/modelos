@@ -300,7 +300,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(held.position as u32)), Ok(0));
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(1)), Err(Error::Capacity));
     let layout = slot.checkpoint_layout(works[0], StateCopy::Save).unwrap().unwrap();
-    assert_eq!((layout.version, layout.frozen), (held, held));
+    assert_eq!(layout.version, held);
     let mut regions = alloc::vec![modelos_core::memory::Region::default(); layout.space.region_capacity as usize];
     slot.checkpoint(works[0], StateCopy::Save, layout, &mut [], &mut regions).unwrap();
     assert_eq!(regions.iter().map(|r| r.bytes).sum::<u64>(), layout.space.payload_bytes);

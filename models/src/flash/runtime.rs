@@ -766,7 +766,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let (count, payload_bytes) = self.model.state()?.checkpoint_regions(version.position, &mut [])?;
         Ok(Some(CheckpointLayout {
             version,
-            frozen: version,
             schema_bytes: 0,
             space: modelos_core::memory::SchemaWorkspace {
                 bytes: u64::from(count) * core::mem::size_of::<Region>() as u64,

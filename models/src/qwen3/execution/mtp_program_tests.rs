@@ -71,6 +71,16 @@ fn bound_index_width_stages_one_table_and_preserves_each_abi_upload_policy() {
             &mut pool, &mut owner.memory) }.unwrap();
         let work = Work { handle: modelos_core::Handle { slot: 1 }, request: 1, position: 0, count: 2, token: 7 };
         inputs.reserve(work, &[7, 8], 4).unwrap();
+        if width == 8 {
+            let source = Work { handle: modelos_core::Handle { slot: 0 }, request: 2, ..work };
+            inputs.reserve(source, &[7, 8], 4).unwrap();
+            support::publish_kv(inputs.reservation(source), 0, &[7, 8], 2);
+            let prefix = inputs.reservation(source).prefix(2, &[7, 8]);
+            unsafe { inputs.reservation(work).borrow_prefix(prefix); }
+            assert_eq!(inputs.reservation(work).slot(0), inputs.reservation(source).slot(0));
+            assert_ne!(inputs.reservation(work).slot(2), inputs.reservation(source).slot(2));
+            inputs.release(source).unwrap();
+        }
         let copy = inputs.index_copies(&[work], 0x800000000, core::iter::once(2)).next().unwrap();
         assert_eq!((copy.source, copy.destination, copy.bytes),
             (map.virtual_address() + layout.ids as u64 + 16 * u64::from(width), 0x800000000, 6 * width));

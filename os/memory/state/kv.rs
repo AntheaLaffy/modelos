@@ -8,6 +8,7 @@
 //! reuse AddressReservations, and publication reuses the canonical Commit.
 //! There is no second allocator, page map, cache, transport or device loop.
 use super::{initialize, Commit, Version};
+use alloc::{rc::Rc, vec::Vec};
 use crate::memory::{
     AddressLease, AddressReservations, Error, Kind, Lease, Object, ObjectId, ObjectMemory, Range,
     Result, Tier,
@@ -327,6 +328,7 @@ pub struct KvPool<const R: usize> {
     extents: Extents,
     granule: u32,
     ranges: AddressReservations<R>,
+    spans: Vec<Rc<Span>>,
 }
 impl<const R: usize> KvPool<R> {
     /// Consume a pre-reserved backing without allocating or claiming Ready.
@@ -346,6 +348,7 @@ impl<const R: usize> KvPool<R> {
             extents: backing.extents,
             granule: backing.granule,
             ranges,
+            spans: Vec::new(),
         })
     }
     /// The first extent's Object id, which names this pool: its
@@ -385,6 +388,8 @@ impl<const R: usize> KvPool<R> {
         handle: Handle,
         demand: KvDemand,
     ) -> Result<KvReservation> {
+        self.reclaim(memory);
+        self.spans.try_reserve(1).map_err(|_| Error::Capacity)?;
         let KvDemand { request, tokens } = demand;
         let rounded = u64::from(tokens)
             .checked_next_multiple_of(u64::from(self.granule))
@@ -405,9 +410,11 @@ impl<const R: usize> KvPool<R> {
                 }
             }
         }
+        let span = Rc::new(Span { range: span, pins });
+        self.spans.push(span.clone());
         Ok(KvReservation {
             span,
-            pins,
+            prefix: UnsafeCell::new(None),
             handle,
             request,
             demand: tokens,
@@ -421,12 +428,18 @@ impl<const R: usize> KvPool<R> {
         memory: &mut ObjectMemory<O, A>,
         reservation: KvReservation,
     ) {
-        for lease in reservation.pins.into_iter().rev().flatten() {
-            memory.unpin(lease);
+        drop(reservation);
+        self.reclaim(memory);
+    }
+    fn reclaim<const O: usize, const A: usize>(&mut self, memory: &mut ObjectMemory<O, A>) {
+        let mut i = 0;
+        while i < self.spans.len() {
+            if Rc::strong_count(&self.spans[i]) == 1 {
+                let span = Rc::try_unwrap(self.spans.swap_remove(i)).ok().unwrap();
+                for pin in span.pins.into_iter().rev().flatten() { memory.unpin(pin); }
+                self.ranges.release(span.range.ticket).unwrap();
+            } else { i += 1; }
         }
-        self.ranges
-            .release(reservation.span.ticket)
-            .expect("validated private KV span must remain owned");
     }
     /// Retire after all logical users and all actual mappings have drained.
     /// Busy returns this owner with the entire backing.
@@ -434,6 +447,7 @@ impl<const R: usize> KvPool<R> {
         mut self,
         memory: &mut ObjectMemory<O, A>,
     ) -> core::result::Result<(), (Error, Self)> {
+        self.reclaim(memory);
         if !self.ranges.is_empty() {
             return Err((Error::Busy, self));
         }
@@ -448,14 +462,31 @@ struct Writer {
     step: u64,
     position: u32,
 }
-/// Non-Copy Memory reservation, exact extent pins, append progress and
-/// Version. Dropping it is NOT a release: Memory deliberately retains the
-/// backing pins until this owner is explicitly returned after every
-/// accepted user drains.
+struct Span {
+    range: AddressLease,
+    pins: [Option<Lease>; KV_EXTENTS],
+}
+/// Immutable committed ranges. Their original extent pins and logical leases
+/// stay live with radix entries and every Request that borrows their slots.
+pub struct KvPrefix {
+    ranges: Vec<(u32, Rc<Span>)>,
+    pub version: Version,
+}
+impl KvPrefix {
+    pub(crate) fn bytes(&self) -> u64 {
+        (core::mem::size_of::<Self>() + self.ranges.capacity() * core::mem::size_of::<(u32, Rc<Span>)>()) as u64
+    }
+    fn slot(&self, position: u32) -> u32 {
+        self.ranges.iter().find(|(end, _)| position < *end).unwrap().1.range.range.address as u32 + 1 + position
+    }
+}
+/// Non-Copy writer, canonical Version and shared original range leases.
+/// Return it after accepted users drain; cached/read-only ranges retain their
+/// pins until the pool reclaims the last drained owner.
 #[must_use = "Return these exact pins to KvPool only after all accepted users drain"]
 pub struct KvReservation {
-    span: AddressLease,
-    pins: [Option<Lease>; KV_EXTENTS],
+    span: Rc<Span>,
+    prefix: UnsafeCell<Option<Rc<KvPrefix>>>,
     handle: Handle,
     request: u32,
     demand: u32,
@@ -474,7 +505,7 @@ pub struct KvDemand {
 impl KvReservation {
     /// The pool's first extent, which names it; every extent is pinned.
     pub fn object(&self) -> ObjectId {
-        self.pins[0]
+        self.span.pins[0]
             .as_ref()
             .expect("a live reservation holds its first extent")
             .object()
@@ -482,7 +513,7 @@ impl KvReservation {
     /// The pool's extents in VA order, each pinned by this reservation; the
     /// first names the pool.
     pub fn extents(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        self.pins.iter().flatten().map(Lease::object)
+        self.span.pins.iter().flatten().map(Lease::object)
     }
     /// Exact Request capability for which this private span was reserved.
     pub fn handle(&self) -> Handle {
@@ -498,7 +529,39 @@ impl KvReservation {
     }
     /// One actual reserved logical token, not a device/physical address.
     pub fn slot(&self, position: u32) -> u32 {
-        self.span.range.address as u32 + 1 + position
+        match unsafe { &*self.prefix.get() } {
+            Some(prefix) if u64::from(position) < prefix.version.position => prefix.slot(position),
+            _ => self.span.range.range.address as u32 + 1 + position,
+        }
+    }
+    /// Retain only committed slots; the producing Step has already published
+    /// its Version. Appends keep using this Request's private tail.
+    pub fn prefix(&self, tokens: u32, consumed: &[u32]) -> Rc<KvPrefix> {
+        let mut ranges = Vec::new();
+        if let Some(prefix) = unsafe { &*self.prefix.get() } {
+            for (end, span) in &prefix.ranges {
+                ranges.push((tokens.min(*end), span.clone()));
+                if *end >= tokens { break; }
+            }
+        }
+        if ranges.last().is_none_or(|(end, _)| *end < tokens) {
+            ranges.push((tokens, self.span.clone()));
+        }
+        let n = tokens as usize;
+        Rc::new(KvPrefix { ranges, version: Version {
+            position: u64::from(tokens),
+            history: [if n < 2 { -1 } else { consumed[n - 2] as i32 }, consumed[n - 1] as i32],
+            ..self.version()
+        } })
+    }
+    /// Bind immutable, already committed ranges to a fresh writer. No device
+    /// write or new fence is introduced; later Steps retain these same leases.
+    /// # Safety
+    /// The serialized owner binds a fresh reservation in the same KV pool,
+    /// before preparing any reader or writer. The source Version is committed.
+    pub unsafe fn borrow_prefix(&self, prefix: Rc<KvPrefix>) {
+        self.version.get().write(prefix.version);
+        *self.prefix.get() = Some(prefix);
     }
     /// Borrow-free metadata observation, never a live checkpoint/data lease.
     pub fn version(&self) -> Version {

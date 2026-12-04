@@ -541,6 +541,7 @@ impl<'a> Gpu<'a> {
     /// while its worker acknowledges stop.
     pub(in crate::engine) fn detach_model(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
         if self.training_active() { return Err(Error::State); }
+        self.prefix.invalidate_kv();
         let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {

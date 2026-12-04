@@ -213,7 +213,6 @@ impl Runtime<'static> for Host {
         };
         Ok(Some(CheckpointLayout {
             version,
-            frozen: version,
             schema_bytes: 32,
             space: SchemaWorkspace {
                 records: 32,

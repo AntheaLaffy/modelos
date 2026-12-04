@@ -31,13 +31,13 @@ The current serializer and command lifetime remain model-owned.
 Tensor/schema binding borrows the common `image::Result` and its named error
 classes; it keeps no second integer-status alias for the same metadata errors.
 
-`qwen::checkpoint::Checkpoint::dense` projects original BF16 K/V banks from the exact
-Memory reservation, Mapping, layer arguments and committed Version. Its
-address-independent schema is model-owned; COPY operands and
-Memory Snapshot retain the original transport and publication owners.
-Layout selection computes the Version and workspace once; encoding consumes that
-selected layout. `qwen_snapshot` checks the
-byte/provenance contract with emulated copy/MMU completion.
+Dense radix entries retain committed `KvPrefix` ranges from Memory's original
+pool. Hits bind their existing slots and Version; the native index table
+points to those slots, while appends keep their private reservation's suffix.
+Original extent pins and logical leases survive source Request release and
+radix eviction until the last Request reader drains. No Dense snapshot frame
+or KV payload COPY is allocated. `qwen_snapshot` checks shared slots, private
+appends, chained publication and final range reuse with emulated Step fences.
 
 Hybrid MTP uses the common OS original greedy-chain acceptance recorder.
 Its target, accepted-state selections and all draft passes share one GPU
@@ -47,8 +47,8 @@ Program binder; hybrid timing borrows that same storage.
 Target retirement reads tokens from `CompletedStep` and checks vocabulary bounds;
 the retained target records only whether sampling ran. MTP keeps its output banks.
 
-Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
-`qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.
+Both Qwen families use `qwen::binding::Model` and `qwen::arch`.
+Hybrid recurrent snapshots use `qwen::checkpoint::Checkpoint`.
 Dense and hybrid pass budgets borrow the Image graph's shape declarations.
 The same records carry batch slots, pass rows and command staging capacity;
 activation reads the selected shape directly from the architecture graph. Code adds

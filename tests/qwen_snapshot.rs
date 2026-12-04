@@ -1,223 +1,65 @@
 // SPDX-License-Identifier: MIT
-//! Real Memory reservations/Mapping owners and native copy command planning.
-//! Payload bytes, completion and MMU are CPU-emulated: no guest or GPU math.
-use modelos_core::memory::state::KvDemand;
-use modelos_core::memory::state::transfer::MappedRange;
+//! Original KV leases and canonical Commits with CPU-emulated Step fences.
 use modelos_core::{
-    memory::{
-        self,
-        state::prefix::snapshot::Snapshot,
-        state::{kv::{KvBacking, KvPool}, Region},
-        Tier,
-    },
-    model::{program::StepTicket, CheckpointLayout, StateCopy},
-    resources::{Handle, Ticket},
+    memory::{state::{kv::{KvBacking, KvPool}, KvDemand}, Error, Tier},
+    resources::Handle,
 };
-use modelos_models::{qwen::checkpoint::Checkpoint, qwen3::native::model::Layer};
 #[path = "support/gpu_program.rs"]
 mod support;
-fn layers(base: u64, stride: u64) -> [Layer; 2] {
-    core::array::from_fn(|i| Layer {
-        input_norm: 0,
-        qkv_weight: 0,
-        q_norm: 0,
-        k_norm: 0,
-        k: base + i as u64 * 2 * stride,
-        v: base + (i as u64 * 2 + 1) * stride,
-        output_weight: 0,
-        post_norm: 0,
-        gate_up_weight: 0,
-        down_weight: 0,
-    })
-}
-fn handle(slot: u32) -> Handle {
-    Handle {
-        slot,
-    }
-}
-fn freeze(r: &memory::KvReservation) {
-    unsafe { r.initialize_after_fence() };
-    support::publish_kv(r, 0, &[7i32; 128], 128);
-}
-fn header(view: &Checkpoint<'_, '_>, copy: StateCopy, prompt: &[u32]) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
-    let mut schema = [0; 32];
-    let mut regions = [Region::default(); 4];
-    let layout = view.layout(copy, prompt).unwrap().unwrap();
-    view.encode(layout, &mut schema, &mut regions).unwrap();
-    (layout, schema, regions)
-}
-#[test]
-fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
-    let mut owner = support::Owner::new();
-    let pool_backing =
-        KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
-    let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
-    let source = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand { request: 11, tokens: 128 + 16 })
-        .unwrap();
-    let target = pool
-        .reserve(&mut owner.memory, handle(1), KvDemand { request: 12, tokens: 256 + 16 })
-        .unwrap();
-    let mapped = owner.map_object(pool.object(), 0x100000000);
-    let range = MappedRange::new(&mapped, 0, mapped.bytes());
-    let layers = layers(range.address(), 2304);
-    freeze(&source);
-    unsafe {
-        target.initialize_after_fence();
-    }
-    let view =
-        Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
-    let (layout, schema, regions) = header(&view, StateCopy::Save, &[]);
-    let version = layout.version;
-    let exact = Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
-    assert_eq!(header(&exact, StateCopy::SavePrefix(128), &[7; 128]), (layout, schema, regions));
-    assert_eq!(
-        (
-            layout.space.region_capacity,
-            layout.space.map_bytes,
-            layout.space.payload_bytes
-        ),
-        (4, 0, 2048)
-    );
-    assert_eq!(regions[0].address, layers[0].k + 4);
-    assert_eq!(regions[3].address, layers[1].v + 4);
-    let frame = modelos_core::memory::state::transfer::frame_layout(layout.space).unwrap();
-    let frame_map = owner.map_in(Tier::Ram, 0x200000000, frame.bytes);
-    let ticket = Ticket { step: 51, op: 0 };
-    let mut prefix = vec![0u8; 32];
-    let save = unsafe {
-        Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &schema, &mut prefix)
-    }
-    .unwrap();
-    assert_eq!((regions.iter().map(|r| r.bytes).sum::<u64>(), regions.len()), (2048, 4));
-    let source_bytes: Vec<u8> = (0..mapped.bytes())
-        .map(|i| (i.wrapping_mul(13) % 251) as u8)
-        .collect();
-    let mut frame_bytes = vec![0; frame.bytes as usize];
-    for r in &regions {
-        let at = (r.address - range.address()) as usize;
-        let dest = (frame.payload + r.offset) as usize;
-        frame_bytes[dest..dest + r.bytes as usize].copy_from_slice(&source_bytes[at..at + r.bytes as usize]);
-    }
-    assert_eq!(
-        owner.memory.free(frame_map.object()),
-        Err(memory::Error::Busy)
-    );
-    let (snapshot, lease) = save;
-    owner.memory.unpin(lease);
-    let target_view = Checkpoint::dense(range, &layers, 1, 2, &target).unwrap();
-    let (target_layout, target_schema, target_regions) = header(&target_view, StateCopy::Restore(version), &[]);
-    assert_eq!(schema, target_schema);
-    assert_eq!(layout.version, target_layout.version);
-    assert_eq!(layout.space, target_layout.space);
-    assert_ne!(target_regions[0].address, regions[0].address);
-    let pin = owner.memory.pin(snapshot.object()).unwrap();
-    let restore = (snapshot, pin);
-    let mut restored = vec![0u8; mapped.bytes() as usize];
-    for r in &target_regions {
-        let at = (frame.payload + r.offset) as usize;
-        let dest = (r.address - range.address()) as usize;
-        restored[dest..dest + r.bytes as usize].copy_from_slice(&frame_bytes[at..at + r.bytes as usize]);
-    }
-    for (s, t) in regions.iter().zip(target_regions) {
-        assert_eq!(
-            source_bytes[(s.address - range.address()) as usize..][..s.bytes as usize],
-            restored[(t.address - range.address()) as usize..][..t.bytes as usize]
-        );
-    }
-    assert_eq!(
-        target.version().position,
-        0,
-        "bytes alone publish no consumed-input Version"
-    );
-    let (step, _) = support::snapshot_copy_step(ticket);
-    let saved = restore.0.version();
-    let copy = StepTicket::new(step, restore, None);
-    let done = unsafe { copy.retirement() }.unwrap();
-    unsafe { target.restore_after_fence(&done, &saved) };
-    let (snapshot, lease) = copy.retire().ok().unwrap();
-    owner.memory.unpin(lease);
-    assert_eq!(target.version().position, 128);
-    assert_eq!(target.version().history, [7, 7]);
-    assert_eq!(snapshot.version(), saved);
-    drop(target_view);
-    drop(view);
-    owner.retire(frame_map);
-    owner.unmap(mapped);
-    pool.release(&mut owner.memory, source);
-    pool.release(&mut owner.memory, target);
-    pool.retire(&mut owner.memory).ok().unwrap();
-}
-#[test]
-fn short_buffers_leave_checkpoint_outputs_untouched() {
-    let mut owner = support::Owner::new();
-    let pool_backing =
-        KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
-    let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
-    let source = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand { request: 11, tokens: 128 + 16 })
-        .unwrap();
-    freeze(&source);
-    let mapped = owner.map_object(pool.object(), 0x100000000);
-    let range = MappedRange::new(&mapped, 0, mapped.bytes());
-    let layers = layers(range.address(), 2304);
-    let view =
-        Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
-    let layout = view.layout(StateCopy::Save, &[]).unwrap().unwrap();
-    let mut schema = [0xa5; 32];
-    let region = Region {
-        address: 77,
-        ..Region::default()
-    };
-    let mut regions = [region; 4];
-    assert!(view.encode(layout, &mut schema[..31], &mut regions).is_err());
-    assert_eq!(schema, [0xa5; 32]);
-    assert_eq!(regions, [region; 4]);
-    assert!(view.encode(layout, &mut schema, &mut regions[..3]).is_err());
-    assert_eq!(schema, [0xa5; 32]);
-    assert_eq!(regions, [region; 4]);
-    assert_eq!(Checkpoint::dense(range, &layers, 1, 2, &source).unwrap().layout(StateCopy::Restore(source.version()), &[]).unwrap().unwrap(), layout);
-    drop(view);
-    owner.unmap(mapped);
-    pool.release(&mut owner.memory, source);
-    pool.retire(&mut owner.memory).ok().unwrap();
-}
 
 #[test]
-fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
+fn committed_dense_ranges_survive_source_release_and_keep_append_writers_private() {
     let mut owner = support::Owner::new();
-    let pool_backing =
-        KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
-    let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
-    let source = pool
-        .reserve(&mut owner.memory, handle(0), KvDemand { request: 11, tokens: 128 + 16 })
-        .unwrap();
-    freeze(&source);
-    let mapped = owner.map_object(pool.object(), 0x100000000);
-    let range = MappedRange::new(&mapped, 0, mapped.bytes());
-    let layers = layers(range.address(), 2304);
-    let view = Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
-    let (layout, schema, _) = header(&view, StateCopy::SavePrefix(127), &[7; 128]);
-    assert_eq!(
-        (layout.version.position, layout.frozen.position),
-        (127, 128)
-    );
-    let frame = modelos_core::memory::state::transfer::frame_layout(layout.space).unwrap();
-    let object = owner
-        .memory
-        .allocate(memory::Kind::Program, Tier::Ram, frame.bytes, 4096)
-        .unwrap();
-    let mut prefix = [0; 32];
-    let save = unsafe {
-        Snapshot::prepare_save(&mut owner.memory, object, layout.version, &schema, &mut prefix)
-    }
-    .unwrap();
-    let (snapshot, lease) = save;
-    owner.memory.unpin(lease);
-    assert_eq!(snapshot.version().position, 127);
-    owner.memory.free(snapshot.object()).unwrap();
-    drop(view);
-    owner.unmap(mapped);
+    let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
+    let mut pool = KvPool::<16>::from_backing(backing).unwrap();
+    let demand = |request, tokens| KvDemand { request, tokens };
+    let source = pool.reserve(&mut owner.memory, Handle { slot: 0 }, demand(11, 144)).unwrap();
+    let target = pool.reserve(&mut owner.memory, Handle { slot: 1 }, demand(12, 144)).unwrap();
+    unsafe { source.initialize_after_fence(); target.initialize_after_fence(); }
+    support::publish_kv(&source, 0, &[7; 128], 128);
+    let prefix = source.prefix(127, &[7; 128]);
+    assert_eq!((prefix.version.position, prefix.version.history), (127, [7, 7]));
+    assert_eq!(source.version().position, 128);
+    let private = target.slot(127);
+    unsafe { target.borrow_prefix(prefix.clone()); }
+    for p in 0..127 { assert_eq!(target.slot(p), source.slot(p)); }
+    assert_eq!(target.slot(127), private);
+    assert_ne!(target.slot(127), source.slot(127));
+    let shared = target.slot(0);
     pool.release(&mut owner.memory, source);
+    let sibling = pool.reserve(&mut owner.memory, Handle { slot: 2 }, demand(13, 144)).unwrap();
+    assert_ne!(sibling.slot(0), shared, "radix and Request readers still hold the original range");
+    let id = pool.object();
+    assert_eq!(owner.memory.free(id), Err(Error::Busy));
+    // The same canonical append Commit writes only the fresh private suffix.
+    support::publish_kv(&target, 127, &[8, 9], 2);
+    assert_eq!((target.version().position, target.version().history), (129, [8, 9]));
+    assert_eq!(prefix.version.position, 127);
+    assert_eq!(target.slot(0), shared);
+    drop(prefix); // Radix eviction cannot release the Request's reader.
+    let extended = target.prefix(129, &[7; 129]);
+    let short = target.prefix(63, &[7; 129]);
+    let next = pool.reserve(&mut owner.memory, Handle { slot: 3 }, demand(14, 80)).unwrap();
+    unsafe { next.initialize_after_fence(); next.borrow_prefix(short.clone()); }
+    assert_eq!(next.version().position, 63);
+    for p in 0..63 { assert_eq!(next.slot(p), target.slot(p)); }
+    assert_ne!(next.slot(63), target.slot(63));
+    drop(short);
+    pool.release(&mut owner.memory, next);
+    pool.release(&mut owner.memory, sibling);
+    pool.release(&mut owner.memory, target);
+    // Only the extended radix entry holds both source and target ranges now.
+    let (error, mut pool) = pool.retire(&mut owner.memory).err().unwrap();
+    assert_eq!(error, Error::Busy);
+    let next = pool.reserve(&mut owner.memory, Handle { slot: 4 }, demand(15, 144)).unwrap();
+    unsafe { next.initialize_after_fence(); next.borrow_prefix(extended.clone()); }
+    for p in 0..127 { assert_eq!(next.slot(p), shared + p); }
+    assert_eq!(next.slot(127), private);
+    assert_eq!(next.slot(128), private + 1);
+    drop(extended);
+    pool.release(&mut owner.memory, next);
+    let whole = pool.reserve(&mut owner.memory, Handle { slot: 5 }, demand(16, 512)).unwrap();
+    assert_eq!(whole.slot(511), 512, "all borrowed ranges return after the last reader drains");
+    pool.release(&mut owner.memory, whole);
     pool.retire(&mut owner.memory).ok().unwrap();
 }

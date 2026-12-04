@@ -219,87 +219,18 @@ fn drive_observe<'a>(
                 };
                 assert_eq!(committed.history, expected); // NOT sampled 17+i.
                 if project {
-                    use modelos_core::{memory::Region, model::StateCopy};
-                    if committed.valid == 0 {
-                        continue;
-                    }
-                    let layout = gpu
-                        .native.as_deref().unwrap().checkpoint_layout(*w, StateCopy::Save)
-                        .unwrap()
-                        .unwrap();
-                    assert_eq!(layout.version, committed);
-                    let mut schema = vec![0xa5; layout.schema_bytes];
-                    let mut regions =
-                        vec![Region::default(); layout.space.region_capacity as usize];
-                    let short = schema.len() - 1;
-                    assert_eq!(
-                        gpu.native.as_deref().unwrap().checkpoint(
-                            *w,
-                            StateCopy::Save, layout,
-                            &mut schema[..short],
-                            &mut regions
-                        ),
-                        Err(Error::Capacity)
-                    );
-                    assert!(schema.iter().all(|&b| b == 0xa5));
-                    assert!(regions.iter().all(|r| r.bytes == 0));
-                    assert_eq!(
-                        gpu.native.as_deref().unwrap().checkpoint(
-                            *w,
-                            StateCopy::Save, layout,
-                            &mut schema,
-                            &mut regions
-                        ),
-                        Ok(())
-                    );
-                    let mut bytes = 0;
-                    for region in regions {
-                        assert_eq!(region.offset, bytes);
-                        assert!(region.bytes > 0 && region.address != 0);
-                        bytes += region.bytes;
-                    }
-                    assert_eq!(bytes, layout.space.payload_bytes);
-                    // The full prompt sampled in one real native Program.
-                    // A shorter reusable KV prefix is projected afterwards,
-                    // without a second inference round or an earlier Commit.
+                    use modelos_core::model::StateCopy;
+                    let native = gpu.native.as_deref().unwrap();
+                    let kv = native.committed_kv(*w).unwrap();
+                    assert_eq!(kv.version(), committed);
+                    assert_eq!(native.checkpoint_layout(*w, StateCopy::Save), Ok(None));
                     let cut = (committed.position - 1) as u32;
-                    assert_eq!(gpu.native.as_deref().unwrap().preferred_prefix_tokens(w.position, cut), Ok(None));
-                    let prefix = gpu
-                        .native.as_deref().unwrap().checkpoint_layout(*w, StateCopy::SavePrefix(cut))
-                        .unwrap()
-                        .unwrap();
+                    assert_eq!(native.preferred_prefix_tokens(w.position, cut), Ok(None));
+                    let prefix = kv.prefix(cut, native.consumed(*w).unwrap());
                     assert_eq!(prefix.version.position, u64::from(cut));
-                    assert_eq!(prefix.frozen, committed);
-                    assert_eq!(
-                        prefix.version.history,
-                        [
-                            prompt[cut as usize - 2] as i32,
-                            prompt[cut as usize - 1] as i32
-                        ]
-                    );
-                    assert!(prefix.space.payload_bytes < layout.space.payload_bytes);
-                    let mut prefix_schema = vec![0; prefix.schema_bytes];
-                    let mut prefix_regions =
-                        vec![Region::default(); prefix.space.region_capacity as usize];
-                    assert_eq!(
-                        gpu.native.as_deref().unwrap().checkpoint(
-                            *w,
-                            StateCopy::SavePrefix(cut), prefix,
-                            &mut prefix_schema,
-                            &mut prefix_regions
-                        ),
-                        Ok(())
-                    );
-                    assert_eq!(
-                        prefix_regions.iter().map(|r| r.bytes).sum::<u64>(),
-                        prefix.space.payload_bytes
-                    );
-                    assert_eq!(gpu.native.as_deref().unwrap().version(*w).unwrap(), committed);
-                    assert_eq!(
-                        gpu.native.as_deref().unwrap().checkpoint_layout(*w, StateCopy::Restore(committed)),
-                        Ok(Some(layout))
-                    );
-                    println!("actual Image checkpoint port: {} regions/{} KV bytes, committed position{}; no transfer/cache publication",layout.space.region_capacity,bytes,committed.position);
+                    assert_eq!(prefix.version.history,
+                        [prompt[cut as usize - 2] as i32, prompt[cut as usize - 1] as i32]);
+                    assert_eq!(kv.version(), committed);
                 }
             }
         }
