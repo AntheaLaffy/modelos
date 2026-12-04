@@ -175,13 +175,11 @@ pub enum Op<'a> {
     /// first. It completes once every unmap's MMU fence has.
     Unmap { batch: SlotBatch },
 }
-/// The Image slots of one array a Map names: an optional first slot, then the
-/// run `start..end`. The owner keeps the array stationary and untouched until
-/// the Op's completion.
+/// The Image slots of one array a Map names: a run and selected slots.
+/// The owner keeps the array stationary and untouched until completion.
 #[derive(Clone, Copy, Debug)]
 pub struct SlotBatch {
     slots: *mut crate::image::activation::retirement::Allocation,
-    head: Option<usize>,
     start: usize,
     end: usize,
     /// Further slots below 64, one bit each.
@@ -196,19 +194,14 @@ impl SlotBatch {
         start: usize,
         end: usize,
     ) -> Self {
-        Self { slots, head: None, start, end, mask: 0 }
-    }
-    /// The same batch with slot `head` before its run, under the same contract.
-    pub(crate) fn headed(mut self, head: usize) -> Self {
-        self.head = Some(head);
-        self
+        Self { slots, start, end, mask: 0 }
     }
     /// The slots at `indices` (each below 64) as one batch, under the same contract.
     pub(crate) unsafe fn of(
         slots: *mut crate::image::activation::retirement::Allocation,
         indices: impl Iterator<Item = usize>,
     ) -> Self {
-        Self { slots, head: None, start: 0, end: 0, mask: indices.fold(0, |m, i| m | 1 << i) }
+        Self { slots, start: 0, end: 0, mask: indices.fold(0, |m, i| m | 1 << i) }
     }
     pub(crate) fn parts(
         &self,
@@ -219,9 +212,7 @@ impl SlotBatch {
         let mask = self.mask;
         (
             self.slots,
-            self.head
-                .into_iter()
-                .chain(self.start..self.end)
+            (self.start..self.end)
                 .chain((0..64).filter(move |i| mask >> i & 1 == 1)),
         )
     }

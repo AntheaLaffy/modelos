@@ -29,6 +29,9 @@ Cold RAM arenas reuse activation's large-page rounding; retained wake reserves
 KV and local storage before allocating its remaining device metadata span.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
 Empty regions keep their existing empty slice representation.
+Cold activation maps ordinary resources and their split local/KV extents in one
+Map batch through the existing shared MMU fence protocol. Declared KV tails keep their own head
+mappings; no initialization COPY starts before both mappings complete.
 Cold initialization and retained restore share one completed-Step handoff and
 model-view attachment. Preparation aliases and mappings come directly from
 their original PrepareBackings owner after its fences.

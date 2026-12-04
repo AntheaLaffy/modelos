@@ -223,7 +223,7 @@ impl<'c> Resources<'c> {
                 after: 0,
             })?;
             self.step = Some(step);
-            self.mapped = MAPS + 1;
+            self.mapped = true;
             self.done = false;
             self.state_phase = Phase::Saving;
         }

@@ -845,7 +845,7 @@ pub(crate) struct Resources<'c> {
     queue: u32,
     rm_handle: u32,
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
-    mapped: usize,
+    mapped: bool,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
     /// The channel's device while a park or restore runs its Moves.
@@ -1083,7 +1083,7 @@ impl<'c> Resources<'c> {
             queue,
             rm_handle,
             compute,
-            mapped: 0,
+            mapped: false,
             taken: None,
             device: None,
             parking: None,
@@ -1330,7 +1330,7 @@ impl<'c> Resources<'c> {
     /// its offset (`Space::reserve_run`) in its slot (`kv_slot`). The slots
     /// name the extents first, so a refusal still retires them. A KV with a
     /// tail reserves its whole laid-out VA as slot 4's one Reservation: its
-    /// heads map inside it (`map_kv`) and its tail is placed there on faults.
+    /// heads map inside it (`map_kv_heads`) and its tail is placed there on faults.
     unsafe fn reserve_kv(&mut self, space: &mut Space<'_>) -> Result<()> {
         let pool = (&*self.pool).as_ref().ok_or(Error::State)?;
         let extents = pool.extents();
@@ -1458,18 +1458,11 @@ impl<'c> Resources<'c> {
         }
         Ok(true)
     }
-    /// Map the KV's extents, each at its offset in the KV's one VA range:
-    /// `Ok(true)` once every extent's mapping is fenced. An error names the
-    /// slot whose map, or its finish, the MMU refused. A declared tail maps
-    /// the pool's extents as each plane's head instead
-    /// (`Space::map_tail_heads`).
-    unsafe fn map_kv(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        if let Some(tail) = self.tail.as_deref_mut() {
-            let pool = (&*self.pool).as_ref().ok_or(Error::Invalid)?;
-            return Ok(space.map_tail_heads(tail, pool)?);
-        }
-        let batch = SlotBatch::new(self.slots, MAPS + 1, MAPS + self.kv_count);
-        self.map.map(batch.headed(kv_slot(0)), space)
+    /// Map a declared tail's heads through their own retained owner.
+    unsafe fn map_kv_heads(&mut self, space: &mut Space<'_>) -> Result<bool> {
+        let tail = self.tail.as_deref_mut().unwrap();
+        let pool = (&*self.pool).as_ref().ok_or(Error::Invalid)?;
+        Ok(space.map_tail_heads(tail, pool)?)
     }
     /// How many of the KV's Mappings `fill_refs` lists after the format
     /// roles: its extents' after the first, or with a declared tail its
@@ -1557,7 +1550,7 @@ impl<'c> Resources<'c> {
                     }
                     // A declared tail's heads map over the KV's extents.
                     if self.tail.is_some() {
-                        if !self.map_kv(space)? {
+                        if !self.map_kv_heads(space)? {
                             return Ok(false);
                         }
                     }
@@ -1572,25 +1565,19 @@ impl<'c> Resources<'c> {
                         return Ok(false);
                     }
                 }
-                while self.mapped < MAPS {
-                    if self.absent(self.mapped) {
-                        self.mapped += 1;
-                        continue;
-                    }
-                    let index = self.mapped;
-                    let step = if index == 1 {
-                        let first = MAPS + KV_EXTENTS;
-                        let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
-                        self.map.map(batch.headed(local_slot(0)), space)
-                    } else if index == 4 {
-                        self.map_kv(space)
-                    } else {
-                        self.map.map(SlotBatch::new(self.slots, index, index + 1), space)
-                    };
-                    if !mapping_progress(&mut self.map_waiting, step)? {
-                        return Ok(false);
-                    }
-                    self.mapped += 1;
+                if !self.mapped {
+                    // Ordinary resource slots share one MMU batch, including
+                    // split local/KV extents. A declared KV tail owns its own
+                    // head mappings, so its backing slots stay out of this Op.
+                    let tail = self.tail.is_some();
+                    let batch = SlotBatch::of(self.slots,
+                        (0..SLOTS).filter(|&slot| !tail || !is_kv_slot(slot)));
+                    self.mapped = mapping_progress(&mut self.map_waiting, self.map.map(batch, space))?;
+                    if !self.mapped { return Ok(false); }
+                }
+                if self.tail.is_some() {
+                    let step = self.map_kv_heads(space);
+                    if !mapping_progress(&mut self.map_waiting, step)? { return Ok(false); }
                 }
                 if !self.appended { self.prepare_step(body)?; }
             }
@@ -2203,7 +2190,7 @@ impl<'c> Resources<'c> {
         if !self.map.unmap(SlotBatch::new(self.slots, 0, SLOTS), space)? {
             return Ok(false);
         }
-        self.mapped = 0;
+        self.mapped = false;
         if let Some(owner) = self.prepare_backings.as_mut() {
             if !owner.retire(space)? {
                 return Ok(false);

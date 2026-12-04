@@ -1,0 +1,237 @@
+{
+  "base_commit": "6abe24aefc95ae0e4485d22853382b98fe0c395e",
+  "receipts": [
+    {
+      "path": "results/bench/20261203T180012Z-21adc406b-modelos-g485.json",
+      "commit": "21adc406b8c83066da5b0d5172e066ee1b24d660",
+      "count_2": [
+        {
+          "commit": "21adc406b8c83066da5b0d5172e066ee1b24d660",
+          "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204",
+          "metrics": {
+            "ttft_ms": {
+              "median": 4959.028489,
+              "p50": 4959.028489,
+              "p99": 10491.737429,
+              "n": 25,
+              "unit": "ms",
+              "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json"
+            },
+            "tpot_ms": {
+              "median": 30.955497950649352,
+              "p50": 30.955497950649352,
+              "p99": 741.6841301000001,
+              "n": 25,
+              "unit": "ms",
+              "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json"
+            },
+            "complete_latency_ms": {
+              "median": null,
+              "p50": 13726.358116,
+              "p99": 21410.56078,
+              "n": 25,
+              "unit": "ms",
+              "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json"
+            },
+            "slo_attainment": {
+              "value": 0.2,
+              "median": null,
+              "p50": null,
+              "p99": null,
+              "n": 25,
+              "unit": "fraction",
+              "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json"
+            },
+            "slo_models": {
+              "value": 2,
+              "median": null,
+              "p50": null,
+              "p99": null,
+              "n": 25,
+              "unit": "models",
+              "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json"
+            },
+            "slo_models_at_90pct": {
+              "value": 0,
+              "median": null,
+              "p50": null,
+              "p99": null,
+              "n": 25,
+              "unit": "models",
+              "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796320813667759204/window-0.json"
+            }
+          },
+          "requests": {
+            "offered": 25,
+            "complete": 25
+          }
+        }
+      ]
+    },
+    {
+      "path": "results/bench/20261203T193010Z-6847a2e24-modelos-lab.json",
+      "commit": "6847a2e246eeb2a38dc377e8814f7246e52d6f1f",
+      "count_2": [
+        {
+          "commit": "6847a2e246eeb2a38dc377e8814f7246e52d6f1f",
+          "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844",
+          "metrics": {
+            "ttft_ms": {
+              "median": 4061.115914,
+              "p50": 4061.115914,
+              "p99": 6995.857894,
+              "n": 25,
+              "unit": "ms",
+              "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+            },
+            "tpot_ms": {
+              "median": null,
+              "p50": 21.682973060509553,
+              "p99": 312.8013885,
+              "n": 25,
+              "unit": "ms",
+              "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+            },
+            "complete_latency_ms": {
+              "median": null,
+              "p50": 10869.767509,
+              "p99": 135236.208226,
+              "n": 25,
+              "unit": "ms",
+              "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+            },
+            "slo_attainment": {
+              "value": 0.16,
+              "median": null,
+              "p50": null,
+              "p99": null,
+              "n": 25,
+              "unit": "fraction",
+              "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+            },
+            "slo_models": {
+              "value": 2,
+              "median": null,
+              "p50": null,
+              "p99": null,
+              "n": 25,
+              "unit": "models",
+              "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+            },
+            "slo_models_at_90pct": {
+              "value": 0,
+              "median": null,
+              "p50": null,
+              "p99": null,
+              "n": 25,
+              "unit": "models",
+              "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+              "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+            }
+          },
+          "requests": {
+            "offered": 25,
+            "complete": 22
+          }
+        }
+      ]
+    },
+    {
+      "path": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+      "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+      "count_2": []
+    }
+  ],
+  "raw_sources": [
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0-observed.jsonl",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/guest/eval-boot.log",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0-config.json"
+  ],
+  "per_model": [
+    {
+      "model": "rq1-m00",
+      "requests": 7,
+      "complete": 4,
+      "dispatch_max_us": 565.513,
+      "ttft_median_ms": 985.921272
+    },
+    {
+      "model": "rq1-m01",
+      "requests": 18,
+      "complete": 18,
+      "dispatch_max_us": 1733.625,
+      "ttft_median_ms": 5267.166869500001
+    }
+  ],
+  "activation_ready": [
+    {
+      "instance": 1,
+      "ready_ns": 9388828268
+    },
+    {
+      "instance": 2,
+      "ready_ns": 17377959373
+    },
+    {
+      "instance": 3,
+      "ready_ns": 20680402345
+    },
+    {
+      "instance": 4,
+      "ready_ns": 37385015703
+    }
+  ],
+  "model_8b_body": {
+    "first_accepted_ns": 9415755819,
+    "last_fenced_ns": 14383767622,
+    "elapsed_ns": 4968011803,
+    "body_fence_to_ready_ns": 2994191751
+  },
+  "findings": [
+    "The count-2 replay offers requests while the second boot Instance is activating; its requests are admitted together after work_data_ready. eval/perf.py waits for the default model, then routes the other boot Instance without waiting for every boot binding.",
+    "The recorded 8B body read is about five seconds; resource and acceptance preparation follow it. Client dispatch is measured separately and is under two milliseconds in this receipt.",
+    "Resources::poll previously waited for each of up to eight resource-role Map Steps in order. The change groups ordinary role and split-extent mappings into one existing SlotBatch, retaining the separate declared KV head mapping and real completion protocol."
+  ],
+  "validation_boundary": "Host tests and kernel builds verify software behavior. The contribution of mapping serialization to measured TTFT and the effect on SLO attainment require the requested changed-source device run; no post-change device timing is recorded here.",
+  "unchanged": [
+    "Frozen benchmark configuration and paper files",
+    "Hardware mechanisms including demand paging, access counters, preemption and copy engines",
+    "Original receipts and raw measurements"
+  ],
+  "implementation": {
+    "ordinary_resource_map_steps_before": "one per present resource role, up to eight, with local/KV extents grouped inside their own role",
+    "ordinary_resource_map_steps_after": 1,
+    "declared_kv_heads": "same independent retained Tail mapping and replay mechanism",
+    "remaining_measurement": "body read versus module/resource/acceptance costs and TTFT/SLO on next scheduled count-2 run",
+    "prior_change": "65941c963 already overlaps native module preparation with tensor I/O; this change removes the remaining per-role Map-Step waits rather than changing that overlap.",
+    "removed": "Obsolete per-role KV map fallback and SlotBatch optional-head interface/storage, after switching their callers in the same change."
+  },
+  "host_validation": {
+    "os_and_models_no_run": [
+      "plain",
+      "kernel"
+    ],
+    "focused_per_feature": {
+      "activation_resources": 28,
+      "gpu_address_space": 6,
+      "native_image": 4
+    },
+    "focused_failures": 0,
+    "actual_role_target": "x86_64-unknown-none",
+    "actual_role_release_build": "passed",
+    "production_line_delta": -22,
+    "test_line_delta": 0,
+    "logs": "/workspaces/.agent-state/coordinator/analysis/t-0919-lab-rq1-count2-perf/final"
+  }
+}
