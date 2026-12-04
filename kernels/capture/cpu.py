@@ -30,6 +30,7 @@ objects = []
 
 
 def compile(path, name, cpp=False, extra=()):
+    print('cargo:rerun-if-changed='+str(path), flush=True)
     target = out/(name+'.o')
     command = ['g++' if cpp else 'gcc', *flags, *('-I'+str(x) for x in includes), *extra]
     if cpp:
@@ -104,13 +105,22 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--abi-only', type=Path)
 parser.add_argument('--linux', action='store_true')
 args = parser.parse_args()
+if args.linux or (args.abi_only and os.environ.get('CARGO_CFG_TARGET_OS') != 'none'):
+    flags = [f for f in flags if f not in ('-mcmodel=kernel', '-fno-pic', '-fno-pie')] + ['-fPIC']
 if args.abi_only:
     emit_abi(args.abi_only)
+    if os.environ.get('CARGO_CFG_TARGET_OS') != 'none' and not os.environ.get('CARGO_FEATURE_LINUX_VENDOR'):
+        out = args.abi_only.parent
+        compile(ggml/'src/ggml-quants.c', 'ggml-quants')
+        subprocess.run(['ld', '-r', '--gc-sections', '-u', 'dequantize_row_iq4_nl',
+                        str(objects[0]), '-o', str(out/'ple.o')], check=True)
+        subprocess.run(['ar', 'crs', str(out/'libmos_ple.a'), str(out/'ple.o')], check=True)
+        print('cargo:rustc-link-search=native='+str(out))
+        print('cargo:rustc-link-lib=static=mos_ple')
     sys.exit(0)
 
 if args.linux:
     out = state/'cpu-linux'
-    flags = [f for f in flags if f not in ('-mcmodel=kernel', '-fno-pic', '-fno-pie')] + ['-fPIC']
 out.mkdir(parents=True, exist_ok=True)
 (state/'tmp').mkdir(exist_ok=True)
 env['TMPDIR'] = str(state/'tmp')
@@ -120,6 +130,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     compile(source/'src/kernels/cpu/iq_avx2.cpp', 'strata-iq', True, ('-DSTRATA_AVXVNNI=0',))
     compile(source/'src/kernels/cpu/q2_avx2.cpp', 'strata-q2', True, ('-DSTRATA_AVXVNNI=0',))
     compile(ggml/'src/ggml-cpu/arch/x86/quants.c', 'ggml-x86')
+    compile(ggml/'src/ggml-quants.c', 'ggml-quants')
     original_tables()
     math_out = out/'musl'
     math_out.mkdir(parents=True,exist_ok=True)
@@ -147,6 +158,7 @@ with (state/'cpu-build.lock').open('a') as lock:
             '_ZN6strata7kernels3cpu23iq256_gu_rows_exact_oneEiPKhmmiPKvPfii',
             '_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii',
             'ggml_vec_dot_iq4_nl_q8_0',
+            'dequantize_row_iq4_nl',
             'quantize_row_q8_0') for part in ('-u', symbol)],
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)

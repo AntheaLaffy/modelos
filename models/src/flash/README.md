@@ -375,8 +375,8 @@ Request admission checks token IDs once, including the signed kernel ABI limit.
 Flash row preparation consumes the admitted sequence and frozen row interval
 without rescanning tokens or repeating prompt limits.
 
-PLE source service reads only a Step's selected rows. IQ4_NL decoding
-and ngram hashing remain covered by host tests.
+PLE source service reads only a Step's selected rows. IQ4_NL decoding calls
+the unchanged ggml CPU routine; it and ngram hashing are covered by host tests.
 Each owner poll lands available completions and posts on free lanes once;
 pending Expert reads retain their assignments until a later poll completes them.
 PLE uses this same owner path for RAM allocation, Move planning and disk polling.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Only ABI metadata is generated here. The canonical builder links the one
-// production math object; ordinary host tests need no external math library.
+// The canonical builder links the one production math object. Host tests
+// link only the unchanged PLE decoder alongside generated ABI metadata.
 use std::{env, path::PathBuf, process::Command};
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())

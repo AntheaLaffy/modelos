@@ -51,25 +51,10 @@ pub fn rows(token: i32, prev: [i32; 2], out: &mut [u32; HEADS]) {
     }
 }
 
-const IQ4_NL: [i8; 16] = [
-    -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113,
-];
-
-/// One IQ4_NL row to its 160 values: each block's two halves are the low and
-/// high nibbles of the same sixteen bytes.
-pub fn dequant(row: &[u8], out: &mut [f32]) {
-    for b in 0..HEAD_DIM / 32 {
-        let block = &row[b * 18..b * 18 + 18];
-        // IEEE half to single, subnormals kept (the original's `f32_from_f16`).
-        // All 65,536 encodings convert to the same f32 bits the original's
-        // `f32_from_f16` computes, except a signaling NaN, which `half` returns
-        // quieted: the same payload with the f32 quiet bit set.
-        let d = half::f16::from_bits(u16::from_le_bytes([block[0], block[1]])).to_f32();
-        for j in 0..16 {
-            out[b * 32 + j] = d * f32::from(IQ4_NL[usize::from(block[2 + j] & 15)]);
-            out[b * 32 + j + 16] = d * f32::from(IQ4_NL[usize::from(block[2 + j] >> 4)]);
-        }
-    }
+extern "C" {
+    /// Original ggml IQ4_NL decoder; `n` values require `n / 32` input blocks.
+    #[link_name = "dequantize_row_iq4_nl"]
+    pub fn dequant(row: *const u8, out: *mut f32, n: i64);
 }
 
 #[cfg(test)]
@@ -137,16 +122,16 @@ mod tests {
         let mut row = [0u8; ROW_BYTES as usize];
         row[..2].copy_from_slice(&0x0001u16.to_le_bytes());
         let mut out = [0f32; HEAD_DIM];
-        dequant(&row, &mut out);
+        unsafe { dequant(row.as_ptr(), out.as_mut_ptr(), HEAD_DIM as i64) };
         assert_eq!(out[0], -127.0 * 2f32.powi(-24));
     }
     #[test]
     fn a_row_dequantizes_by_halves() {
         let mut row = [0u8; ROW_BYTES as usize];
-        row[0..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-        row[2] = 0xf0;
+        row.chunks_exact_mut(18)
+            .for_each(|block| block[..3].copy_from_slice(&[0, 0x3c, 0xf0]));
         let mut out = [0f32; HEAD_DIM];
-        dequant(&row, &mut out);
-        assert_eq!((out[0], out[16], out[1]), (-127.0, 113.0, -127.0));
+        unsafe { dequant(row.as_ptr(), out.as_mut_ptr(), HEAD_DIM as i64) };
+        assert!(out.chunks_exact(32).all(|v| (v[0], v[16], v[1]) == (-127.0, 113.0, -127.0)));
     }
 }

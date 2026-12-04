@@ -375,12 +375,11 @@ impl Filler {
             .get(lane)
             .and_then(|pending| pending.take())
             .ok_or(Error::State)? as usize;
-        let out = core::slice::from_raw_parts_mut(
+        ple::dequant(
+            (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512),
             self.ple_out.get().add(at * ple::HEAD_DIM),
-            ple::HEAD_DIM,
+            ple::HEAD_DIM as i64,
         );
-        ple::dequant(core::slice::from_raw_parts(
-            (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512), ple::ROW_BYTES as usize), out);
         self.ple_cursor.set(self.ple_cursor.get() + 1);
         Ok(())
     }

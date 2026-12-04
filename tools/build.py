@@ -283,7 +283,8 @@ def main():
                     paths["offload_source"]/"src/kernels/cpu/nvfp4_avx2.cpp",
                     paths["offload_source"]/"src/kernels/cpu/iq_avx2.cpp",
                     paths["offload_source"]/"src/kernels/cpu/q2_avx2.cpp",
-                    paths["llama_source"]/"ggml/src/ggml-cpu/arch/x86/quants.c"]])
+                    paths["llama_source"]/"ggml/src/ggml-cpu/arch/x86/quants.c",
+                    paths["llama_source"]/"ggml/src/ggml-quants.c"]])
             # Merge the runtime and std text archives before Kbuild, keeping the
             # runtime's first definition of shared builtins. Preserve SHF_TLS
             # with the linker script so the final kernel link accepts TLS symbols.
