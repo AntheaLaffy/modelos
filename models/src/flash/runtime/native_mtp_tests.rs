@@ -241,8 +241,8 @@ fn charged_mtp_records_dense_setup_and_chain_ports_use_original_conventions() {
                         )
                     };
                     assert_eq!(input_row(&next), [work.token, position + 1]);
-                    assert_eq!(unsafe { next.output(0) }.0, 0xdeadbeef);
-                    assert_eq!(unsafe { next.output(0) }.1.to_bits(), 0x3f400000);
+                    assert_eq!(unsafe { next.output(0) }, 0xdeadbeef);
+                    assert_eq!(read(next.host.sub(l.probabilities.offset, 4), 1), &[0x3f400000]);
                     let trace = Trace::default();
                     let places = next.places(&tensors, next.chain_input());
                     graph::compose(

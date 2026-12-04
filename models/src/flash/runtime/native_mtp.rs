@@ -243,19 +243,13 @@ impl<'a> NativeMtpFrame<'a> {
     /// The exact producer Step wrote its logical proposal cells and completed;
     /// no writer or reset overlaps these reads. This accessor
     /// alone proves neither that a slot was produced nor that it was kept.
-    pub unsafe fn output(&self, index: u32) -> (u32, f32) {
+    pub unsafe fn output(&self, index: u32) -> u32 {
         let base = self.cpu.as_ptr().cast::<u8>();
-        let token = base
+        base
             .add(self.layout.proposals.offset as usize)
             .cast::<u32>()
             .add(index as usize)
-            .read_volatile();
-        let probability = base
-            .add(self.layout.probabilities.offset as usize)
-            .cast::<f32>()
-            .add(index as usize)
-            .read_volatile();
-        (token, probability)
+            .read_volatile()
     }
 }
 pub(crate) struct NativeMtpPlaces<'p, 'a> {
