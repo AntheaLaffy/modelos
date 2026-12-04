@@ -257,10 +257,6 @@ impl<'a> Inputs<'a> {
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
         for (i, (w, a)) in work.iter().zip(self.assigned).enumerate() {
-            let prompt = self.prompt(*w);
-            if w.position as usize >= prompt.len() && w.count == 1 {
-                self.word_ptr::<u32>(self.bank(*w) + w.position as usize).write(w.token);
-            }
             let tokens = slice::from_raw_parts(
                 self.word_ptr::<i32>(self.bank(*w) + w.position as usize),
                 w.count as usize,
