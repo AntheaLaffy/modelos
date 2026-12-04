@@ -278,12 +278,8 @@ impl Store {
     /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
     /// the Store holds): a save is admitted only within it, never from all
     /// free RAM, and `shed` gives back what a smaller share no
-    /// longer covers. The radix's own capacity stays the Instance's
-    /// RAM headroom: a save admitted under a larger share must still
-    /// enter the radix at its commit. rq1-count-2's 8B lost its Store, and
-    /// with it its placement, when a share that fell to 0 under a pending
-    /// save refused that save's radix entry (`ROLE_IMAGE
-    /// prefix_service_failed`, code 2).
+    /// longer covers. Pending saves retain their admitted storage through
+    /// publication even if the share shrinks.
     pub fn share(&mut self, bytes: u64) {
         self.share = bytes;
     }
@@ -292,16 +288,9 @@ impl Store {
     fn ram_capacity(&self) -> u64 {
         self.capacity[Tier::Ram as usize].min(self.share)
     }
-    /// Set provider headroom for this tier. Transport and ObjectMemory grant
-    /// write authority independently of this radix accounting.
+    /// Set provider headroom for this tier; ObjectMemory grants write authority.
     pub(crate) fn set_capacity(&mut self, tier: Tier, bytes: u64) {
-        let tier = tier as usize;
-        if self.capacity[tier] != bytes {
-            self.capacity[tier] = bytes;
-            for cache in &mut self.scopes {
-                cache.capacity[tier] = bytes;
-            }
-        }
+        self.capacity[tier as usize] = bytes;
     }
     /// Reserved and retained host bytes, including stable radix metadata.
     pub fn bytes(&self) -> u64 {
@@ -363,7 +352,7 @@ impl Store {
         }
         self.scopes.try_reserve(1)?;
         let mut cache = Box::<index::Cache>::new_uninit();
-        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], scope, self.capacity) }?;
+        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], scope) };
         self.scopes.push(unsafe { cache.assume_init() });
         Ok(self.scopes.len() - 1)
     }
@@ -762,7 +751,7 @@ impl Store {
                 let transfer = if op.kind == Kind::Save {
                     let c = &mut *self.scopes[f.scope];
                     if !f.registered {
-                        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2)?;
+                        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2);
                         f.registered = true;
                     }
                     let backing = index::Backing {
@@ -962,7 +951,7 @@ mod tests {
                 planned: false,
             });
             let c = &mut *self.scopes[scope];
-            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2)?;
+            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2);
             f.registered = true;
             index::begin_save(
                 c,
@@ -1148,7 +1137,7 @@ mod tests {
                 planned: false,
             });
             let c = &mut *store.scopes[scope];
-            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).unwrap();
+            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2);
             f.registered = true;
             index::begin_save(
                 c,

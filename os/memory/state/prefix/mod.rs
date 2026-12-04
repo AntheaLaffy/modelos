@@ -2,7 +2,7 @@
 //! Exact-token checkpoint metadata. Storage, writer leases and actual CE/NVMe
 //! fences belong to the provider; these functions never perform a byte move.
 //! Keys describe every state dependency, independently of main consumed position.
-use crate::memory::{Error, Result, Tier, TIERS};
+use crate::memory::{Error, Result, Tier};
 /// A receipt is valid only after ALL running/KV/fixup/mapping fences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefixReceipt {
@@ -25,11 +25,9 @@ pub enum PrefixPublish {
     Published,
 }
 use core::{
-    mem::size_of,
     ptr,
     sync::atomic::{fence, Ordering},
 };
-const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
 pub(in crate::memory) const READY: u32 = 2;
@@ -242,7 +240,6 @@ pub struct Entry {
     pub tokens: *const u32,
     pub length: u64,
     pub consumed: u64,
-    pub metadata_bytes: u64,
     pub last_used: u64,
     pub backing: Backing,
     pub readers: u32,
@@ -252,8 +249,6 @@ pub struct Entry {
 pub struct Cache {
     index: Index,
     pub(crate) scope: u64,
-    pub capacity: [u64; TIERS],
-    pub used: [u64; TIERS],
     pub clock: u64,
 }
 /// A reader of one published radix entry. Its stable entry and state backing
@@ -272,28 +267,11 @@ impl PrefixLease {
     }
 }
 
-fn fits(c: &Cache, tier: usize, bytes: u64) -> bool {
-    tier < TIERS
-        && c.capacity[tier]
-            .checked_sub(c.used[tier])
-            .is_some_and(|n| bytes <= n)
-}
-/// Initialize one cache with its existing radix arena and tier capacities.
+/// Initialize one cache with its existing, provider-owned radix arena.
 /// # Safety
 /// The cache and its exclusive node arena stay live and stationary until
 /// every entry and reader has retired.
-pub unsafe fn initialize(
-    c: *mut Cache,
-    nodes: &mut [Node],
-    scope: u64,
-    capacity: [u64; TIERS],
-) -> Result<()> {
-    let ram = (size_of::<Cache>() as u64)
-        .checked_add(core::mem::size_of_val(nodes) as u64)
-        .ok_or(Error::Capacity)?;
-    if ram > capacity[RAM] {
-        return Err(Error::NoSpace);
-    }
+pub unsafe fn initialize(c: *mut Cache, nodes: &mut [Node], scope: u64) {
     ptr::write(
         c,
         Cache {
@@ -302,19 +280,12 @@ pub unsafe fn initialize(
                 free: ptr::null_mut(),
             },
             scope,
-            capacity,
-            used: {
-                let mut used = [0; TIERS];
-                used[RAM] = ram;
-                used
-            },
             clock: 0,
         },
     );
     for node in nodes {
         give(ptr::addr_of_mut!((*c).index), node);
     }
-    Ok(())
 }
 
 /// # Safety
@@ -334,23 +305,15 @@ pub(crate) unsafe fn extend_nodes(
     c: *mut Cache,
     nodes: *mut Node,
     count: u32,
-) -> Result<()> {
-    let bytes = u64::from(count)
-        .checked_mul(size_of::<Node>() as u64)
-        .ok_or(Error::Invalid)?;
-    if !fits(&*c, RAM, bytes) {
-        return Err(Error::NoSpace);
-    }
+) {
     for i in 0..count {
         give(ptr::addr_of_mut!((*c).index), nodes.add(i as usize));
     }
-    (*c).used[RAM] += bytes;
-    Ok(())
 }
 /// # Safety
 /// key length covers ALL state dependencies; consumed is the independently
 /// proved main input position. Provider retains actual writer/storage leases
-/// until terminal save_finish, and owns every byte counted here.
+/// until terminal finish_save, and admits every byte of metadata and backing.
 pub unsafe fn begin_save(
     c: *mut Cache,
     e: *mut Entry,
@@ -361,15 +324,6 @@ pub unsafe fn begin_save(
     let length = key.len() as u64;
     if !(*e).cache.is_null() || (*e).phase != EMPTY {
         return Err(Error::Busy);
-    }
-    let metadata = (core::mem::size_of_val(key) as u64)
-        .checked_add(size_of::<Entry>() as u64)
-        .ok_or(Error::Capacity)?;
-    let ram = metadata
-        .checked_add(if b.tier as usize == RAM { b.bytes } else { 0 })
-        .ok_or(Error::Capacity)?;
-    if !fits(&*c, RAM, ram) || (b.tier as usize != RAM && !fits(&*c, b.tier as usize, b.bytes)) {
-        return Err(Error::NoSpace);
     }
     if (*c).clock == u64::MAX {
         return Err(Error::Capacity);
@@ -385,22 +339,17 @@ pub unsafe fn begin_save(
             tokens,
             length,
             consumed,
-            metadata_bytes: metadata,
             last_used: (*c).clock,
             backing: b,
             readers: 0,
             phase: SAVING,
         },
     );
-    (*c).used[RAM] += metadata;
-    (*c).used[b.tier as usize] += b.bytes;
     Ok(())
 }
 unsafe fn erase(e: *mut Entry) {
     let c = (*e).cache;
     remove_key(ptr::addr_of_mut!((*c).index), (*e).tokens, (*e).length);
-    (*c).used[RAM] -= (*e).metadata_bytes;
-    (*c).used[(*e).backing.tier as usize] -= (*e).backing.bytes;
     ptr::write_bytes(e, 0, 1);
 }
 /// # Safety
@@ -468,14 +417,14 @@ pub unsafe fn remove(e: *mut Entry) -> Result<()> {
     erase(e);
     Ok(())
 }
-/// Charged radix metadata for the frame currently moving on the disk queue.
+/// Radix visibility and backing for the frame moving on the disk queue.
 pub(in crate::memory) struct MoveOp {
     entry: *mut Entry,
     target: Backing,
 }
 
 impl MoveOp {
-    /// Hide this frame from new readers and charge its destination.
+    /// Hide this frame from new readers; the provider reserves its destination.
     /// # Safety
     /// The entry and both backings stay live through the data and flush fence.
     /// Readback passes its sole live reader. Otherwise no readers may exist.
@@ -487,29 +436,18 @@ impl MoveOp {
         if (*entry).phase != READY || (*entry).readers != u32::from(reader.is_some()) {
             return Err(Error::Busy);
         }
-        let cache = (*entry).cache;
-        let tier = target.tier as usize;
-        if !fits(&*cache, tier, target.bytes) {
-            return Err(Error::NoSpace);
-        }
-        (*cache).used[tier] += target.bytes;
         (*entry).phase = MOVING;
         Ok(Self { entry, target })
     }
 
-    /// Publish the new backing at its fence or restore the previous ledger
+    /// Publish the new backing at its fence or keep the previous backing
     /// after a refusal or fenced cancellation.
     /// # Safety
     /// Every accepted operation has drained. All affected storage stays live.
     pub(in crate::memory) unsafe fn finish(self, committed: bool) {
         let entry = self.entry;
-        let cache = (*entry).cache;
         if committed {
-            let source = (*entry).backing;
-            (*cache).used[source.tier as usize] -= source.bytes;
             (*entry).backing = self.target;
-        } else {
-            (*cache).used[self.target.tier as usize] -= self.target.bytes;
         }
         (*entry).phase = if (*entry).phase == MOVING { READY } else { INVALIDATED };
         if (*entry).phase == INVALIDATED && (*entry).readers == 0 {

@@ -385,10 +385,7 @@ impl Cached {
         let mut entry = Box::new(core::mem::zeroed());
         let mut nodes: Box<[radix::Node; 2]> = Box::new(core::mem::zeroed());
         let key = Box::new([7, 8, 9]);
-        let mut capacity = [0; 3];
-        capacity[Tier::Ram as usize] = 32768;
-        capacity[Tier::Disk as usize] = 32768;
-        radix::initialize(&mut *cache, &mut nodes[..], 1, capacity).unwrap();
+        radix::initialize(&mut *cache, &mut nodes[..], 1);
         radix::begin_save(
             &mut *cache,
             &mut *entry,

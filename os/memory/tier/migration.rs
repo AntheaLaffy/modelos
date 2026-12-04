@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Join the original radix accounting to the original ObjectMove. The Image
+//! Join radix visibility and backing to the original ObjectMove. The Image
 //! owner retires all GPU mappings before handing this operation the sole pin;
 //! it remaps the actual RAM destination before a model can restore its state.
 use crate::{
@@ -39,7 +39,7 @@ impl<Q: BlockQueue> Migration<Q> {
     pub fn is_drained(&self) -> bool {
         self.metadata.is_none() && self.io.is_drained()
     }
-    /// Reserve both ledgers while every old reader is excluded. A RAM source
+    /// Reserve the ObjectMove while every old reader is excluded. A RAM source
     /// supplies its exact original pin; a disk source has no CPU alias and
     /// normally supplies None. Backing handles identify physical placement
     /// descriptors; Snapshot/Object identity and semantic Version stay intact.
@@ -97,7 +97,7 @@ impl<Q: BlockQueue> Migration<Q> {
                 }
                 metadata.finish(false);
                 // The original pin/source and READY entry are restored; this
-                // metadata can be retried without abandoning either ledger.
+                // metadata can be retried with the same backing and reader.
                 Err(error)
             }
         }

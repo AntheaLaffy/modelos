@@ -133,14 +133,7 @@ pub fn roundtrip(
         let mut entry: Box<radix::Entry> = Box::new(core::mem::zeroed());
         let mut nodes: [radix::Node; 2] = core::mem::zeroed();
         let key = [10u32, 11, 12];
-        let metadata = 12
-            + core::mem::size_of::<radix::Entry>() as u64
-            + core::mem::size_of::<radix::Cache>() as u64
-            + core::mem::size_of_val(&nodes) as u64;
-        let mut capacity = [0; memory::TIERS];
-        capacity[Tier::Ram as usize] = original.bytes + metadata;
-        capacity[Tier::Disk as usize] = original.bytes;
-        radix::initialize(&mut *cache, &mut nodes, 7, capacity).unwrap();
+        radix::initialize(&mut *cache, &mut nodes, 7);
         radix::begin_save(
             &mut *cache,
             &mut *entry,
@@ -198,7 +191,6 @@ pub fn roundtrip(
         ));
         assert_eq!(owner.memory.get(id).unwrap().location, original.location);
         assert_eq!(entry.backing.tier, Tier::Ram as u32);
-        assert_eq!(cache.used[Tier::Disk as usize], original.bytes);
         let prompt = [10u32, 11, 12, 13];
         assert!(radix::acquire_prefix(&mut *cache, &prompt)
             .unwrap()
@@ -214,7 +206,6 @@ pub fn roundtrip(
         assert_eq!(status, MoveStatus::Committed);
         assert_eq!(owner.memory.get(id).unwrap().location.tier, Tier::Disk);
         assert_eq!(entry.backing.tier, Tier::Disk as u32);
-        assert_eq!(cache.used[Tier::Ram as usize], metadata);
         assert_eq!(snapshot.version(), version);
         let expected =
             q.0.borrow_mut()
@@ -265,7 +256,6 @@ pub fn roundtrip(
             .count();
         assert_eq!(owner.memory.get(id).unwrap().location.address, destination);
         assert_eq!(entry.backing.tier, Tier::Ram as u32);
-        assert_eq!(cache.used[Tier::Disk as usize], 0);
         assert_eq!(snapshot.version(), version);
         let lease = movement.as_mut().take_reader().unwrap().unwrap();
         assert_eq!(entry.readers, 1);
