@@ -60,7 +60,7 @@ have a charged VRAM destination and coherent producer. Admission builds the
 reservation's u32 and u64 index views once in the retained input Mapping.
 Serialization writes only current rows and causal lengths/indptr. The Program
 publishes the whole reserved index view on first single-Request use or when its
-Request/table address changes, then refreshes current row indices. Multi-Request
+Request/table address changes; only hybrid refreshes current row indices. Multi-Request
 CSR tables copy prefixes directly from those views and append immutable sink zeros.
 Cancellation or failure drops the retained table identity. The sampler's counter
 reset COPY reads the activation owner's immutable zero page. Reused encodings

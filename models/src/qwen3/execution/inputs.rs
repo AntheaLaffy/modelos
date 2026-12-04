@@ -179,16 +179,14 @@ impl<'a> Inputs<'a> {
         };
         Ok(())
     }
-    /// Reservation-native ABI views are built once and retained by this arena's Mapping.
-    /// A single Request publishes its whole reserved view once; subsequent rounds
-    /// refresh current row indices. Multiple Requests need the kernel's compact CSR table.
+    /// Retain a single Request's full reservation; only hybrid refreshes its rows.
     pub(super) fn index_copies<'s>(
         &'s self, work: &'s [Work], destination: u64, width: u32,
         counts: impl Iterator<Item = u32> + 's,
     ) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 's {
         let retained = work.len() == 1 && self.index_table.get() == Some((work[0].handle.slot, destination));
         let mut offset = 0;
-        work.iter().zip(counts).map(move |(w, count)| {
+        work.iter().zip(counts).filter(move |_| width != 8 || !retained).map(move |(w, count)| {
             let start = if retained { u64::from(w.position) * u64::from(width) } else { 0 };
             let count = if work.len() == 1 { if retained { w.count } else { self.reservation(*w).capacity() } } else { count };
             let bank = if width == 8 { self.layout.wide } else { self.layout.ids };
