@@ -41,22 +41,22 @@ pub enum Progress {
 }
 pub struct FaultBuffer<'a> {
     ring: DmaRing<'a>,
-    physical: u64,
+    address: u64,
     stage: Stage,
 }
 impl<'a> FaultBuffer<'a> {
     /// # Safety
     /// Exclusive inherited ring1 engine/notification ownership, charged coherent
-    /// SYS_COH physical DMA backing and all original channel/context leases.
+    /// backing mapped in the installed BAR2 VAS and all original channel/context leases.
     /// Caller retains every resource through explicit disable and actual drain,
     /// including faults, timeouts and partial register programming failures.
     pub unsafe fn bind(
         words: &'a mut [[u32; 8]],
-        physical: u64,
+        address: u64,
     ) -> Self {
         Self {
             ring: DmaRing::bind(words, 0),
-            physical,
+            address,
             stage: Stage::Disable,
         }
     }
@@ -88,8 +88,8 @@ impl<'a> FaultBuffer<'a> {
                 // The ring is coherent RAM: a full fence orders its cleared entries
                 // before the register writes that hand it to the device.
                 fence(Ordering::SeqCst);
-                io.write32(HI, (self.physical >> 32) as u32)?;
-                io.write32(LO, self.physical as u32 | 5)?; // SYS_COH physical
+                io.write32(HI, (self.address >> 32) as u32)?;
+                io.write32(LO, self.address as u32)?; // BAR2 virtual
                 io.write32(GET, get)?;
                 io.write32(GET, get | 0xc0000000)?;
                 let size = self.ring.entries() as u32 | ENABLE;

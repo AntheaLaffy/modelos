@@ -727,26 +727,13 @@ impl<'a> Space<'a> {
         objects::with_memory(|memory| memory.add_range(Tier::Vram, s.owner.vram()))?;
         // The separate BAR1 instance/PDB is observed through the same retained
         // BAR0/MMU owner. Never substitute the private compute root.
-        use crate::{gpu::page_tables::Hardware, platform::mmio::{self, Registers}};
+        use crate::platform::mmio;
         let hw = s.mmu.as_mut().unwrap();
-        let lo = hw.registers().read32(0xb80f60)?;
-        let hi = hw.registers().read32(0xb80f64)?;
-        if lo & 3 != 0 { return Err(memory::Error::Busy); }
-        if lo & 0x200 == 0 { return Err(memory::Error::Invalid); }
-        let instance = Location {
-            tier: match (lo >> 10) & 3 { 0 => Tier::Vram, 2 | 3 => Tier::Ram, _ => return Err(memory::Error::Invalid) },
-            address: (lo as u64 & 0xfffff000) | ((hi as u64) << 32),
-        };
-        let descriptor = hw.read(Location { address: instance.address + 0x200, ..instance })?;
-        if descriptor & 0x400 != 0 { return Err(memory::Error::Invalid); }
-        let root = Location {
-            tier: match descriptor & 3 { 0 => Tier::Vram, 2 | 3 => Tier::Ram, _ => return Err(memory::Error::Invalid) },
-            address: descriptor & 0x000f_ffff_ffff_f000,
-        };
+        let root = crate::gpu::page_tables::bar::root(hw, 0xb80f60)?;
         let aperture = restore.claim.unwrap().resource(1).ok_or(memory::Error::Missing)?;
         s.bar_cpu = Some(mmio::map_resource(aperture.address, aperture.bytes, mmio::Cache::WriteCombining)?);
         s.bar_tables = Some(PageTables::new(root, Range { address: 0, bytes: aperture.bytes }));
-        s.bar_pending = Some(s.bar_tables.as_ref().unwrap().prepare_bar(hw, s.owner.vram())?);
+        s.bar_pending = Some(s.bar_tables.as_ref().unwrap().prepare_bar(hw, Tier::Vram, s.owner.vram())?);
         Ok(())
     }
     /// Progress the owner-only BAR1 layout beside the existing activation work.
@@ -801,13 +788,13 @@ impl<'a> Space<'a> {
         mut faulted: impl FnMut(crate::gpu::fault::Fault, crate::gpu::fault::Binding),
     ) -> memory::Result<super::events::Counts> {
         let s = &mut *self.state;
-        let port = s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers();
+        let port = s.mmu.as_mut().ok_or(memory::Error::Uncertain)?;
         if s.events.is_none() {
             s.events = Some(super::events::Events::start(&mut *port)?);
         }
         let armed = s.counter == CounterState::Armed;
         let bindings = s.bindings;
-        Ok(s.events.as_mut().unwrap().service(
+        s.events.as_mut().unwrap().service(
             &mut *port,
             |event, configuration| {
                 let (true, Some(configuration)) = (armed, configuration) else {
@@ -828,7 +815,7 @@ impl<'a> Space<'a> {
                     faulted(fault, *binding);
                 }
             },
-        ))
+        )
     }
     /// Serve one drained fault in the KV tail its Instance declared
     /// (`demand::Tail::fault`) through this Space's page tables and MMU, in
@@ -984,7 +971,7 @@ impl<'a> Space<'a> {
     /// One tick of the original counter notification producer's DMA drainage.
     pub(crate) unsafe fn pause_counter_notifications(&mut self) -> memory::Result<bool> {
         let state = &mut *self.state;
-        let port = state.mmu.as_mut().unwrap().registers();
+        let port = state.mmu.as_mut().unwrap();
         if state.events.is_none() {
             state.events = Some(super::events::Events::start(&mut *port)?);
         }
@@ -997,7 +984,7 @@ impl<'a> Space<'a> {
         if state.counter != CounterState::Clearing {
             return Ok(false);
         }
-        let port = state.mmu.as_mut().unwrap().registers();
+        let port = state.mmu.as_mut().unwrap();
         state.events.as_mut().unwrap().restart(&mut *port)?;
         state.counter = state.counter.on(CounterEvent::Cleared);
         Ok(true)

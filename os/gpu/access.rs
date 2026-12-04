@@ -84,16 +84,16 @@ const NOTIFY_SIZE: u64 = 0xb83110;
 pub const NOTIFY_INFO: u64 = 0xb8311c;
 /// Entries the GB100 notify buffer holds (`NOTIFY_BUFFER_SIZE_HW_ENTRIES`).
 pub const GB100_ENTRIES: usize = 4096;
-/// Point access counter 0's notify buffer at `physical` (32-byte entries,
+/// Point access counter 0's notify buffer at its mapped BAR2 `address` (32-byte entries,
 /// `GB100_ENTRIES` of them, 4 KiB aligned) and enable it, starting empty at
 /// the counter's own PUT. The register order is base, then GET, then
 /// enable, so no notification lands before its slot is ours.
 /// # Safety
-/// `words` is that physical memory, coherent and pinned through `stop` and
+/// `words` is that coherent memory, mapped in BAR2 and pinned through `stop` and
 /// `release`; `io` is the same GPU's BAR0 port, serialized with its MMU.
 pub unsafe fn program<'a>(
     words: &'a mut [[u32; 8]],
-    physical: u64,
+    address: u64,
     io: &mut impl Registers,
 ) -> core::result::Result<Buffer<'a>, (Error, &'a mut [[u32; 8]])> {
     // Observation failure stays absence; it must not change the original
@@ -103,18 +103,18 @@ pub unsafe fn program<'a>(
         if io.read32(NOTIFY_SIZE)? & 0x1fff != GB100_ENTRIES as u32 {
             return Err(Error::Invalid);
         }
-        io.write32(NOTIFY_HI, (physical >> 32) as u32)?;
-        io.write32(NOTIFY_LO, physical as u32 & !0xfff)?;
+        io.write32(NOTIFY_HI, (address >> 32) as u32)?;
+        io.write32(NOTIFY_LO, address as u32 & !0xfff)?;
         let put = io.read32(GB100.put)? & GB100.index_mask;
         io.write32(GB100.get, put)?;
-        io.write32(NOTIFY_LO, physical as u32 & !0xfff | 1)?;
+        io.write32(NOTIFY_LO, address as u32 & !0xfff | 1)?;
         Ok(put)
     })();
     match step {
         Ok(get) => {
             let mut buffer = Buffer::inherit(words, get as usize, GB100);
             buffer.configuration = configuration;
-            buffer.physical = Some(physical);
+            buffer.address = Some(address);
             Ok(buffer)
         }
         Err(error) => Err((error, words)),
@@ -132,7 +132,7 @@ pub struct Buffer<'a> {
     ring: DmaRing<'a>,
     registers: Offsets,
     configuration: Option<Configuration>,
-    physical: Option<u64>,
+    address: Option<u64>,
     stopping: bool,
     stopped: bool,
 }
@@ -150,7 +150,7 @@ impl<'a> Buffer<'a> {
             ring: DmaRing::bind(words, get),
             registers,
             configuration: None,
-            physical: None,
+            address: None,
             stopping: false,
             stopped: false,
         }
@@ -184,13 +184,13 @@ impl<'a> Buffer<'a> {
         }
         Ok(self.stopped)
     }
-    /// Reuse this same physical ring after a clear Step and notification DMA
+    /// Reuse this same mapped ring after a clear Step and notification DMA
     /// drainage. No storage/channel is replaced and no old VALID bit survives.
     /// # Safety
     /// The original privileged clear Step fenced after stop. Serialized owner
     /// excludes mapping reuse/config writers until the counter restarts.
     pub unsafe fn restart(&mut self, io: &mut impl Registers) -> Result<()> {
-        let physical = self.physical.ok_or(Error::Invalid)?;
+        let address = self.address.ok_or(Error::Invalid)?;
         let put = (io.read32(self.registers.put)? & self.registers.index_mask) as usize;
         self.ring.reset(put)?;
         self.configuration = io.read32(CONFIG).ok().map(Configuration);
@@ -202,7 +202,7 @@ impl<'a> Buffer<'a> {
             if io.read32(self.registers.get)? & self.registers.index_mask != put as u32 {
                 return Err(Error::Uncertain);
             }
-            io.write32(NOTIFY_LO, physical as u32 & !4095 | 1)?;
+            io.write32(NOTIFY_LO, address as u32 & !4095 | 1)?;
             Ok(())
         })();
         result?;

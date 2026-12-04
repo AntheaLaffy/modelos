@@ -14,10 +14,10 @@ use crate::{
         access,
         fault::Fault,
         fault_buffer::{self, FaultBuffer, Progress},
+        page_tables::{bar::{self, PendingWindow}, Hardware, PageTables},
     },
-    memory::{Error, Result},
-    platform::mmio::Registers,
-    memory::{CoherentRam, MemoryRegion},
+    memory::{CoherentRam, Error, MemoryRegion, Range, Result, Tier},
+    platform::{mmio::Registers, objects},
 };
 use core::sync::atomic::{fence, Ordering};
 
@@ -39,51 +39,34 @@ pub struct Counts {
 /// Both rings and the RAM they live in, kept for the domain's life: a ring
 /// the device may still write is never freed.
 pub struct Events {
-    _fault_ring: MemoryRegion<CoherentRam>,
+    rings: MemoryRegion<CoherentRam>,
+    tables: PageTables<{ objects::OBJECTS }>,
+    mapping: Option<PendingWindow<u64>>,
     faults: Option<FaultBuffer<'static>>,
-    _counter_ring: Option<MemoryRegion<CoherentRam>>,
     counters: Option<access::Buffer<'static>>,
     counts: Counts,
     /// Whether the fault ring's coming up was reported.
     reported: bool,
 }
 impl Events {
-    /// Allocate both rings and hand them to the device: the fault ring comes
-    /// up over the next passes (`FaultBuffer::progress`), the counter buffer
-    /// at once. A counter buffer the device refuses leaves the fault ring.
+    /// Retain both coherent rings in free CPU-invisible BAR2 intervals.
+    /// Producers remain disabled until the same MMU fences and reads back PTEs.
     /// # Safety
-    /// `port` is the domain MMU's own BAR0 port, serialized with it.
-    pub unsafe fn start(port: &mut impl Registers) -> Result<Self> {
-        let fault_ring = ring(FAULT_ENTRIES)?;
-        let words =
-            core::slice::from_raw_parts_mut(fault_ring.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES);
-        let faults = FaultBuffer::bind(words, fault_ring.physical().address);
-        let mut events = Self {
-            _fault_ring: fault_ring,
-            faults: Some(faults),
-            _counter_ring: None,
-            counters: None,
-            counts: Counts::default(),
-            reported: false,
-        };
-        let counter_ring = ring(access::GB100_ENTRIES)?;
-        let words = core::slice::from_raw_parts_mut(
-            counter_ring.pointer().cast::<[u32; 8]>(),
-            access::GB100_ENTRIES,
+    /// The serialized GPU owner holds the installed BAR2 VAS through reset.
+    pub unsafe fn start(port: &mut (impl Hardware<Fence = u64> + Registers)) -> Result<Self> {
+        // GSP owns the second top-level directory of the 57-bit BAR2 VAS.
+        let tables = PageTables::new(
+            bar::root(port, 0xb80f70)?,
+            Range { address: 1 << 56, bytes: 1 << 56 },
         );
-        let physical = counter_ring.physical().address;
-        events._counter_ring = Some(counter_ring);
-        match access::program(words, physical, port) {
-            Ok(buffer) => {
-                events.counts.counter_configuration = buffer.configuration();
-                events.counters = Some(buffer);
-                crate::log::note(b"ROLE_GPU_EVENTS access_counters_programmed", &[]);
-            }
-            Err((_error, _)) => {
-                crate::log::note(b"ROLE_GPU_EVENTS access_counters_refused", &[]);
-            }
-        }
-        Ok(events)
+        let rings = MemoryRegion::allocate(crate::memory::Kind::Program, 2 << 20, 2 << 20)?;
+        core::ptr::write_bytes(rings.pointer(), 0, rings.physical().bytes as usize);
+        fence(Ordering::SeqCst);
+        let mapping = tables.prepare_bar(port, Tier::Ram, rings.physical())?;
+        Ok(Self {
+            rings, tables, mapping: Some(mapping), faults: None, counters: None,
+            counts: Counts::default(), reported: false,
+        })
     }
     /// Notification producer only; fault service keeps its original lifecycle.
     pub fn pause(&mut self, port: &mut impl Registers) -> Result<bool> {
@@ -105,10 +88,31 @@ impl Events {
     /// to `faulted`, where a declared demand range can place it.
     pub fn service(
         &mut self,
-        port: &mut impl Registers,
+        port: &mut (impl Hardware<Fence = u64> + Registers),
         mut observed: impl FnMut(access::Event, Option<access::Configuration>),
         mut faulted: impl FnMut(Fault),
-    ) -> Counts {
+    ) -> Result<Counts> {
+        if let Some(mapping) = self.mapping.take() {
+            let window = match unsafe { objects::with_memory(|memory| mapping.finish(memory, &mut self.tables, port)) } {
+                Ok(window) => window,
+                Err((error, mapping)) => {
+                    self.mapping = Some(mapping);
+                    return if error == Error::Busy { Ok(self.counts) } else { Err(error) };
+                }
+            };
+            let address = window.bus(0, self.rings.physical().address, 2 << 20)?;
+            let words = unsafe { core::slice::from_raw_parts_mut(self.rings.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES + access::GB100_ENTRIES) };
+            let (faults, counters) = words.split_at_mut(FAULT_ENTRIES);
+            self.faults = Some(unsafe { FaultBuffer::bind(faults, address) });
+            match unsafe { access::program(counters, address + (FAULT_ENTRIES * 32) as u64, port) } {
+                Ok(buffer) => {
+                    self.counts.counter_configuration = buffer.configuration();
+                    self.counters = Some(buffer);
+                    crate::log::note(b"ROLE_GPU_EVENTS access_counters_programmed", &[]);
+                }
+                Err(_) => crate::log::note(b"ROLE_GPU_EVENTS access_counters_refused", &[]),
+            }
+        }
         if let Some(faults) = self.faults.as_mut() {
             match faults.progress(port) {
                 Ok(Progress::Live) => {
@@ -152,14 +156,6 @@ impl Events {
                 }
             }
         }
-        self.counts
+        Ok(self.counts)
     }
-}
-/// Zeroed coherent RAM for `entries` 32-byte entries, page aligned.
-unsafe fn ring(entries: usize) -> Result<MemoryRegion<CoherentRam>> {
-    let bytes = (entries as u64).checked_mul(32).ok_or(Error::Capacity)?;
-    let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, bytes, 4096)?;
-    core::ptr::write_bytes(buffer.pointer(), 0, bytes as usize);
-    fence(Ordering::SeqCst);
-    Ok(buffer)
 }

@@ -237,7 +237,7 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     let mut memory = bar::memory();
     let mut tables = bar::tables(4 << 20);
     let mut hw = bar::Mmu { ready: true, ..bar::Mmu::default() };
-    let pending = unsafe { tables.prepare_bar(&mut hw, Range { address: 0, bytes: 4 << 20 }) }.unwrap();
+    let pending = unsafe { tables.prepare_bar(&mut hw, Tier::Vram, Range { address: 0, bytes: 4 << 20 }) }.unwrap();
     let window = bar::finish(pending, &mut memory, &mut tables, &mut hw);
     let mut peer = PeerDma::new();
     unsafe { peer.bind(&window, 0xc000000000, &mut b) };

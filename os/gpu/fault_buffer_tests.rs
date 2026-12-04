@@ -39,11 +39,11 @@ impl Registers for Port {
     }
 }
 #[test]
-fn physical_ring_bind_and_actual_get_ack_precede_fault_publication() {
+fn mapped_ring_bind_and_actual_get_ack_precede_fault_publication() {
     unsafe {
         let mut storage = [[0x1234u32; 8]; 2];
         let at = storage.as_mut_ptr();
-        let mut buffer = FaultBuffer::bind(&mut storage, 0x123450000);
+        let mut buffer = FaultBuffer::bind(&mut storage, 0x0100000023450000);
         let mut io = Port {
             size: ENABLE | 2,
             put: 1,
@@ -56,7 +56,7 @@ fn physical_ring_bind_and_actual_get_ack_precede_fault_publication() {
         io.drained = true;
         buffer.progress(&mut io).unwrap();
         assert_eq!(buffer.progress(&mut io), Ok(Progress::Live));
-        assert_eq!((io.lo, io.hi, io.get), (0x23450005, 1, 1));
+        assert_eq!((io.lo, io.hi, io.get), (0x23450000, 0x01000000, 1));
         assert_eq!(buffer.poll(&mut io), Ok(None));
         ptr::write_volatile(
             at.add(1),

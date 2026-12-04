@@ -1,0 +1,133 @@
+{
+  "source_commit": "f2dd49194fa742445fa51d63fde0bf2d01179902",
+  "run_id": "47255832036",
+  "batch_receipt": "results/bench/20261204T030010Z-f2dd49194-modelos-g485.json",
+  "cold_start": {
+    "job": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796353329814688817",
+    "elapsed_s": 174.747,
+    "exitcode": 1,
+    "top_level_outputs_missing": [
+      "perf-done.json",
+      "cold-start.json"
+    ],
+    "nested_receipt": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796353329814688817/cold-0/perf-done.json",
+    "nested_error": "SystemExit('terminated by signal 15')",
+    "termination": "SIGTERM from the existing whole-job limit before first token; RSS watchdog did not report a budget kill",
+    "request": {
+      "image_layout": 2,
+      "prompt_tokens": 125,
+      "output_tokens_requested": 1,
+      "first_token_seen": false
+    }
+  },
+  "flash_sessions_1": {
+    "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796353619163103465",
+    "window_receipt": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796353619163103465/window-0.json",
+    "raw_observations": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796353619163103465/window-0-observed.jsonl",
+    "jobs_per_hour_per_gpu": 0.0,
+    "offered_sessions": 8,
+    "complete_sessions": 0,
+    "misses": 8,
+    "planned_requests": 76,
+    "unfinished_requests": 76,
+    "terminal_requests": 0,
+    "arrival_window_s": 15.000410729,
+    "partial": true,
+    "interrupted_signal": 15,
+    "request_timeout_ms": 1200000,
+    "window_s": 15,
+    "closed_clients": true,
+    "first_request": {
+      "case_id": "ax-23-2290",
+      "input_tokens": 113344,
+      "shape": "113344/2379",
+      "http_status": 200,
+      "complete": false,
+      "error": null,
+      "output_tokens": 0,
+      "first_token_monotonic_ns": 0,
+      "done_offset_ns": null
+    },
+    "server_admitted_prompt_tokens": 113273,
+    "interpretation": "The window timer interrupted in-flight work at 15 seconds, before the 20-minute request timeout. HTTP 200 with no token or request error was observed; eight sessions remained incomplete. Summary requests counts terminal requests only. Retain the original zero and all observations."
+  },
+  "image": {
+    "path": "/local-nvme/model-disks/flash-live8/flash-parts.raw",
+    "magic": "MOSFLC01",
+    "transport_version": 2,
+    "bytes": 306235392,
+    "admitted_image_layout": 2,
+    "interpretation": "Version 2 passed loading, graph binding and request admission; no version rejection was logged."
+  },
+  "termination_mmu": {
+    "source_fields": "guest/launcher.json and cold-0/guest/launcher.json termination_mmu",
+    "cold": {
+      "0xb83000": "0000000080b83000: 0x00001000 0x01000000 0x00000000 0x00000001\r\n0000000080b83010: 0xe000f096\r\n",
+      "0xb83020": "0000000080b83020: 0x00000000 0x00000000 0x00000000 0x00000000\r\n0000000080b83030: 0xc0003600\r\n",
+      "0xb83080": "0000000080b83080: 0x002a7000 0x00000000 0xe9bc1140 0x00000007\r\n0000000080b83090: 0x00110a02 0x00000200\r\n"
+    },
+    "sessions": {
+      "0xb83000": "0000000080b83000: 0x00001000 0x01000000 0x00000000 0x00000001\r\n0000000080b83010: 0xe000f096\r\n",
+      "0xb83020": "0000000080b83020: 0x00000000 0x00000000 0x00000000 0x00000000\r\n0000000080b83030: 0xc0003600\r\n",
+      "0xb83080": "0000000080b83080: 0x002a7000 0x00000000 0xe9bc1140 0x00000007\r\n0000000080b83090: 0x00110a02 0x00000200\r\n"
+    },
+    "fault_address": "0x2a7000",
+    "instance": "0x7e9bc1000",
+    "fault_type": 2,
+    "access_type": 1,
+    "client": 10,
+    "client_type": 1,
+    "status": "0x200",
+    "limits": "Status has the non-replayable bit and does not have VALID set at capture. The latched fault cannot alone date the event or identify the allocated ring. Register snapshots do not prove successful replay or model output."
+  },
+  "named_bug": {
+    "name": "Notification producer bases received RAM physical addresses without BAR2 translations",
+    "old_callers": "os/gpu/device/events.rs passed MemoryRegion.physical().address directly to access::program and FaultBuffer::bind.",
+    "counter_contract": "NOTIFY_BUFFER_{HI,LO} names a BAR2 virtual base. It has no physical-aperture field. The retained driver maps the backing into BAR2 before programming it.",
+    "fault_contract": "The retained fault-buffer path likewise programs bar2FaultBufferAddr. Use that same mapped-address path rather than selecting SYS_COH physical mode.",
+    "fix": "Map one coherent RAM allocation into free installed BAR2 intervals, retain mapping table leases, complete the original shared MMU fence and readback, then bind both producers to their disjoint virtual slices.",
+    "hardware_mechanisms": "Fault service, counter programming, replay, MMU/Step fences and first-touch remain enabled.",
+    "relation_to_failure": "Both failed requests reached admission and left the same HUB virtual-write PTE-fault latch. The address-contract defect is established by source; whether this repair restores these original points requires the next scheduled device batch."
+  },
+  "retained_driver_sources": [
+    "src/nvidia/src/kernel/gpu/mmu/kern_gmmu.c:kgmmuFaultBufferMap_IMPL maps CPU-invisible BAR2 and retains bar2FaultBufferAddr",
+    "src/nvidia/src/kernel/gpu/mmu/arch/volta/kern_gmmu_gv100.c programs bar2FaultBufferAddr",
+    "src/nvidia/src/kernel/gpu/mmu/arch/blackwell/kern_gmmu_gb100.c writes VF HI then LO",
+    "src/nvidia/src/kernel/gpu/uvm/arch/volta/uvm_gv100.c maps access-counter notifications into BAR2",
+    "src/nvidia/src/kernel/gpu/uvm/arch/turing/uvm_tu102.c programs notification virtual base",
+    "src/nvidia/src/kernel/gpu/bus/arch/turing/kern_bus_tu102.c:kbusGetCpuInvisibleBar2BaseAdjust_TU102 selects second top-level directory",
+    "src/common/inc/swref/published/blackwell/gb100/dev_vm.h register layout"
+  ],
+  "validation": {
+    "device_started_by_this_task": false,
+    "frozen_settings_changed": false,
+    "original_data_changed": false,
+    "device_followup": "Only the next scheduled original RQ2 Flash cold-start and flash-sessions batch; no additional scenario or timeout change.",
+    "host_log_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-0442-rq2-flash-coldstart-fix/evidence",
+    "host_comparison": {
+      "baseline_commit": "93816fe64",
+      "baseline_gpu_unit_passed": 105,
+      "fixed_gpu_unit_passed": 105,
+      "baseline_gpu_integration_passed": 8,
+      "fixed_gpu_integration_passed": 8,
+      "same_name_new_failures": 0,
+      "renamed_test": "physical_ring_bind_and_actual_get_ack_precede_fault_publication -> mapped_ring_bind_and_actual_get_ack_precede_fault_publication; same drain/ack/publication assertions, BAR2 high address and virtual encoding checked",
+      "negative_control": "Old fault producer with revised register assertion fails; fixed producer passes."
+    },
+    "diagnostic_probes": "Temporary host fixtures were also inspected. Some aborted because their synthetic state/weight mappings did not match the raw Image; their logs and captures remain in the host log directory. A raw-Image mapped probe passed recording/binding before an assertion on the fixture-specific node order. These probes do not establish CPU computation, GPU execution or request completion.",
+    "host_build_gates": [
+      "os ordinary lib/tests no-run passed",
+      "os kernel lib/tests no-run passed",
+      "models ordinary lib/tests no-run passed",
+      "models kernel lib/tests no-run passed",
+      "tools/arch release passed",
+      "kernel/role x86_64-unknown-none release with build-std passed"
+    ]
+  },
+  "retained_driver_root": "/workspaces/modelos/sources/nvidia-stock",
+  "load_generator_source": {
+    "timer": "eval/loadgen/client.py:main window_s + 0.2 timer sends SIGTERM to its own process",
+    "summary": "eval/loadgen/client.py interrupted summary counts terminal request records; full plan remains in raw observations"
+  },
+  "host_baseline_commit": "93816fe64"
+}

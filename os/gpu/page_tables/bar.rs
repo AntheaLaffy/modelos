@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Owner VRAM in free BAR1 intervals; inherited translations stay untouched.
+//! Owner backing in free BAR intervals; inherited translations stay untouched.
 use super::*;
 use alloc::vec::Vec;
 
@@ -70,18 +70,20 @@ pub struct PendingWindow<F> {
     mapped: bool,
     fence: Option<F>,
     checked: u64,
+    tier: Tier,
 }
 impl<const T: usize> PageTables<T> {
-    /// Discover free whole 2 MiB slots from the actual BAR1 PDB. Even an empty
+    /// Discover free whole 2 MiB slots from the actual BAR PDB. Even an empty
     /// inherited small-leaf directory stays reserved. Preflight the complete
     /// owner extent before writing any PTE; no heap growth in Memory borrows.
     /// # Safety
-    /// This is the actual retained BAR1 VER3 root, not the compute root. The
+    /// This is the actual retained BAR VER3 root, not the compute root. The
     /// GPU owner serializes BAR allocation and retains the producer's mappings;
     /// no independent allocator may claim these free intervals before reset.
     pub unsafe fn prepare_bar<H: Hardware>(
         &self,
         hw: &mut H,
+        tier: Tier,
         vram: Range,
     ) -> Result<PendingWindow<H::Fence>, Error> {
         let vram_end = vram.end()?;
@@ -126,6 +128,7 @@ impl<const T: usize> PageTables<T> {
             mapped: false,
             fence: None,
             checked: 0,
+            tier,
         })
     }
 }
@@ -144,7 +147,7 @@ impl<F> PendingWindow<F> {
                 self.fence = tables.map_backing(
                     memory,
                     hw,
-                    at(Tier::Vram, segment.physical),
+                    at(self.tier, segment.physical),
                     segment.bar.bytes,
                     segment.bar.address,
                     LARGE,
@@ -168,7 +171,7 @@ impl<F> PendingWindow<F> {
             for i in 0..count {
                 if words[i * 2]
                     != pte(at(
-                        Tier::Vram,
+                        self.tier,
                         segment.physical + self.checked + i as u64 * LARGE,
                     ))
                     || words[i * 2 + 1] != 0
@@ -234,4 +237,17 @@ mod tests {
             .chain(&cpu[4 << 20..6 << 20])
             .all(|&b| b == 0x55));
     }
+}
+
+/// Observe the installed BAR instance and VER3 PDB through the shared MMU port.
+pub(crate) fn root(hw: &mut (impl Hardware + crate::platform::mmio::Registers), block: u64) -> Result<Location, Error> {
+    let lo = hw.read32(block)?;
+    let hi = hw.read32(block + 4)?;
+    if lo & 3 != 0 { return Err(Error::Busy); }
+    if lo & 0x200 == 0 { return Err(Error::Invalid); }
+    let tier = |value| match value & 3 { 0 => Ok(Tier::Vram), 2 | 3 => Ok(Tier::Ram), _ => Err(Error::Invalid) };
+    let instance = Location { tier: tier(lo >> 10)?, address: (lo as u64 & 0xfffff000) | ((hi as u64) << 32) };
+    let descriptor = hw.read(Location { address: instance.address + 0x200, ..instance })?;
+    if descriptor & 0x400 != 0 { return Err(Error::Invalid); }
+    Ok(Location { tier: tier(descriptor as u32)?, address: descriptor & ADDRESS })
 }

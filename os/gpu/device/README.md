@@ -31,6 +31,11 @@ and reads back the fields before publishing their fault Bindings; COPY
 channels and foreign roots retain their settings. Both priority channels
 therefore use the same first-touch KV mapping/replay path.
 
+Notification rings share one retained coherent RAM allocation, mapped into free
+CPU-invisible intervals of the installed BAR2 VAS. The same MMU completes its
+fence and PTE readback before fault/counter base registers receive BAR2 virtual
+addresses. RAM and table leases remain owned through GPU reset.
+
 `Mover` encodes exactly the operand count retained in its Move. Dynamic
 producers set the count before their dependency flag and retain the list until
 COPY completion, including an empty list's Step completion. `Mover::release`

@@ -140,10 +140,7 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
     }
 }
 
-impl<R: Ram, B: Registers> Mmu<'_, R, B> {
-    /// The BAR0 port this MMU owns, lent for one action to the same
-    /// domain's notification rings (`gpu::device::events`).
-    pub(crate) fn registers(&mut self) -> &mut B {
-        &mut self.bar
-    }
+impl<R: Ram, B: Registers> Registers for Mmu<'_, R, B> {
+    fn read32(&mut self, offset: u64) -> crate::resources::Result<u32> { self.bar.read32(offset) }
+    fn write32(&mut self, offset: u64, value: u32) -> crate::resources::Result<()> { self.bar.write32(offset, value) }
 }

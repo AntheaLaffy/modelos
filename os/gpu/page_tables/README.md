@@ -6,7 +6,10 @@ A Mapping reads its Object identity from its retained lease. Pending maps and
 Move updates retain the same `PendingUpdate` root/fence state; completed
 Mappings carry neither a second Object identity nor an MMU root copy.
 `mmu` implements it over the actual BAR and charged RAM tables. `bar` retains
-an independently qualified peer aperture; `demand` maps owner-initialized backing
+BAR1 peer translations and BAR2 notification translations over the installed
+roots. Free intervals accept VRAM or coherent RAM backing, preserve inherited
+entries, and publish addresses only after MMU completion and PTE readback.
+`demand` maps owner-initialized backing
 before first-touch replay.
 
 Dependencies are Memory Objects, the GPU fault descriptor and the hardware
