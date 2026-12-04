@@ -57,44 +57,44 @@ fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(
 fn bound_index_width_stages_one_table_and_preserves_each_abi_upload_policy() {
     for width in [4, 8] {
         let mut owner = support::Owner::new();
-        let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, 4096, 4096, 64, 1).unwrap();
-        let mut pool = KvPool::from_backing(backing).unwrap();
-        let layout = super::super::InputsLayout::new(16, 2, width).unwrap();
+        let mut pool = KvPool::from_backing(KvBacking::reserve(&mut owner.memory, Tier::Vram, 4096, 4096, 64, 1).unwrap()).unwrap();
+        let layout = super::super::InputsLayout::new(16, 9, width).unwrap();
         let map = owner.map_in(Tier::Ram, 0xc000000000, layout.bytes as u64);
         let mut cpu = vec![0u64; layout.bytes.div_ceil(8)];
         let base = cpu.as_ptr().cast::<u8>();
         let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&map), &mut cpu, layout,
             &mut pool, &mut owner.memory) }.unwrap();
-        let work = Work { handle: modelos_core::Handle { slot: 1 }, request: 1, position: 0, count: 2, token: 7 };
-        inputs.reserve(work, &[7, 8], 4).unwrap();
-        if width == 8 {
-            let source = Work { handle: modelos_core::Handle { slot: 0 }, request: 2, ..work };
-            inputs.reserve(source, &[7, 8], 4).unwrap();
-            support::publish_kv(inputs.reservation(source), 0, &[7, 8], 2);
-            let prefix = inputs.reservation(source).prefix(2, &[7, 8]);
-            unsafe { inputs.reservation(work).borrow_prefix(prefix); }
-            assert_eq!(inputs.reservation(work).slot(0), inputs.reservation(source).slot(0));
-            assert_ne!(inputs.reservation(work).slot(2), inputs.reservation(source).slot(2));
-            inputs.release(source).unwrap();
+        let source = Work { handle: modelos_core::Handle { slot: 0 }, request: 0, position: 0, count: 2, token: 7 };
+        inputs.reserve(source, &[7, 8], 4).unwrap();
+        support::publish_kv(inputs.reservation(source), 0, &[7, 8], 2);
+        let prefix = inputs.reservation(source).prefix(2, &[7, 8]);
+        inputs.release(source).unwrap();
+        for size in [1, 2, 8, 1] {
+            let batch: Vec<_> = (1..=size).map(|slot| Work { handle: modelos_core::Handle { slot }, request: slot, ..source }).collect();
+            for &w in &batch {
+                inputs.reserve(w, &[7, 8], 4).unwrap();
+                if width == 8 { unsafe { inputs.reservation(w).borrow_prefix(prefix.clone()); } inputs.write_indices(w); }
+                let bank = unsafe { base.add(layout.ids + inputs.bank(w) * width as usize) };
+                let expected: Vec<_> = (0..6).flat_map(|p| u64::from(inputs.reservation(w).slot(p)).to_le_bytes().into_iter().take(width as usize)).collect();
+                assert_eq!(unsafe { core::slice::from_raw_parts(bank, 6 * width as usize) }, expected);
+            }
+            let copies: Vec<_> = inputs.index_copies(&batch, 0x800000000, batch.iter().map(|_| 2)).collect();
+            assert_eq!(copies.len(), size as usize);
+            for (i, copy) in copies.iter().enumerate() {
+                assert_eq!((copy.source, copy.destination, copy.bytes),
+                    (map.virtual_address() + layout.ids as u64 + inputs.bank(batch[i]) as u64 * u64::from(width), 0x800000000 + i as u64 * 2 * u64::from(width), if size == 1 { 6 * width } else { 2 * width }));
+            }
+            inputs.retain_indices(&batch, 0x800000000);
+            for &w in &batch { unsafe { base.add(layout.ids + (inputs.bank(w) + 5) * width as usize).cast_mut().write_bytes(0xff, width as usize); } }
+            let next: Vec<_> = batch.iter().map(|w| Work { position: 2, count: 1, ..*w }).collect();
+            let delta: Vec<_> = inputs.index_copies(&next, 0x800000000, next.iter().map(|_| 3)).collect();
+            assert_eq!(delta.len(), if size == 1 && width == 8 { 0 } else { size as usize });
+            for (i, copy) in delta.iter().enumerate() {
+                let start = if size == 1 { 2 * u64::from(width) } else { 0 };
+                assert_eq!((copy.source, copy.destination, copy.bytes), (copies[i].source + start, 0x800000000 + i as u64 * 3 * u64::from(width) + start, if size == 1 { width } else { 3 * width }));
+            }
+            for &w in &batch { assert_eq!(unsafe { *base.add(layout.ids + (inputs.bank(w) + 5) * width as usize) }, 0xff); inputs.release(w).unwrap(); }
         }
-        let copy = inputs.index_copies(&[work], 0x800000000, core::iter::once(2)).next().unwrap();
-        assert_eq!((copy.source, copy.destination, copy.bytes),
-            (map.virtual_address() + layout.ids as u64 + 16 * u64::from(width), 0x800000000, 6 * width));
-        for p in 0..6 {
-            let at = unsafe { base.add((copy.source - map.virtual_address()) as usize + p * width as usize) };
-            let id = unsafe { if width == 8 { at.cast::<u64>().read() } else { u64::from(at.cast::<u32>().read()) } };
-            assert_eq!(id, u64::from(inputs.reservation(work).slot(p as u32)));
-        }
-        inputs.retain_indices(&[work], copy.destination);
-        let next = Work { position: 2, count: 1, ..work };
-        let delta = inputs.index_copies(&[next], copy.destination, core::iter::once(3)).next();
-        if width == 8 { assert!(delta.is_none()); }
-        else {
-            let delta = delta.unwrap();
-            assert_eq!((delta.source, delta.destination, delta.bytes),
-                (copy.source + 2 * u64::from(width), copy.destination + 2 * u64::from(width), width));
-        }
-        inputs.release(work).unwrap();
     }
 }
 

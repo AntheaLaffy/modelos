@@ -2,6 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
+extern crate alloc;
 use super::{read_cells, stage, Binding, RetainedRound, Source};
 use modelos_core::{
     engine::policy::{
@@ -50,7 +51,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
         Ok(self.inputs.prompt(w))
     }
     fn consumed(&self, w: Work) -> Result<&[u32]> {
-        Ok(self.inputs.consumed(w))
+        let start = self.inputs.bank(w);
+        Ok(&self.inputs.words()[start..start + self.inputs.reservation(w).version().position as usize])
     }
     fn committed_output(&self, w: Work) -> Result<Option<u32>> {
         let inputs = &self.inputs;
@@ -302,6 +304,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
     }
     fn committed_kv(&self, work: Work) -> Option<&modelos_core::memory::KvReservation> {
         matches!(self.model, Source::Qwen(_)).then(|| self.inputs.reservation(work))
+    }
+    unsafe fn borrow_prefix(&mut self, work: Work, prefix: alloc::rc::Rc<modelos_core::memory::state::kv::KvPrefix>) {
+        self.inputs.reservation(work).borrow_prefix(prefix);
+        self.inputs.write_indices(work);
     }
     fn checkpoint_layout(
         &self, w: Work, copy: os_model::StateCopy,

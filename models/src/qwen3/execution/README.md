@@ -58,7 +58,10 @@ last row; hidden-only chunks stop that layer after attention. KV writes still
 cover every input row. Causal inputs
 have a charged VRAM destination and coherent producer. Admission builds the
 reservation's single ABI index view (dense u64 or hybrid u32) in the retained
-input Mapping. CPU metadata projects slots from the reservation directly. The Program
+input Mapping; adopting a shared prefix refreshes that view through Runtime.
+Steps copy each Request's effective prefix without rewriting its unused capacity.
+Restoring a Version leaves the reservation's slot mapping unchanged. CPU metadata
+projects slots from the reservation directly. The Program
 publishes the whole reserved index view on first single-Request use or when its
 Request/table address changes; only hybrid refreshes current row indices. Multi-Request
 CSR tables copy prefixes directly from those views and append immutable sink zeros.

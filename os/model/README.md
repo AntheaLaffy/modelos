@@ -45,6 +45,8 @@ keep model semantics out of Memory. Layout/schema/regions grant no copied
 state, Version publication or prefix hit; the owning Step must keep every
 input and Mapping frozen until its transfer drains. Providers without a
 codec report no layout.
+Dense prefix adoption uses `Runtime::borrow_prefix` so the model refreshes its
+existing host index view together with the reservation's shared slots.
 
 `StateCopy::SavePrefix` requests a model-proved committed selection. The saved
 Version may precede `CheckpointLayout::frozen`; both describe the same retained

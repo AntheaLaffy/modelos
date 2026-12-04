@@ -709,7 +709,7 @@ impl Store {
                     op.done = true;
                     Ok(true)
                 } else {
-                    native.committed_kv(op.work).unwrap().borrow_prefix(prefix.clone());
+                    native.borrow_prefix(op.work, prefix.clone());
                     op.finish_restore(f, Ok(()))
                 };
                 Self::record(if op.kind == Kind::Save { b"saved" } else { b"restored" },

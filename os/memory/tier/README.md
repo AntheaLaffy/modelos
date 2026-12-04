@@ -37,6 +37,7 @@ namespace, cache index or runtime test export.
 Dense Qwen lends committed ranges to the sole radix under the KV pool's original
 extent pins and logical leases. Hits adopt those slots and Version without a
 RAM frame or payload COPY. Writers append into private slots; Request readers
+adopt hits through Runtime, which refreshes their existing input index view, and
 retain the ranges even after radix eviction. Detaching the model hides these
 entries before retiring its KV pool and mappings. Hybrid/Flash recurrent state
 keeps the Snapshot path below, including its actual transfer fences.

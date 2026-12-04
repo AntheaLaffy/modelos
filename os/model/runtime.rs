@@ -200,6 +200,10 @@ pub trait Runtime<'a> {
     /// Dense append-only state can lend its committed slots under the original
     /// Memory leases. Mutable recurrent state keeps its snapshot projection.
     fn committed_kv(&self, _work: Work) -> Option<&crate::memory::KvReservation> { None }
+    /// Adopt committed slots and update the model's existing input index view.
+    /// # Safety
+    /// The owner binds a fresh, idle reservation in the prefix's original pool.
+    unsafe fn borrow_prefix(&mut self, _work: Work, _prefix: alloc::rc::Rc<crate::memory::state::kv::KvPrefix>) { unreachable!() }
     /// Query model-owned state projection without allocating or granting a
     /// cache hit. None means this binding supplies no snapshot codec.
     fn checkpoint_layout(&self, _work: Work, _copy: StateCopy) -> Result<Option<CheckpointLayout>> {

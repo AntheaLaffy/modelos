@@ -118,8 +118,8 @@ impl<'a> Inputs<'a> {
             _exclusive: core::marker::PhantomData,
         })
     }
-    fn slots(&self) -> &[InputSlot] {
-        unsafe { slice::from_raw_parts(self.cpu.add(self.layout.slots).cast(), self.layout.count) }
+    fn slot(&self, w: Work) -> &InputSlot {
+        unsafe { &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(w.handle.slot as usize) }
     }
     fn slot_mut(&mut self, i: usize) -> &mut InputSlot {
         unsafe { &mut *self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i) }
@@ -150,8 +150,6 @@ impl<'a> Inputs<'a> {
     }
 
     pub(super) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        let i = w.handle.slot as usize;
-
         let demand = KvDemand { request: w.request, tokens: w.count + budget };
         let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, w.handle, demand)?;
         // The pool initialization fenced before this exclusive fresh Version.
@@ -159,20 +157,22 @@ impl<'a> Inputs<'a> {
         unsafe {
             ptr::copy_nonoverlapping(prompt.as_ptr(), self.word_ptr(self.bank(w)), prompt.len());
         }
-        *self.slot_mut(i) = InputSlot {
+        *self.slot_mut(w.handle.slot as usize) = InputSlot {
             prompt: w.count,
             reservation: Some(reservation),
             ..InputSlot::EMPTY
         };
-        if self.layout.index_width != 8 { self.write_indices(w); }
+        self.write_indices(w);
         Ok(())
     }
-    fn write_indices(&self, w: Work) {
-        for n in 0..self.reservation(w).capacity() {
+    pub(super) fn write_indices(&self, w: Work) {
+        self.index_table.set(None);
+        let reservation = self.reservation(w);
+        for n in 0..reservation.capacity() {
             unsafe {
                 let at = self.cpu.add(self.layout.ids + (self.bank(w) + n as usize) * self.layout.index_width as usize);
-                if self.layout.index_width == 8 { at.cast::<u64>().write(u64::from(self.reservation(w).slot(n))); }
-                else { at.cast::<u32>().write(self.reservation(w).slot(n)); }
+                if self.layout.index_width == 8 { at.cast::<u64>().write(u64::from(reservation.slot(n))); }
+                else { at.cast::<u32>().write(reservation.slot(n)); }
             }
         }
     }
@@ -183,45 +183,35 @@ impl<'a> Inputs<'a> {
     ) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 's {
         let width = self.layout.index_width;
         let retained = work.len() == 1 && self.index_table.get() == Some((work[0].handle.slot, destination));
-        if width == 8 && !retained { for &w in work { self.write_indices(w); } }
-        let mut offset = 0;
-        work.iter().zip(counts).filter(move |_| width != 8 || !retained).map(move |(w, count)| {
+        work.iter().zip(counts).filter(move |_| width != 8 || !retained).scan(0, move |offset, (w, count)| {
             let start = if retained { u64::from(w.position) * u64::from(width) } else { 0 };
             let count = if work.len() == 1 { if retained { w.count } else { self.reservation(*w).capacity() } } else { count };
             let copy = modelos_core::gpu::program::CopyOperands {
                 source: self.range.address() + self.layout.ids as u64 + self.bank(*w) as u64 * u64::from(width) + start,
-                destination: destination + offset + start, bytes: count.max(1) * width,
+                destination: destination + *offset + start, bytes: count.max(1) * width,
             };
-            offset += u64::from(count * width);
-            copy
+            *offset += u64::from(count * width);
+            Some(copy)
         })
     }
     pub(super) fn retain_indices(&self, work: &[Work], destination: u64) {
         self.index_table.set((work.len() == 1).then(|| (work[0].handle.slot, destination)));
     }
     pub(super) fn reservation(&self, w: Work) -> &KvReservation {
-        self.slots()[w.handle.slot as usize]
-            .reservation
-            .as_ref()
-            .unwrap()
+        self.slot(w).reservation.as_ref().unwrap()
     }
     pub(super) fn prompt(&self, w: Work) -> &[u32] {
-        let i = w.handle.slot as usize;
-        &self.words()[i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize]
-    }
-    pub(super) fn consumed(&self, w: Work) -> &[u32] {
-        let n = self.reservation(w).version().position as usize;
         let start = self.bank(w);
-        &self.words()[start..start + n]
+        &self.words()[start..start + self.slot(w).prompt as usize]
     }
     pub(super) fn speculation(&self, w: Work) -> Speculation {
-        self.slots()[w.handle.slot as usize].speculation.get()
+        self.slot(w).speculation.get()
     }
     pub(super) fn set_speculation(&self, w: Work, state: Speculation) {
-        self.slots()[w.handle.slot as usize].speculation.set(state);
+        self.slot(w).speculation.set(state);
     }
     pub(super) fn outcome(&self, w: Work) -> &Cell<modelos_core::engine::policy::DraftOutcome> {
-        &self.slots()[w.handle.slot as usize].outcome
+        &self.slot(w).outcome
     }
     /// Publish the completed predecessor's inputs into the leased row source.
     pub(super) unsafe fn seal_tokens(&self, batch: &[Work], ids: *mut u64) {
