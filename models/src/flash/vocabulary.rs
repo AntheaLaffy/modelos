@@ -715,26 +715,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .native_ple_banked_commit_calls(&input, self.banks, roles, &mut sink)
             }
             "native_gdn_phase" => {
-                use crate::flash::native_gdn::{Ab, Conv, Groups, Step, Phase, MAX_ROWS};
+                use crate::flash::native_gdn::{self as gdn, Ab, Conv, Groups, Step, MAX_ROWS};
+                use crate::flash::program::{RowPatch, RowValue::*};
                 use gpu::Error;
                 let model = self.model;
                 let groups = self.banks;
                 let operands = self.operands;
-                let bank = groups.primary();
-                let keep = if o[3].bytes == 0 { None } else { Some(range(3)?) };
-                let roles = [role(crate::flash::native_gdn::ab_key(rows)?)?, role(crate::flash::native_gdn::CONV_KEY)?, role(crate::flash::native_gdn::step_key(keep.is_none(), false))?];
-                let phase = match scalar(8) { 0 => Phase::Convolution, 1 => Phase::Gates, 2 => Phase::Recurrence, _ => return Err(Error::Invalid) };
-                let mixed = range(0)?;
-                let qkv = range(1)?;
-                let z = range(2)?;
-                let convolved = range(4)?;
-                let gate = range(5)?;
-                let beta = range(6)?;
-                let output = range(7)?;
-
                 let weights = model.prompt().weights();
-                let g = model.prompt().weights().geometry();
-                let channels = g.channels().ok_or(Error::Bounds)?;
+                let g = weights.geometry();
                 let tensor = |role, ne0, ne1, kind| {
                     let w = weights.tensor(layer, role).map_err(|_| Error::Invalid)?;
                     modelos_core::image::retained_range(
@@ -743,82 +731,85 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },
                     )
                 };
-                let alpha = tensor(11, g.n, g.hv, 30)?;
-                let beta_weight = tensor(12, g.n, g.hv, 30)?;
-                let conv_weight = tensor(13, g.conv, channels, 0)?;
-                let norm = tensor(14, g.s, 1, 0)?;
-                let dt = tensor(15, g.hv, 1, 0)?;
-                let ssm_a = tensor(16, g.hv, 1, 0)?;
-                let raw = model.state().map_err(|_| Error::Invalid)?;
-                let ordinal = layer - layer / g.attention_interval;
-                let (address, n) = raw.gdn_layer(ordinal);
-                let state = bank.range(address, n).map_err(|_| Error::Invalid)?;
-                let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
-                let ab = Ab {
-                    mixed: mixed.address(),
-                    alpha_weight: alpha.address(),
-                    beta_weight: beta_weight.address(),
-                    dt: dt.address(),
-                    ssm_a: ssm_a.address(),
-                    gate: gate.address(),
-                    beta: beta.address(),
-                    hidden: g.n,
-                    heads: g.hv,
-                    rows,
-                }
-                .parameters();
-                if phase == Phase::Gates {
-                    sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: ab.bytes(), grid: [g.hv, 1, 1], block: [64, 1, 1], shared: 0 })?;
-                }
-                use crate::flash::program::{RowPatch, RowValue::*};
-                if phase == Phase::Convolution {
-                    // A fixed launch per global row. The original ABI indexes both
-                    // QKV and output by the request-local first scalar.
-                    for row in 0..rows {
-                        let group = groups.row(row);
-                        let state = group.bank.range(address, n).map_err(|_| Error::Invalid)?;
-                        let patches = [
-                            RowPatch { offset: 8, row, value: First, scale: u64::from(channels) * 4 },
-                            RowPatch { offset: 24, row, value: First, scale: u64::from(channels) * 4 },
-                            RowPatch { offset: 40, row, value: Local, scale: 1 << 32 },
-                        ];
-                        let conv = Conv {
-                            history: state.address() + at,
-                            qkv: qkv.address() + u64::from(group.first) * u64::from(channels) * 4,
-                            weight: conv_weight.address(),
-                            output: convolved.address() + u64::from(group.first) * u64::from(channels) * 4,
-                            channels, qk_heads: 2 * g.hk, eps: g.eps.to_bits(),
-                            first: row - group.first, commit: keep.is_some(),
-                        }.parameters();
-                        sink(Command::Kernel { role: (roles[1], None, &[(group.bank, row, 0, &[0])], &patches), parameters: conv.bytes(), grid: [channels / 128, 1, 1], block: [128, 1, 1], shared: 0 })?;
-                    }
-                }
-                if phase == Phase::Recurrence {
-                    // GdnGroups has no count guard. Supply a valid bank at every fixed
-                    // grid.y entry; zero-width entries perform no recurrence or store.
-                    let mut table = Groups { count: rows as i32, ..Groups::default() };
-                    let offsets: [_; MAX_ROWS] = core::array::from_fn(|row| [112 + row * 8]);
-                    let bindings: heapless::Vec<_, { MAX_ROWS + 1 }> = core::iter::once((bank, 0, 0, &[0][..]))
-                        .chain((0..rows).map(|row| (groups.row(row).bank, row, 0, &offsets[row as usize][..]))).collect();
-                    let mut patches = [RowPatch { offset: 0, row: 0, value: PairRows, scale: 1 }; MAX_ROWS / 2];
-                    for row in 0..rows {
-                        let group = groups.row(row);
-                        table.state[row as usize] = group.bank.range(address, n).map_err(|_| Error::Invalid)?.address();
-                        table.keep[row as usize] = keep.map_or(0, |r| r.address());
-                        table.first[row as usize] = row as i32;
-                        table.rows[row as usize] = groups.row_value(row, ActiveRows) as i32;
-                        if row % 2 == 0 {
-                            patches[row as usize / 2] = RowPatch { offset: 272 + row as usize * 4, row, value: PairRows, scale: 1 };
+                match scalar(8) {
+                    0 => {
+                        let role = role(gdn::CONV_KEY)?;
+                        let channels = g.channels().ok_or(Error::Bounds)?;
+                        let conv_weight = tensor(13, g.conv, channels, 0)?;
+                        let (address, n) = model.state().map_err(|_| Error::Invalid)?
+                            .gdn_layer(layer - layer / g.attention_interval);
+                        let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
+                        let qkv = range(1)?;
+                        let convolved = range(4)?;
+                        // A fixed launch per global row. The original ABI indexes both
+                        // QKV and output by the request-local first scalar.
+                        for row in 0..rows {
+                            let group = groups.row(row);
+                            let state = group.bank.range(address, n).map_err(|_| Error::Invalid)?;
+                            let patches = [
+                                RowPatch { offset: 8, row, value: First, scale: u64::from(channels) * 4 },
+                                RowPatch { offset: 24, row, value: First, scale: u64::from(channels) * 4 },
+                                RowPatch { offset: 40, row, value: Local, scale: 1 << 32 },
+                            ];
+                            let conv = Conv {
+                                history: state.address() + at,
+                                qkv: qkv.address() + u64::from(group.first) * u64::from(channels) * 4,
+                                weight: conv_weight.address(),
+                                output: convolved.address() + u64::from(group.first) * u64::from(channels) * 4,
+                                channels, qk_heads: 2 * g.hk, eps: g.eps.to_bits(),
+                                first: row - group.first, commit: o[3].bytes != 0,
+                            }.parameters();
+                            sink(Command::Kernel { role: (role, None, &[(group.bank, row, 0, &[0])], &patches), parameters: conv.bytes(), grid: [channels / 128, 1, 1], block: [128, 1, 1], shared: 0 })?;
                         }
                     }
-                    let step = Step {
-                        state: state.address(), convolved: convolved.address(), channels,
-                        gate: gate.address(), beta: beta.address(), z: z.address(),
-                        gamma: norm.address(), eps: g.eps.to_bits(), output: output.address(),
-                        key_heads: g.hk, value_heads: g.hv, rows,
-                        keep: keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
-                    }.parameters();
-                    sink(Command::Kernel { role: (roles[2], None, &bindings, &patches[..rows.div_ceil(2) as usize]), parameters: step.bytes(), grid: [g.hv, rows, 1], block: [128, 4, 1], shared: 0 })?;
+                    1 => {
+                        let role = role(gdn::ab_key(rows)?)?;
+                        let ab = Ab {
+                            mixed: range(0)?.address(),
+                            alpha_weight: tensor(11, g.n, g.hv, 30)?.address(),
+                            beta_weight: tensor(12, g.n, g.hv, 30)?.address(),
+                            dt: tensor(15, g.hv, 1, 0)?.address(),
+                            ssm_a: tensor(16, g.hv, 1, 0)?.address(),
+                            gate: range(5)?.address(), beta: range(6)?.address(),
+                            hidden: g.n, heads: g.hv, rows,
+                        }.parameters();
+                        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: ab.bytes(), grid: [g.hv, 1, 1], block: [64, 1, 1], shared: 0 })?;
+                    }
+                    2 => {
+                        let keep = if o[3].bytes == 0 { None } else { Some(range(3)?) };
+                        let role = role(gdn::step_key(keep.is_none(), false))?;
+                        let channels = g.channels().ok_or(Error::Bounds)?;
+                        let (address, n) = model.state().map_err(|_| Error::Invalid)?
+                            .gdn_layer(layer - layer / g.attention_interval);
+                        let bank = groups.primary();
+                        let state = bank.range(address, n).map_err(|_| Error::Invalid)?;
+                        // GdnGroups has no count guard. Supply a valid bank at every fixed
+                        // grid.y entry; zero-width entries perform no recurrence or store.
+                        let mut table = Groups { count: rows as i32, ..Groups::default() };
+                        let offsets: [_; MAX_ROWS] = core::array::from_fn(|row| [112 + row * 8]);
+                        let bindings: heapless::Vec<_, { MAX_ROWS + 1 }> = core::iter::once((bank, 0, 0, &[0][..]))
+                            .chain((0..rows).map(|row| (groups.row(row).bank, row, 0, &offsets[row as usize][..]))).collect();
+                        let mut patches = [RowPatch { offset: 0, row: 0, value: PairRows, scale: 1 }; MAX_ROWS / 2];
+                        for row in 0..rows {
+                            let group = groups.row(row);
+                            table.state[row as usize] = group.bank.range(address, n).map_err(|_| Error::Invalid)?.address();
+                            table.keep[row as usize] = keep.map_or(0, |r| r.address());
+                            table.first[row as usize] = row as i32;
+                            table.rows[row as usize] = groups.row_value(row, ActiveRows) as i32;
+                            if row % 2 == 0 {
+                                patches[row as usize / 2] = RowPatch { offset: 272 + row as usize * 4, row, value: PairRows, scale: 1 };
+                            }
+                        }
+                        let step = Step {
+                            state: state.address(), convolved: range(4)?.address(), channels,
+                            gate: range(5)?.address(), beta: range(6)?.address(), z: range(2)?.address(),
+                            gamma: tensor(14, g.s, 1, 0)?.address(), eps: g.eps.to_bits(), output: range(7)?.address(),
+                            key_heads: g.hk, value_heads: g.hv, rows,
+                            keep: keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
+                        }.parameters();
+                        sink(Command::Kernel { role: (role, None, &bindings, &patches[..rows.div_ceil(2) as usize]), parameters: step.bytes(), grid: [g.hv, rows, 1], block: [128, 4, 1], shared: 0 })?;
+                    }
+                    _ => return Err(Error::Invalid),
                 }
                 Ok(())
             }

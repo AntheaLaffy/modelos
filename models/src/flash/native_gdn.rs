@@ -120,13 +120,6 @@ pub fn step_key(all_output: bool, q8_output: bool) -> u32 {
     102 + u32::from(all_output) * 2 + u32::from(q8_output)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::flash) enum Phase {
-    Convolution,
-    Gates,
-    Recurrence,
-}
-
 #[cfg(test)]
 #[path = "native_gdn_tests.rs"]
 mod tests;
