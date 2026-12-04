@@ -203,7 +203,8 @@ impl Wave<'_, '_> {
             use core::fmt::Write;
             let mut name = base.clone();
             name.write_str(suffix).map_err(|_| Error::Bounds)?;
-            self.model.tensor(name.as_bytes()).map(|t| t.range)
+            m.binding.directory().tensor_named(name.as_bytes())
+                .and_then(|tensor| m.binding.mapped(tensor)).map_err(|_| Error::Invalid)
         };
         let v = self.inputs.verification.unwrap();
         let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);

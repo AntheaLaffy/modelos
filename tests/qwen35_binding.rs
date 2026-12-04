@@ -45,15 +45,11 @@ fn bind_all() {
         ];
         let model = Model::bind_hybrid(NativeBinding::new(d, &parts), &data).unwrap();
         assert_eq!(
-            model.tensor(b"model.embed_tokens.weight").unwrap().range.address(),
-            weight_va + model.tensor(b"model.embed_tokens.weight").unwrap().view.offset - h.weights().offset
+            model.binding.mapped(d.tensor_named(b"model.embed_tokens.weight").unwrap()).unwrap().address(),
+            weight_va + d.tensor_named(b"model.embed_tokens.weight").unwrap().offset - h.weights().offset
         );
         assert_eq!(
-            model.tensor(b"model.norm.weight").unwrap().view.ordinal,
-            model.schema().named(b"model.norm.weight").unwrap().ordinal
-        );
-        assert_eq!(
-            model.tensor(b"lm_head.weight").unwrap().view.shape[..2],
+            model.schema().named(b"lm_head.weight").unwrap().shape[..2],
             [248320, 2560]
         );
         let graph = model.architecture();
@@ -71,37 +67,35 @@ fn bind_all() {
         let mut actual_norms = Vec::new();
         for (i, layer) in model.layers().enumerate() {
             let layer = layer.unwrap();
-            let tensor = |suffix: &str| model.tensor(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap();
+            let tensor = |suffix: &str| model.schema().named(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap();
+            let range = |suffix: &str| model.binding.mapped(d.tensor_named(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap()).unwrap();
             for suffix in ["input_layernorm.weight", "post_attention_layernorm.weight"] {
                 let t = tensor(suffix);
-                actual_norms.push(String::from_utf8(d.tensor(t.view.ordinal).unwrap().name.to_vec()).unwrap());
+                actual_norms.push(String::from_utf8(d.tensor(t.ordinal).unwrap().name.to_vec()).unwrap());
             }
-            assert_eq!(tensor("input_layernorm.weight").view.ordinal,
-                model.schema().named(format!("model.layers.{i}.input_layernorm.weight").as_bytes()).unwrap().ordinal);
-            assert_eq!(tensor("mlp.gate_up_proj.weight_scale_interleaved").view.shape[..2], [34816, 320]);
+            assert_eq!(tensor("mlp.gate_up_proj.weight_scale_interleaved").shape[..2], [34816, 320]);
             match layer.kind {
                 Kind::GatedDelta => {
                     assert_eq!(layer.state_rank, gdn); gdn += 1;
-                    assert_eq!(tensor("linear_attn.attn.conv_weights").range.address(), tensor("linear_attn.conv1d.weight").range.address());
-                    assert_eq!(tensor("linear_attn.in_proj_ba.weight").view.shape[..2], [96, 5120]);
-                    assert_eq!(tensor("linear_attn.in_proj_qkvz.weight").view.stride[..2], [1, 5120]);
+                    assert_eq!(range("linear_attn.attn.conv_weights").address(), range("linear_attn.conv1d.weight").address());
+                    assert_eq!(tensor("linear_attn.in_proj_ba.weight").shape[..2], [96, 5120]);
+                    assert_eq!(tensor("linear_attn.in_proj_qkvz.weight").stride[..2], [1, 5120]);
                 }
                 Kind::Attention => {
                     assert_eq!(layer.state_rank, full); full += 1;
                     let raw = tensor("q_norm.weight");
                     let shifted = tensor("q_norm.gemma_weight");
-                    assert_eq!(raw.view.ordinal, model.schema().named(format!("model.layers.{i}.q_norm.weight").as_bytes()).unwrap().ordinal);
-                    assert_ne!(raw.view.ordinal, shifted.view.ordinal);
-                    let rope = tensor("rotary_emb.cos_sin_cache");
-                    let address = rope.range.address();
+                    assert_ne!(raw.ordinal, shifted.ordinal);
+                    let rope = range("rotary_emb.cos_sin_cache");
+                    let address = rope.address();
                     assert_eq!(*shared_rope.get_or_insert(address), address);
-                    assert!(address >= rotary_va && address + rope.range.bytes() <= rotary_va + rotary.bytes());
+                    assert!(address >= rotary_va && address + rope.bytes() <= rotary_va + rotary.bytes());
                 }
             }
         }
         actual_norms.push(
             String::from_utf8(
-                d.tensor(model.tensor(b"model.norm.weight").unwrap().view.ordinal)
+                d.tensor_named(b"model.norm.weight")
                     .unwrap()
                     .name
                     .to_vec(),
@@ -118,7 +112,7 @@ fn bind_all() {
         );
         assert_eq!((gdn, full), (48, 16));
         assert!(model.layers().nth(64).is_none());
-        assert!(model.tensor(b"missing").is_err());
+        assert!(d.tensor_named(b"missing").is_err());
         println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates());
         drop(model);
         owner.retire(weights);
@@ -184,11 +178,11 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
         (64, 2186, kernels)
     );
     assert_eq!(
-        model.tensor(b"model.embed_tokens.weight").unwrap().range.mapping().object(),
+        model.binding.mapped(directory.tensor_named(b"model.embed_tokens.weight").unwrap()).unwrap().mapping().object(),
         weights.object()
     );
     assert_eq!(
-        model.tensor(b"lm_head.weight").unwrap().view.shape[..2],
+        model.schema().named(b"lm_head.weight").unwrap().shape[..2],
         [248320, 2560]
     );
     println!("inline_schema_bytes={} model_layers=64 original_program_facts={kernels}; actual Mapping/EMULATED fences, no CPU weight alias/GPU upload",inline.len());
@@ -238,10 +232,8 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
     for layer in model.layers() {
         layer.unwrap();
     }
-    let coalesced = model
-        .tensor(b"model.layers.4.linear_attn.out_proj.weight")
-        .unwrap();
-    assert_eq!(coalesced.range.mapping().object(), rotary.object());
+    let coalesced = model.binding.mapped(d.tensor_named(b"model.layers.4.linear_attn.out_proj.weight").unwrap()).unwrap();
+    assert_eq!(coalesced.mapping().object(), rotary.object());
     println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",model.schema().count(),d.metadata().program_count,table.count(),model.schema().templates());
     drop(model);
     owner.retire(weights);
@@ -260,11 +252,11 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
             let mut owner=support::Owner::new();let weights=owner.map(weights_va,h.weights().bytes);let rotary=owner.map(rope_va,h.rotary().bytes);
             let parts=[MappedPart{ more: &[], source:h.weights(),mapping:&weights},MappedPart{ more: &[], source:h.rotary(),mapping:&rotary}];
             let model=Model::bind_hybrid(NativeBinding::new(d,&parts), d.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();let mtp=model.schema().mtp();
-            assert_eq!(model.tensor(Weight::Fc.name()).unwrap().view.shape[..2],[5120,10240]);assert_eq!(model.tensor(Weight::Qkv.name()).unwrap().view.shape[..2],[14336,5120]);
-            let rope=model.tensor(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache").unwrap();
-            assert_eq!((rope.view.dtype,rope.view.shape[..2].to_vec()),(0,vec![262144,64]));
-            for w in Weight::ALL{let t=model.tensor(w.name()).unwrap();assert_eq!(t.range.address(),weights_va+t.view.offset-h.weights().offset);assert_eq!(t.range.mapping().object(),weights.object());
-                for rows in [1,16,128,2048]{let p=mtp.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.view.shape[..2]);assert!(!d.program(p.program).unwrap().function_only);}}
+            assert_eq!(model.schema().named(Weight::Fc.name()).unwrap().shape[..2],[5120,10240]);assert_eq!(model.schema().named(Weight::Qkv.name()).unwrap().shape[..2],[14336,5120]);
+            let rope=model.schema().named(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache").unwrap();
+            assert_eq!((rope.dtype,rope.shape[..2].to_vec()),(0,vec![262144,64]));
+            for w in Weight::ALL{let t=model.schema().named(w.name()).unwrap();let range=model.binding.mapped(d.tensor_named(w.name()).unwrap()).unwrap();assert_eq!(range.address(),weights_va+t.offset-h.weights().offset);assert_eq!(range.mapping().object(),weights.object());
+                for rows in [1,16,128,2048]{let p=mtp.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.shape[..2]);assert!(!d.program(p.program).unwrap().function_only);}}
             let(_,input)=mtp.input(model.schema());assert_eq!((input.hidden,input.vocabulary),(5120,248320));
             let(_,rope,positions)=mtp.rotary(model.schema());assert_eq!((rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim,positions),(24,4,256,64,262144));
             let(_,gdn)=mtp.gdn(model.schema()).unwrap();assert_eq!((gdn.key_heads,gdn.value_heads,gdn.state_columns),(16,48,3));

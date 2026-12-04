@@ -597,7 +597,7 @@ fn exercise(record: bool, whole: bool) {
                     Op::PrefillAttention=>{attentions+=1;let entry=directory.program(program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((block,shared),([32,4,1],98304));assert_eq!(grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(parameters[360..364].try_into().unwrap()),tokens);assert_eq!(parameters[380],0);},
                     Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(parameters[80..84].try_into().unwrap()),tokens);},
                     Op::PrefillConvolution=>prefill_layers+=1,
-                    Op::ResidualNorm=>{if u64::from_le_bytes(parameters[32..40].try_into().unwrap())==model.tensor(b"model.norm.weight").unwrap().range.address(){final_norm=true;}},
+                    Op::ResidualNorm=>{if u64::from_le_bytes(parameters[32..40].try_into().unwrap())==model.binding.mapped(model.binding.directory().tensor_named(b"model.norm.weight").unwrap()).unwrap().address(){final_norm=true;}},
                     Op::Fp4QuantTma=>{tma_quantizers+=1;assert_eq!(rows,2048);assert_eq!(parameters.len(),256);assert_eq!(&parameters[16..24],&parameters[128..136]);assert_eq!(&parameters[52..128],&[0;76]);},
                     Op::ArgMax=>{heads+=1;assert_eq!(gathered,requests);},
                     Op::Convolution|Op::Recurrence|Op::GatedNorm|Op::Fp4SiluQuant=>panic!("prompt uses parallel recurrence and original dense SiLU quantization"),

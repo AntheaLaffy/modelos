@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid tensor semantics over the one Image and its retained mappings.
 //! No allocation, upload, state ownership or device submission lives here.
-use super::image::{Layer as Kind, Schema, View};
+use super::image::{Layer as Kind, Schema};
 use crate::qwen::binding::Model;
-use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{Error, Result},
     image::NativeBinding,
 };
 
-/// A borrowed, checked tensor. Its GPU address is derived by the common
-/// NativeBinding from an actual Mapping, never from a nominal bank address.
-#[derive(Clone, Copy)]
-pub struct Tensor<'a> {
-    pub view: View,
-    pub range: MappedRange<'a>,
-}
 /// Runtime state ordinals; tensor addresses come from the graph's weight ports.
 pub struct Layer {
     pub state_rank: u32,
@@ -32,12 +24,6 @@ impl<'a> Model<'a, Schema<'a>> {
     }
     pub fn schema(&self) -> &Schema<'a> {
         &self.family
-    }
-    pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
-        let view = self.family.named(name)?;
-        let range = self.binding.directory().tensor(view.ordinal)
-            .and_then(|tensor| self.binding.mapped(tensor)).map_err(|_| Error::Invalid)?;
-        Ok(Tensor { view, range })
     }
     pub fn layers(&self) -> impl Iterator<Item = Result<Layer>> + '_ {
         let mut ranks = [0, 0];
