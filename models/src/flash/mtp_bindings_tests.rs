@@ -101,7 +101,7 @@ fn complete_mtp_suffix_preserves_front_and_head_slots() {
 }
 
 #[test]
-fn optional_mtp_views_validate_on_selection() {
+fn optional_mtp_views_do_not_cross_check_records() {
     let rows = encoded();
     let data = &rows[2];
     let w = crate::flash::weights::parse(data).unwrap();
@@ -117,7 +117,7 @@ fn optional_mtp_views_validate_on_selection() {
         let at = start + w.draft_global(role).unwrap() as usize * 32 + field;
         changed[at..at + 4].copy_from_slice(&value.to_le_bytes());
         let old_reader = crate::flash::weights::parse(&changed).unwrap();
-        assert!(old_reader.draft_tensor(role).is_err());
+        assert!(old_reader.draft_tensor(role).is_ok());
         old_reader
             .head_tensor(crate::flash::native_head::Tensor::Full)
             .unwrap();
@@ -125,15 +125,14 @@ fn optional_mtp_views_validate_on_selection() {
     for (field, value) in [(28, 0u32), (28, 0x10001), (16, 0), (20, 512), (24, 42)] {
         let mut changed = data.clone();
         let at = start + 36 * 32 + field;
-        // Existing table admission requires an absent shape to be a fully
-        // empty view. Optional selection then reports the missing asset.
+        // An empty view is still a readable Weight record.
         if field == 16 {
             changed[at - field..at - field + 32].fill(0);
         } else {
             changed[at..at + 4].copy_from_slice(&value.to_le_bytes());
         }
         let old_reader = crate::flash::weights::parse(&changed).unwrap();
-        assert!(old_reader.draft_experts().is_err());
+        assert!(old_reader.draft_experts().is_ok());
         old_reader.draft_tensor(QUERY).unwrap();
     }
 }

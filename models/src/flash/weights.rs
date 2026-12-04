@@ -175,41 +175,13 @@ impl Weights<'_> {
     }
     /// MtpDrafter tensors, independent of main-layer role numbers.
     pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
-        use super::mtp::tensor::*;
-        let w = self.global(self.draft_global(role)?)?;
-        let g = self.geometry();
-        let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
-        let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
-        let query = g.heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
-        let shape = match role {
-            EMBEDDING_NORM => (g.n, 1, 0),
-            EMBEDDING | HIDDEN => (g.n, g.n, 8),
-            HIDDEN_NORM | HC_NORM | MIXER_NORM | FFN_NORM => (wide, 1, 0),
-            HC_DOWN | MIXER_DOWN | FFN_DOWN => (wide, g.lr, 30),
-            HC_UP | MIXER_UP | FFN_UP => (g.lr, wide, 30),
-            KEY | VALUE => (g.n, kv, 8),
-            KEY_NORM | QUERY_NORM => (g.head_dim, 1, 0),
-            ATTENTION_INJECT | FFN_INJECT => (wide, g.hc, 30),
-            ROUTER => (g.n, g.experts, 30),
-            SHARED_DOWN => (g.ff, g.n, 8),
-            SHARED_GATE | SHARED_UP => (g.n, g.ff, 8),
-            SHARED_SCALAR => (g.n, 1, 30),
-            INDEX_QK => (g.n, g.idx_heads.checked_add(1).and_then(|n| n.checked_mul(g.idx_dim)).ok_or(Error::Invalid)?, 8),
-            INDEX_KEY_NORM | INDEX_QUERY_NORM => (g.idx_dim, 1, 0),
-            OUTPUT => (query, g.n, 8),
-            QUERY => (g.n, query.checked_mul(2).ok_or(Error::Invalid)?, 8),
-            _ => return Err(Error::Invalid),
-        };
-        ((w.ne0, w.ne1, w.kind) == shape && if w.kind == 8 { w.has_native() } else { w.has_data() })
-            .then_some(w).ok_or(Error::Invalid)
+        self.global(self.draft_global(role)?)
     }
     /// Opaque I8 byte view of MTP's resident CPU-planar expert blobs.
     /// Only the original moe_group_resident/moe_grouped_s2 ABI interprets
     /// this asset. It is not a GGUF matrix for the main expert lowerer.
     pub fn draft_experts(&self) -> Result<Weight> {
-        let w = self.global(4 + 3 + super::mtp::tensor::COUNT)?;
-        (self.draft_options().is_some() && w.has_data() && w.ne0 != 0 && w.ne1 == 1 && w.kind == 24 && !w.has_native())
-            .then_some(w).ok_or(Error::Invalid)
+        self.global(4 + 3 + super::mtp::tensor::COUNT)
     }
     pub fn geometry(&self) -> Geometry {
         self.geometry
