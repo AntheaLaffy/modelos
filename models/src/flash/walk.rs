@@ -888,9 +888,7 @@ impl Walk<'_> {
         }
         if let Some(body) = body {
             self.mark(k, 1, 0);
-            if let Err(error) = unsafe { body.step(self, k) } {
-                return Poll::Ready(Err(error));
-            }
+            if !unsafe { body.step(self, k) }? { return Poll::Pending; }
         } else if let Err(error) = self.walk_step(round | u64::from(k), rows) {
             return Poll::Ready(Err(error));
         }

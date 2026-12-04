@@ -3,13 +3,13 @@
 //! (docs/design.md §5 B, "Flash expert dependencies"). Each layer's part
 //! publishes its routing readback and expert input on `seq`. The worker, one
 //! Op on the walk's AP, reads the layer's Join and groups, writes the
-//! kept PCIe sources' operands and routed groups' table, drives the leased
-//! COPY device to completion and raises `flag_a`, then shares CPU Experts; its
+//! kept PCIe sources' operands and routed groups' table, polls the leased
+//! COPY device across AP turns and raises `flag_a`, then shares CPU Experts; its
 //! `flag` releases the combine. The Program holds one quantize and one grouped
 //! GU and down launch a layer, recorded once, which read only that table.
 use super::*;
 use crate::flash::{
-    walk::{prompt::GROUP, Share, Walk, PROMPT},
+    walk::{prompt::{GROUP, Summary}, Share, Walk, PROMPT},
 };
 use core::{
     cell::{Cell, UnsafeCell},
@@ -21,7 +21,7 @@ use modelos_core::{
         program::CopyOperands,
     },
     model::join::Target,
-    resources::{Device, Move, Posted, Producer, Release, Rows, Ticket},
+    resources::{Device, Move, Producer, Release, Rows, Ticket},
 };
 
 /// The most entries one group holds: the grouped kernels stage this many
@@ -46,6 +46,7 @@ pub(crate) struct PromptBody<'a> {
     #[cfg(target_os = "linux")]
     pub(in crate::flash::runtime) vendor_copy: UnsafeCell<Option<crate::linux::VendorCopy<'a>>>,
     ticket: Cell<Ticket>,
+    groups: Cell<Option<(Summary, u32)>>,
 }
 
 impl<'a> PromptBody<'a> {
@@ -63,71 +64,69 @@ impl<'a> PromptBody<'a> {
         #[cfg(target_os = "linux")]
         core::ptr::addr_of_mut!((*pointer).vendor_copy).write(UnsafeCell::new(None));
         core::ptr::addr_of_mut!((*pointer).ticket).write(Cell::new(Ticket { step: 0, op: 0 }));
+        core::ptr::addr_of_mut!((*pointer).groups).write(Cell::new(None));
     }
     /// The source worker alone drives this Step's retained COPY device.
-    pub(super) unsafe fn copy(&self, plan: &Move) -> Result<()> {
+    pub(super) unsafe fn copy(&self, plan: &Move) -> Result<bool> {
         let mut device = (*self.copy.get()).as_mut().map(|copy| copy as &mut dyn Device);
         #[cfg(target_os = "linux")]
         if let Some(copy) = (*self.vendor_copy.get()).as_mut() { device = Some(copy); }
         let device = device.ok_or(Error::State)?;
-        if device.post(self.ticket.get(), &Op::Move { plan }, &[])? != Posted::Accepted {
-            return Err(Error::State);
-        }
-        loop {
-            if let Some(done) = device.poll()? { return done.result; }
-            core::hint::spin_loop();
-        }
+        // Busy means this same ticket is already posted; only poll it again.
+        device.post(self.ticket.get(), &Op::Move { plan }, &[])?;
+        device.poll()?.map_or(Ok(false), |done| done.result.map(|()| true))
     }
     /// One layer on the walk's AP, after its doorbell.
     ///
     /// # Safety
     /// The layer's route readback and expert input are visible (`seq`), and
     /// its groups and combine wait for this step's `flag_a` and `flag`.
-    pub(crate) unsafe fn step(&self, walk: &mut Walk<'_>, layer: u32) -> Result<()> {
+    pub(crate) unsafe fn step(&self, walk: &mut Walk<'_>, layer: u32) -> Result<bool> {
         let c = self.composition;
         let g = c.layout();
         let policy = c.join_bank().layer(layer);
         let (ids, mut tables) = c.routing(self.rows.get());
-        let summary = tables.build(ids, g.top_k, policy, false)?;
-        let order = &tables.order[..summary.experts];
-        let (gpu_order, cpu) = order.split_at(summary.gpu_experts);
-        let ring = c.device(DeviceBuffer::StreamRing).address();
-        let blob_bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
-        let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
-        let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();
-        let (mut groups, mut gpu) = (0, 0);
-        let mut list = [CopyOperands { source: 0, destination: 0, bytes: 0 }; RING];
-        // Prepare COPY and group operands in the grouping's GPU order.
-        for &expert in gpu_order {
-            let address = if policy.target(expert) == Target::Probe {
-                let address = ring + gpu as u64 * blob_bytes;
-                if self.pcie.get() {
-                    *list.get_mut(gpu).ok_or(Error::Capacity)? = CopyOperands {
-                        source: walk.pool_gpu(layer, expert).ok_or(Error::State)?,
-                        destination: address,
-                        bytes: u32::try_from(blob_bytes).map_err(|_| Error::Capacity)?,
-                    };
+        let list = (&*c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>()).list.get().cast::<CopyOperands>();
+        let (summary, gpu) = if let Some(groups) = self.groups.get() { groups } else {
+            let summary = tables.build(ids, g.top_k, policy, false)?;
+            let gpu_order = &tables.order[..summary.gpu_experts];
+            let ring = c.device(DeviceBuffer::StreamRing).address();
+            let blob_bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
+            let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
+            let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();
+            let (mut groups, mut gpu) = (0, 0);
+            let list = core::slice::from_raw_parts_mut(list, RING);
+            // Prelude COPY drained; reuse its charged list through this layer's fence.
+            for &expert in gpu_order {
+                let address = if policy.target(expert) == Target::Probe {
+                    let address = ring + gpu as u64 * blob_bytes;
+                    if self.pcie.get() {
+                        *list.get_mut(gpu).ok_or(Error::Capacity)? = CopyOperands {
+                            source: walk.pool_gpu(layer, expert).ok_or(Error::State)?,
+                            destination: address,
+                            bytes: u32::try_from(blob_bytes).map_err(|_| Error::Capacity)?,
+                        };
+                    }
+                    gpu += 1;
+                    address
+                } else {
+                    self.resident.blob(layer, expert).ok_or(Error::State)?
+                };
+                let first = tables.offsets[expert as usize];
+                for start in (first..first + tables.counts[expert as usize]).step_by(GROUP_ENTRIES) {
+                    pointers.add(groups).write(address);
+                    starts.add(groups).write(start);
+                    groups += 1;
                 }
-                gpu += 1;
-                address
-            } else {
-                self.resident.blob(layer, expert).ok_or(Error::State)?
-            };
-            let first = tables.offsets[expert as usize];
-            for start in (first..first + tables.counts[expert as usize]).step_by(GROUP_ENTRIES) {
-                pointers.add(groups).write(address);
-                starts.add(groups).write(start);
-                groups += 1;
             }
-        }
-        starts.add(groups).write(summary.gpu_rows);
-        c.host_pointer(HostBuffer::GroupCounts).cast::<u32>().write(groups as u32);
-        if gpu > RING {
-            return Err(Error::Capacity);
-        }
-        if self.pcie.get() {
-            self.copy(&Move::EMPTY.listed(list.as_ptr() as u64, gpu as u32))?;
-        }
+            starts.add(groups).write(summary.gpu_rows);
+            c.host_pointer(HostBuffer::GroupCounts).cast::<u32>().write(groups as u32);
+            self.groups.set(Some((summary, gpu as u32)));
+            (summary, gpu as u32)
+        };
+        if self.pcie.get() && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
+        self.groups.set(None);
+        let cpu = &tables.order[summary.gpu_experts..summary.experts];
         walk.prompt_groups_ready(layer);
         let share = Share {
             source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
@@ -138,7 +137,7 @@ impl<'a> PromptBody<'a> {
         // The same source stream serves prompt and captured workers. Scan's
         // order includes unrouted keys; only keys with rows do arithmetic.
         walk.dispatch(layer, cpu, share)?;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -220,6 +219,7 @@ impl<'a> FlashSlot<'a> {
         });
         // Every reader of the preceding Step drained.
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
+        body.groups.set(None);
         body.rows.set(rows);
         body.pcie.set(pcie);
         self.walk_round = self.walk_round.wrapping_add(1);

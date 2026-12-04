@@ -501,14 +501,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &|port| [][port]), workers) }.unwrap();
             let mut flags = core::array::from_fn::<_, 4, _>(|_| core::sync::atomic::AtomicU32::new(1));
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
-            let mut step = Step::open(94, &[]);
-            composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
-            let nodes = completed_nodes(&mut step);
-            assert_eq!(nodes.len(), 2);
-            assert!(matches!(nodes[0].op, Op::Gpu));
-            assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
-            slot.release_copy().unwrap();
             composition.prelude_copies(|_| Ok(0)).unwrap();
             let mut step = Step::open(95, &[]);
             slot.prompt_program(&mut step, &mut || panic!("an empty prelude does not borrow COPY")).unwrap();
@@ -558,6 +550,12 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     }
                     assert!(step.is_drained());
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
+                    let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
+                    assert!(!unsafe { body.copy(&prelude.declared).unwrap() });
+                    assert_eq!(slot.release_copy(), Err(Error::State));
+                    assert!(!unsafe { body.copy(&prelude.declared).unwrap() });
+                    unsafe { core::ptr::write_volatile(signal.cast::<u32>(), 1); }
+                    assert!(unsafe { body.copy(&prelude.declared).unwrap() });
                     slot.release_copy().unwrap();
                 }
             }
