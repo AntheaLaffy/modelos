@@ -188,7 +188,7 @@ impl Trace<'_, '_, '_> {
             "native_combine" => {
                 let calls = V::tests::observe(&V::Vocabulary {
                     model: self.model, registry, operands: self.maps,
-                    banks: V::BankGroups::new(&[], rows), plans: &[], positions: None, input: None,
+                    banks: V::BankGroups::new(&[], rows), plans: &[], positions: None, input: None, patch_copies: false,
                 }, op, 0, rows, o, COMBINE_KEY);
                 self.calls.borrow_mut().extend(calls);
                 Ok(())

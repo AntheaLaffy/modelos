@@ -303,6 +303,7 @@ pub(super) struct Vocabulary<'plan, 'a, 'image> {
     /// The round's QSA position records, published by the caller.
     pub(super) positions: Option<PositionRows<'a>>,
     pub(super) input: Option<MappedRange<'a>>,
+    pub(super) patch_copies: bool,
 }
 
 impl<'a> Vocabulary<'_, 'a, '_> {
@@ -501,14 +502,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 // them. The hidden D2D copy follows the embedding branch.
                 copy_range(range(1)?.head(16), range(3)?, sequence, None)?;
                 copies.push(copy_range(
-                    range(0)?.head(u64::from(rows) * 4), range(2)?, sequence, Some(copies.len()),
+                    range(0)?.head(u64::from(rows) * 4), range(2)?, sequence, self.patch_copies.then_some(copies.len()),
                 )?);
                 Ok(())
             }
             "mtp_hidden" => {
                 let g = self.model.prompt().weights().geometry();
                 let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
-                copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence, Some(copies.len()))?);
+                copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence, self.patch_copies.then_some(copies.len()))?);
                 Ok(())
             }
             "native_shared_swiglu" => self.model.native_shared_swiglu_calls(self.registry,

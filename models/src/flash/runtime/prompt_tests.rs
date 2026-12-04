@@ -122,14 +122,14 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert!(control_pages.iter().any(|&(page, layout)|
                 (flag as usize) >= page as usize && (flag as usize) < page as usize + layout.size()));
         }
-        unsafe { modelos_core::platform::objects::with_memory(|memory|
-            core::mem::swap(memory, &mut owner.memory)) };
         let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
         let residency: std::vec::Vec<_> = (0..model.experts().layers() * model.experts().experts())
             .map(|_| core::cell::UnsafeCell::new(-1)).collect();
         let resident = unsafe { ResidentSources::after_activation(0, model.experts().experts(), &residency, &[], 0) };
         let mut walk = crate::flash::walk::Walk::bind(&model, &maps, resident, &filler,
             core::ptr::null_mut(), &composition, native).unwrap();
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
         composition.prelude_copies(|_| Ok(0)).unwrap();
         filler.fills.source.failed.store(1, core::sync::atomic::Ordering::Release);
         for (kernel, args) in [(crate::flash::walk::ROUND, u64::MAX - 3),

@@ -87,7 +87,7 @@ print(json.dumps(dict(calls=out,names=names)))
                 };
                 let groups = [V::BankGroup { bank: &bank, first: 0, rows }];
                 let vocabulary = V::Vocabulary { model: &model, registry, operands: &maps,
-                    banks: V::BankGroups::new(&groups, rows), plans: &[], positions: None, input: None };
+                    banks: V::BankGroups::new(&groups, rows), plans: &[], positions: None, input: None, patch_copies: false };
                 let mut o: [_; 9] = core::array::from_fn(|i| Resolved { kind: 0,
                     value: arena.virtual_address() + i as u64 * (256 << 10), bytes: 256 << 10 });
                 o[3].bytes = if rows == 1 { 4 } else { 0 };

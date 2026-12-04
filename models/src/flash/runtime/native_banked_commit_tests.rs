@@ -43,7 +43,7 @@ fn record_rows(
     compose(graph, &v::PlanPlaces::window(&Base, window, stage), layers, segments, window.inputs().rows(), arena,
         modelos_core::gpu::Error::from, |op, layer, rows, operands| {
             if part < 2 || matches!(op, "native_gdn_phase" | "native_qsa_index" | "native_qsa_kv" | "native_qsa_attention") {
-                v::Vocabulary { model, banks, operands: mappings, registry, plans: &[], positions: None, input: None }
+                v::Vocabulary { model, banks, operands: mappings, registry, plans: &[], positions: None, input: None, patch_copies: false }
                     .emit(sequence, op, layer, rows, operands, &mut copies)?;
             }
             Ok(())

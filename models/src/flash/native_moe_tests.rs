@@ -42,7 +42,7 @@ fn native_router_keeps_original_single_and_multi_arguments() {
             let arena = owner.map(0xb800000000, 1 << 20);
             let maps = [&arena];
             let vocabulary = V::Vocabulary { model: &model, registry, operands: &maps,
-                banks: V::BankGroups::new(&[], 8), plans: &[], positions: None, input: None };
+                banks: V::BankGroups::new(&[], 8), plans: &[], positions: None, input: None, patch_copies: false };
             let operands: [_; 3] = core::array::from_fn(|i| Resolved { kind: 0,
                 value: arena.virtual_address() + i as u64 * 4096, bytes: 4096 });
             let source = source();
