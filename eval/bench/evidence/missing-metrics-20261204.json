@@ -188,5 +188,30 @@
     "2026-12-04 21:00 g485 RQ4: Flash original c1/c4 concurrency",
     "2026-12-04 22:00 g485 RQ5-M1: Flash same-Image Linux"
   ],
-  "remaining": "Actual hardware serving counters, ELF measurements attached to those serving jobs, Flash cold/wake completions, and full-session completions are produced only by the existing scheduled windows. Native RQ5 follows its Linux peer by last-attempt rotation. No new measurement is claimed here."
+  "remaining": "Actual hardware serving counters, ELF measurements attached to those serving jobs, Flash cold/wake completions, and full-session completions are produced only by the existing scheduled windows. Native RQ5 follows its Linux peer by last-attempt rotation. No new measurement is claimed here. Full-session jobs/hour for the five closed request-shape coordinates cannot be inferred from request-batch timing; no workload or denominator substitution is made.",
+  "integrated_validation": {
+    "source_commit": "1192f7269939f4315c6d1ac5c35e42ee3f2f5ae0",
+    "base_commit": "aef7345d6869879267ce410707599700357432d0",
+    "python_focused": 80,
+    "host_builds": "os/models ordinary and kernel lib/tests no-run all passed",
+    "role": "x86_64-unknown-none release passed",
+    "linux_image": "linux-vendor example cargo check passed",
+    "same_receipt_coverage": {
+      "base_commit": "aef7345d6869879267ce410707599700357432d0",
+      "before": [
+        295,
+        139,
+        670
+      ],
+      "after": [
+        317,
+        139,
+        670
+      ],
+      "recovered": 22
+    },
+    "test_line_delta": 0,
+    "python_production_line_delta": 94,
+    "rust_production_line_delta": 0
+  }
 }
