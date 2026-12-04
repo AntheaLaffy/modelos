@@ -192,7 +192,6 @@ impl Resident {
         if self.down == Some(Down::Draining) {
             if instance.state() == crate::InstanceState::Drained
                 && !instance.holds_requests()
-                && !instance.step_in_flight()
             {
                 instance.park()?;
                 self.down = Some(Down::Pressure);
@@ -1119,7 +1118,6 @@ impl Retained {
             if instance.state() == crate::InstanceState::Retained
                 && !instance.step_in_flight()
                 && owner.upload.is_none()
-                && owner.acceptance.is_none()
                 && owner.stages_parked()
             {
                 owner.down = Some(Down::Evicting);

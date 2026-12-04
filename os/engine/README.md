@@ -116,6 +116,9 @@ admit work after detachment. Weight charges change only when backing retirement
 or re-activation has completed.
 Wake and suspended reclamation share one ordering: within the equal VRAM
 share first, then on-time before expired deadlines, posted order and Instance id.
+Wake eligibility is evaluated during selection; reading the selected owner's RAM
+need uses that same retained entry. Both suspended and parked wakes restore their
+Body, Code and Resources through one handoff before resuming their stage progress.
 Live and buffered demand may borrow an idle dynamic peer's unused RAM/VRAM share
 through the same fenced park/eviction; live or queued peers and explicit shares retain their existing
 floor and record-pressure rules. Runlist priority uses current token deadlines.

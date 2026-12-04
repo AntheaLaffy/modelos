@@ -105,7 +105,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     // Keep reclaiming for the selected head, then let a wake whose retained
     // Body needs no additional RAM (notably a growth park) use this turn.
     if let Some(head) = next {
-        let need = images.retained_activations.as_ref().unwrap().parked()
+        let need = images.retained_activations.as_ref().unwrap().slots.iter()
             .find(|r| r.instance == head.instance).unwrap().wake_ram;
         let free = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
         if need > free {

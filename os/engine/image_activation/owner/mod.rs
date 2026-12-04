@@ -451,26 +451,25 @@ impl Owner {
         }
         self.native_image = Some(Ok(wake.image));
         self.reset_image_stages();
+        self.body = wake.body.map(Ok);
+        self.native_code = wake.code.map(Ok);
+        self.native_resources = wake.resources.map(Ok);
         if let Some(pause) = pause {
             self.runtime_operation = pause.operation;
-            self.body = wake.body.map(Ok);
             self.native_upload = wake.upload.map(Ok);
-            self.native_code = wake.code.map(Ok);
-            self.native_resources = wake.resources.map(Ok);
             self.stages = pause.stages;
             self.body_admitted = pause.stage != Stage::Body;
             self.timing = pause.timing;
             return;
         }
         self.timing = Some(image::activation::timing::Timing::begin(now));
-        if let Some(mut body) = wake.body {
+        if let Some(Ok(body)) = self.body.as_mut() {
             // Admitted at first activation: its parts are the body's.
             self.stages.set(Stage::Image);
             if body.is_native() {
                 body.next = body.next.max(self.next_activation_step);
                 body.started = now;
             }
-            self.body = Some(Ok(body));
         }
         // A growth kept its weights mapped, whether its body kept their RAM
         // copy or dropped it: nothing is copied, and the engine joins the body's
@@ -496,8 +495,6 @@ impl Owner {
         if let Some(Ok(body)) = self.body.as_mut().filter(|body| body.as_ref().is_ok_and(|body| body.banks.residency.is_some())) {
             body.banks.rebind = true;
         }
-        self.native_code = wake.code.map(Ok);
-        self.native_resources = wake.resources.map(Ok);
     }
     /// A failed cold native activation does not own the serving pipeline
     /// forever. Move its original partial owners to Retained without retiring
@@ -507,7 +504,6 @@ impl Owner {
         if !self.restore_failed
             || self.restoring.is_none()
             || self.runtime_operation.is_some()
-            || self.graph_body()
             || self.native_resources.is_some()
             || self.native_acceptance.is_some()
             || !self.serving
@@ -1369,9 +1365,6 @@ impl Owner {
         instance: u64,
         result: crate::Result<()>,
     ) -> crate::Result<()> {
-        if self.stages.has(Stage::Accepted) {
-            return Err(crate::Error::State);
-        }
         if let Err(error) = result {
             self.acceptance_failed(error);
             return Err(error);
