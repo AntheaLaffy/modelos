@@ -16,7 +16,7 @@ use super::{
     linear::{Input, Projection, WeightId},
     mmq::{Dense, ProductBuffers},
     mtp,
-    program::{copy_range, Command, Registry},
+    program::{Command, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     product, Model,
 };
@@ -500,35 +500,37 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
                 // them. The hidden D2D copy follows the embedding branch.
-                copy_range(range(1)?.head(16), range(3)?, sequence, None)?;
-                copies.push(copy_range(
-                    range(0)?.head(u64::from(rows) * 4), range(2)?, sequence, self.patch_copies.then_some(copies.len()),
-                )?);
+                let (source, destination) = (range(1)?.head(16), range(3)?);
+                sequence.copy(source.address(), destination.address(), source.bytes() as u32, None, None)?;
+                let (source, destination) = (range(0)?.head(u64::from(rows) * 4), range(2)?);
+                copies.push(sequence.copy(source.address(), destination.address(), source.bytes() as u32, None, self.patch_copies.then_some(copies.len()))?);
                 Ok(())
             }
             "mtp_hidden" => {
                 let g = self.model.prompt().weights().geometry();
                 let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
-                copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence, self.patch_copies.then_some(copies.len()))?);
+                let (source, destination) = (range(0)?.head(bytes), range(1)?);
+                copies.push(sequence.copy(source.address(), destination.address(), source.bytes() as u32, None, self.patch_copies.then_some(copies.len()))?);
                 Ok(())
             }
-            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(self.registry,
-                &super::native_moe::SwigluInput {
-                    rows,
-                    gate: range(0)?,
-                    up: range(1)?,
-                    output: range(2)?,
-                },
-                &mut sink,
-            ),
-            "native_shared_scale" => self.model.native_shared_scale_calls(self.registry,
-                &super::native_moe::ScaleInput {
-                    rows,
-                    scalar: range(0)?,
-                    output: range(1)?,
-                },
-                &mut sink,
-            ),
+            "native_shared_swiglu" => {
+                let (gate, up, output) = (range(0)?, range(1)?, range(2)?);
+                let elements = rows * self.model.prompt().weights().geometry().ff;
+                let entry = role(super::native_moe::SWIGLU_KEY)?;
+                let args = Recipe::arguments::<256>([
+                    (8, gate.address()), (8, up.address()), (8, output.address()), (4, u64::from(elements)),
+                ]);
+                sink(Command::Kernel { role: (entry, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
+            }
+            "native_shared_scale" => {
+                let (scalar, output) = (range(0)?, range(1)?);
+                let g = self.model.prompt().weights().geometry();
+                let entry = role(super::native_moe::SCALE_KEY)?;
+                let args = Recipe::arguments::<256>([
+                    (8, output.address()), (8, scalar.address()), (4, u64::from(g.n / 4)),
+                ]);
+                sink(Command::Kernel { role: (entry, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), rows, 1], block: [128, 1, 1], shared: 0 })
+            }
             "native_mmvf" => {
                 let weight = match scalar(3) {
                     0 => WeightId::Layer {
@@ -569,15 +571,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.operands,
                 &mut sink,
             ),
-            "native_router" => self.model.native_router_calls(self.registry,
-                &super::native_moe::RouterInput {
-                    rows,
-                    logits: range(0)?,
-                    ids: range(1)?,
-                    weights: range(2)?,
-                },
-                &mut sink,
-            ),
+            "native_router" => {
+                let (logits, ids, weights) = (range(0)?, range(1)?, range(2)?);
+                let entry = role(super::native_moe::router_key(rows)?)?;
+                let args = Recipe::arguments::<256>([
+                    (8, logits.address()), (8, ids.address()), (8, weights.address()),
+                ].into_iter().chain((rows > 1).then_some((4, u64::from(rows)))));
+                sink(Command::Kernel { role: (entry, None, &[], &[]), parameters: args.bytes(), grid: [rows.div_ceil(8), 1, 1], block: [32, 8, 1], shared: 0 })
+            }
             "resident_plan" if self.plans.get(layer as usize).is_some_and(|p| !p.device_plan) => Ok(()),
             "resident_plan" => {
                 let g = self.model.prompt().weights().geometry();
@@ -1028,7 +1029,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "route_readback" if self.plans.get(layer as usize).is_some_and(|p| p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
-                copy_range(range(0)?, range(1)?, sequence, None).map(|_| ())
+                let (source, destination) = (range(0)?, range(1)?);
+                sequence.copy(source.address(), destination.address(), source.bytes() as u32, None, None).map(|_| ())
             }
 
             "expert_groups" => {

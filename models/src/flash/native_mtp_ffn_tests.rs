@@ -139,32 +139,6 @@ impl Trace<'_, '_, '_> {
                     &mut sink,
                 )
             }
-            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(registry,
-                &native_moe::SwigluInput {
-                    rows,
-                    gate: r(0),
-                    up: r(1),
-                    output: r(2),
-                },
-                &mut sink,
-            ),
-            "native_shared_scale" => self.model.native_shared_scale_calls(registry,
-                &native_moe::ScaleInput {
-                    rows,
-                    scalar: r(0),
-                    output: r(1),
-                },
-                &mut sink,
-            ),
-            "native_router" => self.model.native_router_calls(registry,
-                &native_moe::RouterInput {
-                    rows,
-                    logits: r(0),
-                    ids: r(1),
-                    weights: r(2),
-                },
-                &mut sink,
-            ),
             "native_mtp_experts" => self.model.native_mtp_experts_calls(registry,
                 &native_mtp_experts::Buffers {
                     rows,
@@ -185,11 +159,17 @@ impl Trace<'_, '_, '_> {
                 self.maps,
                 &mut sink,
             ),
-            "native_combine" => {
+            "native_shared_swiglu" | "native_shared_scale" | "native_router" | "native_combine" => {
+                let key = match op {
+                    "native_shared_swiglu" => native_moe::SWIGLU_KEY,
+                    "native_shared_scale" => native_moe::SCALE_KEY,
+                    "native_router" => native_moe::router_key(rows).unwrap(),
+                    _ => COMBINE_KEY,
+                };
                 let calls = V::tests::observe(&V::Vocabulary {
                     model: self.model, registry, operands: self.maps,
                     banks: V::BankGroups::new(&[], rows), plans: &[], positions: None, input: None, patch_copies: false,
-                }, op, 0, rows, o, COMBINE_KEY);
+                }, op, 0, rows, o, key);
                 self.calls.borrow_mut().extend(calls);
                 Ok(())
             }

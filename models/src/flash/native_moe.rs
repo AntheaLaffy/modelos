@@ -24,82 +24,12 @@ pub(crate) fn router_key(rows: u32) -> Result<u32> {
 /// empty and `plan_err` is set, and the host plans the layer.
 pub const RESIDENT_PLAN_KEY: u32 = 301;
 
-pub(in crate::flash) struct RouterInput<'a> {
-    pub rows: u32,
-    pub logits: MappedRange<'a>,
-    pub ids: MappedRange<'a>,
-    pub weights: MappedRange<'a>,
-}
-impl super::Model<'_> {
-    pub(in crate::flash) fn native_router_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &RouterInput<'_>,
-        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let key = router_key(p.rows)?;
-        let role = self.entry(registry, key)?;
-        let args = Recipe::arguments::<256>([
-            (8, p.logits.address()), (8, p.ids.address()), (8, p.weights.address()),
-        ].into_iter().chain((p.rows > 1).then_some((4, u64::from(p.rows)))));
-        sink(
-            Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [p.rows.div_ceil(8), 1, 1], block: [32, 8, 1], shared: 0 },
-        )
-    }
-}
 #[cfg(test)]
 #[path = "native_moe_tests.rs"]
 mod tests;
 
 pub const SWIGLU_KEY: u32 = 265;
 pub(crate) const SCALE_KEY: u32 = 266;
-pub(in crate::flash) struct SwigluInput<'a> {
-    pub rows: u32,
-    pub gate: MappedRange<'a>,
-    pub up: MappedRange<'a>,
-    pub output: MappedRange<'a>,
-}
-pub(in crate::flash) struct ScaleInput<'a> {
-    pub rows: u32,
-    pub scalar: MappedRange<'a>,
-    pub output: MappedRange<'a>,
-}
-impl super::Model<'_> {
-    pub(in crate::flash) fn native_shared_swiglu_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &SwigluInput<'_>,
-        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let elements = p.rows * g.ff;
-
-        let role = self.entry(registry, SWIGLU_KEY)?;
-        let args = Recipe::arguments::<256>([
-            (8, p.gate.address()), (8, p.up.address()), (8, p.output.address()), (4, u64::from(elements)),
-        ]);
-        sink(
-            Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 },
-        )
-    }
-    pub(in crate::flash) fn native_shared_scale_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &ScaleInput<'_>,
-        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-
-        let role = self.entry(registry, SCALE_KEY)?;
-        let args = Recipe::arguments::<256>([
-            (8, p.output.address()), (8, p.scalar.address()), (4, u64::from(g.n / 4)),
-        ]);
-        sink(
-            Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), p.rows, 1], block: [128, 1, 1], shared: 0 },
-        )
-    }
-}
-
 /// Original NativeExpertLayout, passed by value to grouped GU and down.
 /// Dimensions, GGUF row sizes and blob offsets come from the Image catalogue.
 #[repr(C)]

@@ -327,19 +327,20 @@ impl<'a> NativeWindowFrame<'a> {
     pub(in crate::flash) fn captured_outputs(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
-        use crate::flash::program::copy_range;
         let port = |va, bytes| modelos_core::image::retained_range(operands, va, bytes)
             .map_err(|_| modelos_core::gpu::Error::Invalid);
         let output = port(model.live().roles.out.va, u64::from(self.inputs.rows()) * 4)?;
-        copy_range(output, self.target_host, sequence, None)?;
+        sequence.copy(output.address(), self.target_host.address(), output.bytes() as u32, None, None)?;
         if model.live().draft.window != 0 {
             let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-            copy_range(port(model.live().draft.window, residual.bytes())?, residual, sequence, None)?;
+            let source = port(model.live().draft.window, residual.bytes())?;
+            sequence.copy(source.address(), residual.address(), source.bytes() as u32, None, None)?;
         }
         self.record_acceptance(model, registry, sequence)?;
         if !self.self_commit {
             let commit = self.commit_host.head(u64::from(self.inputs.rows() + 2) * 4);
-            copy_range(commit, port(model.live().roles.commit.va, commit.bytes())?, sequence, None)?;
+            let destination = port(model.live().roles.commit.va, commit.bytes())?;
+            sequence.copy(commit.address(), destination.address(), commit.bytes() as u32, None, None)?;
         }
         Ok(())
     }

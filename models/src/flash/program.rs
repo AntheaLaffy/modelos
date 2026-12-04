@@ -3,8 +3,7 @@
 //! Graph lowering writes into the caller's OS Sequence; sealing, installation,
 //! submission and slot ownership belong to the common Program path.
 use super::Model;
-use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::gpu::{self, program::{Step, Sequence}};
+use modelos_core::gpu::{self, program::Step};
 
 /// The one registry the activation built: `image::modules`'s entries and
 /// functions over this Image's uploaded modules, in published program order.
@@ -26,20 +25,6 @@ pub(super) struct RowPatch {
     pub value: RowValue,
     pub scale: u64,
 }
-pub(super) fn copy_range<'a>(
-    source: MappedRange<'a>,
-    destination: MappedRange<'a>,
-    sequence: &mut Sequence<'_>,
-    patch: Option<usize>,
-) -> gpu::Result<gpu::program::CopySlot> {
-    sequence.copy(
-        source.address(),
-        destination.address(),
-        source.bytes() as u32,
-        None, patch,
-    )
-}
-
 impl Model<'_> {
     /// Resolve a prompt role through its published Registry ordinal.
     pub(super) fn entry<'a>(&self, registry: Registry<'a>, index: u32) -> gpu::Result<&'a Entry<'a>> {
