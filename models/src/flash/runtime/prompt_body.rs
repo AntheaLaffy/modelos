@@ -38,7 +38,6 @@ pub(crate) struct PromptBody<'a> {
     resident: ResidentSources<'a>,
     rows: Cell<u32>,
     pub(crate) layers: u32,
-    pcie: Cell<bool>,
     // The owner lends its original device before posting, and takes it back
     // only after the worker Op (including every COPY completion) drains.
     pub(in crate::flash::runtime) copy: UnsafeCell<Option<modelos_core::gpu::device::mover::Mover<'a, 'a>>>,
@@ -57,7 +56,6 @@ impl<'a> PromptBody<'a> {
         core::ptr::addr_of_mut!((*pointer).resident).write(resident);
         core::ptr::addr_of_mut!((*pointer).rows).write(Cell::new(0));
         core::ptr::addr_of_mut!((*pointer).layers).write(model.experts().layers());
-        core::ptr::addr_of_mut!((*pointer).pcie).write(Cell::new(false));
         core::ptr::addr_of_mut!((*pointer).copy).write(UnsafeCell::new(None));
         #[cfg(target_os = "linux")]
         core::ptr::addr_of_mut!((*pointer).vendor_copy).write(UnsafeCell::new(None));
@@ -99,13 +97,11 @@ impl<'a> PromptBody<'a> {
             for &expert in gpu_order {
                 let address = if policy.target(expert) == Target::Probe {
                     let address = ring + gpu as u64 * blob_bytes;
-                    if self.pcie.get() {
-                        *list.get_mut(gpu).ok_or(Error::Capacity)? = CopyOperands {
-                            source: walk.pool_gpu(layer, expert).ok_or(Error::State)?,
-                            destination: address,
-                            bytes: u32::try_from(blob_bytes).map_err(|_| Error::Capacity)?,
-                        };
-                    }
+                    *list.get_mut(gpu).ok_or(Error::Capacity)? = CopyOperands {
+                        source: walk.pool_gpu(layer, expert).ok_or(Error::State)?,
+                        destination: address,
+                        bytes: u32::try_from(blob_bytes).map_err(|_| Error::Capacity)?,
+                    };
                     gpu += 1;
                     address
                 } else {
@@ -134,7 +130,7 @@ impl<'a> PromptBody<'a> {
             prepared = (!cpu.is_empty()).then(|| (&*walk.fills).begin_dispatch(layer, cpu, share)).transpose()?;
             self.groups.set(Some((summary, gpu, prepared)));
         }
-        if self.pcie.get() && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
+        if gpu != 0 && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
         self.groups.set(None);
         fence(Ordering::SeqCst);
         (*walk.flag_a).store(layer + 1, Ordering::Release);
@@ -215,7 +211,6 @@ impl<'a> FlashSlot<'a> {
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
         body.groups.set(None);
         body.rows.set(rows);
-        body.pcie.set(pcie);
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         if pcie {

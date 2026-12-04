@@ -83,7 +83,8 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             picked[k] = true;
             fetches += 1;
         }
-        if fetches != 0 {
+        cpu -= fetches;
+        if fetches != 0 && cpu != 0 {
             // Source claims keep first routed occurrence order, independently
             // of the adaptive-first order in the GPU's fetch plan.
             let mut order = [0; MAX_MISSES];
@@ -98,7 +99,6 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
                 }
             }
             p.misses.copy_from_slice(&order[..missed]);
-            cpu = missed - fetches;
         }
     }
     Ok((cpu, fetches))
@@ -237,7 +237,7 @@ mod tests {
         for (keys, pcie, room, expected) in [
             ([0, 1, 2, 3], 128, 4, [2, 3].as_slice()),
             ([7, 4, 6, 5], 128, 4, [6, 5].as_slice()),
-            ([3, 2, 1, 0], 256, 1, [3].as_slice()),
+            ([3, 2, 1, 0], 256, 1, [3].as_slice()), ([7, 4, 6, 5], 256, 4, [7, 4, 6, 5].as_slice()),
             ([0, 1, 2, 3], 0, 4, [].as_slice()),
         ] {
             let mut misses = keys;

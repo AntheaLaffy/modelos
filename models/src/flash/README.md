@@ -346,7 +346,10 @@ list through the retained Mover and exclusive lease. It collects the original
 device completion before publishing `flag_a`; its CPU Op covers those copies.
 The worker publishes its first CPU source batch and helper board before waiting
 for that COPY, so source reads and helpers progress beside the transfer. It
-collects that same batch after COPY without issuing it again. Helpers claim
+collects that same batch after COPY without issuing it again. Layers with no
+selected PCIe sources publish their tables without posting an empty COPY.
+Captured grouping leaves the original miss list in place when none or all of
+its sources are selected, and partitions only a mixed CPU/PCIe share. Helpers claim
 landed sources rather than waiting behind an earlier unfinished read; the
 existing board fence keeps every claim with its original row view. A source failure
 still drains accepted COPY before closing the layer's rendezvous.
