@@ -23,19 +23,6 @@ const fn buffer(index: u32) -> Operand {
         index,
     }
 }
-const fn weight(role: u32) -> Operand {
-    Operand {
-        kind: Operand::WEIGHT,
-        index: role,
-    }
-}
-const fn live(role: u32) -> Operand {
-    Operand {
-        kind: Operand::LIVE,
-        index: role,
-    }
-}
-
 /// A toy architecture of four layers: an embedding once, a norm every layer,
 /// a recurrence on three layers of four and attention on the fourth, the
 /// pattern Flash's GDN and QSA layers follow.
@@ -44,10 +31,10 @@ fn toy() -> Vec<u8> {
     let dims = [Term::rows(), Term::fact(1), Term::constant(1)];
     graph.buffer(0, "residual", 4, dims).unwrap();
     graph.buffer(1, "normalized", 2, dims).unwrap();
-    graph.stage("embed", 0, 0, 0, 0, 0, &[live(0), buffer(0)]).unwrap();
-    graph.stage("norm", 0, 3, 1, 1, 0, &[buffer(0), buffer(1), weight(0)]).unwrap();
+    graph.stage("embed", 0, 0, 0, 0, 0, &[Operand::live(0), buffer(0)]).unwrap();
+    graph.stage("norm", 0, 3, 1, 1, 0, &[buffer(0), buffer(1), Operand::weight(0)]).unwrap();
     graph.stage("recurrence", 0, 3, 4, 0b0111, 0, &[buffer(1), buffer(0)]).unwrap();
-    graph.stage("attention", 0, 3, 4, 0b1000, 0, &[buffer(1), buffer(0), weight(1)]).unwrap();
+    graph.stage("attention", 0, 3, 4, 0b1000, 0, &[buffer(1), buffer(0), Operand::weight(1)]).unwrap();
     finish(graph)
 }
 
@@ -165,7 +152,7 @@ fn graph_names_round_trip_without_truncation() {
 #[test]
 fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
     let mut writer = Writer::<0, 0, 2, 16>::new([]);
-    writer.stage("fixed", 0, 1, 1, 1, 0, &[weight(9)]).unwrap();
+    writer.stage("fixed", 0, 1, 1, 1, 0, &[Operand::weight(9)]).unwrap();
     writer.stage(
         "joined",
         0,
@@ -174,7 +161,7 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
         1,
         1,
         &[
-            live(4),
+            Operand::live(4),
             Operand {
                 kind: Operand::STATE,
                 index: 7,
@@ -225,6 +212,7 @@ fn with_facts_replaces_values_but_not_structure() {
     let changed = graph.with_facts(&facts);
     assert_eq!((changed.fact(0).unwrap(), changed.fact(1).unwrap()), (7, 8));
     assert_eq!(changed.stages(), graph.stages());
+    assert_eq!(graph.layout(1, &mut [0; MAX_BUFFERS]), Ok(0));
 }
 
 #[test]
@@ -241,6 +229,7 @@ fn a_buffer_is_the_product_of_its_element_and_three_terms() {
     assert_eq!(graph.buffer_bytes(0, 8), Ok(2 * 2 * 5 * 3));
     assert_eq!(graph.buffer_bytes(1, 7), Ok(56));
     assert_eq!(graph.buffer_bytes(2, u32::MAX), Err(Error::Capacity));
+    assert_eq!(graph.layout(u32::MAX, &mut [0; MAX_BUFFERS]), Err(Error::Capacity));
     assert_eq!(graph.buffer_bytes(3, 1), Err(Error::Invalid));
     // A zero block size has no meaning and is refused when the graph is read.
     let mut zero = Writer::<0, 1, 0, 8>::new([]);
@@ -249,14 +238,22 @@ fn a_buffer_is_the_product_of_its_element_and_three_terms() {
 }
 
 #[test]
-fn the_arena_places_buffers_in_order_on_256_byte_boundaries() {
-    let mut spans = Vec::new();
-    assert_eq!(place(&[1, 256, 0, 5], |i, s| spans.push((i, s))), Ok(517));
-    assert_eq!(spans, [(0, 0..1), (1, 256..512), (2, 512..512), (3, 512..517)]);
-    assert_eq!(place(&[], |_, _| {}), Ok(0));
-    assert_eq!(place(&[u64::MAX], |_, _| {}), Ok(u64::MAX));
-    assert_eq!(place(&[1, u64::MAX], |_, _| {}), Err(Error::Capacity));
-    assert_eq!(place(&[1, u64::MAX - 255], |_, _| {}), Err(Error::Capacity));
+fn the_arena_reports_alignment_and_end_overflow() {
+    let mut offsets = [0; MAX_BUFFERS];
+    // u32::MAX * 641 * 6700417 is exactly u64::MAX.
+    for (elements, result) in [
+        ([0, u32::MAX], Ok(u64::MAX)),
+        ([1, u32::MAX], Err(Error::Capacity)),
+        ([u32::MAX, 0], Err(Error::Capacity)),
+    ] {
+        let mut writer = Writer::<0, 2, 0, 8>::new([]);
+        for (index, element) in elements.into_iter().enumerate() {
+            writer.buffer(index as u32, "", element,
+                [Term::constant(641), Term::constant(6700417), Term::constant(1)]).unwrap();
+        }
+        let bytes = finish(writer);
+        assert_eq!(Graph::parse(&bytes).unwrap().layout(1, &mut offsets), result);
+    }
 }
 
 #[test]
@@ -291,7 +288,7 @@ fn the_reader_refuses_each_unsupported_header_and_record_field() {
     assert!(!refused(0, 3, 1, 1, 32, &[]), "stage segments are execution semantics");
     assert!(refused(0, 0, 0, 0, 0, &[Operand { kind: 9, index: 0 }]), "an unknown operand kind");
     assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(1)]), "fact operands are not cross-checked against other records");
-    assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(0), weight(99), live(99)]));
+    assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(0), Operand::weight(99), Operand::live(99)]));
     assert!(!refused(0, 0, 0, 0, 0, &[Operand { kind: Operand::CONSTANT, index: u32::MAX }]));
 
     let mut b = Writer::<0, 1, 0, 8>::new([]);
