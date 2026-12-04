@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-04",
+  "failed_run": {
+    "url": "https://github.com/yunwei37/modelos/actions/runs/47270617908",
+    "attempt": 1,
+    "commit": "c5fc8ea2c",
+    "job": 144832120141,
+    "conclusion": "failure"
+  },
+  "failures": [
+    {
+      "command": "cargo test --manifest-path models/Cargo.toml --lib --tests --no-fail-fast",
+      "phase": "default policy build before unit binaries ran",
+      "signal": "SIGKILL",
+      "guard_event": "2026-12-04T05:03:20Z modelos used 37G cap 25G avail 13G: killed 3147806 rustc rss 1G"
+    },
+    {
+      "command": "cargo test --manifest-path os/Cargo.toml --features role-block --lib --tests --no-fail-fast",
+      "phase": "default policy build before unit binaries ran",
+      "signal": "SIGKILL",
+      "guard_event": "2026-12-04T05:05:30Z modelos used 39G cap 25G avail 16G: killed 3173398 rustc rss 1G"
+    }
+  ],
+  "cause": "The local memory guard killed the core compiler used by the nested default policy build in both commands. The build script then reported that the default policy did not build. Neither failure was a unit assertion failure.",
+  "action": "Re-run the failed unit job with its original source and test commands; retain the existing implementation and assertions.",
+  "subsequent_ci": {
+    "url": "https://github.com/yunwei37/modelos/actions/runs/47272147065",
+    "attempt": 1,
+    "job": 144837059487,
+    "conclusion": "success",
+    "commit": "a69b0222f",
+    "passed": true,
+    "rust_passed": 966,
+    "rust_failed": 0,
+    "rust_ignored": 65,
+    "python_tests": 100,
+    "seconds": 846.481,
+    "receipt": "/workspaces/modelos/evidence/ci-unit/47272147065-1/unit.json"
+  },
+  "local_unit": {
+    "command": "./modelos test unit --output /workspaces/modelos/evidence/t-0518-main-green-c5fc/before",
+    "cargo_build_jobs": 1,
+    "rust_test_threads": 1,
+    "exit_code": 0,
+    "commit": "ec64a6b5b",
+    "passed": true,
+    "rust_passed": 966,
+    "rust_failed": 0,
+    "rust_ignored": 65,
+    "python_tests": 100,
+    "seconds": 777.209,
+    "receipt": "/workspaces/modelos/evidence/t-0518-main-green-c5fc/before/unit.json"
+  },
+  "compile_source_commit": "93816fe64",
+  "compile_checks": [
+    {
+      "command": "cargo test --manifest-path os/Cargo.toml --no-run --lib --tests",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --manifest-path os/Cargo.toml --features kernel --no-run --lib --tests",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --manifest-path models/Cargo.toml --no-run --lib --tests",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --manifest-path models/Cargo.toml --features kernel --no-run --lib --tests",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo build --release --manifest-path tools/arch/Cargo.toml",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo build --release --target=x86_64-unknown-none -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem --manifest-path kernel/role/Cargo.toml",
+      "exit_code": 0
+    }
+  ],
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "device_tests_started": 0,
+  "evidence": "/workspaces/modelos/evidence/t-0518-main-green-c5fc",
+  "rerun": {
+    "url": "https://github.com/yunwei37/modelos/actions/runs/47270617908",
+    "attempt": 2,
+    "job": 144843538304,
+    "commit": "c5fc8ea2c",
+    "passed": true,
+    "rust_passed": 966,
+    "rust_failed": 0,
+    "rust_ignored": 65,
+    "python_tests": 100,
+    "seconds": 875.917,
+    "receipt": "/workspaces/modelos/evidence/ci-unit/47270617908-2/unit.json",
+    "conclusion": "success"
+  }
+}
