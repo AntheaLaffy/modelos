@@ -793,10 +793,6 @@ impl<'a> Instance<'a> {
         self.state_refusal = tokens.max(1);
         true
     }
-    /// Whether a refused growth waits for the server to end a request.
-    pub fn state_refused(&self) -> bool {
-        self.state_refusal != 0
-    }
     /// The demand a refused growth was for, once (`refuse_state_demand`).
     pub fn take_state_refusal(&mut self) -> Option<u64> {
         let tokens = core::mem::take(&mut self.state_refusal);

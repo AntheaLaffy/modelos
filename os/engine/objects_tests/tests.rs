@@ -847,16 +847,16 @@ fn the_state_ceiling_is_the_sequence_bound_until_the_model_lays_out_less() {
 #[test]
 fn a_state_refusal_is_taken_once_and_only_while_no_request_is_owned() {
     let mut c = instance(Policy::Deadline, 1);
-    assert!(!c.state_refused());
+    assert_eq!(c.state_refusal, 0);
     assert_eq!(c.take_state_refusal(), None);
     assert!(c.refuse_state_demand(0));
-    assert!(c.state_refused());
+    assert_eq!(c.state_refusal, 1);
     assert_eq!(c.take_state_refusal(), Some(1));
     assert_eq!(c.take_state_refusal(), None);
-    assert!(!c.state_refused());
+    assert_eq!(c.state_refusal, 0);
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
     assert!(!c.refuse_state_demand(64));
-    assert!(!c.state_refused());
+    assert_eq!(c.state_refusal, 0);
     c.cancel(1, h).unwrap();
 }
 

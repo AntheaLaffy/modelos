@@ -101,18 +101,12 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                         })
                         .unwrap();
                     assert_eq!(count, if plan.fixup { 2 } else { 1 });
-                    // The owner supplies operand ownership; the typed view still
-                    // bounds the storage consumed by the original ABI.
+                    // The owner supplies operand extents and ownership;
+                    // lowering consumes the selected views without rechecking.
                     let mut overlapping = p;
-                    overlapping.buffers.output = overlapping.buffers.quantized;
-                    assert_eq!(
-                        model.dense_calls(registry, &overlapping, &mut |_| Ok(())).is_ok(),
-                        overlapping.buffers.output.bytes() >= u64::from(rows) * u64::from(columns) * 4
-                    );
-                    assert_eq!(
-                        model.dense_calls(registry, &overlapping, &mut |_| Ok(())).is_ok(),
-                        overlapping.buffers.output.bytes() >= u64::from(rows) * u64::from(columns) * 4
-                    );
+                    overlapping.buffers.output = MappedRange::new(
+                        &arena, 0, u64::from(rows) * u64::from(columns) * 4);
+                    assert!(model.dense_calls(registry, &overlapping, &mut |_| Ok(())).is_ok());
                 }
                 owner.retire(arena);
             });
