@@ -80,6 +80,10 @@
   {
    "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
    "immutable": true
+  },
+  {
+   "path": "{data:vllm8b_capture_hook}/stages.so",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/m1-large-stages.sh",
@@ -130,6 +134,9 @@
  "ready_timeout_s": 1020,
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",
-  "baseline_script": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh"
+  "baseline_script": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh",
+  "stages": {
+   "library": "{data:vllm8b_capture_hook}/stages.so"
+  }
  }
 }

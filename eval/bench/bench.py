@@ -241,9 +241,9 @@ def cmd_run(a, entry=None, scene_override=None):
         # The observer is a host build dependency, not another guest/kernel.
         # A fresh artifact checkout can reproduce capture with this command.
         observer = scene["timeline_capture"]
-        library = Path(observer["library"])
-        if not library.is_file():
-            raise FileNotFoundError("Selected timeline observer is not published: "+str(library))
+        for library in {observer['library'], observer.get('stages', observer)['library']}:
+            if not Path(library).is_file():
+                raise FileNotFoundError("Selected timeline observer is not published: "+str(library))
 
     # The scene is frozen into the job with its repository path recorded, so a
     # results line always names the file that produced it.

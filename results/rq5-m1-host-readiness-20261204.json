@@ -1,0 +1,282 @@
+{
+ "date": "2026-12-04T05:38:21.734395+00:00",
+ "source_commit": "4850ff5275557d5331dd51a10a478aff4c838e98",
+ "runner": "modelos-lab",
+ "cpu_affinity": "20-23",
+ "gpu_started": false,
+ "scope": "Host preparation and retained observations for the frozen M1-M4/RQ5 scenes; no GPU, guest, model image build or changed benchmark settings.",
+ "dry_runs": [
+  {
+   "scene": "rq5-27b-modelos-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "rq5-27b-vllm-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "rq5-flash-modelos-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "rq5-flash-strata-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "m1-27b-vllm-stages-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "m1-27b-sglang-stages-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "m1-flash-strata-stages-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "rq5-27b-linux-image-sample20",
+   "exitcode": 0
+  },
+  {
+   "scene": "rq5-flash-linux-image-sample20",
+   "exitcode": 0
+  }
+ ],
+ "image_headers": [
+  {
+   "model": "27b",
+   "path": "/local-nvme/model-disks/qwen3.8-27b-nvfp4-image-v2/image.bin",
+   "magic": "MOSNAT01",
+   "version": 2,
+   "header_bytes": 4096,
+   "bytes": 21235548160,
+   "producer_commit": "962d087ed6217cf358b28642ee9aa61917224bfb",
+   "validation": "native_descriptor.read_published succeeded against the existing local image.json; no Image writes"
+  },
+  {
+   "model": "flash",
+   "path": "/local-nvme/model-disks/flash-live8/flash-parts.raw",
+   "magic": "MOSFLC01",
+   "version": 2,
+   "header_bytes": 512,
+   "bytes": 306235392,
+   "source": "http://10.42.10.49:18485/model-disks/flash-live8/flash-parts.raw",
+   "validation": "Read and retained only its 512-byte transport header and existing manifest; g485 original remains in place; Flash is not provisioned or run in lab"
+  }
+ ],
+ "M1": [
+  {
+   "scene": "m1-27b-vllm-stages-sample20",
+   "fields": {
+    "driver_init_s": {
+     "source": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+     "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+     "value": 0.356144841
+    },
+    "weight_load_components_s": {
+     "source": "eval/bench/evidence/m1-27b-vllm-stages-sample20.json",
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "value": [
+      {
+       "seconds": 34.78,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+        "line": 54
+       }
+      },
+      {
+       "seconds": 2.38,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+        "line": 65
+       }
+      }
+     ]
+    },
+    "pinned_staging_s": {
+     "source": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+     "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+     "value": 0.055615427
+    },
+    "graph_capture_s": {
+     "source": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+     "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+     "value": 2.765115206
+    },
+    "first_token_s": null,
+    "graph_count": {
+     "source": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+     "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+     "value": 335
+    },
+    "graph_memory_bytes": {
+     "source": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+     "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+     "value": 180355072
+    }
+   }
+  },
+  {
+   "scene": "m1-27b-sglang-stages-sample20",
+   "fields": {
+    "driver_init_s": null,
+    "weight_load_components_s": {
+     "source": "eval/bench/evidence/m1-27b-sglang-stages-sample20.json",
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "value": [
+      {
+       "seconds": 33.06,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+        "line": 77
+       }
+      },
+      {
+       "seconds": 1.55,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+        "line": 89
+       }
+      }
+     ]
+    },
+    "pinned_staging_s": null,
+    "graph_capture_s": null,
+    "first_token_s": {
+     "source": "eval/bench/evidence/m1-27b-sglang-stages-sample20.json",
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "value": 0.9253695719999999
+    },
+    "graph_count": null,
+    "graph_memory_bytes": null
+   }
+  },
+  {
+   "scene": "m1-flash-strata-stages-sample20",
+   "fields": {
+    "driver_init_s": null,
+    "weight_load_components_s": {
+     "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "value": [
+      {
+       "seconds": 0.2,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+        "line": 6
+       }
+      },
+      {
+       "seconds": 0.9,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+        "line": 7
+       }
+      },
+      {
+       "seconds": 1.1,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+        "line": 9
+       }
+      },
+      {
+       "seconds": 0.53,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+        "line": 15
+       }
+      },
+      {
+       "seconds": 0.3,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+        "line": 16
+       }
+      },
+      {
+       "seconds": 21.4,
+       "source": {
+        "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+        "line": 30
+       }
+      }
+     ]
+    },
+    "pinned_staging_s": {
+     "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "value": 10.0
+    },
+    "graph_capture_s": null,
+    "first_token_s": {
+     "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "value": 1.647833957
+    },
+    "graph_count": null,
+    "graph_memory_bytes": null
+   }
+  }
+ ],
+ "cpu_receipt": "results/m2-m3-cpu-20261204.json",
+ "M4": {
+  "original_job": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+  "source_document": "docs/todo.md:439",
+  "source_document_commit": "4850ff5275557d5331dd51a10a478aff4c838e98",
+  "original_measurement_commit": null,
+  "original_receipt_mounted_in_lab": false,
+  "observation": "Existing five-repeat medians recorded in docs/todo.md: 256/1024/4096 MiB, fault migration 73.0/241.8/1023.9 ms, prefetch 6.1/23.7/94.1 ms, pinned copy 5.7/22.6/89.6 ms, resident read 0.3/0.9/3.2 ms.",
+  "copy_overlap": {
+   "together_ms": 20.0,
+   "separate_ms": 31.97,
+   "source": "docs/osdi/experiments.md:M4"
+  },
+  "action": "Retain existing measurements and original receipt reference; no device rerun"
+ },
+ "validation": {
+  "bench_tests": 30,
+  "motivation_static_tests": 6,
+  "cargo_no_run": [
+   "os host",
+   "os kernel",
+   "models host",
+   "models kernel"
+  ],
+  "kernel_role": "x86_64-unknown-none release build passed",
+  "log_directory": "/workspaces/modelos/evidence/t-0528-lab-rq5-m1-all-data",
+  "rust_source_changes": 0,
+  "rust_test_changes": 0,
+  "production_rust_lines_before": 74503,
+  "production_rust_lines_after": 74503,
+  "production_python_line_delta": -4
+ },
+ "remaining": {
+  "M2": "Azure LLM/BurstGPT do not record request completion timestamps or durations. Original arrival gaps are saved; no in-flight idle or footprint-weighted bytes are inferred.",
+  "M1": "vLLM first token still missing from its recorded full-context startup memory failure, covered by separate rq5-27b-vllm startup task. SGLang lacks driver/pinning/graphs and Flash lacks driver/graphs in retained observations; original scheduled supplement owns those device measurements.",
+  "RQ5": "Both matched Linux Image inference measurements and complete native serving counters remain missing in the latest scheduled lab report; dry-run success does not supply runtime numbers.",
+  "M4": "Original UVM raw receipt is on g485 rather than lab; existing values and job reference retained."
+ },
+ "suite_dry_run": {
+  "receipt": "/workspaces/modelos/evidence/t-0528-lab-rq5-m1-all-data/suite-dry/suite.json",
+  "gpu_started": false,
+  "complete": false,
+  "missing_outputs": [
+   "Dry run resolves configurations; no new measurements produced",
+   "M1.m1-27b-vllm-stages-sample20.first_token_s",
+   "M1.m1-27b-sglang-stages-sample20.driver_init_s",
+   "M1.m1-27b-sglang-stages-sample20.pinned_staging_s",
+   "M1.m1-27b-sglang-stages-sample20.graph_capture_s",
+   "M1.m1-27b-sglang-stages-sample20.graph_count",
+   "M1.m1-27b-sglang-stages-sample20.graph_memory_bytes",
+   "M1.m1-flash-strata-stages-sample20.driver_init_s",
+   "M1.m1-flash-strata-stages-sample20.graph_capture_s",
+   "M1.m1-flash-strata-stages-sample20.graph_count",
+   "M1.m1-flash-strata-stages-sample20.graph_memory_bytes",
+   "RQ5.27b: same-Image Linux inference observation",
+   "RQ5.flash: same-Image Linux inference observation",
+   "RQ5: serving counters and same-Image Linux comparison"
+  ]
+ }
+}

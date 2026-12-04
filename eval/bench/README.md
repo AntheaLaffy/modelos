@@ -187,6 +187,9 @@ not substituted for a wall interval. `evidence/m1-*-stages-sample20.json` record
 these values and their original files, lines and commits. `baseline_stages` in
 the suite report links every selected field to its receipt; original incomplete
 attempts and their outcomes remain alongside it.
+Measured stages from failed historical jobs remain available to later reports.
+Each M1 scene declares both observers, so direct submission and suite submission
+capture the same fields; their dry-runs require both published libraries.
 
 The missing stage attempt runs once per baseline in the `remaining-20261204`
 supplemental campaign. Each stage capture keeps its original whole-run allowance

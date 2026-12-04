@@ -1,0 +1,385 @@
+{
+ "date": "2026-12-04T05:36:16.745778+00:00",
+ "commit": "4850ff5275557d5331dd51a10a478aff4c838e98",
+ "runner": "modelos-lab",
+ "cpu_affinity": "20-23",
+ "gpu_started": false,
+ "boundary": "CPU trace receipts retained at their original measured commit; arrival statistics use the frozen original source timestamps without replay dilation.",
+ "reused": {
+  "m2-model-idle": {
+   "receipt": "eval/bench/evidence/m2-model-idle.json",
+   "observation": {
+    "models": 32,
+    "invocations": 1331,
+    "idle_minutes_fraction": {
+     "min": 0.9236111111111112,
+     "mean": 0.9743055555555555,
+     "max": 0.9993055555555556
+    },
+    "idle_time_fraction": {
+     "min": 0.913856120023374,
+     "mean": 0.9908001721590509,
+     "max": 0.999996675937794
+    },
+    "fixed_share_vram_time_idle": 0.9908001721590509,
+    "per_model": [
+     {
+      "model": "1573b95c039e51cc",
+      "invocations": 121,
+      "idle_minutes_fraction": 0.9236111111111112,
+      "idle_time_fraction": 0.913856120023374
+     },
+     {
+      "model": "1573b95c039e51cc",
+      "invocations": 27,
+      "idle_minutes_fraction": 0.98125,
+      "idle_time_fraction": 0.988432488425926
+     },
+     {
+      "model": "1573b95c039e51cc",
+      "invocations": 124,
+      "idle_minutes_fraction": 0.925,
+      "idle_time_fraction": 0.9287435185185188
+     },
+     {
+      "model": "1573b95c039e51cc",
+      "invocations": 122,
+      "idle_minutes_fraction": 0.925,
+      "idle_time_fraction": 0.9232048726851851
+     },
+     {
+      "model": "1573b95c039e51cc",
+      "invocations": 3,
+      "idle_minutes_fraction": 0.9979166666666667,
+      "idle_time_fraction": 0.9990761226851852
+     },
+     {
+      "model": "1661c8faccd5c7ce",
+      "invocations": 21,
+      "idle_minutes_fraction": 0.9861111111111112,
+      "idle_time_fraction": 0.9999351273148146
+     },
+     {
+      "model": "18ed3ca44bd1f7d4",
+      "invocations": 29,
+      "idle_minutes_fraction": 0.9798611111111111,
+      "idle_time_fraction": 0.9998913310185183
+     },
+     {
+      "model": "18ed3ca44bd1f7d4",
+      "invocations": 27,
+      "idle_minutes_fraction": 0.98125,
+      "idle_time_fraction": 0.9999771643518519
+     },
+     {
+      "model": "1de6db5cc9a0296e",
+      "invocations": 84,
+      "idle_minutes_fraction": 0.9416666666666667,
+      "idle_time_fraction": 0.9913843055555565
+     },
+     {
+      "model": "1de6db5cc9a0296e",
+      "invocations": 84,
+      "idle_minutes_fraction": 0.9416666666666667,
+      "idle_time_fraction": 0.9927739814814813
+     },
+     {
+      "model": "1de6db5cc9a0296e",
+      "invocations": 84,
+      "idle_minutes_fraction": 0.9416666666666667,
+      "idle_time_fraction": 0.9919767592592601
+     },
+     {
+      "model": "1de6db5cc9a0296e",
+      "invocations": 84,
+      "idle_minutes_fraction": 0.9416666666666667,
+      "idle_time_fraction": 0.9919883217592597
+     },
+     {
+      "model": "1de6db5cc9a0296e",
+      "invocations": 84,
+      "idle_minutes_fraction": 0.9416666666666667,
+      "idle_time_fraction": 0.9921661342592589
+     },
+     {
+      "model": "341a2b2b3affc84b",
+      "invocations": 76,
+      "idle_minutes_fraction": 0.96875,
+      "idle_time_fraction": 0.9996745601851854
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 7,
+      "idle_minutes_fraction": 0.9993055555555556,
+      "idle_time_fraction": 0.9999915162037037
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 13,
+      "idle_minutes_fraction": 0.9993055555555556,
+      "idle_time_fraction": 0.9999964100004789
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 9,
+      "idle_minutes_fraction": 0.9993055555555556,
+      "idle_time_fraction": 0.9999963194444447
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 2,
+      "idle_minutes_fraction": 0.9993055555555556,
+      "idle_time_fraction": 0.9999903240740742
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 4,
+      "idle_minutes_fraction": 0.9986111111111111,
+      "idle_time_fraction": 0.9999950810185185
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 6,
+      "idle_minutes_fraction": 0.9986111111111111,
+      "idle_time_fraction": 0.9999876851851852
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 13,
+      "idle_minutes_fraction": 0.9993055555555556,
+      "idle_time_fraction": 0.999996675937794
+     },
+     {
+      "model": "3efeb602c2eb29e2",
+      "invocations": 7,
+      "idle_minutes_fraction": 0.9993055555555556,
+      "idle_time_fraction": 0.9999952662037036
+     },
+     {
+      "model": "41b8611922a7e03f",
+      "invocations": 3,
+      "idle_minutes_fraction": 0.9986111111111111,
+      "idle_time_fraction": 0.9997543402777778
+     },
+     {
+      "model": "4b22cc3e1988174e",
+      "invocations": 58,
+      "idle_minutes_fraction": 0.9645833333333333,
+      "idle_time_fraction": 0.999280289351852
+     },
+     {
+      "model": "5a214e8e45500489",
+      "invocations": 5,
+      "idle_minutes_fraction": 0.9965277777777778,
+      "idle_time_fraction": 0.9993281828703704
+     },
+     {
+      "model": "6e42a4e8ea1df408",
+      "invocations": 85,
+      "idle_minutes_fraction": 0.9430555555555555,
+      "idle_time_fraction": 0.999598518518519
+     },
+     {
+      "model": "6e42a4e8ea1df408",
+      "invocations": 4,
+      "idle_minutes_fraction": 0.9986111111111111,
+      "idle_time_fraction": 0.9999842129629629
+     },
+     {
+      "model": "70b9cea7ca266637",
+      "invocations": 6,
+      "idle_minutes_fraction": 0.9958333333333333,
+      "idle_time_fraction": 0.9987854861111111
+     },
+     {
+      "model": "734272c01926d196",
+      "invocations": 55,
+      "idle_minutes_fraction": 0.9680555555555556,
+      "idle_time_fraction": 0.9967630045168706
+     },
+     {
+      "model": "734272c01926d196",
+      "invocations": 24,
+      "idle_minutes_fraction": 0.9833333333333333,
+      "idle_time_fraction": 0.999870648148148
+     },
+     {
+      "model": "734272c01926d196",
+      "invocations": 48,
+      "idle_minutes_fraction": 0.9666666666666667,
+      "idle_time_fraction": 0.9997563773148148
+     },
+     {
+      "model": "7958f89676bf3653",
+      "invocations": 12,
+      "idle_minutes_fraction": 0.9923611111111111,
+      "idle_time_fraction": 0.9994543634259259
+     }
+    ],
+    "source": {
+     "trace": "/workspaces/datasets/traces/functions2021-pool32.csv",
+     "method": "eval/m2_model_idle.py"
+    },
+    "recording": {
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "runner": "modelos-g485",
+     "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+     "raw_data": [
+      "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m2_model_idle/m2-model-idle.json"
+     ],
+     "boundary": "Existing CPU-only trace analysis from the original suite run; all numbers retained without recomputation"
+    }
+   },
+   "action": "Retain existing complete CPU receipt; no trace recomputation"
+  },
+  "m3-agentx-state": {
+   "receipt": "eval/bench/evidence/m3-agentx-state.json",
+   "observation": {
+    "sessions": 393,
+    "requests": 68266,
+    "gap_s": {
+     "main": {
+      "p50": 2.397000000000844,
+      "p90": 107.00599999999986,
+      "p99": 3055.018,
+      "max": 491921.512,
+      "n": 28053
+     },
+     "sub": {
+      "p50": 0.0,
+      "p90": 2.867999999999938,
+      "p99": 32.669999999998254,
+      "max": 258490.59100000001,
+      "n": 39822
+     },
+     "over_1s": 0.53451197053407,
+     "over_10s": 0.10186372007366483,
+     "over_60s": 0.05411418047882136
+    },
+    "prompt_tokens": {
+     "p50": 88768,
+     "p90": 204288,
+     "p99": 249088,
+     "max": 255808,
+     "n": 68266,
+     "at_least_32k": 0.8549204582075997,
+     "at_least_128k": 0.32034980810359476
+    },
+    "session_peak_tokens": {
+     "p50": 222062,
+     "p90": 255469,
+     "p99": 255924,
+     "max": 255999,
+     "n": 393
+    },
+    "kv_27b": {
+     "bytes_per_token": 34784,
+     "fixed_bytes": 7929148704,
+     "instance_state_at_full_context_bytes": 17047565600,
+     "room_bytes": 3802308514,
+     "room_tokens": 109311,
+     "full_context_bytes": 9118416896,
+     "session_peak_bytes": {
+      "p50": 7724204608,
+      "p90": 8886233696,
+      "p99": 8902060416,
+      "max": 8904669216,
+      "n": 393
+     },
+     "sessions_over_room": 0.8651399491094147
+    },
+    "kv_residency": {
+     "idle_fraction": 0.9535610921599211,
+     "idle_fraction_gaps_capped_600s": 0.6647041893566649,
+     "idle_fraction_gaps_capped_60s": 0.3956711286132052,
+     "idle_gb_s": 58265172.87094693,
+     "busy_gb_s": 2837543.4101566565,
+     "boundary": "KV held from one request to the next of the same session; idle = through the recorded gap, busy = during the request's api_time"
+    },
+    "source": {
+     "traces": "/workspaces/modelos/assets/agentx/traces.jsonl",
+     "method": "eval/m3_agentx_state.py"
+    },
+    "recording": {
+     "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+     "runner": "modelos-g485",
+     "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+     "raw_data": [
+      "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m3_agentx_state/m3-agentx-state.json"
+     ],
+     "boundary": "Existing CPU-only trace analysis from the original suite run; all numbers retained without recomputation"
+    }
+   },
+   "action": "Retain existing complete CPU receipt; no trace recomputation"
+  }
+ },
+ "azure_burst_source_statistics": [
+  {
+   "trace": "eval/traces/azure-code.jsonl",
+   "requests": 256,
+   "source_span_s": 204.807400942,
+   "original_model_labels": [],
+   "gap_p50_s": 0.07502102800000188,
+   "gap_p99_s": 3.5027339460000064,
+   "gap_max_s": 143.73427391,
+   "idle_time_fraction": null,
+   "fixed_share_vram_time_idle": null,
+   "method": "eval.traces.analyze.analyze with arrival_ns=(source_arrival_s-first_source_arrival_s)*1e9; observed gaps only",
+   "missing": "Frozen rows and original Azure/BurstGPT CSV headers contain no request end time or service duration. Arrivals and token lengths alone cannot determine time with no request in flight.",
+   "selection": "First 256 eligible original arrivals, as recorded in eval/traces/manifest.json; not a full-day trace.",
+   "replay_model_count": 1,
+   "source_csv_columns": [
+    "TIMESTAMP",
+    "ContextTokens",
+    "GeneratedTokens"
+   ]
+  },
+  {
+   "trace": "eval/traces/azure-conv.jsonl",
+   "requests": 256,
+   "source_span_s": 73.18899107,
+   "original_model_labels": [],
+   "gap_p50_s": 0.17941188799999708,
+   "gap_p99_s": 1.5286059380000054,
+   "gap_max_s": 4.31457901,
+   "idle_time_fraction": null,
+   "fixed_share_vram_time_idle": null,
+   "method": "eval.traces.analyze.analyze with arrival_ns=(source_arrival_s-first_source_arrival_s)*1e9; observed gaps only",
+   "missing": "Frozen rows and original Azure/BurstGPT CSV headers contain no request end time or service duration. Arrivals and token lengths alone cannot determine time with no request in flight.",
+   "selection": "First 256 eligible original arrivals, as recorded in eval/traces/manifest.json; not a full-day trace.",
+   "replay_model_count": 1,
+   "source_csv_columns": [
+    "TIMESTAMP",
+    "ContextTokens",
+    "GeneratedTokens"
+   ]
+  },
+  {
+   "trace": "eval/traces/burst.jsonl",
+   "requests": 256,
+   "source_span_s": 35082.0,
+   "original_model_labels": [
+    "ChatGPT",
+    "GPT-4"
+   ],
+   "gap_p50_s": 33.0,
+   "gap_p99_s": 2058.0,
+   "gap_max_s": 6651.0,
+   "idle_time_fraction": null,
+   "fixed_share_vram_time_idle": null,
+   "method": "eval.traces.analyze.analyze with arrival_ns=(source_arrival_s-first_source_arrival_s)*1e9; observed gaps only",
+   "missing": "Frozen rows and original Azure/BurstGPT CSV headers contain no request end time or service duration. Arrivals and token lengths alone cannot determine time with no request in flight.",
+   "selection": "First 256 eligible original arrivals, as recorded in eval/traces/manifest.json; not a full-day trace.",
+   "replay_model_count": 1,
+   "source_csv_columns": [
+    "Timestamp",
+    "Model",
+    "Request tokens",
+    "Response tokens",
+    "Total tokens",
+    "Log Type"
+   ]
+  }
+ ],
+ "M2_remaining": "Azure/BurstGPT in-flight idle fractions and per-RQ1-count footprint-weighted idle VRAM require measured request durations and matching per-model footprints; no service-time or model assignment assumption added."
+}

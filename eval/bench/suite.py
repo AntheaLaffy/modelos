@@ -55,12 +55,7 @@ def receipts(prior=()):
 
 
 def scene(name):
-    cfg = bench.substitute(json.loads(bench.scene_path(name).read_text()), bench.data())
-    if name in M1_SCENES:
-        library = str(Path(cfg['timeline_capture']['library']).with_name('stages.so'))
-        cfg['timeline_capture']['stages'] = dict(library=library)
-        cfg['artifacts'].append(dict(path=library, immutable=True))
-    return cfg
+    return bench.substitute(json.loads(bench.scene_path(name).read_text()), bench.data())
 
 
 def absolute(value):
@@ -445,7 +440,7 @@ def finish(report):
     return 0 if report['complete'] else 1
 
 
-def figure_inputs(report):
+def figure_inputs(report, history=()):
     if 'RQ3' in report['parts']:
         rq3 = report['parts']['RQ3']
         rq3['page_observations'] = []
@@ -495,15 +490,16 @@ def figure_inputs(report):
     rq5 = report['parts'].get('RQ5-M1', dict(native_counter_sources=[]))
     if 'RQ5-M1' in report['parts']:
         rq5['baseline_stages'] = []
+        stage_history = receipts(history)
         for name in M1_SCENES:
             path = ROOT/'eval/bench/evidence'/(name+'.json')
             evidence = json.loads(path.read_text())
             observations = [dict(source=str(path.relative_to(ROOT)), commit=evidence['commit'],
                                  stages=evidence['stages'])]
-            observations.extend(dict(source=r.get('job') or r.get('receipt'), commit=r.get('commit', report['commit']),
+            observations.extend(dict(source=r.get('job') or r.get('receipt') or r.get('id'), commit=r.get('commit', report['commit']),
                                      stages=r['stages']) for r in
-                [*report['reused'], *rq5.get('jobs', [])] if r.get('stages')
-                and (r.get('scene') == name or name in r.get('points', [])))
+                [*stage_history.get(name, []), *report['reused'], *rq5.get('jobs', [])] if r.get('stages')
+                and (r.get('id') or r.get('scene') == name or name in r.get('points', [])))
             selected = {}
             for field in STAGE_FIELDS:
                 selected[field] = next((dict(source=r['source'], commit=r['commit'], value=r['stages'][field])
@@ -1080,7 +1076,7 @@ def main():
                 reused['stages'] = reused.get('observation', {}).get('stages', {})
     if args.dry_run:
         report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')
-    figure_inputs(report)
+    figure_inputs(report, history)
     figure_numbers(report, history)
     report["elapsed_s"] = round(time.monotonic()-(started if args.part else start), 3)
     code = finish(report)
