@@ -118,8 +118,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             rows += request.ready_tokens;
             let capacity = self.inputs.reservation(w).capacity();
             let proposals = if phase == Phase::Decode && supports_mtp {
-                (self.speculation(w).proposals(w.position, w.token).len() as u32)
-                    .min(capacity.saturating_sub(w.position + 2))
+                request.proposals.min(capacity.saturating_sub(w.position + 2))
             } else { 0 };
             // Admit target progress before trying the Request's wider verification.
             for tokens in core::iter::once(request.ready_tokens).chain((2..=1 + proposals).rev()) {

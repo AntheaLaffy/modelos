@@ -194,13 +194,13 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.lookup.as_mut().unwrap().tokens[..3].copy_from_slice(&[201, 202, 203]);
     slot.lookup.as_mut().unwrap().count = 3;
     let mut sibling = slot.requests[1].take();
-    for (sibling_present, physical_rows, query_work, target_rows) in [
-        (false, 8, u64::MAX, 4), (false, 3, u64::MAX, 3),
-        (false, 2, u64::MAX, 2), (false, 1, u64::MAX, 1),
-        (false, 8, 8, 2), (true, 8, u64::MAX, 1),
+    for (sibling_present, advice, physical_rows, query_work, target_rows) in [
+        (false, 3, 8, u64::MAX, 4), (false, 3, 3, u64::MAX, 3),
+        (false, 3, 2, u64::MAX, 2), (false, 3, 1, u64::MAX, 1), (false, 1, 8, u64::MAX, 2), (false, 0, 8, u64::MAX, 1),
+        (false, 3, 8, 8, 2), (true, 0, 8, u64::MAX, 1),
     ] {
         if sibling_present { slot.requests[1] = sibling.take(); }
-        let mut ready = [ReadyRequest { work: next[0], ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() }];
+        let mut ready = [ReadyRequest { work: next[0], ready_tokens: 1, proposals: advice, ..Default::default() }];
         let mut demands = [PassDemand::default(); 2 * MAX_WINDOW];
         let mut limits = [PassLimit::default(); 2];
         let (count, budget) = slot.program_facts(modelos_core::Phase::Decode,
@@ -214,7 +214,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         let intent = planner.plan_next(&ReadySnapshot {
             ready_requests: &ready, pass_demands: &demands[..count],
         }, budget).unwrap();
-        assert_eq!(intent.entries[0].useful_tokens, 1);
+        assert_eq!((intent.entries[0].useful_tokens, count), (1, passes * (1 + advice as usize)));
         let passes = intent.request_passes().next().unwrap();
         assert_eq!(passes[0].target_rows, target_rows);
         let prepared = prepare(&mut slot, &next, intent);
@@ -226,7 +226,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let works_mixed = [next[0], mixed[1]];
     let mut ready = works_mixed.map(|work| ReadyRequest {
         work,
-        ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() });
+        ready_tokens: 1, proposals: 0, ..Default::default() });
     let mut demands = [PassDemand::default(); 4];
     let mut limits = [PassLimit::default(); 2];
     let (count_mixed, budget) = slot.program_facts(modelos_core::Phase::Prefill,

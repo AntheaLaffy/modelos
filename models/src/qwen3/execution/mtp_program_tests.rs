@@ -394,7 +394,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let draft = runtime.drafts(work);
         assert_eq!(draft.mtp_len, suggestion);
         assert_eq!(&draft.mtp[..suggestion as usize], &state.drafts[..suggestion as usize]);
-        let mut ready = ready;
+        let mut ready = [ReadyRequest { proposals: suggestion, ..ready[0] }];
         let mut demands = [PassDemand::default(); 9];
         let mut limits = [PassLimit::default(); 9];
         let (count, budget) = runtime.program_facts(Phase::Decode, &mut ready, &mut demands, &mut limits).unwrap();

@@ -537,19 +537,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             else { super::arch::SLOTS_CLASS }).ok_or(Error::Invalid)?;
         let window = window_shape.passes().next().unwrap().rows;
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
-        let mut capacity = window;
+        let mut shape = window_shape;
         if ready.len() == 1 && self.prefill {
             let request = self.requests[ready[0].work.handle.slot as usize].as_ref().unwrap();
             if (request.count as u32).saturating_sub(ready[0].work.position) > window
                 && self.state_bank(request.bank).is_some() {
                 round = StepRound::Prefill;
-                capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
+                shape = self.model.graph.shape_class(super::arch::PREFILL_CLASS).ok_or(Error::Invalid)?;
             }
         }
+        let capacity = shape.passes().next().unwrap().rows;
         let each = if round == StepRound::Slots { 1 } else { capacity };
-        let shape = if round == StepRound::Prefill {
-            self.model.graph.shape_class(super::arch::PREFILL_CLASS).ok_or(Error::Invalid)?
-        } else { window_shape };
         let passes = shape.passes().len();
         let context = self.model.image().description().context;
         let mut used = 0;
@@ -565,19 +563,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             ready.ready_tokens = useful;
             // C4 chooses proposals after it has admitted each Request's next
             // useful input. Advice names available tokens, never spare rows.
-            let (drafts, proposals) = if single && left == 0
+            let drafts = if single && left == 0
                 && u64::from(item.position) + u64::from(window_shape.candidates) * 2 <= context
-            {
-                let drafts = self.model.live().draft.max_drafts;
-                let proposals = self.next_drafts(item).unwrap_or_else(|| self.lookup.filter(|l| l.request == item.handle.slot as usize
-                    && l.at == item.position).map_or_else(|| {
-                        if request.draft_count == drafts as usize && request.drafts_at == item.position {
-                            drafts
-                        } else { 0 }
-                    }, |l| l.count as u32));
-                (drafts, proposals)
-            } else { (0, 0) };
-            for rows in core::iter::once(useful).chain((2..=1 + proposals).rev()) {
+            { self.model.live().draft.max_drafts } else { 0 };
+            for rows in core::iter::once(useful).chain((2..=1 + ready.proposals.min(each.saturating_sub(1))).rev()) {
                 for pass in shape.passes() {
                     let physical = rows + if pass.id == 1 { drafts } else { 0 };
                     demands[used] = PassDemand {
