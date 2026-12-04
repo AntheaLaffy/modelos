@@ -99,10 +99,10 @@ pub struct FlashContext<'a> {
     /// same charged frame as the model, so one parse of the Image serves
     /// both, and the OS handle never points at storage this context loses.
     slot: UnsafeCell<Option<flash::runtime::FlashSlot<'a>>>,
-    /// The walk at index zero and its helpers share one charged owner bank.
-    /// Each AP retains its queue, Walk and pinned registration until stop.
+    /// The walk at index zero and its helpers borrow the same owner banks.
+    /// Each AP retains its queue, callback and pinned registration until stop.
     queues: [UnsafeCell<modelos_core::engine::CpuQueue<1>>; 1 + flash::walk::MAX_HELPERS],
-    walks: [UnsafeCell<Option<flash::walk::Walk<'a>>>; 1 + flash::walk::MAX_HELPERS],
+    walks: [UnsafeCell<Option<alloc::boxed::Box<dyn FnMut(u64, u64, modelos_core::step::Rows) -> core::task::Poll<Result<()>>>>>; 1 + flash::walk::MAX_HELPERS],
     assignments: [
         UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a>>>;
         1 + flash::walk::MAX_HELPERS
@@ -139,7 +139,9 @@ impl<'a> FlashContext<'a> {
         if core == 0 {
             return Err(Error::Capacity);
         }
-        let walk = (*self.walks[0].get()).insert(flash::walk::Walk::bind(
+        // These Copy views have no destructor; callbacks may use them only
+        // until stop acknowledges, before the owner releases their banks.
+        let mut walk: flash::walk::Walk<'static> = core::mem::transmute(flash::walk::Walk::bind(
             &self.model,
             mappings,
             resident,
@@ -176,11 +178,12 @@ impl<'a> FlashContext<'a> {
                     .pointer()
                     .add(h * scratch_bytes as usize)
                     .cast::<flash::walk::Scratch>();
-                let helper = (*self.walks[h + 1].get()).insert(walk.helper(scratch));
+                let mut helper = walk.helper(scratch);
+                let helper = (*self.walks[h + 1].get()).insert(alloc::boxed::Box::new(move |k, a, r| helper.run(k, a, r)));
                 let Ok((device, assignment)) =
                     modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
                         &mut *self.queues[h + 1].get(),
-                        helper,
+                        &mut **helper,
                     )
                 else {
                     break;
@@ -197,9 +200,10 @@ impl<'a> FlashContext<'a> {
                 devices[h] = Some(device);
             }
         }
+        let walk = (*self.walks[0].get()).insert(alloc::boxed::Box::new(move |k, a, r| walk.run(k, a, r)));
         let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
             &mut *self.queues[0].get(),
-            walk,
+            &mut **walk,
         )?;
         let assignment = (*self.assignments[0].get()).insert(assignment);
         if let Err(error) = assignment.publish(1) {

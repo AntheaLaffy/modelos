@@ -1217,7 +1217,7 @@ impl Owner {
             Ok(true) => {
                 self.stages.set(Stage::Resourced);
                 let resources = resources.as_ref().ok().unwrap();
-                let registry = resources.registry().unwrap();
+                let registry = resources.registry();
                 let windows = resources.windows().unwrap();
                 crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
                     (b"", resources.instance as u64), (b" entries=", registry.entries.len() as u64), (b" local_bytes=", resources.local_bytes as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes as u64), (b" kv_slots=", u64::from(resources.kv_layout.state.kv_tokens + 1)),
@@ -1250,7 +1250,7 @@ impl Owner {
             {
                 if resources.completed_step().is_ok() {
                     let execution = (|| {
-                        let bank = resources.registry()?.largest_constant_bank().ok_or(crate::Error::Invalid)?;
+                        let bank = resources.registry().largest_constant_bank().ok_or(crate::Error::Invalid)?;
                         self.body.as_mut().and_then(|body| body.as_mut().ok()).ok_or(crate::Error::State)?
                             .execution_layout(resources.model, bank, resources.compute_units()?)
                     })();

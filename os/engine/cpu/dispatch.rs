@@ -5,13 +5,14 @@
 //! entries borrow the same kernel interface through their stop acknowledgement.
 use crate::platform::processor::{CPUS, MAX_CPUS};
 use crate::{
-    engine::{worker::POSTED, CpuDevice, CpuKernels, CpuQueue, Worker},
-    Error, Result,
+    engine::{worker::POSTED, CpuDevice, CpuQueue, Worker},
+    step::Rows, Error, Result,
 };
 use core::{
     cell::UnsafeCell,
     ptr,
     sync::atomic::{AtomicPtr, AtomicU32, Ordering},
+    task::Poll,
 };
 
 const NEW: u32 = 0;
@@ -24,7 +25,7 @@ const STOPPED: u32 = 3;
 /// Queue, registered CPU bodies and their buffers remain borrowed until the AP
 /// acknowledges stop. The owner reads only atomic state/link fields.
 pub struct Assignment<'queue> {
-    context: UnsafeCell<(Worker<'queue, 1>, &'queue mut dyn CpuKernels)>,
+    context: UnsafeCell<(Worker<'queue, 1>, &'queue mut dyn FnMut(u64, u64, Rows) -> Poll<Result<()>>)>,
     state: AtomicU32,
     // Intrusive membership needs no separate allocation. The owner initializes
     // this link before publishing; only the assigned AP unlinks registrations.
@@ -41,7 +42,7 @@ impl<'queue> Assignment<'queue> {
     /// Split a ring into the owner port and its borrowed AP kernel body.
     pub fn with_kernels(
         queue: &'queue mut CpuQueue<1>,
-        kernels: &'queue mut dyn CpuKernels,
+        kernels: &'queue mut dyn FnMut(u64, u64, Rows) -> Poll<Result<()>>,
     ) -> Result<(CpuDevice<'queue, 1>, Self)> {
         let (device, worker) = queue.split()?;
         Ok((
@@ -173,13 +174,11 @@ pub unsafe fn poll(core: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{Device, Rows};
-    use core::task::Poll;
+    use crate::engine::Device;
 
-    struct Kernel(bool);
-    impl CpuKernels for Kernel {
-        fn run(&mut self, _: u64, _: u64, _: Rows) -> Poll<Result<()>> {
-            if core::mem::take(&mut self.0) {
+    fn kernel(mut pending: bool) -> impl FnMut(u64, u64, Rows) -> Poll<Result<()>> {
+        move |_, _, _| {
+            if core::mem::take(&mut pending) {
                 Poll::Pending
             } else {
                 Poll::Ready(Ok(()))
@@ -194,8 +193,8 @@ mod tests {
         let core = 6;
         let mut qa = CpuQueue::<1>::new();
         let mut qb = CpuQueue::<1>::new();
-        let mut ka = Kernel(true);
-        let mut kb = Kernel(false);
+        let mut ka = kernel(true);
+        let mut kb = kernel(false);
         let (mut da, a) = Assignment::with_kernels(&mut qa, &mut ka).unwrap();
         let (mut db, b) = Assignment::with_kernels(&mut qb, &mut kb).unwrap();
         unsafe {
@@ -251,7 +250,7 @@ mod tests {
         // poll is false again so the idle path resumes.
         let core = 1;
         let mut queue = CpuQueue::<1>::new();
-        let mut experts = Kernel(false);
+        let mut experts = kernel(false);
         let (mut device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
         assert!(!unsafe { poll(core) }, "no Assignment published yet");
         unsafe { assignment.publish(core).unwrap() };
@@ -273,7 +272,7 @@ mod tests {
     #[test]
     fn unpublished_registration_can_retire_and_the_same_queue_can_bind_again() {
         let mut queue = CpuQueue::<1>::new();
-        let mut experts = Kernel(false);
+        let mut experts = kernel(false);
         for _ in 0..2 {
             let (_device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
             assert_eq!(unsafe { assignment.stop() }, Ok(()));
@@ -295,18 +294,15 @@ mod tests {
     #[test]
     fn shared_ap_runs_each_instances_ring_and_retires_only_the_stopped_one() {
         use crate::step::{Device, Op, Posted, Producer, Release, Ticket};
-        struct Count;
-        impl CpuKernels for Count {
-            fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
-                assert_eq!((kernel, args, rows.first, rows.count), (7, 19, 0, 1));
-                core::task::Poll::Ready(Ok(()))
-            }
+        fn count(kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>> {
+            assert_eq!((kernel, args, rows.first, rows.count), (7, 19, 0, 1));
+            Poll::Ready(Ok(()))
         }
         let core = 2;
         let mut qa = CpuQueue::<1>::new();
         let mut qb = CpuQueue::<1>::new();
-        let mut ka = Count;
-        let mut kb = Count;
+        let mut ka = count;
+        let mut kb = count;
         let (mut da, a) = Assignment::with_kernels(&mut qa, &mut ka).unwrap();
         let (mut db, b) = Assignment::with_kernels(&mut qb, &mut kb).unwrap();
         unsafe { a.publish(core).unwrap() };
@@ -370,9 +366,9 @@ mod tests {
         let mut qa = CpuQueue::<1>::new();
         let mut qb = CpuQueue::<1>::new();
         let mut qc = CpuQueue::<1>::new();
-        let mut ea = Kernel(false);
-        let mut eb = Kernel(false);
-        let mut ec = Kernel(false);
+        let mut ea = kernel(false);
+        let mut eb = kernel(false);
+        let mut ec = kernel(false);
         let (_, a) = Assignment::with_kernels(&mut qa, &mut ea).unwrap();
         let (_, b) = Assignment::with_kernels(&mut qb, &mut eb).unwrap();
         let (_, c) = Assignment::with_kernels(&mut qc, &mut ec).unwrap();
@@ -409,7 +405,7 @@ mod tests {
         use core::sync::atomic::AtomicBool;
         let core = 4;
         let mut base_queue = CpuQueue::<1>::new();
-        let mut base_experts = Kernel(false);
+        let mut base_experts = kernel(false);
         let (_, base) = Assignment::with_kernels(&mut base_queue, &mut base_experts).unwrap();
         unsafe {
             base.publish(core).unwrap();
@@ -426,7 +422,7 @@ mod tests {
             });
             for _ in 0..256 {
                 let mut queue = CpuQueue::<1>::new();
-                let mut experts = Kernel(false);
+                let mut experts = kernel(false);
                 let (_, registration) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
                 if unsafe { registration.publish(core) }.is_err() {
                     break;

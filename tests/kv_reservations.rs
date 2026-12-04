@@ -3,7 +3,7 @@
 //! fences are simulated. No physical KV, COW sharing, GPU or serving evidence.
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
-    engine::{CpuKernels, CpuQueue},
+    engine::CpuQueue,
     memory::{
         state::{
             commit_batch,
@@ -74,12 +74,6 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
 }
 #[test]
 fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inputs() {
-    struct Kernel;
-    impl CpuKernels for Kernel {
-        fn run(&mut self, _: u64, _: u64, _: Rows) -> core::task::Poll<modelos_core::Result<()>> {
-            core::task::Poll::Ready(Ok(()))
-        }
-    }
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 1).unwrap();
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
@@ -118,7 +112,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert!(unsafe { step.retirement() }.is_none());
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(serial));
-    assert!(worker.run_one(&mut Kernel));
+    assert!(worker.run_one(&mut |_, _, _| core::task::Poll::Ready(Ok(()))));
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the original worker must return the completion");
@@ -152,7 +146,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert!(unsafe { step.retirement() }.is_none());
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), Some(cancel_serial));
-    assert!(worker.run_one(&mut Kernel));
+    assert!(worker.run_one(&mut |_, _, _| core::task::Poll::Ready(Ok(()))));
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     let Some(drained) = (unsafe { step.retirement() }) else {
         panic!("the cancelled worker must drain without a publication proof");

@@ -1808,21 +1808,21 @@ impl<'c> Resources<'c> {
         Ok(())
     }
     /// Actual retained registry only after all templates and local data fences.
-    pub fn registry(&self) -> Result<Registry<'static>> {
+    pub fn registry(&self) -> Registry<'static> {
         unsafe {
-            Ok(Registry {
+            Registry {
                 entries: core::slice::from_raw_parts(self.entries, self.entry_count),
-            })
+            }
         }
     }
     /// Original immutable Mapping references for final Binding validation:
     /// the format roles, then the KV's extents after its first.
-    pub fn mappings(&self) -> Result<&'static [&'static Mapping]> {
+    pub fn mappings(&self) -> &'static [&'static Mapping] {
         unsafe {
-            Ok(core::slice::from_raw_parts(
+            core::slice::from_raw_parts(
                 self.refs,
                 self.own() + MAPS + self.kv_listed() + self.local_listed(),
-            ))
+            )
         }
     }
     pub(crate) fn access_channel(&self, binding: &crate::gpu::fault::Binding) -> bool {

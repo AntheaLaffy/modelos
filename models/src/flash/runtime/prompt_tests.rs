@@ -138,15 +138,15 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             (crate::flash::walk::PROMPT, unsafe { composition.host_pointer(HostBuffer::MtpBatch) } as u64)] {
             for flag in native.flags.get() { unsafe { &*flag }.store(0, core::sync::atomic::Ordering::Release); }
             filler.open_round(false, false);
-            assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, kernel, args,
+            assert_eq!(walk.run(kernel, args,
                 Rows { first: model.experts().layers(), count: 1 }), core::task::Poll::Ready(Err(Error::Engine)));
             assert!(native.flags.get()[1..].iter().all(|&flag|
                 unsafe { &*flag }.load(core::sync::atomic::Ordering::Acquire) == model.experts().layers()));
-            assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, crate::flash::walk::ASSIST,
+            assert_eq!(walk.run(crate::flash::walk::ASSIST,
                 u64::MAX - 3, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
         }
         filler.fills.source.failed.store(0, core::sync::atomic::Ordering::Release);
-        assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, crate::flash::walk::ROUND, u64::MAX - 2, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
+        assert_eq!(walk.run(crate::flash::walk::ROUND, u64::MAX - 2, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
         assert_eq!(filler.fills.completed.load(core::sync::atomic::Ordering::Acquire), u64::MAX - 2);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries };

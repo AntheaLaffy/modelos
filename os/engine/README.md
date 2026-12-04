@@ -64,8 +64,8 @@ serving turn beside it and spins on both answers and nothing else.
 
 ## Public interface
 
-`Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once`, and the CPU role
-contract's `CpuKernels`.
+`Step`, `Op`, `Device`, `Worker`, and `owner_loop::pass_once`. CPU workers
+call a retained `FnMut(u64, u64, Rows) -> Poll<Result<()>>` callback.
 
 `Step` and `Device` share the original ordered Ops and completion tickets.
 Serving posts and polls the runtime's original GPU, CPU and worker COPY devices

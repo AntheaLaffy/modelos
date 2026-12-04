@@ -10,7 +10,7 @@ no vendor geometry is repeated in Rust.
 Completed values are already in the caller's routed output rows.
 
 `dispatch.rs` is the per-AP side: one `Assignment` per Instance ring on a core,
-holding its `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
+holding its `CpuQueue<1>` worker and a borrowed `FnMut(u64, u64, Rows) -> Poll<Result<()>>` callback, plus
 `poll(core)` for the AP loop and `online_workers()` for the owner's sizing.
 Each AP visits every registered ring before waiting. When none has work, it
 uses the next descriptor's atomic state word with the bounded platform address
@@ -66,7 +66,7 @@ translation units, with musl's production `expf`. The canonical builder merges
 that object into the sole role runtime. Rust supplies the C++ local-static
 synchronization and the role's fixed AVX2/no-gather/no-environment policy.
 
-`engine::worker::{CpuKernels, CpuQueue}` and `engine::step::{Op, Rows}`; the
+`engine::worker::{Worker, CpuQueue}` and `engine::step::{Op, Rows}`; the
 C++ backend `kernels/capture/cpu.py` builds; `engine::cpu::ffi` for the
 vendor ABI. It knows no Step policy, Request or router.
 

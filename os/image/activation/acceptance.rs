@@ -121,7 +121,7 @@ impl Acceptance {
         image_object: crate::memory::ObjectId,
         admit: impl FnOnce([(Tier, Ask); 2]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
-        let upstream = resources.mappings().map_err(|e| (e, None))?;
+        let upstream = resources.mappings();
         let execution = execution.map_err(|e| (e, None))?;
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let backing = Self::metadata_layout(execution, upstream.len(),
@@ -183,7 +183,7 @@ impl Acceptance {
         // (Flash: its views are the Live port's arrays), so nothing to fill.
         if self.execution.frame.size() != 0 {
             resources.model.initialize_arguments(
-                resources.registry()?,
+                resources.registry(),
                 core::slice::from_raw_parts_mut(
                     cpu.add(backing.arguments),
                     self.execution.frame.size(),
@@ -306,7 +306,7 @@ impl Acceptance {
         let scratch = MappedRange::new(self.mapping(0)?, 0, self.execution.workspace_bytes);
         let windows = resources.windows()?;
         let local = resources.local()?;
-        let registry = resources.registry()?;
+        let registry = resources.registry();
         let model = resources.model;
         let kv_slots = resources.kv_layout.state.kv_tokens + 1;
         let preparation = if self.preparation_initialized {

@@ -151,14 +151,6 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
     }
 }
 
-/// Glue to existing production row kernels, not a new compute implementation.
-/// args names fixed Image/Instance storage retained through fence or recovery.
-/// An error completes the Op as failed and does not release its consumer; the
-/// Step then fails and its Instance is reset.
-pub trait CpuKernels {
-    /// Pending keeps this ticket and calls the same kernel and arguments on a later AP turn.
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>>;
-}
 /// The consumer half of one ring; the worker core owns it.
 pub struct Worker<'a, const N: usize> {
     pub(super) queue: &'a CpuQueue<N>,
@@ -166,8 +158,9 @@ pub struct Worker<'a, const N: usize> {
     busy_ns: u64,
 }
 impl<const N: usize> Worker<'_, N> {
-    /// Run the next ready slot.
-    pub fn run_one(&mut self, kernels: &mut (impl CpuKernels + ?Sized)) -> bool {
+    /// Run the next ready slot using its retained Image/Instance arguments.
+    /// Pending retains the ticket for another AP turn; an error fails the Step.
+    pub fn run_one(&mut self, kernels: &mut (impl FnMut(u64, u64, Rows) -> Poll<Result<()>> + ?Sized)) -> bool {
         // A busy ring must answer rendezvous too. This is an Op boundary:
         // the previous kernel has finished and the next descriptor is unread.
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -186,7 +179,7 @@ impl<const N: usize> Worker<'_, N> {
         // busy, not the owner's queue wait. A core with no calibrated clock
         // reads 0 at both ends and reports 0, which is "unknown".
         let started = unsafe { crate::platform::envelope::role_now_ns() };
-        let progress = kernels.run(d.kernel, d.args, d.rows);
+        let progress = kernels(d.kernel, d.args, d.rows);
         let ended = unsafe { crate::platform::envelope::role_now_ns() };
         self.busy_ns = self.busy_ns.saturating_add(ended.saturating_sub(started));
         let Poll::Ready(result) = progress else {
@@ -213,7 +206,7 @@ mod tests {
     /// Post one Op through `split`, run it on the worker half, and poll it.
     fn run_once<const N: usize>(
         queue: &mut CpuQueue<N>,
-        kernels: &mut impl CpuKernels,
+        kernels: &mut impl FnMut(u64, u64, Rows) -> Poll<Result<()>>,
         ticket: Ticket,
         op: &Op<'_>,
     ) -> Result<Completion> {
@@ -225,7 +218,7 @@ mod tests {
     struct Kernels {
         calls: u32,
     }
-    impl CpuKernels for Kernels {
+    impl Kernels {
         fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>> {
             assert_eq!(
                 (kernel, args, rows.first, rows.count),
@@ -250,7 +243,7 @@ mod tests {
             producer: Producer::NONE,
             release: Release::NONE,
         };
-        let completion = run_once(&mut queue, &mut kernels, Ticket { step: 3, op: 1 }, &op)
+        let completion = run_once(&mut queue, &mut |k, a, r| kernels.run(k, a, r), Ticket { step: 3, op: 1 }, &op)
             .expect("a one-slot post completes in this call");
         assert_eq!((completion.ticket.step, completion.ticket.op), (3, 1));
         assert_eq!(completion.result, Ok(()));
@@ -269,16 +262,13 @@ mod tests {
         let mut queue = CpuQueue::<1>::new();
         // A kernel that spins, so the two readings differ. One nanosecond per
         // tick above, so the loop below is well over one ns.
-        struct Spin;
-        impl CpuKernels for Spin {
-            fn run(&mut self, _: u64, _: u64, _: Rows) -> Poll<Result<()>> {
-                let until = crate::platform::envelope::tsc() + 1_000;
-                while crate::platform::envelope::tsc() < until {
-                    core::hint::spin_loop();
-                }
-                Poll::Ready(Ok(()))
+        let mut spin = |_: u64, _: u64, _: Rows| {
+            let until = crate::platform::envelope::tsc() + 1_000;
+            while crate::platform::envelope::tsc() < until {
+                core::hint::spin_loop();
             }
-        }
+            Poll::Ready(Ok(()))
+        };
         let op = Op::Cpu {
             kernel: 1,
             args: 0,
@@ -286,7 +276,7 @@ mod tests {
             producer: Producer::NONE,
             release: Release::NONE,
         };
-        let completion = run_once(&mut queue, &mut Spin, Ticket { step: 1, op: 0 }, &op)
+        let completion = run_once(&mut queue, &mut spin, Ticket { step: 1, op: 0 }, &op)
             .expect("a one-slot post completes in this call");
         assert!(completion.busy_ns > 0, "the Op took at least one tick");
     }
@@ -308,17 +298,17 @@ mod tests {
         assert_eq!(owner.post(ticket(1), &op(1), &[]), Ok(Posted::Accepted));
         assert_eq!(owner.post(ticket(2), &op(2), &[]), Ok(Posted::Busy));
         assert!(owner.poll().unwrap().is_none());
-        assert!(worker.run_one(&mut kernels));
+        assert!(worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
         assert_eq!(owner.post(ticket(2), &op(2), &[]), Ok(Posted::Busy));
         assert_eq!(owner.poll().unwrap().unwrap().ticket, ticket(0));
         assert_eq!(owner.post(ticket(2), &op(2), &[]), Ok(Posted::Accepted));
-        assert!(worker.run_one(&mut kernels));
+        assert!(worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
         let error = owner.poll().unwrap().unwrap();
         assert_eq!(error.ticket, ticket(1));
         assert_eq!(error.result, Err(Error::Engine));
-        assert!(worker.run_one(&mut kernels));
+        assert!(worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
         assert_eq!(owner.poll().unwrap().unwrap().ticket, ticket(2));
-        assert!(!worker.run_one(&mut kernels));
+        assert!(!worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
     }
 
     #[test]
@@ -338,8 +328,8 @@ mod tests {
         let mut queue = CpuQueue::<2>::new();
         let (mut owner, mut worker) = queue.split().unwrap();
         let mut kernels = Kernels { calls: 0 };
-        assert!(!worker.run_one(&mut kernels));
-        assert!(!worker.run_one(&mut kernels));
+        assert!(!worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
+        assert!(!worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
         assert_eq!(kernels.calls, 0);
         let op = Op::Cpu {
             kernel: 4,
@@ -352,7 +342,7 @@ mod tests {
             owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
             Ok(Posted::Accepted)
         );
-        assert!(worker.run_one(&mut kernels));
+        assert!(worker.run_one(&mut |k, a, r| kernels.run(k, a, r)));
         assert_eq!(kernels.calls, 1);
     }
 

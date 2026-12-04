@@ -26,7 +26,6 @@ use modelos_core::image::FileRange;
 use modelos_core::memory::{CoherentRam, MemoryRegion};
 use modelos_core::WeightReader;
 use modelos_core::{
-    engine::CpuKernels,
     gpu::page_tables::Mapping,
     resources::Rows,
     Error, Result,
@@ -810,11 +809,8 @@ impl<'a> Walk<'a> {
             x: self.x, ymiss: self.ymiss,
         }
     }
-}
-
-impl CpuKernels for Walk<'_> {
     /// A dispatch turn of the accepted source, arithmetic or round Op.
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
+    pub(crate) fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         if kernel == ASSIST {
             let fills = unsafe { &*self.fills };
             if fills.completed.load(Ordering::Acquire) == args
@@ -847,9 +843,6 @@ impl CpuKernels for Walk<'_> {
         }
         core::task::Poll::Ready(result)
     }
-}
-
-impl Walk<'_> {
     /// Where the walk is: `step << 16 | phase << 8 | slot`.
     fn mark(&self, step: u32, phase: u32, slot: usize) {
         unsafe { &*self.fills }.progress.store(

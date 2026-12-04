@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual retained Engine/Step/Channel path; device fences/results are emulated.
 use modelos_core::{
-    engine::{CpuKernels, CpuQueue, Gpu},
+    engine::{CpuQueue, Gpu},
     model::Runtime,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error, Image, Work,

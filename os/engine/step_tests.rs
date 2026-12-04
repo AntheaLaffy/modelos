@@ -119,14 +119,14 @@ fn cancellation_drains_the_accepted_ticket() {
 }
 #[test]
 fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
-    use crate::engine::{CpuKernels, CpuQueue};
+    use crate::engine::CpuQueue;
     use crate::model::program::StepTicket;
     use core::{sync::atomic::{AtomicU32, Ordering}, task::Poll};
     struct Kernel {
         called: bool,
         result: Result<()>,
     }
-    impl CpuKernels for Kernel {
+    impl Kernel {
         fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>> {
             assert_eq!((kernel, args, rows.first, rows.count), (1, 7, 0, 1));
             if core::mem::replace(&mut self.called, true) {
@@ -160,11 +160,11 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
             unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
             assert!(!ticket.step.flag_blocked);
             let mut kernel = Kernel { called: false, result };
-            assert!(!worker.run_one(&mut kernel));
+            assert!(!worker.run_one(&mut |k, a, r| kernel.run(k, a, r)));
             assert_eq!(release.load(Ordering::Acquire), 0);
             unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
             assert!(unsafe { ticket.retirement() }.is_none());
-            assert!(worker.run_one(&mut kernel));
+            assert!(worker.run_one(&mut |k, a, r| kernel.run(k, a, r)));
             assert_eq!(release.load(Ordering::Acquire), 0, "the owner publishes at completion");
             unsafe { ticket.poll(&mut [&mut device, &mut gpu]) }.unwrap();
             assert_eq!(release.load(Ordering::Acquire), 11, "failure also closes the rendezvous");
