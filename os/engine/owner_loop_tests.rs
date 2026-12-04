@@ -353,13 +353,14 @@ fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_firs
 
 #[test]
 fn ranked_posting_rotates_three_tiers_without_ranking_unpostable_instances() {
-    let mut all: [Candidate; MAX_INSTANCES] =
+    const COUNT: usize = 97;
+    let mut all: [Candidate; COUNT] =
         core::array::from_fn(|i| candidate(i as u64 + 1, i as i32, 0));
-    all[MAX_INSTANCES - 1].channel = -1;
-    for i in (0..MAX_INSTANCES).step_by(11) { all[i].state = 3; }
-    let mut cursor = MAX_INSTANCES as u64 - 2;
+    all[COUNT - 1].channel = -1;
+    for i in (0..COUNT).step_by(11) { all[i].state = 3; }
+    let mut cursor = COUNT as u64 - 2;
     for high in [0, 1] {
-        let start = cursor as usize % MAX_INSTANCES;
+        let start = cursor as usize % COUNT;
         let mut seen = std::vec::Vec::new();
         let posted = post_ranked(
             &mut all,
@@ -371,9 +372,9 @@ fn ranked_posting_rotates_three_tiers_without_ranking_unpostable_instances() {
             |rank| if rank % 2 == high { Priority::High } else { Priority::Low },
             |index, _| { seen.push(index); Ok(1) },
         ).unwrap();
-        let mut expected: std::vec::Vec<_> = (0..MAX_INSTANCES)
-            .map(|i| (start + i) % MAX_INSTANCES).filter(|i| i % 11 != 0).collect();
-        expected.sort_by_key(|&i| if i == MAX_INSTANCES - 1 { 2 } else { usize::from(i % 2 != high) });
+        let mut expected: std::vec::Vec<_> = (0..COUNT)
+            .map(|i| (start + i) % COUNT).filter(|i| i % 11 != 0).collect();
+        expected.sort_by_key(|&i| if i == COUNT - 1 { 2 } else { usize::from(i % 2 != high) });
         assert_eq!((seen.as_slice(), posted), (expected.as_slice(), expected.len()));
         assert_eq!(cursor, *seen.last().unwrap() as u64 + 1);
     }

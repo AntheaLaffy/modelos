@@ -586,27 +586,23 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
         provision();
         let id = registered();
         assert_eq!(explicit_vram_share(id), Ok(None));
-        assert_eq!(write_policy_vram_share(id, 5 << 30), Ok(true));
+        let write = |bytes| entries().find(|(info, _, _)| info.id == id).unwrap().1.write_policy_vram_share(bytes);
+        assert!(write(5 << 30));
         assert_eq!(vram_share(id), Ok(5 << 30));
-        assert_eq!(write_policy_vram_share(id, 6 << 30), Ok(true));
+        assert!(write(6 << 30));
         assert_eq!(vram_share(id), Ok(6 << 30));
-        assert_eq!(
-            explicit_vram_share(id),
-            Ok(None),
-            "a policy share is not the operator's"
-        );
+        assert_eq!(explicit_vram_share(id), Ok(None), "a policy share is not the operator's");
         // The control route's share is the operator's: the policy leaves it.
         crate::engine::owner::registry::set_vram_share(id, 3 << 30).unwrap();
         assert_eq!(explicit_vram_share(id), Ok(Some(3 << 30)));
-        assert_eq!(write_policy_vram_share(id, 7 << 30), Ok(false));
+        assert!(!write(7 << 30));
         assert_eq!(vram_share(id), Ok(3 << 30));
         // An explicit 0, no cap, is his too.
         set_vram_share(id, 0).unwrap();
-        assert_eq!(write_policy_vram_share(id, 7 << 30), Ok(false));
+        assert!(!write(7 << 30));
         assert_eq!(vram_share(id), Ok(0));
         retire_fixture(id);
         assert_eq!(explicit_vram_share(id), Err(Error::Invalid));
-        assert_eq!(write_policy_vram_share(id, 1), Err(Error::Invalid));
     }
 }
 

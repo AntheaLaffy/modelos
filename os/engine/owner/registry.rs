@@ -20,15 +20,27 @@ struct Entry {
     /// A copy is reported as `native-copy-<id>`, which is the row a scene
     /// that asked for one waits on: a copy carries no model name of its own.
     copy: bool,
-    class: crate::engine::policy::schedule::Class,
-    /// This Instance's VRAM share, the table a policy writes (0: none).
-    vram_share: u64,
-    /// Whether the operator set `vram_share`, through creation or the
-    /// control route: then the policy (`write_policy_vram_share`) leaves it.
-    vram_share_set: bool,
+    metadata: Metadata,
     next: *mut Entry,
     ready: bool,
     instance: MaybeUninit<Instance<'static>>,
+}
+/// Class and VRAM intent borrowed alongside the same entry's Instance.
+pub struct Metadata {
+    pub class: crate::engine::policy::schedule::Class,
+    /// This Instance's VRAM share, the table a policy writes (0: none).
+    pub vram_share: u64,
+    /// Whether the operator set `vram_share`, through creation or the
+    /// control route: then the policy leaves it.
+    pub vram_share_set: bool,
+}
+impl Metadata {
+    /// Publish a policy share without overwriting the operator's intent.
+    pub fn write_policy_vram_share(&mut self, bytes: u64) -> bool {
+        if self.vram_share_set { return false; }
+        self.vram_share = bytes;
+        true
+    }
 }
 static mut HEAD: *mut Entry = null_mut();
 static mut NEXT: u64 = 0;
@@ -106,27 +118,27 @@ pub unsafe fn is_copy(id: u64) -> bool {
 /// Explicit intent for this logical Instance's next newly assigned channel.
 /// The caller is the same serialized registry owner; no channel is replaced.
 pub unsafe fn workload_class(id: u64) -> Result<crate::engine::policy::schedule::Class> {
-    Ok((*find(id)?).class)
+    Ok((*find(id)?).metadata.class)
 }
 pub unsafe fn set_workload_class(
     id: u64,
     class: crate::engine::policy::schedule::Class,
 ) -> Result<()> {
-    (*find(id)?).class = class;
+    (*find(id)?).metadata.class = class;
     Ok(())
 }
 /// This Instance's VRAM share (design.md 6, quote 186: each Instance has its
 /// own VRAM budget), the table a policy writes; 0 names none. Graph
 /// residency reads it before each placement beyond the activation's demand.
 pub unsafe fn vram_share(id: u64) -> Result<u64> {
-    Ok((*find(id)?).vram_share)
+    Ok((*find(id)?).metadata.vram_share)
 }
 /// The operator's share, set through creation or the control route; it
 /// stays his, and the policy never writes over it.
 pub unsafe fn set_vram_share(id: u64, bytes: u64) -> Result<()> {
     let p = find(id)?;
-    (*p).vram_share = bytes;
-    (*p).vram_share_set = true;
+    (*p).metadata.vram_share = bytes;
+    (*p).metadata.vram_share_set = true;
     Ok(())
 }
 /// The share the operator set, if he set one (an explicit 0, no cap,
@@ -134,18 +146,7 @@ pub unsafe fn set_vram_share(id: u64, bytes: u64) -> Result<()> {
 #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
 pub unsafe fn explicit_vram_share(id: u64) -> Result<Option<u64>> {
     let p = find(id)?;
-    Ok((*p).vram_share_set.then_some((*p).vram_share))
-}
-/// The VRAM budget's share (`policy::budget::divide`), written unless the
-/// operator set one; whether it was written.
-#[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-pub unsafe fn write_policy_vram_share(id: u64, bytes: u64) -> Result<bool> {
-    let p = find(id)?;
-    if (*p).vram_share_set {
-        return Ok(false);
-    }
-    (*p).vram_share = bytes;
-    Ok(true)
+    Ok((*p).metadata.vram_share_set.then_some((*p).metadata.vram_share))
 }
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace<'static>> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
@@ -188,9 +189,9 @@ pub unsafe fn prepare(
     addr_of_mut!((*p).image).write(image.key());
     addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).copy).write(copy);
-    addr_of_mut!((*p).class).write(crate::engine::policy::schedule::Class::default());
-    addr_of_mut!((*p).vram_share).write(0);
-    addr_of_mut!((*p).vram_share_set).write(false);
+    addr_of_mut!((*p).metadata.class).write(crate::engine::policy::schedule::Class::default());
+    addr_of_mut!((*p).metadata.vram_share).write(0);
+    addr_of_mut!((*p).metadata.vram_share_set).write(false);
     addr_of_mut!((*p).ready).write(false);
     addr_of_mut!(NEXT).write(id);
     let prepared = (|| {
@@ -281,11 +282,11 @@ pub unsafe fn next(after: u64) -> Result<Option<Info>> {
 }
 /// Every entry in registry order with its Instance when ready: one walk of
 /// the list, where `next` then `get` per entry walks it once per entry. Each
-/// entry carries its workload class, which `workload_class` would walk to.
+/// entry lends disjoint class/share metadata and Instance fields.
 pub unsafe fn entries() -> impl Iterator<
     Item = (
         Info,
-        crate::engine::policy::schedule::Class,
+        &'static mut Metadata,
         Option<&'static mut Instance<'static>>,
     ),
 > {
@@ -296,8 +297,9 @@ pub unsafe fn entries() -> impl Iterator<
         }
         let at = p;
         p = (*at).next;
+        let info = info(at);
         let instance = (*at).ready.then(|| (*at).instance.assume_init_mut());
-        Some((info(at), (*at).class, instance))
+        Some((info, &mut (*at).metadata, instance))
     })
 }
 #[cfg(test)]

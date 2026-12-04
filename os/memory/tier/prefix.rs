@@ -1000,8 +1000,7 @@ mod tests {
             assert_eq!(a.ram_bytes(), 4 * frame);
             // Instance 1's share covers two frames; Instance 2's covers all four.
             objects::with_memory(|m| {
-                m.set_ram_share(1, 2 * frame).unwrap();
-                m.set_ram_share(2, 6 * frame).unwrap();
+                m.replace_ram_shares(alloc::vec![(1, 2 * frame), (2, 6 * frame)]);
             });
             for (store, owner) in [(&mut a, 1u64), (&mut b, 2)] {
                 let room = objects::with_memory(|m| m.cache_room(owner, 0, store.ram_bytes()));
@@ -1032,7 +1031,7 @@ mod tests {
             assert_eq!(b.shed(0).unwrap(), frame);
             assert_eq!(objects::with_memory(|m| m.owned(2, Tier::Ram)), (0, 0));
             assert_eq!(a.shed(0).unwrap(), 2 * frame);
-            objects::with_memory(|m| m.retain_ram_shares(&[]));
+            objects::with_memory(|m| m.replace_ram_shares(alloc::vec::Vec::new()));
         }
     }
     #[test]
@@ -1060,7 +1059,7 @@ mod tests {
             a.frames[1].entry.readers = 0;
             a.frames[2].entry.readers = 0;
             assert_eq!(a.shed(0).unwrap(), 2 * frame);
-            objects::with_memory(|m| m.retain_ram_shares(&[]));
+            objects::with_memory(|m| m.replace_ram_shares(alloc::vec::Vec::new()));
         }
     }
     pub(super) fn saved() -> (Store, ObjectMemory<16, 32>, usize) {

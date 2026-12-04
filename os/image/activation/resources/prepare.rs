@@ -411,7 +411,7 @@ mod tests {
         first.descriptors.fill(0x6c);
         let second = unsafe { handoff.template.allocate((256, 16, 1)) }.unwrap();
         assert_ne!(first.descriptors.as_ptr(), second.descriptors.as_ptr());
-        unsafe { objects::with_memory(|m| m.set_ram_share(1, m.owned(1, Tier::Ram).1)) }.unwrap();
+        unsafe { objects::with_memory(|m| m.replace_ram_shares(alloc::vec![(1, m.owned(1, Tier::Ram).1)])) };
         assert!(matches!(unsafe { handoff.template.allocate((2 << 20, 16, 1)) }, Err(Error::Capacity)));
         let third = unsafe { handoff.template.allocate((256, 16, 1)) }.unwrap();
         assert!(first.descriptors.iter().all(|&byte| byte == 0x6c));

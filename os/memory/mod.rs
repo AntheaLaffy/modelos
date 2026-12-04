@@ -402,8 +402,7 @@ impl Entry {
     };
 }
 
-/// Instances whose evicted Images hold RAM back for their wakes, and
-/// Instances the RAM budget writes a share for.
+/// Instances whose evicted Images hold RAM back for their wakes.
 pub const HOLDS: usize = 32;
 
 fn owner_word(owner: u64) -> u32 {
@@ -439,7 +438,7 @@ pub struct ObjectMemory<const O: usize, const R: usize> {
     entries: [Entry; O],
     pools: [RangeAllocator<R>; 3],
     holds: [(u64, u64); HOLDS],
-    shares: [(u64, u64); HOLDS],
+    shares: alloc::vec::Vec<(u64, u64)>,
     acting: u64,
 }
 impl<const O: usize, const R: usize> ObjectMemory<O, R> {
@@ -450,7 +449,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             entries: [Entry::EMPTY; O],
             pools: [const { RangeAllocator::new() }; 3],
             holds: [(0, 0); HOLDS],
-            shares: [(0, 0); HOLDS],
+            shares: alloc::vec::Vec::new(),
             acting: 0,
         }
     }
@@ -495,26 +494,12 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .iter()
             .fold(0u64, |sum, h| sum.saturating_add(h.1))
     }
-    /// `owner`'s RAM share, which the RAM budget writes on owner changes
-    /// (`policy::budget::divide` over RAM): the RAM it may hold, its caches
-    /// included.
-    pub fn set_ram_share(&mut self, owner: u64, bytes: u64) -> Result<()> {
-        if let Some(row) = self.shares.iter_mut().find(|row| row.0 == owner) {
-            row.1 = bytes;
-            return Ok(());
-        }
-        let free = self
-            .shares
-            .iter_mut()
-            .find(|row| row.0 == 0)
-            .ok_or(Error::Capacity)?;
-        *free = (owner, bytes);
-        Ok(())
-    }
-    pub fn retain_ram_shares(&mut self, owners: &[u64]) {
-        for row in &mut self.shares {
-            if !owners.contains(&row.0) { *row = (0, 0); }
-        }
+    /// The RAM share table, which the budget writes on owner changes
+    /// (`policy::budget::divide` over RAM): each owner's RAM, caches included.
+    /// Storage is prepared before borrowing the ledger; return the previous
+    /// table so its storage is released after that borrow ends.
+    pub fn replace_ram_shares(&mut self, shares: alloc::vec::Vec<(u64, u64)>) -> alloc::vec::Vec<(u64, u64)> {
+        core::mem::replace(&mut self.shares, shares)
     }
     /// `owner`'s RAM share; `None` while the budget has written none.
     pub fn ram_share(&self, owner: u64) -> Option<u64> {
@@ -1194,29 +1179,26 @@ mod tests {
         m.act_for(1);
         let body = m.allocate(Kind::Tensor, Tier::Ram, 12 * MIB, MIB).unwrap();
         let cache = m.allocate(Kind::Program, Tier::Ram, 4 * MIB, MIB).unwrap();
-        m.set_ram_share(1, 20 * MIB).unwrap();
+        m.replace_ram_shares(alloc::vec![(1, 20 * MIB)]);
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 8 * MIB);
         assert_eq!(m.cache_room(1, 0, 0), 4 * MIB, "what more it may take");
         // A share below what it holds leaves the cache less than it holds:
         // the cache gives the rest back.
-        m.set_ram_share(1, 14 * MIB).unwrap();
+        m.replace_ram_shares(alloc::vec![(1, 14 * MIB)]);
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 2 * MIB);
         assert_eq!(m.cache_room(1, 0, 0), 0);
         // The free RAM less the holds still bounds a larger share.
-        m.set_ram_share(1, 64 * MIB).unwrap();
+        m.replace_ram_shares(alloc::vec![(1, 64 * MIB)]);
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 44 * MIB);
         assert_eq!(m.cache_room(2, 0, 0), 40 * MIB, "no share: free less holds");
         m.free(cache).unwrap();
         m.free(body).unwrap();
         // Exiting owners lose their share; the system holds no share.
-        m.set_ram_share(2, MIB).unwrap();
-        m.retain_ram_shares(&[2]);
+        m.replace_ram_shares(alloc::vec![(2, MIB)]);
         assert_eq!(m.ram_share(1), None);
         assert_eq!(m.ram_share(2), Some(MIB));
-        for owner in 1..=HOLDS as u64 {
-            m.set_ram_share(owner, MIB).unwrap();
-        }
-        assert_eq!(m.set_ram_share(HOLDS as u64 + 1, MIB), Err(Error::Capacity));
+        m.replace_ram_shares((1..=97).map(|owner| (owner, MIB)).collect());
+        for owner in 1..=97 { assert_eq!(m.ram_share(owner), Some(MIB)); }
     }
 }
 

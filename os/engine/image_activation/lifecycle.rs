@@ -783,7 +783,7 @@ impl Retained {
     }
     /// RAM and VRAM shares (design.md 6, quote 186), divided together
     /// (`policy::budget::divide`) and written into the one ledger
-    /// (`ObjectMemory::set_ram_share`) on admission, Step completion or placement.
+    /// (`ObjectMemory::replace_ram_shares`) on admission, Step completion or placement.
     /// Each Instance claims as its floor the RAM it holds besides its saved
     /// prefixes. The rest,
     /// which is the free RAM less every hold plus what the prefix stores
@@ -800,83 +800,63 @@ impl Retained {
         use crate::engine::{owner::registry, policy::budget};
         use crate::platform::objects;
         let now = crate::platform::envelope::role_now_ns();
-        let mut ids = [0u64; 32];
-        let mut claims = [budget::Claim {
-            floor: 0,
-            value: None,
-            fixed: None,
-        }; 32];
-        let mut vram_ids = ids;
-        let mut vram_claims = claims;
-        let mut vram_found = 0usize;
-        let mut found = 0usize;
+        let mut ids = Vec::new();
+        let mut claims = Vec::new();
+        let mut vram_entries = Vec::new();
+        let mut vram_claims = Vec::new();
         let mut owned = 0u64;
-        for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
-            if found == claims.len() && vram_found == vram_claims.len() {
-                break;
-            }
-            if owner.down == Some(Down::Retiring) {
-                continue;
-            }
-            let Ok(instance) = registry::get(owner.instance) else {
-                continue;
-            };
+        for (info, metadata, instance) in registry::entries() {
+            let Some(owner) = self.slots.iter().find(|o| o.instance == info.id
+                && o.suspended.is_none() && o.down != Some(Down::Retiring)) else { continue };
+            let Some(instance) = instance else { continue };
             let measured = instance.budget_measured(now);
-            if found < claims.len() {
-                let held =
-                    objects::with_memory(|m| m.owned(owner.instance, crate::memory::Tier::Ram).1);
-                let prefixes = instance.engine.prefix.ram_bytes();
-                ids[found] = owner.instance;
-                claims[found] = budget::Claim {
-                    floor: held.saturating_sub(prefixes),
-                    value: budget::value(measured.in_ram(held)),
-                    fixed: None,
-                };
-                owned = owned.saturating_add(held);
-                found += 1;
-            }
-            if vram_found == vram_claims.len() { continue; }
+            let held = objects::with_memory(|m| m.owned(info.id, crate::memory::Tier::Ram).1);
+            ids.push(info.id);
+            claims.push(budget::Claim {
+                floor: held.saturating_sub(instance.engine.prefix.ram_bytes()),
+                value: budget::value(measured.in_ram(held)),
+                fixed: None,
+            });
+            owned = owned.saturating_add(held);
             let Some(resources) = owner.resources.as_ref().filter(|r| !r.parked_state()) else {
                 continue;
             };
-            let Ok(fixed) = registry::explicit_vram_share(owner.instance) else { continue };
             let bounds = instance.image().bounds();
             let kv = resources.kv_bytes;
             let one_request = (kv / u64::from((resources.kv_layout.state.kv_tokens + 1).max(1)))
                 .saturating_mul(u64::from(bounds.max_sequence))
                 .min(kv);
-            vram_ids[vram_found] = owner.instance;
-            vram_claims[vram_found] = native_vram_claim(
+            vram_claims.push(native_vram_claim(
                 bounds.weights_device,
                 resources.fixed_vram_bytes(),
                 resources.kv_vram_bytes(),
                 one_request,
                 measured,
-                fixed,
-            );
-            vram_found += 1;
+                metadata.vram_share_set.then_some(metadata.vram_share),
+            ));
+            vram_entries.push(metadata);
         }
         let divisible = objects::with_memory(|m| {
             m.stats(crate::memory::Tier::Ram).free_bytes.saturating_add(owned).saturating_sub(m.held())
         });
-        let mut shares = [0u64; 32];
-        budget::divide(divisible, &claims[..found], &mut shares[..found]);
+        let mut shares = alloc::vec![0; ids.len()];
+        budget::divide(divisible, &claims, &mut shares);
+        let ram_shares = ids.iter().copied().zip(shares.iter().copied()).collect();
         objects::with_memory(|m| {
-            m.retain_ram_shares(&ids[..found]);
-            for ((&id, &share), claim) in ids[..found].iter().zip(&shares[..found]).zip(&claims[..found]) {
+            for ((&id, &share), claim) in ids.iter().zip(&shares).zip(&claims) {
                 let old = m.ram_share(id);
-                let _ = m.set_ram_share(id, share);
                 if old.is_some_and(|old| old.abs_diff(share) <= old / 8) { continue; }
                 crate::log::note(b"ROLE_RAM_SHARE instance=", &[
                     (b"", id), (b" share=", share), (b" floor=", claim.floor),
                     (b" divisible=", divisible),
                 ]);
             }
+            m.replace_ram_shares(ram_shares)
         });
         let device = objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).total_bytes);
-        budget::divide(device, &vram_claims[..vram_found], &mut shares[..vram_found]);
-        for (&id, &bytes) in vram_ids[..vram_found].iter().zip(&shares[..vram_found]) {
-            let _ = registry::write_policy_vram_share(id, bytes);
+        budget::divide(device, &vram_claims, &mut shares);
+        for (metadata, &bytes) in vram_entries.into_iter().zip(&shares) {
+            metadata.write_policy_vram_share(bytes);
         }
     }
     /// A wake the RAM budget refused (`policy::budget::admit_ram`: its need

@@ -6,8 +6,7 @@
 //! acknowledged once and retained in the caller's event buffer. Refresh
 //! channel occupancy from the same Instances, then invoke real submissions
 //! in runlist priority order, including an idle Instance's first Step.
-//! Missing/overflowed owners forbid dispatch. Data and output budgets still
-//! come from each Image/Request; a refused submit is never retried with a
+//! Data and output budgets still come from each Image/Request; a refused submit is never retried with a
 //! guessed shape. This module contains no transport, allocator or device loop.
 
 /// The event a pass publishes; public because the serving stage frames it.
@@ -16,11 +15,6 @@ use crate::engine::objects::{Admission, Handle, Instance};
 use crate::gpu::runlist::Priority;
 use crate::Result;
 use alloc::{vec, vec::Vec};
-
-/// The most Instances one pass visits. The registry's own limit is smaller;
-/// a pass that meets more reports the rest as overflow rather than truncating
-/// silently.
-pub const MAX_INSTANCES: usize = 64;
 
 /// The boot driver's initial publication storage. `pass` accepts caller-sized
 /// slices; this initial profile is not an Image's dispatch capacity.
@@ -45,11 +39,9 @@ pub fn pass<'a>(
 ) -> core::result::Result<Pass, (crate::Error, Pass)> {
     let mut pass = Pass::default();
     let result = (|| {
-        let count = candidates.len().min(MAX_INSTANCES);
-        pass.overflow = candidates.len() > MAX_INSTANCES;
         // Service compute and admission/restore receipts before choosing the
         // next post. Compute-channel occupancy remains a separate observation.
-        for (candidate, instance) in candidates[..count].iter_mut().zip(instances.iter_mut()) {
+        for (candidate, instance) in candidates.iter_mut().zip(instances.iter_mut()) {
             // What the Instance's own work allocates is its own (the ledger).
             unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
             let Some(instance) = instance.as_deref_mut() else {
@@ -67,31 +59,28 @@ pub fn pass<'a>(
             candidate.step_ns = instance.step_ns();
             candidate.deadlines = instance.deadlines(now);
         }
-        if !pass.overflow {
-            let choice = schedule.choose(&candidates[..count], runlists, now);
-            pass.schedule = choice.runlists;
-            pass.posted = post_ranked(
-                &mut candidates[..count],
-                cursor,
-                |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
-                |list| runlists.get(list).unwrap().priority,
-                |index, candidate| {
-                    if choice.dispatch & (1 << index) == 0 {
-                        return Ok(0);
-                    }
-                    unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
-                    let Some(instance) = instances[index].as_deref_mut() else {
-                        return Ok(0);
-                    };
-                    let posted = post(instance, now)?;
-                    // A synchronous submit may already have retired its Step; a
-                    // post counter is not authoritative channel ownership.
-                    candidate.in_flight = u32::from(instance.step_in_flight());
-                    Ok(posted as u64)
-                },
-            )?;
-        }
-        for (candidate, instance) in candidates[..count].iter().zip(instances.iter_mut()) {
+        pass.schedule = schedule.choose(candidates, runlists, now);
+        pass.posted = post_ranked(
+            candidates,
+            cursor,
+            |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
+            |list| runlists.get(list).unwrap().priority,
+            |index, candidate| {
+                if !candidate.dispatch {
+                    return Ok(0);
+                }
+                unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
+                let Some(instance) = instances[index].as_deref_mut() else {
+                    return Ok(0);
+                };
+                let posted = post(instance, now)?;
+                // A synchronous submit may already have retired its Step; a
+                // post counter is not authoritative channel ownership.
+                candidate.in_flight = u32::from(instance.step_in_flight());
+                Ok(posted as u64)
+            },
+        )?;
+        for (candidate, instance) in candidates.iter().zip(instances.iter_mut()) {
             let Some(instance) = instance.as_deref_mut().filter(|instance| instance.step_in_flight()) else { continue };
             unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
             instance.prepare_step()?;
@@ -110,8 +99,6 @@ pub struct Pass {
     pub completed: usize,
     pub posted: usize,
     pub events: usize,
-    /// More Instances than one pass visits.
-    pub overflow: bool,
     /// Policy output for the activation owner's next hardware turn.
     pub schedule: Option<crate::gpu::runlist::Runlists>,
 }
@@ -195,6 +182,7 @@ pub struct Candidate {
     pub channel: i32,
     /// Steps this Instance has posted that have not yet fenced.
     pub in_flight: u32,
+    pub dispatch: bool,
     pub step_ns: u64,
     /// Earliest token deadline and earliest one still on time.
     pub deadlines: (Option<u64>, Option<u64>),
@@ -246,7 +234,7 @@ pub fn post_ranked(
         .unwrap_or(0);
     let mut posted = 0;
     for priority in [Some(Priority::High), Some(Priority::Low), None] {
-        for at in 0..all.len().min(MAX_INSTANCES) {
+        for at in 0..all.len() {
             let index = (start + at) % all.len();
             if !POSTABLE.contains(&all[index].state)
                 || rank(&all[index]).map(&rank_priority) != priority
@@ -424,32 +412,20 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass,
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = live.activation_turn(now, false);
-    let mut candidates = [Candidate::default(); MAX_INSTANCES];
-    let mut count = 0;
-    let mut found: [Option<&mut Instance<'static>>; MAX_INSTANCES] = [const { None }; MAX_INSTANCES];
-    for (info, class, instance) in crate::engine::owner::registry::entries()
-        .filter_map(|(info, class, instance)| Some((info, class, instance?)))
-        .take(MAX_INSTANCES)
-    {
-        candidates[count] = Candidate {
-            id: info.id,
-            class,
-            state: info.state as u8,
-            channel: crate::step::Gpu::channel(&instance.engine),
-            in_flight: u32::from(instance.step_in_flight()),
-            ..Candidate::default()
-        };
-        found[count] = Some(instance);
-        count += 1;
-    }
-    if count == 0 {
-        return Ok(Pass {
-            activation,
-            ..Pass::default()
-        });
-    }
+    let (mut candidates, mut found): (Vec<_>, Vec<_>) = crate::engine::owner::registry::entries()
+        .filter_map(|(info, metadata, instance)| {
+            let instance = instance?;
+            Some((Candidate {
+                id: info.id,
+                class: metadata.class,
+                state: info.state as u8,
+                channel: crate::step::Gpu::channel(&instance.engine),
+                in_flight: u32::from(instance.step_in_flight()),
+                ..Candidate::default()
+            }, Some(instance)))
+        }).unzip();
     let result = pass(
-        &mut candidates[..count],
+        &mut candidates,
         &mut found,
         &mut live.events,
         &live.runlists,
