@@ -56,7 +56,6 @@ pub struct InitSpan {
 }
 #[derive(Clone, Copy)]
 pub struct Tensors<'a> {
-    wire: Wire,
     banks: &'a [[u8; size_of::<Bank>()]],
     spans: &'a [[u8; size_of::<Span>()]],
     aliases: &'a [[u8; size_of::<Alias>()]],
@@ -68,14 +67,13 @@ impl<'a> Tensors<'a> {
         let spans = banks + u64::from(w.count) * size_of::<Bank>() as u64;
         let aliases = spans + u64::from(w.parts) * size_of::<Span>() as u64;
         Ok(Self {
-            wire: w,
             banks: records(data, banks, w.count)?,
             spans: records(data, spans, w.parts)?,
             aliases: records(data, aliases, w.maps)?,
         })
     }
     pub fn maps(&self) -> u32 {
-        self.wire.maps
+        self.aliases.len() as u32
     }
     pub fn bank(&self, index: u32) -> Bank {
         unsafe { ptr::read_unaligned(self.banks[index as usize].as_ptr().cast()) }
@@ -88,10 +86,10 @@ impl<'a> Tensors<'a> {
     }
     /// An unplaced alias names a view; its address comes from the MMU owner.
     pub fn banks(&self) -> u32 {
-        self.wire.count
+        self.banks.len() as u32
     }
     pub fn spans(&self) -> u32 {
-        self.wire.parts
+        self.spans.len() as u32
     }
     /// The Image file range of the bank's first payload span.
     pub fn extent(&self, bank: u32) -> Result<super::FileRange> {
@@ -163,7 +161,6 @@ mod tests {
             let d = directory((16, 32, 64, kind), 0x1000, 4096, 128);
             let t = Tensors::parse(&d, 0).unwrap();
             assert_eq!((t.banks(), t.spans(), t.maps()), (1, 1, 1));
-            assert_eq!(t.wire.pack_bytes, 128);
             assert_eq!(t.bank(0).bytes, 4096);
             let i = t.initialization(0).unwrap();
             assert_eq!((i.offset, i.bytes), (16, 32));

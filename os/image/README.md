@@ -15,7 +15,8 @@ Program bank loading and alias placement share one aligned layout walk.
 Native records are bounded individually by their Image or metadata file;
 parsing does not require sibling bank ownership, ordering or padding.
 Native tensor/program tables, tensor/control tables and their string ranges
-are bounded at parsing. Accessors borrow those admitted record slices directly;
+are bounded at parsing. Tensor/control views derive their counts from those
+slices and discard the parsed header. Accessors borrow the admitted slices directly;
 name lookups still report absent names, while indexed access uses table indices.
 `NativeBinding::mapped` projects an admitted directory tensor through its
 retained Mapping; callers resolve names through the directory before projection.

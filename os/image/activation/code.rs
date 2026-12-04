@@ -282,15 +282,7 @@ impl<'c> Code<'c> {
     }
     /// Exact retained code mappings after the original upload.
     pub fn mappings(&self) -> Result<&'static [&'static gpu::page_tables::Mapping]> {
-        if self.fence.is_none() || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        unsafe {
-            Ok(core::slice::from_raw_parts(
-                self.refs,
-                self.layout.modules,
-            ))
-        }
+        Ok(self.uploaded()?.code)
     }
     pub(crate) fn unposted_capacity(&self) -> bool {
         self.failed == Some(Error::Capacity) && self.fence.is_none()
@@ -435,7 +427,7 @@ impl<'c> Code<'c> {
                 let code = core::slice::from_raw_parts(self.refs, count);
                 let scratch = self.source.as_ref().unwrap();
                 let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
-                let uploaded = Uploaded::load(self.modules, code, self.layout, scratch, |mapping, bytes| {
+                let uploaded = Uploaded::load(self.modules, code, scratch, |mapping, bytes| {
                     space.write_code(mapping, bytes);
                     Ok(())
                 }).map_err(|_| Error::Invalid)?;

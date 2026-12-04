@@ -139,12 +139,6 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             range: FileRange { offset, bytes },
         })
     }
-    fn data_loads(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
-        let initializer = self.source.initializer();
-        let device = match self.source { ModelSource::Graph { source_device, .. } => source_device, _ => 0 };
-        [(false, self.directory.tensors), (true, *self.directory.controls())].into_iter()
-            .flat_map(move |(control, tensors)| Self::tensor_loads(tensors, control, initializer, device))
-    }
     fn tensor_loads(tensors: Tensors<'image>, control: bool, initializer: BootSegment, source_device: u32)
         -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
                 (0..tensors.banks()).flat_map(move |bank| {
@@ -183,6 +177,8 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
     pub fn iter(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
         let directory = *self.directory;
         let source = self.source;
+        let initializer = source.initializer();
+        let device = match source { ModelSource::Graph { source_device, .. } => source_device, _ => 0 };
         program_layout(directory).map(move |bank| {
             let (index, destination_offset, bank) = bank?;
             Ok(ImageLoad {
@@ -191,7 +187,8 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                 bytes: bank.bytes,
                 source: Self::read(match source { ModelSource::Native { image } => image, ModelSource::Graph { programs, .. } => programs }, bank.source, bank.bytes)?,
             })
-        }).chain(self.data_loads())
+        }).chain([(false, directory.tensors), (true, *directory.controls())].into_iter()
+            .flat_map(move |(control, tensors)| Self::tensor_loads(tensors, control, initializer, device)))
     }
 }
 

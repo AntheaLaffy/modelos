@@ -121,11 +121,10 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         .enumerate()
         .filter(|(_, (s, _))| !s.function_only)
         .map(|(i, (_, t))| {
-            uploaded
-                .as_ref()
-                .unwrap()
-                .entry(i, t, frame.as_ref().unwrap().virtual_address(), &windows)
-                .unwrap()
+            let uploaded = uploaded.as_ref().unwrap();
+            unsafe { modelos_core::image::modules::Entry::after_module_upload(
+                &uploaded.modules[i], uploaded.code[i], t, frame.as_ref().unwrap().virtual_address(), &windows,
+            ) }.unwrap()
         })
         .collect();
     let registry = modelos_core::image::modules::Registry {

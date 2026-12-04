@@ -238,16 +238,10 @@ fn exercise(record: bool, whole: bool) {
         .enumerate()
         .filter(|(_, (s, _))| !s.function_only)
         .map(|(i, (_, b))| {
-            uploaded
-                .as_ref()
-                .unwrap()
-                .entry(
-                    i,
-                    b,
-                    templates.as_ref().unwrap().virtual_address(),
-                    &windows,
-                )
-                .unwrap()
+            let uploaded = uploaded.as_ref().unwrap();
+            unsafe { modelos_core::image::modules::Entry::after_module_upload(
+                &uploaded.modules[i], uploaded.code[i], b, templates.as_ref().unwrap().virtual_address(), &windows,
+            ) }.unwrap()
         })
         .collect();
     let registry = modelos_core::image::modules::Registry {

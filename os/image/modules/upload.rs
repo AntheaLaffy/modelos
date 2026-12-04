@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original Image modules relocated once and written through the GPU owner's
 //! BAR1 window before their first use.
-use super::Entry;
 use crate::{
-    gpu::{self, entry::DriverWindows, page_tables::Mapping, Cubin, Result},
+    gpu::{self, page_tables::Mapping, Cubin, Result},
     image::{Program, ProgramPayload},
 };
 use core::str;
@@ -109,9 +108,10 @@ impl Layout {
 /// Original modules after their owner drained every BAR1 write. Only this
 /// admitted source/code set can produce kernel/function bindings.
 pub struct Uploaded<'a, 'image> {
-    modules: &'a [ModuleInfo<'image>],
-    code: &'a [&'a Mapping],
-    layout: Layout,
+    /// Admitted modules in directory order, paired with `code` at the same index.
+    pub modules: &'a [ModuleInfo<'image>],
+    /// Original retained code mappings, including shared module owners.
+    pub code: &'a [&'a Mapping],
 }
 impl<'a, 'image> Uploaded<'a, 'image> {
     /// Relocate each distinct module in one reusable CPU scratch and drain its
@@ -124,11 +124,10 @@ impl<'a, 'image> Uploaded<'a, 'image> {
     pub unsafe fn load(
         modules: &'a [ModuleInfo<'image>],
         code: &'a [&'a Mapping],
-        layout: Layout,
         scratch: &mut [u8],
         mut write: impl FnMut(&Mapping, &[u8]) -> Result<()>,
     ) -> Result<Self> {
-        let uploaded = Self { modules, code, layout };
+        let uploaded = Self { modules, code };
         for (i, info) in modules.iter().enumerate() {
             if info.owner != i {
                 continue;
@@ -141,17 +140,6 @@ impl<'a, 'image> Uploaded<'a, 'image> {
         }
         Ok(uploaded)
     }
-    pub fn layout(&self) -> Layout {
-        self.layout
-    }
-    /// Exact retained code owner, not a copied Mapping or nominal VA.
-    pub fn code(&self, index: usize) -> Result<&'a Mapping> {
-        self.code.get(index).copied().ok_or(gpu::Error::Bounds)
-    }
-    /// The same immutable requirements used before allocation.
-    pub fn module(&self, index: usize) -> Result<&ModuleInfo<'image>> {
-        self.modules.get(index).ok_or(gpu::Error::Bounds)
-    }
     /// Resolve an export from the original callable modules at their uploaded addresses.
     pub fn resolve(&self, name: &str) -> Option<u64> {
         // Callable modules export more symbols than their directory entry.
@@ -162,18 +150,6 @@ impl<'a, 'image> Uploaded<'a, 'image> {
             let offset = info.cubin?.function_offset(name).ok()? as u64;
             self.code.get(i)?.virtual_address().checked_add(offset)
         })
-    }
-    /// Build a zero-parameter template from the original cached entry metadata.
-    pub fn entry<'entry>(
-        &'entry self,
-        index: usize,
-        template: &'entry mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Entry<'entry>> {
-        unsafe {
-            Entry::after_module_upload(self.module(index)?, self.code[index], template, template_va, windows)
-        }
     }
 }
 #[cfg(test)]

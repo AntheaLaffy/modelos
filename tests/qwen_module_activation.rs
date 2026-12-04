@@ -62,14 +62,14 @@ fn actual() {
         let refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
         let distinct: Vec<_> = (0..layout.modules).filter(|&i| owners[i] == i).collect();
         let ready = model_modules::upload(&mut owner, programs, payload, &refs);
-        assert!(ready.code(layout.modules).is_err());
-        assert_ne!(ready.code(distinct[0]).unwrap().object(), ready.code(distinct[1]).unwrap().object());
-        assert_eq!(ready.layout(), layout);
+        assert!(ready.code.get(layout.modules).is_none());
+        assert_ne!(ready.code[distinct[0]].object(), ready.code[distinct[1]].object());
+        assert_eq!(ready.modules.len(), layout.modules);
         assert_eq!(programs.len(), directory.metadata().program_count as usize);
         for i in 0..layout.modules {
-            let m = ready.module(i).unwrap();
+            let m = &ready.modules[i];
             assert_eq!(m.source, directory.programs().nth(i).unwrap());
-            assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
+            assert_eq!(ready.code[i].object(), refs[i].object());
             assert!(m.image_bytes <= layout.scratch_bytes);
         }
         let template_map = owner.map_in(memory::Tier::Ram, 0x4000000000, 1 << 20);
@@ -78,17 +78,17 @@ fn actual() {
             local: 0x5800000000,
         };
         for i in 0..layout.modules {
-            let m = ready.module(i).unwrap();
+            let m = &ready.modules[i];
             if m.source.function_only {
                 let name = std::str::from_utf8(m.source.entry).unwrap();
                 let cubin = modelos_core::gpu::Cubin::parse(payload.module(m.source)).unwrap();
                 assert_eq!(ready.resolve(name), Some(refs[i].virtual_address() + cubin.function_offset(name).unwrap() as u64));
-                assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
+                assert_eq!(ready.code[i].object(), refs[i].object());
             } else {
                 let mut template = vec![0; m.template_bytes];
-                let e = ready
-                    .entry(i, &mut template, template_map.virtual_address(), &windows)
-                    .unwrap();
+                let e = unsafe { modelos_core::image::modules::Entry::after_module_upload(
+                    m, ready.code[i], &mut template, template_map.virtual_address(), &windows,
+                ) }.unwrap();
                 assert_eq!(e.source(), m.source);
                 assert_eq!(e.code().unwrap().object(), refs[i].object());
                 assert_eq!(e.resources().image_bytes, m.image_bytes);

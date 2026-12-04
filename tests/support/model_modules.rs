@@ -23,7 +23,6 @@ pub fn upload<'a, 'image>(
         Uploaded::load(
             modules,
             code,
-            layout,
             &mut scratch,
             |mapping, bytes| {
                 assert!(bytes.len() as u64 <= mapping.bytes());
@@ -39,12 +38,11 @@ pub fn upload<'a, 'image>(
         modules.iter().enumerate().filter(|(i, m)| *i == m.owner).count()
     );
     let mut templates = 0usize;
-    for i in 0..layout.modules {
-        let info = uploaded.module(i).unwrap();
+    for info in uploaded.modules {
         if !info.source.function_only {
             templates = templates.next_multiple_of(256) + info.template_bytes;
         }
     }
-    assert_eq!(uploaded.layout().template_bytes, templates);
+    assert_eq!(layout.template_bytes, templates);
     uploaded
 }

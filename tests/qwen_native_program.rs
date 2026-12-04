@@ -302,9 +302,9 @@ fn actual_image_projection(
         .enumerate()
         .filter(|(_, (s, _))| !s.function_only)
         .map(|(i, (_, template))| {
-            uploaded
-                .entry(i, template, frame.virtual_address(), &windows)
-                .unwrap()
+            unsafe { modelos_core::image::modules::Entry::after_module_upload(
+                &uploaded.modules[i], uploaded.code[i], template, frame.virtual_address(), &windows,
+            ) }.unwrap()
         })
         .collect();
     let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();

@@ -928,7 +928,7 @@ impl<'c> Resources<'c> {
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
-        let (local_thread, local_bytes) = Self::local_layout(model, uploaded.layout().local_bytes)
+        let (local_thread, local_bytes) = Self::local_layout(model, code.layout.local_bytes)
             .map_err(|e| (e, None))?;
         let share = crate::engine::owner::registry::vram_share(code.instance).unwrap_or(0);
         let held = objects::with_memory(|memory| held_vram(memory,
@@ -989,7 +989,7 @@ impl<'c> Resources<'c> {
         // Calculate once: admission saves these same ordered asks on a
         // wait; construction keeps their metadata offsets and backing sizes.
         let (requirements, metadata) = (|| -> Result<_> {
-            let layout = uploaded.layout();
+            let layout = code.layout;
             // Layout already inspected these exact immutable modules. A suspended
             // room check must not reparse this and all preceding CUBINs per entry.
             let templates_bytes = layout.template_bytes;
@@ -1704,8 +1704,7 @@ impl<'c> Resources<'c> {
         let templates = self.templates.as_ref().unwrap();
         let mut offset = 0;
         // Uploaded retains callable modules; only dispatchable entries need templates.
-        for i in 0..self.uploaded.layout().modules {
-            let info = self.uploaded.module(i).map_err(|_| Error::Invalid)?;
+        for (info, &mapping) in self.uploaded.modules.iter().zip(self.uploaded.code) {
             if !info.source.function_only {
                 let (start, end) = region(offset, 1, info.template_bytes, 256)?;
                 offset = end;
@@ -1713,10 +1712,9 @@ impl<'c> Resources<'c> {
                     templates.pointer().add(start),
                     info.template_bytes,
                 );
-                let entry = self
-                    .uploaded
-                    .entry(i, cpu, maps[own].virtual_address() + start as u64, &windows)
-                    .map_err(|_| Error::Invalid)?;
+                let entry = Entry::after_module_upload(
+                    info, mapping, cpu, maps[own].virtual_address() + start as u64, &windows,
+                ).map_err(|_| Error::Invalid)?;
                 self.entries.add(self.entry_count).write(entry);
                 self.entry_count += 1;
             }

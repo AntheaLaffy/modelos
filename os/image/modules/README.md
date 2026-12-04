@@ -31,3 +31,8 @@ code/constant addresses and driver windows without parsing requirements again.
 The owner constructs templates only for dispatchable entries. Callable modules
 stay in `Uploaded` with their original code Mappings; `resolve` reads their ELF
 exports directly for relocation, without a second function record or registry.
+
+Template binding walks Uploaded's admitted module and retained Mapping slices
+in directory order and calls `Entry::after_module_upload` directly. There is no
+second indexed module lookup or template-binding wrapper after upload. The
+allocation layout stays with Code; Uploaded retains only modules and mappings.
