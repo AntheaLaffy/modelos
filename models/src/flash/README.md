@@ -25,6 +25,8 @@ chunks/merge, FWHT, gate and TopK also take their parameter frames and launch
 geometry from the Image. Retained sources and bank relocations stay with the
 recorder bindings; TopK retains its cluster launch. Index and KV append consume
 bank iterators directly; the vocabulary emits banked score/TopK after all appends.
+QSA recording resolves only the pools consumed by its emitted kernels. Index
+append keeps its own tail and block-position mappings and their ownership.
 Builders resolve Image kernel roles to published Registry ordinals. Activation binds full
 Program sources, including the module extent and original symbol, in that same order.
 `models/flash/programs.py` fixes

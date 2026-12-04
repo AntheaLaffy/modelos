@@ -134,13 +134,11 @@ impl<'image> Model<'image> {
             p.bank.range(kv.value, pool_bytes).map_err(|_| gpu::Error::Invalid)?,
             p.bank.range(kv.key_scale, pool_bytes / 32).map_err(|_| gpu::Error::Invalid)?,
             p.bank.range(kv.value_scale, pool_bytes / 32).map_err(|_| gpu::Error::Invalid)?,
-            p.bank.range(index.tail, u64::from(g.idx_dim) * 3 * 4).map_err(|_| gpu::Error::Invalid)?,
             p.bank.range(index.dead, u64::from(g.idx_dim) * 4).map_err(|_| gpu::Error::Invalid)?,
             p.bank.range(
                 index.pooled,
                 product(&[u64::from(index.pooled_rows), u64::from(g.idx_dim), 4])?,
             ).map_err(|_| gpu::Error::Invalid)?,
-            p.bank.range(index.block_position, 4).map_err(|_| gpu::Error::Invalid)?,
         ];
         let pages = p.bank.range(kv.page_table_va, u64::from(kv.logical_pages) * 4).map_err(|_| gpu::Error::Invalid)?;
         let projection = |role, k, n, input, output| Projection {
@@ -200,12 +198,12 @@ impl<'image> Model<'image> {
             let reach = index.pooled_rows;
             let shared = (16 * (iq + 4) + 32 * (g.idx_dim + 4)) * 4;
             let a = Recipe::arguments::<256>([
-                (8, pool[6].address()), (8, query), (8, table), (8, u64::from(nq)),
+                (8, pool[5].address()), (8, query), (8, table), (8, u64::from(nq)),
                 (8, u64::from(index.pooled_rows)), (8, u64::from(reach)), (8, scores.address()),
             ]);
             sink(Command::Kernel { role: (self.entry(registry, 40)?, None, &[(p.bank, 0, 0, &[0])], &[]), parameters: a.bytes(), grid: [reach.div_ceil(128), nq.div_ceil(16), 1], block: [128, 1, 1], shared: shared })?;
             let a = Recipe::arguments::<256>([
-                (8, pool[5].address()), (8, query), (8, table), (8, u64::from(index.pooled_rows)),
+                (8, pool[4].address()), (8, query), (8, table), (8, u64::from(index.pooled_rows)),
                 (8, scores.address()),
             ]);
             sink(Command::Kernel { role: (self.entry(registry, 41)?, None, &[(p.bank, 0, 0, &[0])], &[]), parameters: a.bytes(), grid: [nq, 1, 1], block: [32, 1, 1], shared: 0 })?;
