@@ -1,0 +1,158 @@
+{
+  "inspected_commit": "43acba265",
+  "scope": "RQ1 count-2/count-8 multi-Instance dispatch while a prefix state Move retains an Instance after compute or before restore.",
+  "historical_receipts": [
+    {
+      "path": "results/bench/20261204-rq1-count-2-activation-diagnosis.json",
+      "commit": "6847a2e24",
+      "job": "bench-rq1-count-2-modelos-1796326286350392844",
+      "offered": 25,
+      "complete": 22,
+      "ttft_p50_ms": 4061.115914,
+      "slo_attainment": 0.16
+    },
+    {
+      "path": "results/bench/20261204-rq1-count-8-allocation-diagnosis.json",
+      "commit": "33948531b",
+      "job": "bench-rq1-count-8-modelos-1796347809295168749",
+      "offered": 49,
+      "complete": 27,
+      "ttft_p50_ms": 80.112549,
+      "slo_attainment": 0.5510204081632653
+    },
+    {
+      "path": "results/bench/20261204T093009Z-5dc4e352e-modelos-lab.json",
+      "commit": "ea3bf6a5e",
+      "job": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "offered": 600,
+      "ttft_median_ms": 69.61731850000001,
+      "slo_attainment": 1.0,
+      "action": "Retain existing passed receipt; no rerun."
+    }
+  ],
+  "current_source_review": {
+    "activation": "The current source includes overlapped module preparation (65941c963), batched resource maps (e32ce6661), native RAM tensor staging reuse (525dac552) and tier-specific reclaim (1024d9fe4). The historical receipts precede these changes.",
+    "batch_and_kv": "7b2511cbe orders every deadline-policy row, chunks prompt rows behind decode, and removes drained KV placement deadlines. This task retains those changes.",
+    "server": "HTTP bodies retain their encoded wire and resolved Instance across admission refusals. Cross-model deadline admission retries them without dropping requests. No benchmark or server queue configuration is changed.",
+    "preemption": "Acknowledged priorities/modes still govern concurrency; software pacing and hardware priority consume the same candidate deadlines. FIFO collision checks continue using the retained Flight, independently of deadline eligibility."
+  },
+  "named_bug": {
+    "name": "Prefix copy waits advertise compute deadlines when the Instance cannot submit",
+    "paths": [
+      "os/engine/objects.rs:Instance::deadlines",
+      "os/engine/objects.rs:Instance::submit_step",
+      "os/engine/policy/schedule.rs:Table::choose"
+    ],
+    "snapshot_trigger": "After the compute task retires and answers are acknowledged, the Flight retains pending snapshot copies. Requests become runnable and used to publish their next-token deadline despite submit_step refusing until the Flight drains.",
+    "restore_trigger": "One Request retains a prefix restore ticket while another is runnable. prepare_step holds the entire Instance, but the runnable Request used to publish a pacing deadline.",
+    "effect": "With a shorter measured Step, that deadline can suppress a longer independent Instance until the copy ends, including when the acknowledged compute runlists cannot preempt each other.",
+    "fix": "Publish no compute deadline while there is no accepted compute task and the Instance is held by its Flight, a restore ticket or KV placement. Accepted compute retains its deadline; the normal Request deadlines return after the original copy completes.",
+    "preserved": "No Request, Flight, reservation, copy/MMU fence, channel exclusion or state Commit is released by this change. No timing quota or alternative execution path is added."
+  },
+  "host_regressions": {
+    "baseline_source": "43acba265 with only the extended existing assertions",
+    "prefix_save_before": {
+      "published_deadlines": [
+        5,
+        5
+      ],
+      "expected": [
+        null,
+        null
+      ],
+      "result": "failed"
+    },
+    "prefix_restore_before": {
+      "published_deadlines": [
+        1,
+        1
+      ],
+      "expected": [
+        null,
+        null
+      ],
+      "result": "failed"
+    },
+    "baseline_prefix_tests": {
+      "passed": 6,
+      "failed": 2
+    },
+    "changed_engine_plain": {
+      "passed": 205,
+      "failed": 0
+    },
+    "policy_control": "The existing 98-candidate pacing fixture now also covers a short retained candidate with no compute deadline beside a longer on-time candidate. Both dispatch flags remain true; retained FIFO occupancy still decides whether a real post is possible.",
+    "test_line_delta": 0,
+    "production_line_delta": -3
+  },
+  "validation": {
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1319-lab-perf-rq1-count2-vs-kvcached/evidence",
+    "build_jobs": 2,
+    "cpus": [
+      20,
+      21,
+      22,
+      23
+    ],
+    "checks": [
+      {
+        "name": "os-no-run-plain",
+        "status": 0
+      },
+      {
+        "name": "engine-plain",
+        "status": 0
+      },
+      {
+        "name": "os-no-run-kernel",
+        "status": 0
+      },
+      {
+        "name": "engine-kernel",
+        "status": 0
+      },
+      {
+        "name": "models-no-run-plain",
+        "status": 0
+      },
+      {
+        "name": "models-no-run-kernel",
+        "status": 0
+      },
+      {
+        "name": "role",
+        "status": 0
+      },
+      {
+        "name": "server-plain",
+        "status": 0
+      },
+      {
+        "name": "server-kernel",
+        "status": 0
+      }
+    ],
+    "checked_source_parent": "edfecdf91da7a8fa4ea2e02e55227b8c9da2983b",
+    "engine_kernel_passed": 205,
+    "server_passed_per_feature": 38,
+    "focused_passes": 486,
+    "failed": 0,
+    "no_run": [
+      "os plain",
+      "os kernel",
+      "models plain",
+      "models kernel"
+    ],
+    "role_target": "x86_64-unknown-none release; core, alloc, compiler_builtins; passed",
+    "first_checked_source_parent": "43acba265",
+    "intermediate_checked_source_parent": "85cb3386e72fc764401a3fa2b2fc653e1f59bc0d",
+    "delivery_parent": "1ce9b986be0f6342368b639e1b1e89edc8bbf07b",
+    "delivery_integration": "The final delivery rebase adds only .github/workflows/ci.yml; os, models and kernel sources match the validated integration."
+  },
+  "measurement_boundary": "The new regressions establish current host dispatch behavior. No historical TTFT interval is attributed to this issue and no post-change GPU latency, throughput or SLO gain is claimed. Use only the next existing frozen count-2/count-8 rotation; no additional dispatch or baseline rerun.",
+  "unchanged": [
+    "Frozen benchmark settings, corpus, timeouts and paper",
+    "All design section 5 hardware mechanisms",
+    "Original jobs, raw logs, measurements and receipts"
+  ]
+}

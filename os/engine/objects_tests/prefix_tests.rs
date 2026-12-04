@@ -57,8 +57,8 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
         assert_eq!(c.poll_step(&mut events, 90), Ok(None));
         assert_eq!(events[0].unwrap().handle, previous.handle);
         assert_eq!(events[0].unwrap().sequence, previous.sequence);
-        assert!(c.step_in_flight());
-        assert_eq!(c.submit_step(0), Err(Error::State));
+        assert_eq!((c.step_in_flight(), c.submit_step(0)), (true, Err(Error::State)));
+        assert_eq!(c.deadlines(0), (None, None), "snapshot drainage cannot dispatch compute");
         assert_eq!((c.knobs.steps.borrow().len(), c.step_ns()), (steps, 30));
         assert_eq!(c.prefix_charged, c.engine.prefix.bytes());
         assert_eq!(c.accounting().host, c.image.bounds.weights_host + 2 * c.image.bounds.request_host + c.prefix_charged);
@@ -243,8 +243,8 @@ fn ready_activity_is_recorded_while_a_restore_prevents_posting() {
     assert_eq!(c.request_counts(), (1, 1, 4));
     c.knobs.committed_reads.set(0);
     assert_eq!(crate::engine::owner_loop::post(&mut c, 100), Ok(0));
-    assert_eq!(c.last_active_ns(), 100);
-    assert_eq!(c.knobs.committed_reads.get(), 1);
+    assert_eq!((c.last_active_ns(), c.knobs.committed_reads.get()), (100, 1));
+    assert_eq!(c.deadlines(0), (None, None), "restore drainage cannot dispatch compute");
     assert!(c.knobs.steps.borrow().is_empty());
     assert!(!c.step_in_flight());
     let mut events = [None; TEST_ROWS];

@@ -35,7 +35,10 @@ ownership, then submits real ranked work, including the first idle Step.
 Only after all polls and ranked submissions does it prepare successor Steps,
 so another model's first submission or fenced token precedes speculative recording.
 Policy choice and ranked posting borrow the same Candidate slice, with its
-post-poll deadlines, Step timing and channel occupancy. Live retains candidate
+post-poll deadlines, Step timing and channel occupancy. Prefix save/restore
+waits publish no compute deadline once accepted compute drains: their retained
+Flight, Requests and copy fences still own all original resources. They no longer
+pace another Instance while this Instance cannot post. Live retains candidate
 capacity, pairing each candidate with its Instance in one registry walk;
 those borrows end before activation resumes.
 Missing or overflowed owners forbid dispatch. Counters report accepted

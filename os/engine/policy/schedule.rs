@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(pick(on_time, late), [true, false]);
         assert_eq!(pick(on_time, long), [true, true]);
         assert_eq!(pick(Candidate { deadlines: (Some(now - 1), None), ..short }, long), [true, true]);
-        assert_eq!(pick(Candidate { deadlines: (None, None), ..short }, late), [true, true]);
+        for other in [late, long] { assert_eq!(pick(Candidate { deadlines: (None, None), ..short }, other), [true, true]); }
         let off = Table { priority: false, ..Table::DEFAULT };
         assert_eq!(dispatch(off, [short, long], &held), [true, false]);
         let live = held.with_priority(|at| if at == 0 { Priority::High } else { Priority::Low });

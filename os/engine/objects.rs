@@ -740,23 +740,20 @@ impl<'a> Instance<'a> {
     pub fn largest_pending_state_tokens(&self) -> u64 {
         self.largest_pending_state_tokens
     }
-    /// The earliest next-token deadline and earliest one still on time,
-    /// among Requests still producing, for the owner's Step pacing.
+    /// Earliest token deadlines for accepted compute or work that can post.
+    /// Prefix copies keep their Flight/Requests, without pacing other compute.
     pub fn deadlines(&self, now: u64) -> (Option<u64>, Option<u64>) {
-        self.requests
-            .iter()
-            .flatten()
-            .filter(|r| r.ready() && (!self.kv_placement || self.step_in_flight()))
-            .map(|r| r.deadline)
-            .fold((None, None), |(first, on_time), deadline| {
-                (
-                    Some(first.map_or(deadline, |held: u64| held.min(deadline))),
-                    if deadline >= now {
-                        Some(on_time.map_or(deadline, |held: u64| held.min(deadline)))
-                    } else {
-                        on_time
-                    },
-                )
+        if self.engine.task.is_none() && (self.kv_placement || self.flight.is_some()
+            || self.requests.iter().flatten().any(|r| r.restoring.is_some())) {
+            return (None, None);
+        }
+        self.requests.iter().flatten().filter(|r| r.ready())
+            .fold((None, None), |(first, on_time), r| {
+                let deadline = r.deadline;
+                (Some(first.map_or(deadline, |held: u64| held.min(deadline))),
+                 if deadline >= now {
+                     Some(on_time.map_or(deadline, |held: u64| held.min(deadline)))
+                 } else { on_time })
             })
     }
     /// Its short-Step baseline (`step_baseline`); 0 until a Step emitted.
