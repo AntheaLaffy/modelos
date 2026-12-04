@@ -539,7 +539,7 @@ impl<'a> Binding<'a> {
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
-                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence)?;
+                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence, None)?;
                     for &argument in fixed { sequence.argument(argument, 0, readback.address(), 1); }
                     sequence.argument(432, 0, readback.address(), 1);
                     Ok(())
@@ -567,7 +567,7 @@ impl<'a> Binding<'a> {
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), layout.offsets()), gpu::Error::from,
                         |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
-                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence)?;
+                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence, port.map(|port| start + port))?;
                             if let Some(port) = port { copies[start+port].write(copied.unwrap()); }
                             if let gpu::program::Step::Kernel { role: (_, op), .. } = command {
                                 if wave.inputs.verification.is_some() && op == qwen3_5::Op::Convolution {
@@ -606,7 +606,7 @@ impl<'a> Binding<'a> {
                         let index = if round.verify { column } else { identity.sub(0, 8) };
                         let mut copy = |port: usize| -> gpu::Result<()> {
                             let operands = *copy_cpu.add(port);
-                            ports[port].write(sequence.copy(operands.source, operands.destination, operands.bytes, None)?);
+                            ports[port].write(sequence.copy(operands.source, operands.destination, operands.bytes, None, Some(port))?);
                             Ok(())
                         };
                         match op {

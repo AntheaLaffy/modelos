@@ -36,7 +36,7 @@ impl<'image> Model<'image> {
             source.address(),
             cpu.input.address(),
             u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-            Some(cpu.h),
+            Some(cpu.h), None,
         )?;
         Ok(())
     }

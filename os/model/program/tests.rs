@@ -132,7 +132,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         &windows, &local, areas.signal.address(), 91, false,
         RelocationSlot::initialize(&mut sites), &[], Some(areas.descriptor_source.unwrap().address()), None,
     );
-    let input = recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None).unwrap();
+    recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None, Some(0)).unwrap();
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
     let kernel = Prepared {
@@ -151,7 +151,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let mut retained_push = [[0; 128]; 2];
     let mut retained_sites = [[MaybeUninit::uninit(); 17]; 2];
     let programs: alloc::vec::Vec<_> = retained_descriptors.iter_mut().zip(&mut retained_push).zip(&mut retained_sites)
-        .map(|((descriptors, push_words), sites)| crate::gpu::program::ProgramTemplate::retain(&recorded, &[input],
+        .map(|((descriptors, push_words), sites)| crate::gpu::program::ProgramTemplate::retain(&recorded,
             TemplateStorage { descriptors, push_words, relocations: RelocationSlot::initialize(sites) })).collect();
     let (channel, fifo) = channel_fifo(2);
     let mut gpu = GpuDevice::new(channel);
@@ -281,7 +281,6 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let mut retained_sites = [MaybeUninit::uninit(); 17];
     let program = crate::gpu::program::ProgramTemplate::retain(
         &recording,
-        &[],
         TemplateStorage {
             descriptors: &mut retained[offsets.0..],
             push_words: &mut retained_push[offsets.1..],

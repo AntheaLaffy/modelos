@@ -159,7 +159,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     );
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
-    seq.copy(0x600020000, 0x600030000, 4096, Some(&flag))
+    seq.copy(0x600020000, 0x600030000, 4096, Some(&flag), None)
         .unwrap();
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
@@ -201,7 +201,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
                 seq.wait_external(&flag).unwrap();
             } // Same for final FE wait.
             2 => {
-                seq.copy(0x600020000, 0x600030000, 4096, Some(&flag))
+                seq.copy(0x600020000, 0x600030000, 4096, Some(&flag), None)
                     .unwrap();
             }
             _ => {
@@ -350,7 +350,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         &w, &local, areas.signal.address(), 91, true,
         RelocationSlot::initialize(&mut sites), &[], None, None,
     );
-    let slot = seq.copy(0x400000000, 0x700000000, 4096, None).unwrap();
+    seq.copy(0x400000000, 0x700000000, 4096, None, Some(0)).unwrap();
     seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     let recorded = seq.finish_template().unwrap();
@@ -359,7 +359,6 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     let mut retained_sites = [MaybeUninit::uninit(); 8];
     let installed = modelos_core::gpu::program::ProgramTemplate::retain(
         &recorded,
-        &[slot],
         TemplateStorage {
             descriptors: &mut retained.0,
             push_words: &mut retained_push,

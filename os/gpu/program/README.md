@@ -19,6 +19,8 @@ Recipe parsing retains bounded record, launch and input-name slices; evaluation
 reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
+The recorder writes dynamic operand ordinals directly into COPY relocations;
+retaining a template copies those declarations without matching slot lists.
 Binding resolves context roots from its current windows and local storage.
 Recorder construction requires relocation storage and worker ports together;
 `Storage::record` passes timing and descriptor-upload addresses at construction.

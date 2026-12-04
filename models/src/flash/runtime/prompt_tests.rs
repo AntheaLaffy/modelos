@@ -480,7 +480,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert_eq!(extended.len(), 2);
             let mut recording = storage.record(relocations, workers);
             recording.wait_external(&workers[0]).unwrap();
-            let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
+            recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None, Some(0)).unwrap();
             let patch = CopyOperands { source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4 };
             let recorded = recording.finish_template().unwrap();
             let acquire = modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true);
@@ -492,7 +492,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 shape: crate::flash::arch::EXECUTION_CLASS,
                 mask: u32::MAX, dimensions: [0; 20],
             };
-            let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key) }.unwrap();
+            let installed = unsafe { preparation.retain_and_install(&recorded, key) }.unwrap();
             drop(lease);
             for value in [0, 1, 0] {
                 let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))], 0) }.unwrap();

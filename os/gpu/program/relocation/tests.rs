@@ -103,7 +103,7 @@ fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
         &windows, &local, mapping.virtual_address() + 8192, 1, false,
         RelocationSlot::initialize(&mut sites), &[], None, None,
     );
-    sequence.copy(0x100000, 0x200000, 64, None).unwrap();
+    sequence.copy(0x100000, 0x200000, 64, None, None).unwrap();
     let recorded = sequence.finish_template().unwrap();
     let mut bytes = [0; 256];
     let mut push = [0; 128];

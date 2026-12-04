@@ -317,7 +317,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut kernels = 0;
         hybrid_input::walk(&wave, true, |command| {
             if let Some(sequence) = sequence.as_mut() {
-                modelos_models::qwen3_5::commands::record(&command, directory, registry, sequence)?;
+                modelos_models::qwen3_5::commands::record(&command, directory, registry, sequence, None)?;
             }
             match command {
                 Step::Copy {

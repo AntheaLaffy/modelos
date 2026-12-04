@@ -465,7 +465,7 @@ fn exercise(record: bool, whole: bool) {
             if layer != 0 { return Ok(()); }
             hybrid_input::lower(&full, op, layer, operands, &mut |command| {
                 if let Some(s) = sequence.as_mut() {
-                    modelos_models::qwen3_5::commands::record(&command, directory, registry, s)?;
+                    modelos_models::qwen3_5::commands::record(&command, directory, registry, s, None)?;
                 }
                 match command {
                     Step::Kernel { role: (_, op), parameters, block, shared, .. } => {

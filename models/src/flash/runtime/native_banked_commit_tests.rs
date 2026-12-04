@@ -436,7 +436,7 @@ pub(super) fn exercise(
             let program = sequence.finish_template().unwrap();
             assert_eq!(program.recording.kernels, [27, 256, 5, 27][part as usize]);
             let original = (program.descriptors.to_vec(), program.push_words.to_vec());
-            let installed = unsafe { preparation.retain_and_install(&program, &[], key) }.unwrap();
+            let installed = unsafe { preparation.retain_and_install(&program, key) }.unwrap();
             drop(frame_slot);
             let variants = [
                 vec![BankGroup { bank: &banks[0], first: 0, rows: 1 }, BankGroup { bank: &banks[1], first: 1, rows: 2 }],
@@ -465,7 +465,7 @@ pub(super) fn exercise(
                 short_key.dimensions[0] = u64::from(rows);
                 let current = if rows == 3 { installed } else {
                     assert_ne!(expected, original);
-                    unsafe { preparation.retain_and_install(&reference, &[], short_key) }.unwrap()
+                    unsafe { preparation.retain_and_install(&reference, short_key) }.unwrap()
                 };
                 drop(slot);
                 // Reuse one retained Program across 2+1, 1+2, and one Request,

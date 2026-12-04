@@ -30,10 +30,8 @@ pub struct ProgramTemplate<'a> {
 
 impl<'a> ProgramTemplate<'a> {
     /// Retain sealed commands and their declared patch sites.
-    /// Ordinary and worker COPY slots share the operand order given by copy_slots.
     pub fn retain(
         recorded: &ProgramTemplate<'_>,
-        copy_slots: &[CopySlot],
         storage: TemplateStorage<'a>,
     ) -> Self {
         let descriptors = &mut storage.descriptors[..recorded.descriptors.len()];
@@ -42,13 +40,6 @@ impl<'a> ProgramTemplate<'a> {
         push_words.copy_from_slice(recorded.push_words);
         let relocations = &mut storage.relocations[..recorded.relocations.len()];
         relocations.copy_from_slice(recorded.relocations);
-        for (index, declared) in copy_slots.iter().enumerate() {
-            let site = relocations.iter_mut().find(|entry|
-                matches!(entry.0, Some(RelocationSite::Copy { slot, .. }) if slot == *declared))
-                .expect("declared COPY slot");
-            let Some(RelocationSite::Copy { patch, .. }) = &mut site.0 else { unreachable!() };
-            *patch = Some(index);
-        }
         // Dynamic sites precede static relocation; the upload follows every descriptor patch.
         let mut patch_end = 0;
         for index in 0..relocations.len() {

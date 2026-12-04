@@ -620,16 +620,16 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
                 // them. The hidden D2D copy follows the embedding branch.
-                copy_range(range(1)?.head(16), range(3)?, sequence)?;
+                copy_range(range(1)?.head(16), range(3)?, sequence, None)?;
                 copies.push(copy_range(
-                    range(0)?.head(u64::from(rows) * 4), range(2)?, sequence,
+                    range(0)?.head(u64::from(rows) * 4), range(2)?, sequence, Some(copies.len()),
                 )?);
                 Ok(())
             }
             "mtp_hidden" => {
                 let g = self.model.prompt().weights().geometry();
                 let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
-                copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence)?);
+                copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence, Some(copies.len()))?);
                 Ok(())
             }
             "mtp_rms" => {
@@ -1363,7 +1363,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "route_readback" if self.plans.get(layer as usize).is_some_and(|p| p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
-                copy_range(range(0)?, range(1)?, sequence).map(|_| ())
+                copy_range(range(0)?, range(1)?, sequence, None).map(|_| ())
             }
 
             "expert_groups" => {

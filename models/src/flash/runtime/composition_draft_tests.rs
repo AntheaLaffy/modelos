@@ -359,7 +359,7 @@ fn bound_e9_matches_fresh(
         let recording = recorded.recording;
         assert_eq!(ports.len(), 2);
         let slot = slots.reserve().unwrap();
-        let installed = modelos_core::gpu::program::ProgramTemplate::retain(&recorded, &ports, TemplateStorage {
+        let installed = modelos_core::gpu::program::ProgramTemplate::retain(&recorded, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
             });

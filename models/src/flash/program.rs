@@ -55,12 +55,13 @@ pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
     sequence: &mut Sequence<'_>,
+    patch: Option<usize>,
 ) -> gpu::Result<gpu::program::CopySlot> {
     sequence.copy(
         source.address(),
         destination.address(),
         source.bytes() as u32,
-        None,
+        None, patch,
     )
 }
 

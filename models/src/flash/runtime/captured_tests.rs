@@ -224,8 +224,7 @@ with tempfile.TemporaryDirectory() as d:
                         assert_eq!(&compiled.descriptors[bank+parameter..bank+parameter+8], &source.address().to_le_bytes());
                         assert_eq!(&compiled.descriptors[bank+0x380..bank+0x388], &constants[0x380..0x388]);
                     }
-                    let installed = unsafe { preparation.retain_and_install(&compiled,
-                        &[], key) }.unwrap();
+                    let installed = unsafe { preparation.retain_and_install(&compiled, key) }.unwrap();
                     (installed, storage)
                 };
                 let push = (storage.push_words.as_ptr(), storage.push_words.len());

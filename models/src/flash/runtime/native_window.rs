@@ -331,15 +331,15 @@ impl<'a> NativeWindowFrame<'a> {
         let port = |va, bytes| modelos_core::image::retained_range(operands, va, bytes)
             .map_err(|_| modelos_core::gpu::Error::Invalid);
         let output = port(model.live().roles.out.va, u64::from(self.inputs.rows()) * 4)?;
-        copy_range(output, self.target_host, sequence)?;
+        copy_range(output, self.target_host, sequence, None)?;
         if model.live().draft.window != 0 {
             let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-            copy_range(port(model.live().draft.window, residual.bytes())?, residual, sequence)?;
+            copy_range(port(model.live().draft.window, residual.bytes())?, residual, sequence, None)?;
         }
         self.record_acceptance(model, registry, sequence)?;
         if !self.self_commit {
             let commit = self.commit_host.head(u64::from(self.inputs.rows() + 2) * 4);
-            copy_range(commit, port(model.live().roles.commit.va, commit.bytes())?, sequence)?;
+            copy_range(commit, port(model.live().roles.commit.va, commit.bytes())?, sequence, None)?;
         }
         Ok(())
     }

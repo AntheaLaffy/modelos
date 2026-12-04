@@ -152,7 +152,7 @@ impl<'a> Preparation<'a> {
             bindings.extend_from_slice(ports);
             Ok(None)
         } else {
-            self.retain_and_install(&sequence.finish_template()?, ports, key).map(Some)
+            self.retain_and_install(&sequence.finish_template()?, key).map(Some)
         }
     }
 
@@ -200,12 +200,11 @@ impl<'a> Preparation<'a> {
     pub(crate) unsafe fn retain_and_install(
         &self,
         recorded: &ProgramTemplate<'_>,
-        copy_slots: &[CopySlot],
         key: TemplateKey,
     ) -> Result<&ProgramTemplate<'a>> {
         let cache = &mut *self.template.cache.get();
         let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
-        let installed = ProgramTemplate::retain(recorded, copy_slots, storage);
+        let installed = ProgramTemplate::retain(recorded, storage);
         cache.push((key, ProgramImage::Native(alloc::boxed::Box::new(installed))));
         let ProgramImage::Native(program) = &cache.last().unwrap().1 else { unreachable!() };
         Ok(program)

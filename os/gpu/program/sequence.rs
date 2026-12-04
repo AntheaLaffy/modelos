@@ -458,12 +458,14 @@ impl<'a> Sequence<'a> {
     /// Record an acquired CE copy and return its unpublished command slot.
     /// An external flag, when supplied, receives the copy's SYS completion.
     /// The caller retains the mappings and excludes physical aliases.
+    /// `patch` names the dynamic operand; `None` retains the recorded operands.
     pub fn copy(
         &mut self,
         source: u64,
         destination: u64,
         bytes: u32,
         flag: Option<&CoherentFlag<'_>>,
+        patch: Option<usize>,
     ) -> Result<CopySlot> {
         self.append(|sequence| {
             if let Some(stream) = sequence.stream.as_mut() {
@@ -491,7 +493,7 @@ impl<'a> Sequence<'a> {
             sequence.recording.words += CopySlot::WORDS;
             sequence.recording.copies += 1;
             sequence.note(RelocationSite::Copy {
-                slot, worker: port, patch: None, arguments: None,
+                slot, worker: port, patch, arguments: None,
             });
             Ok(slot)
         })
@@ -677,7 +679,7 @@ struct Invocation {
             &mut trace, &[], Some(source.virtual_address()), None,
         );
 
-        let copy = sequence.copy(0x420000000, 0x710000000, 4096, None).unwrap();
+        let copy = sequence.copy(0x420000000, 0x710000000, 4096, None, Some(0)).unwrap();
         sequence
             .kernel(
                 &prototype(),
@@ -710,7 +712,6 @@ struct Invocation {
             );
         let template = ProgramTemplate::retain(
             &recorded,
-            &[copy],
             TemplateStorage {
                 descriptors: &mut saved_stage,
                 push_words: &mut saved_push,
@@ -789,11 +790,11 @@ struct Invocation {
         );
         sequence.wait_external(&workers[1]).unwrap();
         sequence.wait_external(&reconstructed).unwrap();
-        sequence.copy(0x420000000, 0x710000000, 4, None).unwrap();
+        sequence.copy(0x420000000, 0x710000000, 4, None, None).unwrap();
         let recorded = sequence.finish_template().unwrap();
         let mut saved_push = [0; 128];
         let mut saved_sites = [RelocationSlot::EMPTY; 16];
-        let template = ProgramTemplate::retain(&recorded, &[],
+        let template = ProgramTemplate::retain(&recorded,
             TemplateStorage { descriptors: &mut [], push_words: &mut saved_push, relocations: &mut saved_sites });
         let new_first = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1032, 4), 5) };
         let new_second = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1036, 4), 7) };
@@ -890,7 +891,7 @@ struct Invocation {
             copies: [CopyOperands; 2],
             fixed_copy: CopyOperands,
             argument: [u8; 8],
-            readback: MappedRange<'_>,
+            readback: MappedRange<'_>, patches: [Option<usize>; 3],
         ) -> (ProgramTemplate<'a>, [CopySlot; 3]) {
             let mut sequence = storage.record(trace, workers);
             let op = op();
@@ -955,18 +956,19 @@ struct Invocation {
             sequence.captured(&captured, None).unwrap();
             sequence.publish(&workers[0]).unwrap();
             sequence.wait_external(&workers[1]).unwrap();
-            let [first_copy, second_copy] = copies.map(|copy| {
-                sequence.copy(copy.source, copy.destination, copy.bytes, None).unwrap()
+            let [first_copy, second_copy] = core::array::from_fn(|i| {
+                let copy = copies[i];
+                sequence.copy(copy.source, copy.destination, copy.bytes, None, patches[i]).unwrap()
             });
             sequence
-                .copy(fixed_copy.source, fixed_copy.destination, fixed_copy.bytes, None)
+                .copy(fixed_copy.source, fixed_copy.destination, fixed_copy.bytes, None, None)
                 .unwrap();
             let worker_copy = sequence
                 .copy(
                     fixed_copy.source,
                     fixed_copy.destination,
                     fixed_copy.bytes,
-                    Some(&workers[2]),
+                    Some(&workers[2]), patches[2],
                 )
                 .unwrap();
             sequence.captured(&captured, Some((0x388, &constant, 0x700000000, prepared.parameter_bytes as usize))).unwrap();
@@ -1054,8 +1056,8 @@ struct Invocation {
         let mut storage = first.storage(&from, initialize);
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites);
-        let (recording, ports) = record(
-            &mut storage, sites, &old_workers, old_copies, fixed_copy, argument, old_readback,
+        let (recording, _) = record(
+            &mut storage, sites, &old_workers, old_copies, fixed_copy, argument, old_readback, [Some(0), Some(1), None],
         );
         assert_eq!(recording.recording.kernels, 4);
         let capacity = recording.relocations.len();
@@ -1070,11 +1072,7 @@ struct Invocation {
             push_words: commands,
             relocations: retained,
         };
-        let template = ProgramTemplate::retain(
-            &recording,
-            &ports[..2],
-            storage,
-        );
+        let template = ProgramTemplate::retain(&recording, storage);
 
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize);
@@ -1091,7 +1089,7 @@ struct Invocation {
             new_copies,
             fixed_copy,
             argument,
-            old_readback,
+            old_readback, [Some(0), Some(1), None],
         );
         assert_eq!(replayed, direct.recording);
         assert_eq!(
@@ -1116,7 +1114,7 @@ struct Invocation {
             new_copies,
             fixed_copy,
             argument,
-            new_readback,
+            new_readback, [Some(0), Some(1), None],
         );
         assert_eq!(
             (rebound.roots, rebound.kernels, rebound.copies),
@@ -1164,9 +1162,11 @@ struct Invocation {
         let mut worker_descriptors = [0; 8192];
         let mut worker_commands = [0; 256];
         let mut worker_sites = [RelocationSlot::EMPTY; 22];
+        let mut storage = first.storage(&from, initialize);
+        let (recording, ports) = record(&mut storage, sites, &old_workers, old_copies, fixed_copy,
+            argument, old_readback, [None, Some(0), Some(1)]);
         let worker_template = ProgramTemplate::retain(
             &recording,
-            &[ports[1], ports[2]],
             TemplateStorage {
                 descriptors: &mut worker_descriptors,
                 push_words: &mut worker_commands,
@@ -1233,7 +1233,7 @@ struct Invocation {
         let mut patches = 0;
         sequence.import_captured(template, |_| panic!("No input declared"), |sequence| {
             patches += 1;
-            sequence.copy(0x1000, 0x2000, 4, None)?;
+            sequence.copy(0x1000, 0x2000, 4, None, None)?;
             Ok(())
         }).unwrap();
         let done = sequence.finish_template().map(|program| program.recording).unwrap();
@@ -1271,7 +1271,7 @@ struct Invocation {
         let mut patches = 0;
         sequence.import_captured(template, |_| panic!("No input declared"), |sequence| {
             patches += 1;
-            sequence.copy(0x1000, 0x2000, 4, None)?;
+            sequence.copy(0x1000, 0x2000, 4, None, None)?;
             Ok(())
         }).unwrap();
         let done = sequence.finish_template().map(|program| program.recording).unwrap();
@@ -1337,7 +1337,7 @@ struct Invocation {
                 None, None,
             )
             .unwrap();
-        sequence.copy(0x600020000, 0x600030000, 4096, None).unwrap();
+        sequence.copy(0x600020000, 0x600030000, 4096, None, None).unwrap();
         sequence
             .kernel(
                 &p,
@@ -1383,7 +1383,7 @@ struct Invocation {
             None, None,
         )
         .unwrap();
-        seq.copy(0x600020000, 0x600030000, 4096, None).unwrap();
+        seq.copy(0x600020000, 0x600030000, 4096, None, None).unwrap();
         seq.kernel(
             &p,
             &template,

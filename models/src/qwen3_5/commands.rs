@@ -12,10 +12,11 @@ pub fn record(
     directory: NativeDirectory<'_>,
     registry: Registry<'_>,
     sequence: &mut Sequence<'_>,
+    patch: Option<usize>,
 ) -> Result<Option<CopySlot>> {
     match step {
         Step::Copy { source, destination, bytes } =>
-            sequence.copy(*source, *destination, *bytes, None).map(Some),
+            sequence.copy(*source, *destination, *bytes, None, patch).map(Some),
         Step::Kernel { role: (program, _), parameters, grid, block, shared } => {
             let entry = &registry.entries[directory.program_ordinal(*program) as usize];
             sequence.kernel(entry.resources(), entry.template(), parameters, *grid, *block, *shared, None, entry.vendor).map(|_| None)

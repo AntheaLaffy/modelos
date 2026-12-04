@@ -150,9 +150,9 @@ pub(crate) fn bound(slot: SlotLease<'static, 'static>) -> BoundProgram<'static, 
     };
     let mut sites = [core::mem::MaybeUninit::uninit(); 8];
     let mut sequence = storage.record(RelocationSlot::initialize(&mut sites), &[]);
-    sequence.copy(areas.rows.address(), areas.readback.address(), 4, None).unwrap();
+    sequence.copy(areas.rows.address(), areas.readback.address(), 4, None, None).unwrap();
     let recorded = sequence.finish_template().unwrap();
-    let program = Box::leak(Box::new(crate::gpu::program::ProgramTemplate::retain(&recorded, &[], TemplateStorage {
+    let program = Box::leak(Box::new(crate::gpu::program::ProgramTemplate::retain(&recorded, TemplateStorage {
         descriptors: Box::leak(Box::new([0; 8192])), push_words: Box::leak(Box::new([0; 256])),
         relocations: RelocationSlot::initialize(Box::leak(Box::new([core::mem::MaybeUninit::uninit(); 8]))),
     })));

@@ -6,7 +6,7 @@ use crate::{
     qwen3::native::model,
 };
 use modelos_core::{
-    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot, ProgramTemplate, Step}},
+    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, ProgramTemplate, Step}},
     model::graph::compose,
     image::modules::Registry,
     model::program::SlotLease,
@@ -56,11 +56,10 @@ impl<'a> Preparation<'a> {
             if config.phase == 1 { 0 } else { config.max_extend.div_ceil(64).into() },
         ]);
         let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
-        // The charged slot keeps operands beside recording ports until installation.
+        // The charged slot keeps the current COPY operands through replay.
         let frame = crate::activation::preparation::StepStorage::new::<model::ForwardConfig>();
         cpu.add(frame.frame).cast::<model::ForwardConfig>().write(plan.config);
         let copies = cpu.add(frame.bytes).cast::<CopyOperands>();
-        let ports = copies.add(2 * last_rows.len() + 1).cast::<core::mem::MaybeUninit<CopySlot>>();
         // An exact contiguous hidden-row view supplies the head without a transfer.
         let bytes = u64::from(config.hidden_size) * 2;
         let select_count = if sampled && !(config.selected == config.hidden + u64::from(last_rows[0]) * bytes
@@ -87,14 +86,14 @@ impl<'a> Preparation<'a> {
         let plan = model::Forward { config, layers: &layers };
         let mut sequence = storage.record(relocations, &[]);
         for (i, copy) in copies.iter().take(upload_count).enumerate() {
-            (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None)?);
+            sequence.copy(copy.source, copy.destination, copy.bytes, None, Some(i))?;
         }
         let facts = crate::qwen::arch::dense_facts(&config, config.outputs);
         let graph = model.architecture().with_facts(&facts);
         compose(&graph, &plan, 0..config.layer_count + 1, key.mask, config.rows, (0, &[]), gpu::Error::from, |op, layer, _, o| {
             if op == "select" {
                 for (i, copy) in copies.iter().enumerate().skip(upload_count) {
-                    (*ports.add(i)).write(sequence.copy(copy.source, copy.destination, copy.bytes, None)?);
+                    sequence.copy(copy.source, copy.destination, copy.bytes, None, Some(i))?;
                 }
                 return Ok(());
             }
@@ -109,14 +108,14 @@ impl<'a> Preparation<'a> {
                     Ok(())
                 }
                 Step::Copy { source, destination, bytes } => {
-                    sequence.copy(source, destination, bytes, None)?;
+                    sequence.copy(source, destination, bytes, None, None)?;
                     sequence.copy_arguments([(source >> 32) as u16, (destination >> 32) as u16]);
                     Ok(())
                 },
             })
         })?;
         let recorded = sequence.finish_template()?;
-        let program = self.retain_and_install(&recorded, core::slice::from_raw_parts(ports.cast(), copy_count), key).map_err(super::stage(64))?;
+        let program = self.retain_and_install(&recorded, key).map_err(super::stage(64))?;
         Ok((program, copies))
     }
 
