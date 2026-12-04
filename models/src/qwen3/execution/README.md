@@ -62,6 +62,8 @@ input Mapping. CPU metadata projects slots from the reservation directly. The Pr
 publishes the whole reserved index view on first single-Request use or when its
 Request/table address changes; only hybrid refreshes current row indices. Multi-Request
 CSR tables copy prefixes directly from those views and append immutable sink zeros.
+Single-Request hybrid drafts reuse the target's published index table; only
+multi-Request drafts need another COPY to select each Request's index bank.
 Cancellation or failure drops the retained table identity. The sampler's counter
 reset COPY reads the activation owner's immutable zero page. Reused encodings
 refresh COPY operands while preserving release/acquire dependencies.

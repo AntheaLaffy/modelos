@@ -469,12 +469,10 @@ impl<'a> Binding<'a> {
             let mut indices_ports = [None; ROWS];
             let mut drafts = core::array::from_fn::<_, ROWS, _>(|_| [None, None]);
             for (i, passes) in intent.request_passes().enumerate() {
-                if round.pass(i, true) {
+                if round.pass(i, true) && batch.len() > 1 {
                     let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
-                    let inputs = &self.inputs;
-                    let indices = inputs.range.sub((inputs.layout.ids + inputs.bank(round.work[i]) * 4) as u64, u64::from(end) * 4);
-                    let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: if batch.len() == 1 { 4 } else { end * 4 } };
-                    copy_cpu.add(count).write(operands);
+                    let indices = self.inputs.range.sub((self.inputs.layout.ids + self.inputs.bank(round.work[i]) * 4) as u64, u64::from(end) * 4);
+                    copy_cpu.add(count).write(CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: end * 4 });
                     indices_ports[i] = Some(count);
                     count += 1;
                 }
@@ -593,7 +591,8 @@ impl<'a> Binding<'a> {
                             "target" => true,
                             "accept" | "columns" => mtp && round.verify,
                             "next" => round.verify,
-                            "indices" | "prime_metadata" | "prime_hidden" | "prime_ids" | "prime" => round.pass(i, true),
+                            "indices" => indices_ports[i].is_some(),
+                            "prime_metadata" | "prime_hidden" | "prime_ids" | "prime" => round.pass(i, true),
                             "prime_state" => round.pass(i, true) && round.verify,
                             "second_metadata" | "second_hidden" | "second_ids" | "second" => round.pass(i, false),
                             _ => return Err(Error::Invalid),

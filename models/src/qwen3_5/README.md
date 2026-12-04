@@ -482,8 +482,9 @@ MTP accepted-state promotion uses the Image's original BF16 index-select,
 including raw 16-bit halves of FP32 recurrent state. Logical columns and
 physical recurrent slots have separate Step indices because their layout
 is different. The retained GPU Program also selects the preceding draft's
-last hidden row. Each Request copies directly from its original mapped KV ids
-bank once for both draft passes. Readback capacity covers only the changing table
+last hidden row. Multi-Request Steps select each mapped KV ids bank once for
+both draft passes; single-Request drafts reuse the target's published table.
+Readback capacity covers only the changing table
 prefix and output banks; accepted-length variants retain only that prefix;
 the zero source and page list stay shared through the same fence. These rows
 and per-Request draft outputs live in the Step slot.

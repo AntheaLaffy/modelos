@@ -254,8 +254,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         }
         let push = &push[..installed.push_words.len()];
         assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
-            (pages.destination >> 32) as u32, pages.destination as u32]).count(), 2,
-            "target publication and the shared draft refresh retain both COPY dependencies");
+            (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
+            "single-Request drafts reuse the target publication without another index COPY");
         for layer in 0..model.schema().facts().layers {
             if model.schema().layer(layer).unwrap() != qwen3_5::image::Layer::GatedDelta { continue; }
             let (conv, _) = geometry.gdn(layers[layer as usize].state_rank, whole(&state));
