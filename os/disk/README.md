@@ -248,7 +248,8 @@ can accept another read while its peers run. Callers lend the retained target
 Object and payload offset, and disk DMA writes it directly. The common completion
 record saves sector neighbours and restores only those edges after the original
 node fences, before returning the tag. Overlapping rounded target spans are
-submitted serially so each snapshot includes earlier landed payloads. Expert
+submitted serially so each snapshot includes earlier landed payloads. Read
+admission selects its lane once; fills retry from `read` returning false. Expert
 slots reserve padding separately from neighbouring slots; PLE has small retained
 row destinations. Once every tag is collected, the reader seals the Step and
 keeps its node/state storage for the next reads. ReadTiming retains summed device

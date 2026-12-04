@@ -227,11 +227,6 @@ impl WeightReader {
     pub fn busy(&self) -> bool {
         self.lanes.busy()
     }
-    /// Whether a lane can take another read.
-    pub fn free(&self) -> bool {
-        self.lanes.free() && self.step.as_ref().is_none_or(|step|
-            step.step.node_count() <= usize::from(u16::MAX))
-    }
     pub(crate) unsafe fn retire(&mut self) -> Result<()> {
         self.lanes.slots.clear();
         self.disk.retire()
@@ -251,7 +246,11 @@ impl WeightReader {
     /// Owner core. `to` retains a sector of padding around the payload at
     /// `offset`; no reader or writer touches its rounded span until `poll`.
     pub unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
-        if !self.free() { return Ok(false); }
+        if self.lanes.slots.is_empty()
+            || self.step.as_ref().is_some_and(|step| step.step.node_count() > usize::from(u16::MAX))
+        {
+            return Ok(false);
+        }
         if self.step.is_none() {
             self.step = Some(StepTicket::new(
                 Step::open_in(self.next, &[], core::mem::take(&mut self.spare)), (), None,
@@ -359,10 +358,6 @@ impl ReadLanes {
     /// Whether any read is in flight.
     pub fn busy(&self) -> bool {
         self.slots.iter().any(|s| s.pending.is_some())
-    }
-    /// Whether a lane can take another read.
-    pub fn free(&self) -> bool {
-        self.slots.iter().any(|s| s.pending.is_none())
     }
     /// Begin reading `source` to `to` as a node of `step` on a free lane;
     /// `tag` comes back from `landed`. False when every lane holds a read.
@@ -490,6 +485,7 @@ mod tests {
                 assert!(reader.read(FileRange { offset: u64::from(tag) * 8192 + 100, bytes: 512 },
                     &target, 512 + u64::from(tag) * 2048, tag).unwrap());
             }
+            assert!(!reader.read(FileRange { offset: 100, bytes: 512 }, &target, 6656, 3).unwrap());
             let mut lanes: [Lane; 3] = core::array::from_fn(|i| Lane {
                 ticket: None, ready: false, result: Ok(()), to: ptr::null_mut(), bytes: 0, value: (i + 1) as u8,
             });

@@ -10,10 +10,9 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     }
     impl SlotReads for Reader {
         unsafe fn landed(&mut self) -> Result<Option<u32>> { Ok(if self.ready { self.pending.pop() } else { None }) }
-        fn free(&self) -> bool { self.pending.len() < 2 }
         fn busy(&self) -> bool { !self.pending.is_empty() }
         unsafe fn read(&mut self, source: FileRange, _: &MemoryRegion<CoherentRam>, _: u64, tag: u32) -> Result<bool> {
-            assert!(self.free());
+            if self.pending.len() == 2 { return Ok(false); }
             if self.fail_at == Some(self.posted.len()) { return Err(Error::Engine); }
             self.posted.push(source); self.pending.push(tag); Ok(true)
         }

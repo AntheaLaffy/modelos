@@ -444,7 +444,7 @@ impl Filler {
     ) -> Result<bool> {
         use super::ple;
         let table = self.ple_base.get();
-        while self.ple_next.get() < self.ple_count.get() && reader.free() {
+        while self.ple_next.get() < self.ple_count.get() {
             let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
                 break;
             };

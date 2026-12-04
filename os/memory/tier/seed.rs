@@ -215,18 +215,15 @@ mod tests {
             );
             Ok(Some(tag))
         }
-        fn free(&self) -> bool {
-            self.pending.len() < 4
-        }
         fn busy(&self) -> bool {
             !self.pending.is_empty()
         }
         unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
+            if self.pending.len() == 4 {
+                return Ok(false);
+            }
             if self.fail_at == Some(self.accepted) {
                 return Err(Error::Engine);
-            }
-            if !self.free() {
-                return Ok(false);
             }
             self.payload
                 .get(source.offset as usize..(source.offset + source.bytes) as usize)

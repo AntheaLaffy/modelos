@@ -147,7 +147,9 @@ impl Sizing {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Tables {
+    keys: usize,
     key_offset: usize,
     clock_offset: usize,
     usage_offset: usize,
@@ -166,6 +168,7 @@ impl Tables {
             .checked_add(4095)?
             & !4095;
         Some(Self {
+            keys,
             key_offset,
             clock_offset,
             usage_offset,
@@ -210,6 +213,7 @@ pub struct RamTier {
     pool_slots: Cell<u32>,
     /// `map`, `keys` and `clock`, in the tables backing C7 granted.
     tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
+    layout: Cell<Option<Tables>>,
     hand: Cell<u32>,
     held: Cell<u64>,
     /// Whether a victim is taken in cursor order over the clock instead of by
@@ -231,6 +235,7 @@ impl RamTier {
             offsets: UnsafeCell::new([0; MAX_POOL]),
             pool_slots: Cell::new(0),
             tables: UnsafeCell::new(None),
+            layout: Cell::new(None),
             hand: Cell::new(0),
             lru: Cell::new(false),
             evictions: Cell::new(0),
@@ -256,6 +261,7 @@ impl RamTier {
         {
             MemoryRegion::retire_slot(chunk)?;
         }
+        self.layout.set(None);
         (*self.sources.get()).fill(0);
         self.pool_slots.set(0);
         self.sizing.set(Sizing::NONE);
@@ -300,6 +306,7 @@ impl RamTier {
         core::ptr::write_bytes(tables.pointer(), 0, layout.bytes);
         self.sizing.set(grant.sizing);
         *self.tables.get() = Some(tables);
+        self.layout.set(Some(layout));
         let have = self.grow(grant, granted);
         if have < grant.slots {
             let _ = self.retire();
@@ -426,11 +433,10 @@ impl RamTier {
     #[allow(clippy::mut_from_ref)]
     pub fn tier(&self) -> Option<(&mut [u32], &mut [usize], &mut [u8])> {
         let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
-        let keys = self.sizing.get().keys()?;
-        let layout = Tables::new(keys)?;
+        let layout = self.layout.get()?;
         unsafe {
             Some((
-                core::slice::from_raw_parts_mut(base.cast::<u32>(), keys),
+                core::slice::from_raw_parts_mut(base.cast::<u32>(), layout.keys),
                 core::slice::from_raw_parts_mut(
                     base.add(layout.key_offset).cast::<usize>(),
                     MAX_POOL,
@@ -493,8 +499,12 @@ impl RamTier {
     /// the clock can hand to another key is the CPU's: its blob can be
     /// replaced by a later read while a GPU reader still names its address.
     pub fn kept_gpu(&self, layer: u32, expert: u32) -> Option<(u64, u64)> {
-        let slot = self.slot_of(layer, expert)?;
-        if !self.kept(slot) {
+        let (map, _, clock) = self.tier()?;
+        let key = (layer as usize)
+            .checked_mul(self.experts() as usize)?
+            .checked_add(expert as usize)?;
+        let slot = map.get(key)?.checked_sub(1)?;
+        if slot >= self.pool_slots.get() || clock[slot as usize] & KEPT == 0 {
             return None;
         }
         let base = self.gpu(slot as usize / POOL_CHUNK);
@@ -537,12 +547,11 @@ impl RamTier {
     #[allow(clippy::mut_from_ref)]
     pub fn usage(&self) -> Option<&mut [f32]> {
         let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
-        let keys = self.sizing.get().keys()?;
-        let layout = Tables::new(keys)?;
+        let layout = self.layout.get()?;
         Some(unsafe {
             core::slice::from_raw_parts_mut(
                 base.add(layout.usage_offset).cast::<f32>(),
-                keys,
+                layout.keys,
             )
         })
     }

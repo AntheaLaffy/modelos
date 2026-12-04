@@ -18,9 +18,6 @@ impl SlotReads for crate::disk::weights::WeightReader {
     unsafe fn landed(&mut self) -> Result<Option<u32>> {
         self.poll()
     }
-    fn free(&self) -> bool {
-        self.free()
-    }
     fn busy(&self) -> bool {
         self.busy()
     }
@@ -396,7 +393,7 @@ impl Source {
         }
         // Every part of every needed blob, on as many lanes as are free.
         let parts = self.need_count.get() * 3;
-        while self.cursor.get() < parts && reader.free() {
+        while self.cursor.get() < parts {
             let cursor = self.cursor.get();
             let k = (*self.need.get())[(cursor / 3) as usize];
             let key = self.entries[k].load(Ordering::Relaxed);
@@ -404,7 +401,7 @@ impl Source {
             let expert_parts = parts_of(key / self.tier.experts(), key % self.tier.experts())?;
             let (to, offset) = self.tier.slot_buffer(slot).unwrap();
             for p in &expert_parts[(cursor % 3) as usize..] {
-                if !reader.free() || !reader.read(
+                if !reader.read(
                     crate::image::FileRange {
                         offset: p.logical,
                         bytes: p.bytes,
