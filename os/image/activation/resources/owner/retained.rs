@@ -4,6 +4,7 @@
 //! State spans park and restore in one listed Move, each at its exact offset
 //! in the backup; their original Mapping owners survive through its fence.
 use super::*;
+use crate::gpu::dma::COPY_CHUNK_BYTES;
 use crate::gpu::device::slots::SlotDevice;
 use crate::memory::state::transfer::Direction;
 
@@ -61,19 +62,14 @@ impl Layout {
             plan.copies = plan
                 .copies
                 .checked_add(
-                    usize::try_from(bytes.div_ceil(ZERO_BYTES)).map_err(|_| Error::Capacity)?,
+                    usize::try_from(bytes.div_ceil(COPY_CHUNK_BYTES)).map_err(|_| Error::Capacity)?,
                 )
                 .ok_or(Error::Capacity)?;
         }
         Ok(plan)
     }
     fn backup_request(&self) -> Result<(u64, u64)> {
-        let bytes = self
-            .bytes
-            .checked_add(ZERO_BYTES - 1)
-            .map(|b| b & !(ZERO_BYTES - 1))
-            .ok_or(Error::Capacity)?;
-        Ok((bytes, ZERO_BYTES))
+        Ok((self.bytes.checked_next_multiple_of(ZERO_BYTES).ok_or(Error::Capacity)?, ZERO_BYTES))
     }
     /// One listed Move between retained VRAM state spans and their RAM backup.
     /// The first span supplies the direction for PCIe accounting; all spans
@@ -101,11 +97,13 @@ impl Layout {
             if next == 0 {
                 movement = memory.copy_range(source, destination);
             }
-            for copy in CopyOperands::chunks(source.address(), destination.address(), span.bytes, ZERO_BYTES) {
+            for copy in CopyOperands::chunks(source.address(), destination.address(), span.bytes, COPY_CHUNK_BYTES) {
                 copies[next] = copy;
                 next += 1;
             }
         }
+        // Spans and their backup offsets are disjoint in both directions.
+        movement.independent = true;
         Ok(movement.listed(copies.as_ptr() as u64, next as u32))
     }
     /// A missing RAM extent is pressure, not a lost state or a completed park.

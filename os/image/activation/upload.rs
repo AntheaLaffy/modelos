@@ -643,7 +643,7 @@ impl Upload<'static> {
     /// VRAM target, a node of the body's Step: the Image's loads and these
     /// copies are one Step of disk and DMA Ops, the copies on the leased
     /// copy engine (`gpu::device::mover`). Ready source/target intersections
-    /// share one COPY list and SYS release. Targets and command map first;
+    /// share one independent COPY list and SYS release. Targets and command map first;
     /// source maps overlap disk reads and COPY waits for each load's fence.
     pub fn poll(&mut self, body: &mut Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -703,7 +703,8 @@ impl Upload<'static> {
                     }
                     self.source_appended += 1;
                 }
-                if let Some(movement) = batch {
+                if let Some(mut movement) = batch {
+                    movement.independent = true;
                     self.append_move(body, movement.listed(copies as u64, self.copies.offset_from(copies) as u32))?;
                 }
             }

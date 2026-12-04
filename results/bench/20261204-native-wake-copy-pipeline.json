@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-04",
+  "base_commit": "107da097f251691396d251aa4e6ab55aea5d2f09",
+  "scope": "Native tensor wake upload and retained idle park/wake state COPY scheduling; original frozen workloads and hardware mechanisms unchanged",
+  "wake_analysis": [
+    "The selected 275e0465c receipt records park COPY 0.001739670s, wake COPY 0.579189262s and wake wall 0.781673259s. Native tensor uploads are part of wake, not only saved-state restoration.",
+    "Resident::retire_stages retires native Upload on ordinary park; only an in-place growth keeps it. Native Body retains its loaded RAM pieces and wake submits no disk reads. Upload reconstructs target mappings and reuploads those payloads.",
+    "Upload::poll already collects each mapped, disk-fenced source/target intersection into one listed Move per pass. The destination slices tile distinct weight/rotary spans, but Move.independent was left false. Every transfer therefore used non-pipelined CE mode.",
+    "The native upload now declares that ready list independent. The existing encoder orders the first transfer, pipelines subsequent transfers and retains its one final SYS release. No per-piece host completion loop, COPY queue or new owner is added.",
+    "Resources::poll restores saved state after mapping its spans, using Layout::movement and the Body activation Step. That list also left Move.independent false; state spans and packed backup offsets are disjoint in both directions.",
+    "State save/restore now uses the shared 1 GiB COPY chunk limit rather than 2 MiB commands. Original backup allocation alignment, span offsets, Mapping retention and whole-Step drainage remain.",
+    "Body leases one independent COPY channel for the activation. A second COPY channel would need another retained command/release owner and completion handling. This patch uses existing intra-engine pipeline support.",
+    "Native source mappings are already batched beside disk reads. Restore COPY starts after the state MMU batch fences. This patch does not change MMU/COPY overlap."
+  ],
+  "prefill_analysis": {
+    "source_measurement_from_task": {
+      "scene": "rq5-27b-modelos-sample20",
+      "prefill_s": 5.08,
+      "ttft_ms": 6049.5,
+      "sglang_mtp_ttft_ms": 265.8
+    },
+    "paths": [
+      "models/src/qwen3_5/forward.rs",
+      "models/src/qwen3_5/commands.rs",
+      "os/gpu/program/sequence.rs",
+      "tools/arch/hybrid.rs"
+    ],
+    "findings": [
+      "Prompt GDN lowers to original projection, convolution, QKV, normalization, gating, cumulative, KKT, recurrence and output kernels in the same Program. There is no host fence per layer in this lowering.",
+      "Sequence::copy flushes the current compute root and emits a release/acquire; the 1e807e6b8 padding-copy removal already targets these boundaries.",
+      "Remaining first-round KKT initialization, new state initialization and original GEMM template resets carry data dependencies. This review found no further high-confidence deletion without original-kernel or state-semantics changes."
+    ],
+    "implementation_change": null
+  },
+  "change": {
+    "copy_chunk_bytes_before": 2097152,
+    "copy_chunk_bytes_after": 1073741824,
+    "batch_mode_before": "All transfers non-pipelined",
+    "batch_mode_after": "First transfer ordered, subsequent transfers pipelined; same final SYS release",
+    "backup_alignment_bytes": 2097152,
+    "production_rust_delta": -1,
+    "test_source_delta": 0,
+    "native_tensor_upload": "Enable independent pipelined batch over ready disjoint payload/target intersections"
+  },
+  "command_construction": {
+    "fragmented_state_fixture": {
+      "spans_bytes": [
+        2097152,
+        8388608,
+        4194304,
+        4096
+      ],
+      "copy_count_before": 8,
+      "copy_count_after": 4,
+      "ordered_transfers_after": 1,
+      "pipelined_transfers_after": 3,
+      "save_and_restore": true
+    },
+    "boundary_layout_fixture": {
+      "spans_bytes": [
+        1073745920,
+        2097152
+      ],
+      "copy_count_before": 514,
+      "copy_count_after": 3,
+      "note": "Layout/descriptor sizing only; no allocation or GPU timing"
+    }
+  },
+  "validation": {
+    "baseline_retained_tests": 3,
+    "baseline_mover_tests": 1,
+    "changed_retained_tests": 3,
+    "logs": "/workspaces/.agent-state/coordinator/analysis/t-1820-*.log",
+    "four_compile_modes": "Passed: os and models cargo test --no-run --lib --tests, ordinary and kernel features",
+    "focused_tests": {
+      "ordinary": 8,
+      "kernel": 8,
+      "new_failures": 0,
+      "groups": [
+        "retained state (3)",
+        "fragmented tensor upload (2)",
+        "Mover independent/ordered and fence drainage (1)",
+        "DMA (2)"
+      ]
+    },
+    "kernel_role": "Passed: release x86_64-unknown-none with build-std core,alloc,compiler_builtins",
+    "baseline_upload_tests": 2,
+    "line_accounting": "per-commit-lines.sh is absent in the Workspace. Existing prod-lines.py and changed Rust file numstat account for production and tests; no persistent checker added.",
+    "changed_upload_tests": 2
+  },
+  "device_followup": "Next already scheduled activation-modelos-27b / AgentX sample20 park-wake rotation only: compare commit-linked wake_s/copy/map/ready and output. No new GPU dispatch or scene.",
+  "performance_boundary": "Expected reduction in CE method and serial scheduling overhead; no post-change device measurement or numerical latency gain claimed.",
+  "target_measurement": {
+    "receipt": "results/bench/20261204T180010Z-275e0465c-modelos-g485.json",
+    "source_commit": "275e0465c6e13d7ea1750b80cca99c947d6e80d8",
+    "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796407951714175192/activation-cost.json",
+    "wake_s": 0.781673259,
+    "wake_copy_s": 0.579189262,
+    "wake_map_s": 0.082350543,
+    "activate_to_ready_s": 0.78468855,
+    "park_copy_s": 0.00173967,
+    "counter_boundary": "COPY is summed data-Op occupancy; these intervals overlap and are not an additive partition."
+  }
+}

@@ -35,7 +35,9 @@ Those lists are submitted only after the model writes initial bank content;
 the upload no longer rescans the directory for each bank COPY.
 Native pieces whose disk and mapping fences have completed share one listed
 Move per pass, including intersections across fragmented target extents. They
-use one final SYS release instead of a host submission/fence for each piece.
+use the existing independent pipelined batch and one final SYS release instead
+of a host submission/fence for each piece. Each payload/target intersection
+writes a disjoint destination, including fragmented VRAM and retained-RAM wake.
 The same slot mapping path handles the graph command and native sources.
 The charged descriptor frame uses core Layout arrays and extensions.
 Image Zero records use `zero_copies` from a reserved zero word after the command

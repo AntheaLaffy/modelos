@@ -85,20 +85,20 @@ fn retained_state_spans_tile_the_listed_move_into_the_backup() {
         Layout::new_extents(&[u64::MAX], &[4096], 0),
         Err(Error::Capacity)
     ));
-    let plan = Layout::new_extents(&[ZERO_BYTES + 4096], &[ZERO_BYTES], 0).unwrap();
+    let plan = Layout::new_extents(&[COPY_CHUNK_BYTES + 4096], &[ZERO_BYTES], 0).unwrap();
     assert_eq!((plan.count, plan.copies), (2, 3));
     // The COPY list reads each state object from 0 into the backup at
     // the span's offset; the spans tile the backup with no gap.
     let spans = &plan.spans[..plan.count];
     assert_eq!(
         (spans[0].slot, spans[0].offset, spans[0].bytes),
-        (1, 0, ZERO_BYTES + 4096)
+        (1, 0, COPY_CHUNK_BYTES + 4096)
     );
     assert_eq!(
         (spans[1].slot, spans[1].offset, spans[1].bytes),
-        (4, ZERO_BYTES + 4096, ZERO_BYTES)
+        (4, COPY_CHUNK_BYTES + 4096, ZERO_BYTES)
     );
-    assert_eq!(plan.bytes, 2 * ZERO_BYTES + 4096);
+    assert_eq!(plan.bytes, COPY_CHUNK_BYTES + ZERO_BYTES + 4096);
     // A directly mapped RAM pool stays in its original Object/Mapping;
     // only device-local state moves during a park or a retained wake.
     let ram = Layout::new_extents(&[ZERO_BYTES], &[], 4096).unwrap();
@@ -207,7 +207,7 @@ fn a_kv_in_extents_parks_and_restores_one_listed_move() {
             Some(MemoryRegion::mapped(&maps[index], 0, spans[index].bytes))
         }, MemoryRegion::mapped(maps.last().unwrap(), 0, bytes), direction, &mut copies) }.unwrap();
         let (list, count) = movement.list();
-        assert_eq!(count as usize, plan.copies);
+        assert_eq!((count as usize, movement.independent), (plan.copies, true));
         let operands = unsafe { core::slice::from_raw_parts(list as *const CopyOperands, count as usize) };
         assert_eq!(operands.iter().map(|c| c.bytes as u64).sum::<u64>(), plan.bytes);
         let mut next = 0;
@@ -224,12 +224,12 @@ fn a_kv_in_extents_parks_and_restores_one_listed_move() {
             if next == 0 {
                 assert_eq!((movement.object().location, movement.destination()), (from, to));
             }
-            let count = span.bytes.div_ceil(ZERO_BYTES) as usize;
+            let count = span.bytes.div_ceil(COPY_CHUNK_BYTES) as usize;
             let operands = &operands[next..next + count];
             next += count;
             let mut offset = 0;
             for copy in operands {
-                assert_eq!(copy.bytes as u64, (span.bytes - offset).min(ZERO_BYTES));
+                assert_eq!(copy.bytes as u64, (span.bytes - offset).min(COPY_CHUNK_BYTES));
                 assert_eq!(hw.translate(root, copy.source).unwrap(), Location { address: from.address + offset, ..from });
                 assert_eq!(hw.translate(root, copy.destination).unwrap(), Location { address: to.address + offset, ..to });
                 offset += copy.bytes as u64;
