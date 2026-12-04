@@ -96,7 +96,7 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         }
         let (printf, asm) = model.prompt().symbol_modules();
         for (module, name) in [(printf, "vprintf"), (printf, "__assertfail"), (asm, "__cuda_syscall_asmFuncs")] {
-            programs.push(model.import_binding(module, name).unwrap());
+            programs.push(model.graph_program(module, true, name.as_bytes()).unwrap());
         }
         assert!(programs.len() > model.prompt().modules() as usize);
         let retained = programs.len()

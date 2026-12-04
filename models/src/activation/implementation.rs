@@ -598,7 +598,7 @@ impl modelos_core::model::Factory for Models {
             (printf_module, "__assertfail"),
             (asm_module, "__cuda_syscall_asmFuncs"),
         ] {
-            programs.push(model.import_binding(module, name)?);
+            programs.push(model.graph_program(module, true, name.as_bytes())?);
         }
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {

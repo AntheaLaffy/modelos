@@ -116,7 +116,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let mut gdn = 0;
                         let mut qsa = 0;
                         for layer in 0..layout.layers {
-                            let frame = window.layer(layer).unwrap();
+                            let frame = window.layer(layer);
                             let arena = frame.arena();
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
@@ -194,10 +194,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             ple_inputs.ple_output.as_ptr() as usize,
                             cpu as usize + (source.0 - host.virtual_address()) as usize
                         );
-                        assert!(matches!(
-                            window.ple_buffer(MAX_BUFFERS as u32),
-                            Err(Error::Invalid)
-                        ));
                         assert!(
                             window.head_arena().address() + window.head_arena().bytes()
                                 <= device.virtual_address() + layout.device.size() as u64
@@ -254,7 +250,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             unsafe { window.targets[rows as usize-1].get().write(invalid); }
                             assert!(matches!(unsafe { window.target_tokens(model.image().description().vocab) },Err(Error::Invalid)));
                         }
-                        assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
                     }
                 }
                 // An internal logical span does not revalidate allocated geometry;
@@ -266,7 +261,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )
                 }.unwrap();
-                assert_eq!(backed.layer(layout.layers - 1).unwrap().arena().mapping().object(), device.object());
+                assert_eq!(backed.layer(layout.layers - 1).arena().mapping().object(), device.object());
                 owner.retire(device);
                 owner.retire(host);
                 unsafe { dealloc(cpu, allocation) };

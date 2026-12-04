@@ -22,7 +22,7 @@ use modelos_core::{
 };
 
 pub struct NativeExecutionLayout<'a> {
-    pub composition: CompositionLayout,
+    pub composition: CompositionLayout<'a>,
     pub window: NativeWindowLayout<'a>,
     pub mtp: Option<NativeMtpLayout>,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
@@ -55,7 +55,7 @@ impl<'a> NativeExecutionLayout<'a> {
         }
         Ok(layout)
     }
-    pub fn new(model: &Model<'a>, composition: CompositionLayout) -> Result<Self> {
+    pub fn new(model: &Model<'a>, composition: CompositionLayout<'a>) -> Result<Self> {
         let capacity = model.graph.shape_class(crate::flash::arch::SLOTS_CLASS).ok_or(Error::Invalid)?.passes().next().unwrap().rows;
         let window = NativeWindowLayout::new(model, capacity)?;
         let context =

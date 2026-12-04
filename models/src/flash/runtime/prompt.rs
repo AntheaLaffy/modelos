@@ -425,7 +425,7 @@ impl<'a> FlashSlot<'a> {
                 // beside the CPU share; the combine reads them both there.
                 let work = match round.window {
                     Some(window) => {
-                        let frame = window.layer(l as u32)?;
+                        let frame = window.layer(l as u32);
                         GroupWork {
                             mixed: frame.buffer(frame.layout.ports.expert_q81)?,
                             hidden: frame.device.sub(frame.layout.hidden.offset, frame.layout.hidden.bytes),
@@ -533,7 +533,7 @@ impl<'a> FlashSlot<'a> {
                             let (graph, arena, stage) = match name {
                                 "inputs" => (Some(*window.inputs().graph()), (window.inputs().arena().address(), window.inputs().offsets()), Stage::Inputs),
                                 "layer" => {
-                                    let frame = window.layer(layer).map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                                    let frame = window.layer(layer);
                                     (Some(*frame.graph()), (frame.arena().address(), &frame.offsets[..]), Stage::Body { ids: (roles.ids.va, roles.ids.bytes) })
                                 }
                                 "ple" => (Some(*window.ple()), (window.ple_arena().address(), window.ple_offsets()), Stage::Head),

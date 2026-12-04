@@ -266,7 +266,7 @@ impl<'a> NativeInputFrame<'a> {
     /// reader, including cancellation/error. The fixed graph is initialized
     /// before binding; this performs no upload or launch.
     pub unsafe fn initialize(
-        layout: NativeInputLayout,
+        layout: NativeInputLayout<'a>,
         tokens: &[u32],
         position: u32,
         cpu: &'a mut [u8],

@@ -461,17 +461,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             });
             let preparation = native.preparation();
             let slots = preparation.slots();
-            use modelos_core::engine::policy::{batch::*, StepRound};
-            let mut planner = Planner::new(1, 1).unwrap();
-            let intent = planner.plan_next(&ReadySnapshot {
-                ready_requests: &[], pass_demands: &[],
-            }, TokenBudget { round: StepRound::Window, useful_tokens: 1,
-                passes: &[], batch_slots: 1 }).unwrap();
-            let lease = slots.reserve().unwrap();
-            let refused = slot.seal_program_step(modelos_core::Phase::Decode,
-                Step::open(93, &[]), (intent, lease),
-                &mut || panic!("a refusal must not borrow COPY"));
-            assert_eq!(refused.err(), Some(Error::State));
             let lease = slots.reserve().unwrap();
             let _successor = slots.reserve().unwrap();
             assert!(slots.reserve().is_none(), "the owner and successor hold both charged slots");

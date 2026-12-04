@@ -41,8 +41,8 @@ Each native layer record already connects HC, GDN/QSA and FFN, with its
 owner buffer ports in the graph facts. GDN declares both Commit variants;
 QSA shares one graph. The head includes its output copy. Activation retains
 borrowed Image graph views and the existing OS composer lowers them directly.
-Execution sizing retains the native layer layouts and parsed graph views;
-argument initialization and subsequent windows borrow that same layout. The head
+Execution sizing retains native layer layouts, parsed input graphs and fixed facts;
+argument initialization and subsequent windows reuse them without reparsing. The head
 overwrites active target rows; CPU acceptance seeds overwrite their selected cells.
 MMQ rejects zero row counts/divisors and bounds its original ABI output storage.
 PLE row preparation borrows the charged destination slice and rejects excess rows.

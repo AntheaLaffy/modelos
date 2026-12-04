@@ -63,7 +63,7 @@ pub enum HostBuffer {
     MtpDestinations,
 }
 #[derive(Clone, Copy)]
-pub struct CompositionLayout {
+pub struct CompositionLayout<'a> {
     /// Logical prompt budget; scheduling still uses this value.
     pub rows: u32,
     /// Charged row storage shared by prompt and native window Programs.
@@ -77,15 +77,15 @@ pub struct CompositionLayout {
     pub staging: StagingLayout,
     device: [Span; 3],
     host: [Span; 24],
-    pub(crate) inputs: NativeInputLayout,
+    pub(crate) inputs: NativeInputLayout<'a>,
     pub(crate) input_host: Span,
     input_device: Span,
 }
 fn bytes(parts: &[u64]) -> u64 {
     parts.iter().product()
 }
-impl CompositionLayout {
-    pub fn new(model: &Model<'_>, graph: &Graph<'_>, units: u32, bank: usize) -> Result<Self> {
+impl<'a> CompositionLayout<'a> {
+    pub fn new(model: &Model<'a>, graph: &Graph<'_>, units: u32, bank: usize) -> Result<Self> {
         let g = model.prompt().weights().geometry();
         if g.experts as usize > super::super::walk::MAX_MISSES { return Err(Error::Capacity); }
         let rows = model.execution_rows();
@@ -229,13 +229,13 @@ impl CompositionLayout {
 /// Shared fields are UnsafeCell bytes; the owner orders accesses by Op fences.
 #[derive(Clone, Copy)]
 pub struct CompositionFrame<'a> {
-    pub layout: CompositionLayout,
+    pub layout: CompositionLayout<'a>,
     cpu: &'a [UnsafeCell<u8>],
 }
 impl<'a> CompositionFrame<'a> {
     /// # Safety
     /// Exclusive charged frame, pinned through every returned view and Step.
-    pub unsafe fn initialize(layout: CompositionLayout, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<Self> {
+    pub unsafe fn initialize(layout: CompositionLayout<'a>, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<Self> {
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         layout.inputs.initialize_graph(model, &mut cpu[layout.input_host.offset as usize..][..layout.input_host.bytes as usize])?;
         let destinations = layout.host(HostBuffer::MtpDestinations);
@@ -293,7 +293,7 @@ pub struct Composition<'a> {
     operands: Cell<&'a [&'a Mapping]>,
 }
 impl<'a> Composition<'a> {
-    pub fn layout(&self) -> CompositionLayout {
+    pub fn layout(&self) -> CompositionLayout<'a> {
         self.frame.layout
     }
     /// Read-only per-view inputs in the original charged frame. Empty rows

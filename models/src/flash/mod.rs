@@ -142,25 +142,9 @@ impl<'a> Model<'a> {
             kernel.name.as_bytes(),
         )?))
     }
-    /// One of the import providers the prompt header names (`vprintf` and
-    /// `__assertfail` in its first module, `__cuda_syscall_asmFuncs` in its
-    /// second), bound callable-only.
-    pub fn import_binding(
-        &self,
-        module: u32,
-        name: &'static str,
-    ) -> Result<modelos_core::image::Program<'a>> {
-        let (a, b) = self.prompt.symbol_modules();
-        if !((module == a && matches!(name, "vprintf" | "__assertfail"))
-            || (module == b && name == "__cuda_syscall_asmFuncs"))
-        {
-            return Err(Error::Invalid);
-        }
-        self.graph_program(module, true, name.as_bytes())
-    }
     /// One module as the Program the loader uploads: its body sits at the
     /// prompt part's own file origin plus its offset inside that part.
-    fn graph_program(
+    pub(crate) fn graph_program(
         &self,
         module: u32,
         function_only: bool,

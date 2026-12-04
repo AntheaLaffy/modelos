@@ -341,8 +341,8 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn inputs(&self) -> &NativeInputFrame<'a> {
         &self.inputs
     }
-    pub fn layer(&self, layer: u32) -> Result<&NativeLayerFrame<'a>> {
-        self.layers.get(layer as usize).ok_or(Error::Invalid)
+    pub fn layer(&self, layer: u32) -> &NativeLayerFrame<'a> {
+        &self.layers[layer as usize]
     }
     pub fn ple(&self) -> &Graph<'a> {
         &self.ple.0
@@ -352,7 +352,7 @@ impl<'a> NativeWindowFrame<'a> {
         self.ple_arena
     }
     pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        Ok(self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?))
+        Ok(self.ple_arena.sub(self.ple.1[index as usize], self.ple.0.buffer_bytes(index, self.inputs.rows())?))
     }
     pub fn head(&self) -> &Graph<'a> {
         &self.layout.graphs[1]
@@ -383,7 +383,7 @@ impl<'a> NativeWindowFrame<'a> {
     }
     /// Shadow inputs retained for the existing state owner. This is no Commit.
     pub fn commit_inputs(&self, layer: u32) -> Result<NativeCommitInputs<'a>> {
-        let frame = self.layer(layer)?;
+        let frame = self.layer(layer);
         let ports = frame.layout.ports;
         match (ports.gdn_commit, ports.qsa_commit) {
             (Some([q, c, g, b, z, v]), None) => Ok(NativeCommitInputs::Gdn {
@@ -448,11 +448,11 @@ impl NativeWindowFrame<'_> {
             }
             stage => {
                 let view = match (stage, role) {
-                    (Stage::Body { .. }, V::GDN_KEEP) => Some(window.layer(layer)?.keep()),
+                    (Stage::Body { .. }, V::GDN_KEEP) => Some(window.layer(layer).keep()),
                     (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION)
                         if layer > 1 =>
                     {
-                        let frame = window.layer(layer - 1)?;
+                        let frame = window.layer(layer - 1);
                         let ports = frame.layout.ports;
                         Some(frame.buffer(if role == V::NATIVE_BLOCK_OUTPUT {
                             ports.combined

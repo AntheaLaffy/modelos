@@ -620,9 +620,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, os_model::program::SlotLease<'a, 'a>),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
-        if self.native.is_some() || self.cpu.is_none() {
-            return Err(Error::State);
-        }
         let bound = self.seal_round(&mut step, plan.1, checkout)
             .inspect_err(|error| {
                 note(b"ROLE_FLASH_PREPARE site=", &[(b"", 1), (b" code=", *error as u64)]);

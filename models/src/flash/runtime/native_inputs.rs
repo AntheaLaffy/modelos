@@ -10,7 +10,7 @@ use modelos_core::{
     Error, Result,
 };
 #[derive(Clone, Copy)]
-pub(crate) struct NativeInputLayout {
+pub(crate) struct NativeInputLayout<'a> {
     pub capacity: u32,
     pub host: Layout,
     pub device: Layout,
@@ -25,9 +25,11 @@ pub(crate) struct NativeInputLayout {
     heads: [u32; 3],
     block: u32,
     top_k: u32,
+    graph: Graph<'a>,
+    values: [[u8; 4]; 4],
 }
-impl NativeInputLayout {
-    pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
+impl<'a> NativeInputLayout<'a> {
+    pub fn new(model: &Model<'a>, capacity: u32) -> Result<Self> {
         let g = model.prompt().weights().geometry();
         let block = model.state.shape().index_shape(0).0;
         let heads = [g.heads, g.kv_heads, g.idx_heads];
@@ -85,6 +87,8 @@ impl NativeInputLayout {
             heads,
             block,
             top_k: g.idx_top_k,
+            graph,
+            values,
         })
     }
     /// # Safety
@@ -92,7 +96,6 @@ impl NativeInputLayout {
     pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<NativeInputShape<'_>>();
         let facts = cpu.as_mut_ptr().add(self.facts.offset as usize).cast::<[[u8; 4]; 4]>();
-        let graph = Graph::parse(model.architecture(5)?)?;
         let window = model.graph.shape_class(arch::SLOTS_CLASS).ok_or(Error::Invalid)?.passes().next().unwrap().rows.min(self.capacity);
         for (index, capacity) in [self.capacity, window].into_iter().enumerate() {
             let mut layout = *self;
@@ -103,8 +106,8 @@ impl NativeInputLayout {
                 offset += plane.bytes;
             }
             layout.positions.bytes = offset;
-            facts.add(index).write([capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes));
-            let graph = graph.with_facts(&*facts.add(index));
+            facts.add(index).write([capacity.to_le_bytes(), self.values[1], self.values[2], self.values[3]]);
+            let graph = self.graph.with_facts(&*facts.add(index));
             let mut offsets = [0; MAX_BUFFERS];
             graph.layout(capacity, &mut offsets)?;
             parsed.add(index).write(NativeInputShape {
@@ -121,7 +124,7 @@ pub(crate) struct NativePleInputs<'a> {
     pub ple_output: &'a mut [f32],
 }
 struct NativeInputShape<'a> {
-    layout: NativeInputLayout,
+    layout: NativeInputLayout<'a>,
     graph: Graph<'a>,
     offsets: UnsafeCell<[u64; MAX_BUFFERS]>,
     rows: Cell<u32>,
@@ -147,7 +150,7 @@ impl<'a> NativeInputFrame<'a> {
     /// The fixed graph is initialized and all charged mappings and CPU aliases
     /// belong to this layout. Retain them and the Image through every frame reader.
     pub(crate) unsafe fn bind(
-        layout: NativeInputLayout,
+        layout: NativeInputLayout<'a>,
         cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
