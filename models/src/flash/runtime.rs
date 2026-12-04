@@ -685,19 +685,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             captured.map_or(0, |entry| u64::from(entry.0) + 1),
             u64::from(solo && plan.rows == 1) | (u64::from(prompt) << 2)
                 | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].known) << 4)]);
-        // Join is published at seal. Retain either immutable native source now;
-        // boxed templates stay put even when the cache grows for another shape.
-        let mut templates = [None; 2];
-        for (variant, template) in templates.iter_mut().enumerate() {
-            let mut candidate = key;
-            candidate.dimensions[3] |= (variant as u64) << 1;
-            *template = unsafe { frame.preparation.cached(&candidate,
-                #[cfg(target_os = "linux")] None, None, &[]) }?.0;
-        }
         unsafe {
             let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             cpu.add(crate::activation::preparation::StepStorage::new::<prompt::PreparedRound<'_>>().frame)
-                .cast::<prompt::PreparedRound<'a>>().write(prompt::PreparedRound { plan, draft, captured, window, key, templates });
+                .cast::<prompt::PreparedRound<'a>>().write(prompt::PreparedRound { plan, draft, captured, window, key });
         }
         Ok(())
     }

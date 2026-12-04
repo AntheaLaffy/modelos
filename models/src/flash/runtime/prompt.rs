@@ -36,7 +36,6 @@ pub(super) struct PreparedRound<'a> {
     pub(super) captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     pub(super) window: Option<NativeWindowFrame<'a>>,
     pub(super) key: modelos_core::model::graph::TemplateKey,
-    pub(super) templates: [Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>; 2],
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// and their actual count, the flag raised by the declared Move, and the Move.
@@ -89,7 +88,7 @@ impl<'a> FlashSlot<'a> {
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let cpu = unsafe { slot.aliases().extra.as_mut_ptr().cast::<u8>() };
-        let PreparedRound { plan, draft, captured, window, key, templates } = unsafe {
+        let PreparedRound { plan, draft, captured, window, key } = unsafe {
             &mut *cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>()
         };
         let draft = draft.take();
@@ -124,7 +123,6 @@ impl<'a> FlashSlot<'a> {
             });
         let mut key = *key;
         if device_plan { key.dimensions[3] |= 2; }
-        let template = templates[usize::from(device_plan)];
         let operands = c.operand_mappings();
         let window = *window;
         let inputs = if let Some(window) = window {
@@ -212,7 +210,7 @@ impl<'a> FlashSlot<'a> {
         } else { ple_output };
         unsafe { filler.start_prompt_inputs(ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let bound = self.prepare_prompt_program(&r, slot, (key, template))
+        let bound = self.prepare_prompt_program(&r, slot, key)
             .and_then(|bound| {
                 self.prompt_program(step, checkout).and_then(|(layers, flag)| {
                     if r.window.is_some() {
@@ -248,8 +246,7 @@ impl<'a> FlashSlot<'a> {
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, selected: (modelos_core::model::graph::TemplateKey, Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>)) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
-        let (key, template) = selected;
+    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let c = self.composition;
         let positions = round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_STEPS)?.unwrap();
         let copied = c.prelude_copies(|copies| {
@@ -318,10 +315,8 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let copies = &copies[..copy_count];
-        let (cached, mut vendor_image) = if template.is_some() { (template, None) } else {
-            unsafe { preparation.cached(&key,
-                #[cfg(target_os = "linux")] self.vendor.as_mut(), copied, copies) }?
-        };
+        let (cached, mut vendor_image) = unsafe { preparation.cached(&key,
+            #[cfg(target_os = "linux")] self.vendor.as_mut(), copied, copies) }?;
         let installed = if let Some(installed) = cached {
             Some(installed)
         } else if vendor_image.as_ref().is_some_and(|(_, ready)| *ready) { None } else {

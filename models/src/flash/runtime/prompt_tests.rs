@@ -198,7 +198,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 draft: None, fronts,
             };
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None)).err(), Some(Error::State),
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), prelude.declared.list().1 as usize) };
@@ -251,7 +251,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None)).err(), Some(Error::State));
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, selected).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
