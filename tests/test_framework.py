@@ -89,7 +89,7 @@ class FrameworkReview(unittest.TestCase):
             root=Path(folder)
             output=root/"environment.json"
             model=dict(engine="sglang-stock",path="model",port=8000,
-                argv=[sys.executable,"-c","import os,json,time;open(os.environ['OUTPUT'],'w').write(json.dumps(dict(home=os.environ['HOME'],tmp=os.environ['TMPDIR'])));time.sleep(60)"],
+                argv=[sys.executable,"-c","import os,json,time;from pathlib import Path;p=Path(os.environ['OUTPUT']+'.tmp');p.write_text(json.dumps(dict(home=os.environ['HOME'],tmp=os.environ['TMPDIR'])));p.replace(os.environ['OUTPUT']);time.sleep(60)"],
                 env=dict(HOME="{job}/custom-home",TMPDIR="{job}/custom-tmp",OUTPUT=str(output)))
             backend=Backend(model,root/"target",root)
             try:
