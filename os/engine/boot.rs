@@ -6,18 +6,6 @@ use crate::{image, platform::envelope};
 const STAGES: [unsafe fn(&mut Owner); 3] = [Owner::disk, Owner::payloads, Owner::gpu_restore];
 
 
-/// Progress includes serving work after startup has settled.
-pub fn moved(serving: bool, before: u32, after: u32) -> bool {
-    serving || after != before
-}
-
-fn positions(flags: &[bool]) -> u32 {
-    flags
-        .iter()
-        .enumerate()
-        .fold(0u32, |bits, (bit, moved)| bits | (u32::from(*moved) << bit))
-}
-
 pub struct Owner {
     disk_startup:
         Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
@@ -82,7 +70,7 @@ impl Owner {
         let publication = super::image_activation::consume(&mut self.images);
         self.images.poll_prefix();
         let placed = self.images.finish_pass();
-        moved(placed || requested || publication, before, self.progress())
+        placed || requested || publication || self.progress() != before
     }
     /// Schedule observed from this same completed bootstrap's live replies.
     pub fn runlists(&self) -> Option<crate::gpu::runlist::Runlists> {
@@ -114,7 +102,9 @@ impl Owner {
         }
     }
     fn progress(&self) -> u32 {
-        positions(&[self.disk_done, self.payloads_done, self.restore_done])
+        u32::from(self.disk_done)
+            | (u32::from(self.payloads_done) << 1)
+            | (u32::from(self.restore_done) << 2)
             | (self.images.progress() << STAGES.len())
     }
 
@@ -276,37 +266,37 @@ impl Owner {
 
 #[cfg(test)]
 mod progress_tests {
-    use super::{moved, positions, STAGES};
-
-    #[test]
-    fn each_stage_owns_its_own_bit() {
-        // The driver spins exactly when this number is unchanged, so each
-        // stage flag must reach its own bit. A stage added without one
-        // would spin a boot that is still moving.
-        assert_eq!(positions(&[false; 13]), 0);
-        let mut flags = [false; 13];
-        flags[0] = true;
-        assert_eq!(positions(&flags), 1, "the disk stage's own bit");
-        flags[12] = true;
-        assert_eq!(positions(&flags), 1 | (1 << 12), "and acceptance's");
-        assert_ne!(positions(&flags), 1);
-        // One bit per stage and one stage per bit: a stage added to the
-        // list without a flag (or the reverse) would make the driver's
-        // "nothing moved" answer lie.
-        assert_eq!(
-            STAGES.len() + crate::engine::image_activation::owner::Owner::STAGE_COUNT,
-            flags.len()
-        );
+    use super::*;
+    struct Factory;
+    impl crate::model::activation::Factory for Factory {
+        fn native_layout(&self, _: &image::NativeDirectory<'_>) -> crate::Result<core::alloc::Layout> {
+            panic!("boot progress does not bind models")
+        }
+        unsafe fn bind_native<'a>(&self, _: image::NativeBinding<'a>, _: &'a mut [u8]) -> crate::Result<&'a dyn crate::model::Model<'a>> {
+            panic!("boot progress does not bind models")
+        }
     }
-
     #[test]
-    fn a_pass_that_only_served_is_not_idle() {
-        // `progress` covers the boot. Once every stage is finished the
-        // serving pass is the only thing that can move, so a served
-        // connection must not read as "nothing happened": the driver
-        // would stop polling and no boot stage would ever advance again.
-        let settled = positions(&[true; 15]);
-        assert!(moved(true, settled, settled), "serving is movement");
-        assert!(!moved(false, settled, settled), "nothing at all is not");
+    fn startup_progress_and_idle_passes() {
+        let mut owner = Owner {
+            disk_startup: Some(Err(crate::disk::Refusal::Missing)), disk_done: false,
+            initialization: None, payloads_done: false, restore: None, restore_done: false,
+            images: unsafe { super::super::image_activation::owner::Owner::new(core::ptr::null_mut(), &Factory) },
+        };
+        unsafe {
+            assert!(!owner.poll(true));
+            assert_eq!(owner.progress(), 0);
+            assert!(owner.poll(false));
+            assert_eq!(owner.progress(), 3);
+            assert!(!owner.poll(false));
+        }
+        for bits in 0..8 {
+            owner.disk_done = bits & 1 != 0;
+            owner.payloads_done = bits & 2 != 0;
+            owner.restore_done = bits & 4 != 0;
+            assert_eq!(owner.progress(), bits);
+        }
+        assert_eq!(STAGES, [Owner::disk as unsafe fn(&mut Owner), Owner::payloads, Owner::gpu_restore]);
+        assert_eq!(STAGES.len() + super::super::image_activation::owner::Owner::STAGE_COUNT, 13);
     }
 }
