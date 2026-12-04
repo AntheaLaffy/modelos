@@ -108,14 +108,13 @@ impl<'a> Runtime<'a> for Binding<'a> {
         } else { first };
         let passes = if hybrid { shape.passes().len() } else { 1 };
         let ceiling = shape.passes().next().unwrap().rows;
-        let (mut used, mut rows) = (0, 0);
+        let mut used = 0;
         for request in ready.iter_mut() {
             let w = request.work;
             let prompt = self.inputs.prompt(w).len() as u32;
             request.ready_tokens = if (hybrid || phase == Phase::Prefill) && w.position < prompt {
-                request.ready_tokens.min(prompt - w.position).min(ceiling.saturating_sub(rows))
+                request.ready_tokens.min(prompt - w.position).min(ceiling)
             } else { 1 };
-            rows += request.ready_tokens;
             let capacity = self.inputs.reservation(w).capacity();
             let proposals = if phase == Phase::Decode && supports_mtp {
                 request.proposals.min(capacity.saturating_sub(w.position + 2))
@@ -140,14 +139,14 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let physical_rows = if hybrid && index != 0 { pass.rows.max(batch_slots) } else { pass.rows };
             *limit = PassLimit {
                 pass: pass.id, physical_rows,
-                query_work: if hybrid { u64::from(physical_rows) * u64::from(self.model.facts().sequence) } else { u64::from(rows) },
+                query_work: if hybrid { u64::from(physical_rows) * u64::from(self.model.facts().sequence) } else { u64::from(ceiling) },
                 per_request_rows: if !hybrid && phase != Phase::Prefill { 1 } else { pass.rows },
             };
         }
         Ok((used, TokenBudget {
             round: if !hybrid || ready.len() > 1 { StepRound::Slots }
                 else if phase == Phase::Prefill { StepRound::Prefill } else { StepRound::Window },
-            useful_tokens: if hybrid { u64::from(ceiling) } else { u64::from(rows) },
+            useful_tokens: u64::from(ceiling),
             passes: &limits[..passes], batch_slots,
         }))
     }

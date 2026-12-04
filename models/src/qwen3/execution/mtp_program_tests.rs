@@ -434,8 +434,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let graph = runtime.model.architecture();
         let shape = graph.shape_class(modelos_core::model::graph::ShapeClassId(if phase == Phase::Prefill { if request_count == 1 { 3 } else { 4 } } else { 2 })).unwrap();
         assert_eq!((budget.passes.len(), count), (shape.passes().len(), request_count * shape.passes().len()));
-        assert_eq!(ready.iter().map(|r| r.ready_tokens).collect::<Vec<_>>(),
-            (0..request_count).map(|i| shape.passes().next().unwrap().rows.saturating_sub(2 * i as u32).min(2)).collect::<Vec<_>>());
+        assert_eq!(ready.iter().map(|r| r.ready_tokens).collect::<Vec<_>>(), vec![shape.passes().next().unwrap().rows.min(2); request_count]);
         assert_eq!(budget.useful_tokens, u64::from(shape.passes().next().unwrap().rows.min(runtime.model.facts().rows)));
         assert!(demands[..count].chunks(shape.passes().len()).zip(&ready).all(|(passes, r)|
             passes.iter().all(|d| d.target_rows == r.ready_tokens.min(if d.pass == 2 { 1 } else { 2 }))));
@@ -446,8 +445,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut demands = [PassDemand::default(); 18];
     let mut limits = [PassLimit::default(); 3];
     let (count, budget) = runtime.program_facts(Phase::Prefill, &mut mixed, &mut demands, &mut limits).unwrap();
+    demands[0].target_rows = budget.passes[0].physical_rows + 1;
     let intent = planner.plan_next(&ReadySnapshot { ready_requests: &mixed, pass_demands: &demands[..count] }, budget).unwrap();
-    assert_eq!(intent.entries.iter().map(|e| e.useful_tokens).collect::<Vec<_>>(), [1, (budget.passes[0].physical_rows - 1).min(prompt.count)]);
+    assert_eq!(intent.entries.iter().map(|e| (e.request, e.useful_tokens)).collect::<Vec<_>>(), [(prompt.handle, budget.passes[0].per_request_rows.min(prompt.count))]);
     runtime.inputs.release(prompt).unwrap();
     runtime.inputs.set_speculation(work, Speculation {
         drafts_at: work.position, draft_input: work.token, drafts: [101, 102], draft_count: 2,
