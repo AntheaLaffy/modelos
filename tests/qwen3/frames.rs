@@ -3,7 +3,7 @@
 //! argument layouts and work geometry for any row count.
 use modelos_core::gpu::program::Launch;
 fn launch(entry: &str, args: &[i64], addresses: &[u64]) -> Launch {
-    let recipe = super::model::recipes();
+    let recipe = super::forward::recipes();
     recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(entry.as_bytes()).unwrap(), args, addresses).unwrap()
 }
 fn word(l: &Launch, at: usize) -> u32 {

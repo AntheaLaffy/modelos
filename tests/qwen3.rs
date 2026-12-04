@@ -12,3 +12,5 @@ mod model;
 mod graph;
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
+#[path = "support/qwen_forward.rs"]
+mod forward;

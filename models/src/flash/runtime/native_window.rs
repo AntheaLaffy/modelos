@@ -327,16 +327,15 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<()> {
         let positions = self.inputs.positions()?;
         let stride = self.layout.capacity as usize + 2;
-        for row in 0..self.inputs.rows() {
-            let group = groups.row(row);
-            let keep = if row == group.first {
-                keeps[groups.groups().iter().position(|g| g.first == row).unwrap()]
-            } else { 0 };
-            let record = &self.commit_cpu[row as usize * stride..][..stride];
-            record[0].get().write(keep as i32);
-            record[1].get().write(keep as i32 - 1);
-            for (i, value) in record[2..].iter().enumerate() {
-                value.get().write(if i < keep as usize { positions.words()[(row as usize + i) * 4] } else { -1 });
+        for (index, group) in groups.groups().iter().enumerate() {
+            for row in group.first..group.first + group.rows {
+                let keep = if row == group.first { keeps[index] } else { 0 };
+                let record = &self.commit_cpu[row as usize * stride..][..stride];
+                record[0].get().write(keep as i32);
+                record[1].get().write(keep as i32 - 1);
+                for (i, value) in record[2..].iter().enumerate() {
+                    value.get().write(if i < keep as usize { positions.words()[(row as usize + i) * 4] } else { -1 });
+                }
             }
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);

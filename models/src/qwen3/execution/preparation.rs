@@ -61,12 +61,19 @@ impl<'a> Preparation<'a> {
         cpu.add(frame.frame).cast::<model::ForwardConfig>().write(plan.config);
         let copies = cpu.add(frame.bytes).cast::<CopyOperands>();
         let ports = copies.add(2 * last_rows.len() + 1).cast::<core::mem::MaybeUninit<CopySlot>>();
+        // An exact contiguous hidden-row view supplies the head without a transfer.
+        let bytes = u64::from(config.hidden_size) * 2;
+        let select_count = if sampled && !(config.selected == config.hidden + u64::from(last_rows[0]) * bytes
+            && last_rows.windows(2).all(|r| r[1] == r[0] + 1)) { last_rows.len() } else { 0 };
         let mut copy_count = 0;
-        for copy in uploads.chain(plan.select_copies(last_rows, sampled)) {
+        for copy in uploads.chain(last_rows.iter().take(select_count).enumerate().map(|(i, &row)| CopyOperands {
+            source: config.hidden + u64::from(row) * bytes,
+            destination: config.selected + i as u64 * bytes, bytes: bytes as u32,
+        })) {
             copies.add(copy_count).write(copy);
             copy_count += 1;
         }
-        let upload_count = copy_count - plan.select_copies(last_rows, sampled).count();
+        let upload_count = copy_count - select_count;
         let copies = core::slice::from_raw_parts(copies, copy_count);
         key.dimensions[4..6].copy_from_slice(&[config.kv_slots, copy_count as u64]);
         if let Some((_, ProgramImage::Native(program))) = self.cached(&key, false) { return Ok((program, copies)); }

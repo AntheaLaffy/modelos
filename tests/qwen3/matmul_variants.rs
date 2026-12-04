@@ -39,7 +39,7 @@ for n in r['launches']:
         .unwrap();
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
-    let recipe = super::model::recipes();
+    let recipe = super::forward::recipes();
     let (mut w, mut t, mut v, mut reductions) = (0, 0, 0, 0);
     let u32at = |p: &[u8], i: usize| i64::from(u32::from_le_bytes(p[i..i + 4].try_into().unwrap()));
     let u64at = |p: &[u8], i: usize| u64::from_le_bytes(p[i..i + 8].try_into().unwrap());

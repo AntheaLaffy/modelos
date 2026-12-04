@@ -1220,32 +1220,6 @@ fn actual_image_06b_reuses_drained_single_prefills_across_new_requests() {
 mod graph;
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
-fn recipes() -> modelos_models::qwen3::native::program::Recipe<'static> {
-    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
-    modelos_models::qwen3::native::program::Recipe::parse(&BYTES).unwrap()
-}
-fn build(
-    f: &Forward,
-    last: &[u32],
-    sample: bool,
-    mut sink: impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
-) -> modelos_core::gpu::Result<()> {
-    let arch = graph::dense(f.config.layer_count, f.config.hidden_size, f.config.intermediate_size, f.config.query_heads, f.config.kv_heads, f.config.head_dim, f.config.rows, f.config.outputs);
-    let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
-    let segments = if sample { 0b11 } else { 0b01 };
-    modelos_core::model::graph::compose(
-        &graph,
-        f,
-        0..f.config.layer_count + 1,
-        segments,
-        f.config.rows,
-        0,
-        |_| modelos_core::gpu::Error::Invalid,
-        |op, layer, _, o| if op == "select" {
-            f.select_copies(last, sample).try_for_each(|c| sink(Step::Copy {
-                source: c.source, destination: c.destination, bytes: c.bytes,
-            }))
-        } else { f.lower(&recipes(), ((1.0 / f64::from(f.config.head_dim).sqrt()) as f32).to_bits(), last, sample, op, layer, o, &mut |step, _| sink(step)) },
-    )
-    .map(|_| ())
-}
+#[path = "support/qwen_forward.rs"]
+mod forward;
+use forward::build;

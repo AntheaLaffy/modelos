@@ -343,8 +343,7 @@ impl<'a> Binding<'a> {
                     round.known[i] = if w.position < round.prompt[i] {
                         self.inputs.round_tokens(input)
                     } else {
-                        let state = self.speculation(w);
-                        let proposals = state.proposals(w.position, w.token);
+                        let proposals = round.states[i].proposals(w.position, w.token);
                         for (j, token) in core::iter::once(w.token).chain(proposals.iter().copied()).take(rows as usize).enumerate() {
                             candidates.add(candidate + j).write(UnsafeCell::new(token));
                         }

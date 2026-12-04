@@ -6,7 +6,7 @@ use crate::qwen3::native::{
     program::{Recipe, Step},
     Error, Result,
 };
-use modelos_core::{gpu::program::CopyOperands, model::graph::{Places, Resolved, OPERANDS}};
+use modelos_core::model::graph::{Places, Resolved, OPERANDS};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -141,18 +141,6 @@ impl Places for Forward<'_> {
 }
 
 impl Forward<'_> {
-    /// Dynamic select ports shared by recording and replay. An exact contiguous
-    /// hidden-row view already supplies the head input without a transfer.
-    pub fn select_copies<'r>(&self, last_rows: &'r [u32], sampled: bool) -> impl Iterator<Item = CopyOperands> + 'r {
-        let (hidden, selected) = (self.config.hidden, self.config.selected);
-        let bytes = u64::from(self.config.hidden_size) * 2;
-        let gather = sampled && !(selected == hidden + u64::from(last_rows[0]) * bytes
-            && last_rows.windows(2).all(|r| r[1] == r[0] + 1));
-        last_rows.iter().take(if gather { last_rows.len() } else { 0 }).enumerate().map(move |(i, &row)| CopyOperands {
-            source: hidden + u64::from(row) * bytes,
-            destination: selected + i as u64 * bytes, bytes: bytes as u32,
-        })
-    }
     /// Lower one stage the OS composer resolved from the Image's graph; `o`
     /// holds the stage's operands in the graph's order. After the final KV
     /// write, only sampled rows need the output projection and FFN.

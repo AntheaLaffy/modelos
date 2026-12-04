@@ -325,8 +325,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return drafts;
         }
         drafts.history = request.prompt.as_ptr();
-        drafts.history_len = if self.next_drafts(work).is_some() { 0 } else { (start + 1) as u32 };
-        drafts.mtp_len = self.next_drafts(work).unwrap_or(0);
+        match self.next_drafts(work) {
+            Some(count) => drafts.mtp_len = count,
+            None => drafts.history_len = (start + 1) as u32,
+        }
         drafts.widest = (MAX_WINDOW - 1) as u32;
         let max = self.model.live().draft.max_drafts as usize;
         if request.draft_count == max && request.drafts_at as usize == start && max < MAX_WINDOW {
