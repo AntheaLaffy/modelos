@@ -1,8 +1,9 @@
 # Original module activation
 
 `Code::new` reserves immutable module Objects, model metadata and temporary
-relocation scratch while tensor DMA runs. `poll` maps those modules, advances
-the GPU owner's BAR1 map/readback, and binds fenced tensor views. The shared
+relocation scratch while tensor DMA runs. `poll` maps and relocates modules and
+advances the GPU owner's BAR1 map/readback beside that DMA. It binds tensor
+views and publishes Code completion only after the original tensor fence. The shared
 CUBIN loader relocates one distinct module at a time, then CPU stores write
 its fresh VRAM Object through the write-combining BAR1 mapping using aligned
 64-bit stores, followed by

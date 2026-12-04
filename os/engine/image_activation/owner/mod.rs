@@ -1104,8 +1104,7 @@ impl Owner {
             return;
         };
         let instance = body.instance;
-        if (body.is_native() && !self.stages.has(Stage::Body))
-            || body.gpu.is_none() || (parked && !self.stages.has(Stage::Uploaded)) { return; }
+        if body.gpu.is_none() || (parked && !self.stages.has(Stage::Uploaded)) { return; }
         let result = if parked {
             let Some(Ok(mut code)) = self.native_code.take() else {
                 unreachable!()

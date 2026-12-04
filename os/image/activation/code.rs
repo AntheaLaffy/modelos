@@ -56,7 +56,6 @@ pub struct Code<'c> {
     /// Image's banks at their alias VAs.
     pub(crate) operands: &'static [&'static gpu::page_tables::Mapping],
     pub(crate) layout: Layout,
-    mapped: usize,
     map: SlotStep,
     id: u64,
     pub(crate) queue: u32,
@@ -160,7 +159,6 @@ impl<'c> Code<'c> {
             uploaded: ptr::null_mut(),
             operands: &[],
             layout,
-            mapped: 0,
             map: SlotStep::default(),
             id,
             queue,
@@ -360,16 +358,13 @@ impl<'c> Code<'c> {
         if !self.uploaded.is_null() {
             self.uploaded.write(None);
         }
-        // prepare may have allocated later slots before the first poll:
-        // a failed Code retires its unposted reservations too.
-        if self.failed.is_some() && !self.slots.is_null() && self.fence.is_none() {
-            self.mapped = self.layout.modules;
-        }
         self.fence = None;
-        if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
+        // All slots are initialized before any module allocation, including
+        // unposted reservations left by a failed constructor.
+        if !self.slots.is_null()
+            && !self.map.unmap(SlotBatch::new(self.slots, 0, self.layout.modules), space)? {
             return Ok(false);
         }
-        self.mapped = 0;
         MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
         MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
         Ok(true)
@@ -448,34 +443,31 @@ impl<'c> Code<'c> {
         tensors: &Upload<'c>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        // A shared module's slot holds nothing: it maps through its first
-        // program's slot.
         let count = self.layout.modules;
-        if self.mapped != count {
+        // Relocation and BAR publication use only module VAs. Prepare them
+        // beside tensor DMA; only the final model binding borrows tensors.
+        if (&*self.uploaded).is_none() {
             if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
                 return Ok(false);
             }
-            self.mapped = count;
+            if !space.bar_ready().map_err(|_| Error::Engine)? { return Ok(false); }
+            for i in 0..count {
+                let first = self.modules[i].owner;
+                let mapping = (*self.slots.add(first)).mapped.as_ref().ok_or(Error::State)?.mapping();
+                self.refs.add(i).write(mapping);
+            }
+            let code = core::slice::from_raw_parts(self.refs, count);
+            let scratch = self.source.as_ref().unwrap();
+            let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
+            let uploaded = Uploaded::load(self.modules, code, self.layout, scratch, |mapping, bytes| {
+                space.write_code(mapping, bytes);
+                Ok(())
+            }).map_err(|_| Error::Invalid)?;
+            self.uploaded.write(Some(uploaded));
+            MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
         }
-        if !space.bar_ready().map_err(|_| Error::Engine)? { return Ok(false); }
         if tensors.completed_step().is_err() { return Ok(false); }
         self.bind_model(body, tensors)?;
-        for i in 0..count {
-            let first = self.modules[i].owner;
-            let mapping = (*self.slots.add(first)).mapped.as_ref().ok_or(Error::State)?.mapping();
-            self.refs.add(i).write(mapping);
-        }
-        let code = core::slice::from_raw_parts(self.refs, count);
-        let scratch = self.source.as_ref().unwrap();
-        let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
-        let uploaded = Uploaded::load(self.modules, code, self.layout, scratch, |mapping, bytes| {
-            space.write_code(mapping, bytes);
-            Ok(())
-        }).map_err(|_| Error::Invalid)?;
-        self.uploaded.write(Some(uploaded));
-        // The CPU BAR writes have drained; the existing tensor Step/channel
-        // continues to Resources, which still owns its initialization Move.
-        MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
         self.fence = Some(self.id);
         Ok(true)
     }
