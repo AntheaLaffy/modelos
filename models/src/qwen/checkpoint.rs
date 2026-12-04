@@ -127,7 +127,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         }
         let layer = (index / 2) as u32;
         let part = index % 2;
-        let kind = schema.layer(layer)?;
+        let kind = schema.layer(layer);
         let pair = match kind {
             Layer::GatedDelta => geometry.cell_bytes(),
             Layer::Attention => [layout.version.position * geometry.kv_row_bytes(); 2],
@@ -217,7 +217,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         schema[..header_bytes].copy_from_slice(&header[..header_bytes]);
         for i in 0..model.facts().layers {
             let at = header_bytes + i as usize * 4;
-            let kind = match model.layer(i)? {
+            let kind = match model.layer(i) {
                 Layer::GatedDelta => 0u32,
                 Layer::Attention => 1u32,
             };

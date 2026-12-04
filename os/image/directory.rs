@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Initialized Image identity and original Program banks carried by initialized model data.
 //! Every returned table/string borrows that immutable Image through retirement.
-use super::{graphs::Graphs, record, tensors::Tensors};
+use super::{graphs::Graphs, record, records, tensors::Tensors};
 use super::{Error, FileRange, Result};
-use core::mem::size_of;
+use core::{mem::size_of, ptr};
 const ROOT_BYTES: usize = 112;
 const LOCATOR_BYTES: usize = 32;
 #[repr(C)]
@@ -82,6 +82,8 @@ pub struct Directory<'a> {
     directory_offset: u64,
     root: Root,
     directory: &'a [u8],
+    banks: &'a [[u8; size_of::<ProgramBank>()]],
+    aliases: &'a [[u8; size_of::<Alias>()]],
     name: &'a [u8],
     pub tensors: Tensors<'a>,
     controls: Tensors<'a>,
@@ -167,6 +169,8 @@ impl<'a> Directory<'a> {
             directory_offset: loc.offset,
             root: r,
             directory,
+            banks: records(directory, r.banks as u64, r.bank_count)?,
+            aliases: records(directory, r.maps as u64, r.map_count)?,
             name: &strings[..end],
             tensors,
             controls,
@@ -178,17 +182,11 @@ impl<'a> Directory<'a> {
             .map(|live| super::NativeDirectory::embedded(live, bytes)).transpose()?;
         Ok(this)
     }
-    pub fn bank(&self, index: u32) -> Result<ProgramBank> {
-        unsafe { record(
-            self.directory,
-            self.root.banks as u64 + index as u64 * size_of::<ProgramBank>() as u64,
-        ) }
+    pub fn bank(&self, index: u32) -> ProgramBank {
+        unsafe { ptr::read_unaligned(self.banks[index as usize].as_ptr().cast()) }
     }
-    pub fn alias(&self, index: u32) -> Result<Alias> {
-        unsafe { record(
-            self.directory,
-            self.root.maps as u64 + index as u64 * size_of::<Alias>() as u64,
-        ) }
+    pub fn alias(&self, index: u32) -> Alias {
+        unsafe { ptr::read_unaligned(self.aliases[index as usize].as_ptr().cast()) }
     }
     pub fn description(&self) -> Description<'a> {
         Description {
@@ -299,6 +297,8 @@ mod tests {
             core::ptr::write_unaligned(raw[480..].as_mut_ptr().cast(), locator);
         }
         assert!(Directory::parse(&raw).is_err());
+        assert!(Directory::parse(&image(|r, _| { r.bank_count = 1; r.banks = u32::MAX; })).is_err());
+        assert!(Directory::parse(&image(|r, _| { r.map_count = 1; r.maps = u32::MAX; })).is_err());
     }
     /// A graph Image with no tensors, banks or templates: a 4096-byte payload,
     /// then the directory (root, two tensor tables, graph header and context,
@@ -469,9 +469,9 @@ mod tests {
         let input = wide(bank_and_alias(bank, alias));
         let directory = Directory::parse(&input).unwrap();
         assert_eq!((directory.program_banks(), directory.program_aliases()), (1, 1));
-        let got = directory.bank(0).unwrap();
+        let got = directory.bank(0);
         assert_eq!((got.source, got.bytes, got.first, got.count), (8, 4096, 0, 1));
-        assert_eq!(directory.alias(0).unwrap().va, 0x10_0000);
+        assert_eq!(directory.alias(0).va, 0x10_0000);
         assert_eq!(program_base(&directory, 0).unwrap(), BANK_ALIGN);
         assert!(program_base(&directory, 1).is_err());
         let _pool = crate::platform::objects::HostPool::new(1 << 20);

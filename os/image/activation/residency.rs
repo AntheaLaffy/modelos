@@ -311,14 +311,8 @@ impl Residency {
                 })
         };
         for index in 0..directory.program_aliases() {
-            if let Ok(alias) = directory.alias(index) {
-                if directory
-                    .bank(alias.bank)
-                    .is_ok_and(|bank| overlaps(alias.va, bank.bytes))
-                {
-                    return true;
-                }
-            }
+            let alias = directory.alias(index);
+            if overlaps(alias.va, directory.bank(alias.bank).bytes) { return true; }
         }
         for tensors in [&directory.tensors, directory.controls()] {
             for bank in 0..tensors.banks() {
@@ -588,18 +582,13 @@ impl super::body::Body {
                             );
                         }
                         if index < programs {
-                            let alias = directory
-                                .alias(index as u32)
-                                .map_err(|_| crate::Error::Invalid)?;
+                            let alias = directory.alias(index as u32);
                             let (object, _) = program_arena?;
                             return Ok(Part {
                                 object: program_vram.unwrap_or(object),
                                 offset: image::program_base(&directory, alias.bank)
                                     .map_err(|_| crate::Error::Invalid)?,
-                                bytes: directory
-                                    .bank(alias.bank)
-                                    .map_err(|_| crate::Error::Invalid)?
-                                    .bytes,
+                                bytes: directory.bank(alias.bank).bytes,
                                 va: alias.va,
                             });
                         }

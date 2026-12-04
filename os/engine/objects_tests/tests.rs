@@ -50,7 +50,7 @@ fn load_instance(
     let mut storage = Box::<Instance<'static>>::new_uninit();
     unsafe {
         let workspace =
-            InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8)?;
+            InstanceWorkspace::bind(layout, arena.as_mut_ptr().cast());
         let engine = crate::engine::Gpu::new();
         let loaded = Box::new(crate::engine::policy::loaded::Policy::new(
             crate::engine::policy::loaded::DEFAULT,

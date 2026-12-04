@@ -175,7 +175,7 @@ fn exercise(record: bool, whole: bool) {
     // at this VA would leave its retired small-directory tail in the fixture.
     let maximum = Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((16, 47))).unwrap();
     let workspace = owner.map(0x4000000000, maximum.bytes());
-    let layers: Vec<_> = model.layers().map(Result::unwrap)
+    let layers: Vec<_> = model.layers()
         .collect();
     let mut code = Vec::new();
     let mut slots = Vec::new();

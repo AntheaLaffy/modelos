@@ -46,6 +46,8 @@ real Instance is registered and driven.
 The registry and its allocation/failure fixtures use the same typed
 ObjectMemory ports. Failed frees retain the original Entry and workspace;
 registration creates no runtime binding before those allocations succeed.
+The owner derives `InstanceWorkspaceLayout` once and passes that same layout
+and its allocated storage directly to `InstanceWorkspace::bind`.
 
 Dynamic prefix hooks now delegate to the same Gpu-owned Store. Image enables
 it with the original logical Instance Object; no cache exists before binding.

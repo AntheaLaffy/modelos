@@ -75,7 +75,7 @@ fn program_layout(directory: Directory<'_>)
     -> impl Iterator<Item = ImageResult<(u32, u64, super::ProgramBank)>> + Clone + '_ {
     let mut base = Ok(BANK_ALIGN);
     (0..directory.program_banks()).map(move |index| {
-        let bank = directory.bank(index)?;
+        let bank = directory.bank(index);
         let offset = base?;
         base = offset.checked_add(bank.bytes)
             .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))

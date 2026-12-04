@@ -25,14 +25,14 @@ impl<'a> Model<'a, Schema<'a>> {
     pub fn schema(&self) -> &Schema<'a> {
         &self.family
     }
-    pub fn layers(&self) -> impl Iterator<Item = Result<Layer>> + '_ {
+    pub fn layers(&self) -> impl Iterator<Item = Layer> + '_ {
         let mut ranks = [0, 0];
         (0..self.schema().facts().layers).map(move |index| {
-            let kind = self.family.layer(index)?;
+            let kind = self.family.layer(index);
             let rank = &mut ranks[usize::from(kind == Kind::Attention)];
             let state_rank = *rank;
             *rank += 1;
-            Ok(Layer { state_rank, kind })
+            Layer { state_rank, kind }
         })
     }
 }

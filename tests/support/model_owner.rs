@@ -278,8 +278,7 @@ fn drive_instance<'a>(
     let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
     let mut backing = vec![0u64; layout.bytes.div_ceil(8)];
     let workspace =
-        unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
-            .unwrap();
+        unsafe { InstanceWorkspace::bind(layout, backing.as_mut_ptr().cast()) };
     let mut gpu = Gpu::new();
     let loaded = Box::new(
         modelos_core::engine::policy::loaded::Policy::new(

@@ -148,7 +148,7 @@ unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspac
     (*entry).workspace_owner = id;
     (*entry).workspace_bytes = layout.bytes as u64;
     let raw = crate::platform::objects::ram_cpu_address(id);
-    InstanceWorkspace::bind(image, raw, layout.bytes)
+    Ok(InstanceWorkspace::bind(layout, raw))
 }
 unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
     if (*p).workspace_bytes != 0 {

@@ -134,8 +134,8 @@ with tempfile.TemporaryDirectory() as d:
             &modules.code, &mut templates, 0x550000000, &windows);
         let registry = Registry { entries: &entries };
         for i in 0..model.image().program_aliases() {
-            let alias = model.image().alias(i).unwrap();
-            aliases.push(owner.map(alias.va, model.image().bank(alias.bank).unwrap().bytes));
+            let alias = model.image().alias(i);
+            aliases.push(owner.map(alias.va, model.image().bank(alias.bank).bytes));
         }
         owner.memory.add_range(Tier::Ram, Range { address: 1 << 44, bytes: 1 << 40 }).unwrap();
         let staging: Vec<_> = modelos_core::image::staged_banks(model.image()).enumerate().map(|(i, (control, bank))| {

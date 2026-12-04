@@ -60,7 +60,6 @@ fn bind_all() {
         let mut shared_rope = None;
         let mut actual_norms = Vec::new();
         for (i, layer) in model.layers().enumerate() {
-            let layer = layer.unwrap();
             let tensor = |suffix: &str| model.schema().named(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap();
             let range = |suffix: &str| model.binding.mapped(d.tensor_named(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap()).unwrap();
             for suffix in ["input_layernorm.weight", "post_attention_layernorm.weight"] {
@@ -224,9 +223,6 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         modelos_models::qwen3_5::Op::PrefillQkv,
     ] {
         assert!(!d.program(table.unique(op).unwrap().program).function_only);
-    }
-    for layer in model.layers() {
-        layer.unwrap();
     }
     let coalesced = model.binding.mapped(d.tensor_named(b"model.layers.4.linear_attn.out_proj.weight").unwrap()).unwrap();
     assert_eq!(coalesced.mapping().object(), rotary.object());

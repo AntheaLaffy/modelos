@@ -76,8 +76,8 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
             .find(|q| {
                 let program = (u64::from(q[32]) << 4) | (u64::from(q[33] & 0x1fffff) << 36);
                 (0..image.program_aliases()).any(|i| {
-                    let a = image.alias(i).unwrap();
-                    let b = image.bank(a.bank).unwrap();
+                    let a = image.alias(i);
+                    let b = image.bank(a.bank);
                     if program < a.va || program + 96 > a.va + b.bytes {
                         return false;
                     }

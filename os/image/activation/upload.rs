@@ -83,11 +83,11 @@ unsafe fn bank_moves(body: &Body, mappings: &[&Mapping]) -> Result<alloc::vec::V
             CopyOperands::chunks(source.address(), target.address(), bytes, u32::MAX as u64)));
     };
     for a in 0..directory.program_aliases() {
-        let alias = directory.alias(a)?;
+        let alias = directory.alias(a);
         let copied = programs.get_mut(alias.bank as usize).ok_or(Error::Capacity)?;
         if *copied { continue; }
         *copied = true;
-        copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes);
+        copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank).bytes);
     }
     let staging = mappings.len() - crate::image::staged_banks(&directory).count();
     for ((control, b), &source) in crate::image::staged_banks(&directory).zip(&mappings[staging..]) {

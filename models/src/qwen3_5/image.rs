@@ -28,7 +28,8 @@ pub struct View {
     pub stride: [u64; 4],
 }
 pub struct Schema<'a> {
-    data: &'a [u8],
+    views: &'a [[u8; VIEW]],
+    layers: &'a [[u8; 4]],
     header: [u32; 16],
     pub directory: NativeDirectory<'a>,
     mtp: super::mtp::Descriptor<'a>,
@@ -46,15 +47,17 @@ impl<'a> Schema<'a> {
         }
         let mut header = [0; 16];
         for (i, value) in header.iter_mut().enumerate() { *value = word(data, 24 + i * 4)?; }
-        let end = HEADER + header[0] as usize * VIEW + header[2] as usize * 4;
-        data.get(HEADER..end).ok_or(Error::Bounds)?;
+        let views = data.get(HEADER..HEADER + header[0] as usize * VIEW).ok_or(Error::Bounds)?.as_chunks().0;
+        let at = header[3] as usize;
+        let layers = data.get(at..at + header[2] as usize * 4).ok_or(Error::Bounds)?.as_chunks::<4>().0;
+        if layers.iter().any(|p| u32::from_le_bytes(*p) > 1) { return Err(Error::Unsupported); }
         let mtp = super::mtp::Descriptor::parse(data.get(header[12] as usize..).ok_or(Error::Bounds)?)?;
         let bytes = directory.tensor_inline_named(b"modelos.recipe")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Missing)?;
         let recipe = modelos_core::gpu::program::Recipe::parse(bytes)?;
         let program = modelos_core::model::graph::Graph::parse(directory.tensor_inline_named(b"modelos.program")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
-        Ok(Self { data, header, directory, mtp, recipe, program })
+        Ok(Self { views, layers, header, directory, mtp, recipe, program })
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()
@@ -75,28 +78,22 @@ impl<'a> Schema<'a> {
     /// original dtype/strides even though the common directory owns raw spans.
     pub fn named(&self, name: &[u8]) -> Result<View> {
         let i = (0..self.count()).find(|&i| self.directory.tensor(i).name == name).ok_or(Error::Invalid)?;
-        self.view(i)
+        Ok(self.view(i))
     }
-    pub fn layer(&self, index: u32) -> Result<Layer> {
-        match word(self.data, self.header[3] as usize + index as usize * 4)? {
-            0 => Ok(Layer::GatedDelta),
-            1 => Ok(Layer::Attention),
-            _ => Err(Error::Unsupported),
-        }
+    pub fn layer(&self, index: u32) -> Layer {
+        [Layer::GatedDelta, Layer::Attention][u32::from_le_bytes(self.layers[index as usize]) as usize]
     }
-    pub fn view(&self, index: u32) -> Result<View> {
-        let p = self
-            .data
-            .get(HEADER + index as usize * VIEW..HEADER + (index as usize + 1) * VIEW)
-            .ok_or(Error::Bounds)?;
-        Ok(View {
+    pub fn view(&self, index: u32) -> View {
+        let p = &self.views[index as usize];
+        let wide = |at| u64::from_le_bytes(p[at..at + 8].try_into().unwrap());
+        View {
             ordinal: u32::from_le_bytes(p[0..4].try_into().unwrap()),
             dtype: u32::from_le_bytes(p[4..8].try_into().unwrap()),
-            offset: u64::from_le_bytes(p[16..24].try_into().unwrap()),
-            bytes: u64::from_le_bytes(p[24..32].try_into().unwrap()),
-            shape: core::array::from_fn(|i| wide(p, 32 + i * 8).unwrap()),
-            stride: core::array::from_fn(|i| wide(p, 64 + i * 8).unwrap()),
-        })
+            offset: wide(16),
+            bytes: wide(24),
+            shape: core::array::from_fn(|i| wide(32 + i * 8)),
+            stride: core::array::from_fn(|i| wide(64 + i * 8)),
+        }
     }
     pub fn mtp(&self) -> super::mtp::Descriptor<'a> {
         self.mtp

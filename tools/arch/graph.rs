@@ -216,10 +216,10 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>, source: &Source<'_>) -> Vec<u8> {
     };
     let layers = model.schema().facts().layers;
     let mut bound = model.layers();
-    let mut l = bound.next().unwrap().unwrap();
+    let mut l = bound.next().unwrap();
     stage("embedding", "embedding", seg::COMMON, 0, &l);
     for layer in 0..layers {
-        if layer != 0 { l = bound.next().unwrap().unwrap(); }
+        if layer != 0 { l = bound.next().unwrap(); }
         stage("input_norm", "input_norm", seg::COMMON, layer, &l);
         match l.kind {
             Kind::GatedDelta => {

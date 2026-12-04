@@ -93,7 +93,7 @@ impl<'a> Model<'a, Schema<'a>> {
         let count = self.schema().facts().layers as usize;
         let layers = frame.as_mut_ptr().cast::<Layer>();
         for (i, layer) in self.layers().enumerate() {
-            layers.add(i).write(layer?);
+            layers.add(i).write(layer);
         }
         let runtime = frame
             .as_mut_ptr()

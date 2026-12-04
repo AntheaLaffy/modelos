@@ -71,7 +71,7 @@ impl Layout {
         let mut gdn = 0;
         let mut attention = 0;
         for i in 0..schema.facts().layers {
-            match schema.layer(i)? {
+            match schema.layer(i) {
                 Layer::GatedDelta => gdn += 1,
                 Layer::Attention => attention += 1,
             }

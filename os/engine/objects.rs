@@ -429,16 +429,9 @@ pub struct InstanceWorkspace<'a> {
 impl<'a> InstanceWorkspace<'a> {
     /// # Safety
     /// Exclusive charged storage, disjoint from Image/Instance and all operands.
-    /// Keep it fixed and owned through destruction, including a reset.
-    pub unsafe fn bind(image: &Image, raw: *mut u8, bytes: usize) -> Result<Self> {
-        let l = InstanceWorkspaceLayout::for_image(image)?;
-        if raw.is_null()
-            || (raw as usize) % core::mem::align_of::<Option<Request>>() != 0
-            || bytes < l.bytes
-            || (raw as usize).checked_add(bytes).is_none()
-        {
-            return Err(Error::Capacity);
-        }
+    /// It must fit the layout and align for every table. Keep it fixed and
+    /// owned through destruction, including a reset.
+    pub unsafe fn bind(l: InstanceWorkspaceLayout, raw: *mut u8) -> Self {
         unsafe fn initialize<'b, T: Copy>(
             raw: *mut u8,
             offset: usize,
@@ -451,7 +444,7 @@ impl<'a> InstanceWorkspace<'a> {
             }
             core::slice::from_raw_parts_mut(p, count)
         }
-        Ok(Self {
+        Self {
             requests: initialize(raw, l.requests, l.slots, None),
             batch: initialize(raw, l.batch, l.slots, EMPTY_WORK),
             output: initialize(raw, l.output, l.slots, u32::MAX),
@@ -463,7 +456,7 @@ impl<'a> InstanceWorkspace<'a> {
             ),
             events: initialize(raw, l.events, l.slots, None),
             posted: initialize(raw, l.posted, l.slots, EMPTY_WORK),
-        })
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 # Qwen3.5 native architecture
 
 `Schema::parse` retains the borrowed `Recipe` for lowering and workspace sizing.
+It bounds and borrows view/layer tables and rejects unknown layer kinds at entry;
+indexed access reads those admitted tables directly.
 Context layout checks only the inline schema marker; binding parses those
 bytes once, including the MTP descriptor and recipe. Original compiled records and matrix templates remain in the publisher's
 `hybrid-source.bin` input; they are absent from the deployed metadata.

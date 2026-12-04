@@ -323,7 +323,7 @@ pub unsafe fn run(
     let slot_layout = preparation_layout.slots[0].as_ref().unwrap();
     let output = mapping(driver, &mut memory, slot_layout.readback.size() as u64)?;
     let extra_map = mapping(driver, &mut memory, slot_layout.extra.size() as u64)?;
-    let layers = model.layers().collect::<gpu::Result<Vec<_>>>()?;
+    let layers = model.layers().collect::<Vec<_>>();
     let metadata = hybrid::metadata::Port::new(
         metadata_layout,
         range(&metadata_map),
@@ -374,8 +374,9 @@ unsafe fn serve<'a>(binding: &'a mut dyn modelos_core::model::Runtime<'a>, drive
     bounds.max_batch = 1;
     bounds.host = bounds.weights_host + bounds.request_host;
     let image = Image::candidate(key, bounds);
-    let mut owner_storage = vec![0u64; InstanceWorkspaceLayout::for_image(&image)?.bytes.div_ceil(8)];
-    let workspace = InstanceWorkspace::bind(&image, owner_storage.as_mut_ptr().cast(), owner_storage.len() * 8)?;
+    let layout = InstanceWorkspaceLayout::for_image(&image)?;
+    let mut owner_storage = vec![0u64; layout.bytes.div_ceil(8)];
+    let workspace = InstanceWorkspace::bind(layout, owner_storage.as_mut_ptr().cast());
     let mut instance = Box::<Instance>::new_uninit();
     Instance::loaded_into(instance.as_mut_ptr(), 93, image, modelos_core::engine::Gpu::new(), Policy::RoundRobin,
         Box::new(loaded::Policy::new(loaded::DEFAULT)?), workspace);

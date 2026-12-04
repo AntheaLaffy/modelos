@@ -150,7 +150,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema(), &model.architecture()).unwrap().bytes());
-    let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
+    let layers: Vec<_> = model.layers().collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         257, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
     let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize, 4).unwrap();
@@ -248,7 +248,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             }
         }
         let first = (0..model.schema().facts().layers).find(|&layer|
-            model.schema().layer(layer).unwrap() == qwen3_5::image::Layer::GatedDelta).unwrap();
+            model.schema().layer(layer) == qwen3_5::image::Layer::GatedDelta).unwrap();
         let (conv, recurrent) = geometry.gdn(layers[first as usize].state_rank, whole(&state));
         let histories = geometry.convolution_histories(layers[first as usize].state_rank, whole(&state));
         let slot = u64::from(geometry.canonical_slot(work.handle.slot));
@@ -263,7 +263,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
             "single-Request drafts reuse the target publication without another index COPY");
         for layer in 0..model.schema().facts().layers {
-            if model.schema().layer(layer).unwrap() != qwen3_5::image::Layer::GatedDelta { continue; }
+            if model.schema().layer(layer) != qwen3_5::image::Layer::GatedDelta { continue; }
             let (conv, _) = geometry.gdn(layers[layer as usize].state_rank, whole(&state));
             let history = geometry.convolution_histories(layers[layer as usize].state_rank, whole(&state));
             let cell = geometry.cell_bytes()[0];
@@ -538,7 +538,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema(), &model.architecture()).unwrap().bytes());
-    let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
+    let layers: Vec<_> = model.layers().collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         tokens + 1, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
     let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize, 4).unwrap();

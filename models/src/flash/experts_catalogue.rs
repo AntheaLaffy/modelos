@@ -261,10 +261,10 @@ impl super::Model<'_> {
                     Ok(())
                 };
                 for a in 0..image.program_aliases() {
-                    let alias = image.alias(a).map_err(|_| Error::Invalid)?;
+                    let alias = image.alias(a);
                     avoid(
                         alias.va,
-                        image.bank(alias.bank).map_err(|_| Error::Invalid)?.bytes,
+                        image.bank(alias.bank).bytes,
                     )?;
                 }
                 for tensors in [&image.tensors, image.controls()] {

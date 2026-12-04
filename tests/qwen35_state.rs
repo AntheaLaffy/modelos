@@ -93,7 +93,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     for (prefill, rows) in [(false, vec![0]), (true, (0..16).collect()), (false, vec![0, 2, 3, 18])] {
         let mut expected = Vec::new();
         for layer in 0..schema.facts().layers {
-            if schema.layer(layer).unwrap() == Layer::GatedDelta {
+            if schema.layer(layer) == Layer::GatedDelta {
                 let (conv, recurrent) = layout.gdn(layer - layer / 4, state);
                 for (bank, cell) in [
                     (conv, layout.cell_bytes()[0]),
@@ -213,7 +213,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let mut spans = Vec::new();
     let mut canonical = Vec::new();
     for layer in 0..64 {
-        match schema.layer(layer).unwrap() {
+        match schema.layer(layer) {
             Layer::GatedDelta => {
                 let (c, r) = small.gdn(layer - layer / 4, range);
                 let histories = small.convolution_histories(layer - layer / 4, range);
@@ -343,7 +343,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
         }).unwrap();
         let mut expected = Vec::new();
         for layer in 0..schema.facts().layers {
-            if schema.layer(layer).unwrap() != modelos_models::qwen3_5::image::Layer::GatedDelta { continue; }
+            if schema.layer(layer) != modelos_models::qwen3_5::image::Layer::GatedDelta { continue; }
             let (conv, rec) = layout.gdn(layer - layer / 4, state);
             let history = layout.convolution_histories(layer - layer / 4, state);
             expected.push((history.address() + u64::from(slot * layout.mtp_columns() + keep - 1) * conv_bytes,
