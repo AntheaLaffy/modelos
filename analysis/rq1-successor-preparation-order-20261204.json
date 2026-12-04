@@ -1,0 +1,74 @@
+{
+  "base_commit": "dc5f9a112",
+  "scope": "RQ1 count-2 and count-8 dense multi-model request dispatch; frozen workloads and policy tables retained",
+  "historical_source": "analysis/rq1-demand-budgets-20261204.json",
+  "historical_count2": {
+    "source_commit": "6847a2e24",
+    "ttft_p50_ms": 4061.115914,
+    "ttft_p99_ms": 6995.857894,
+    "case_id": "rq1-m01-00183",
+    "case_ttft_ms": 6995.857894,
+    "estimated_ready_to_admission_ms": 12.287827,
+    "estimated_admission_to_first_token_ms": 197.705372,
+    "inference_boundary": "The supplied historical clock alignment estimates most of this individual request's wait before readiness. It does not isolate GPU prefill or establish how much the new owner ordering changes TTFT."
+  },
+  "named_issue": "The owner prepares one model's successor synchronously before polling the next model, and submit_step immediately prepares a successor before the next ranked submission. Cold dense recording and late-admission re-preparation therefore block another model's current dispatch or fenced publication.",
+  "change": "Retain one successor-preparation traversal after every current poll and ranked post, using the same charged slot and ledger owner. Remove the eager preparation in submit_step. Row planning, immutable programs, two-slot overlap, writer sealing and policy tables remain on their original path.",
+  "host_trace": {
+    "description": "Temporary instrumentation of the existing host Runtime and its device seam, with two actual BindingSlots; device math is emulated. Source is restored after each command. This records ordering, not GPU timing.",
+    "before_pass1": [
+      "prepare 1",
+      "post 1",
+      "prepare 1",
+      "prepare 2",
+      "post 2",
+      "prepare 2"
+    ],
+    "before_pass2": [
+      "poll 1",
+      "prepare 3",
+      "poll 2"
+    ],
+    "after_pass1": [
+      "prepare 1",
+      "post 1",
+      "prepare 2",
+      "post 2",
+      "prepare 1",
+      "prepare 2"
+    ],
+    "after_pass2": [
+      "poll 1",
+      "poll 2",
+      "prepare 3"
+    ],
+    "reproduction_script": "/workspaces/modelos/evidence/t-0609-lab-perf-qwen-06b-8b-rq1/check-order.py"
+  },
+  "production_rust_delta": 0,
+  "test_rust_delta": 0,
+  "device_test_policy": "Use the next existing scheduled RQ1-small rotation only. No GPU, guest or extra scenario is launched by this task.",
+  "evidence_directory": "/workspaces/modelos/evidence/t-0609-lab-perf-qwen-06b-8b-rq1",
+  "validation": {
+    "baseline_owner_tests": 15,
+    "changed_focused_tests": {
+      "owner-host": 15,
+      "objects-host": 36,
+      "dense-host": 7,
+      "native-host": 21,
+      "metadata-host": 4,
+      "qwen-host": 17,
+      "owner-kernel": 15,
+      "objects-kernel": 36,
+      "dense-kernel": 7,
+      "native-kernel": 21,
+      "metadata-kernel": 4,
+      "qwen-kernel": 17
+    },
+    "changed_focused_total": 200,
+    "new_failures": 0,
+    "os_models_host_kernel_compilation_configurations": 4,
+    "x86_64_unknown_none_release_role": true,
+    "checks": "/workspaces/modelos/evidence/t-0609-lab-perf-qwen-06b-8b-rq1/checks.json",
+    "device_performance_measurement": false
+  }
+}

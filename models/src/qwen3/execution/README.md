@@ -33,8 +33,8 @@ Both devices seal their Step and retain the same Flight/writers through the
 actual fence, then the original Runtime reads and publishes the retired output. No separate target-only
 lowering, output read loop or model-side CUDA command cache remains.
 
-While a Step runs, the Planner prepares dense and hybrid successor rows,
-COPY operands and immutable Programs in the other charged slot. Hybrid candidate
+After every model's polls and submissions, the owner prepares dense and hybrid
+successor rows, COPY operands and immutable Programs in the other charged slot. Hybrid candidate
 tokens and assignment views stay in that slot, accessed through the lease's
 extra CPU alias. The predecessor's admitted passes
 supply the successor's MTP capacity; actual tokens and acceptance tables are

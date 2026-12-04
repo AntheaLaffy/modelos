@@ -26,7 +26,7 @@ pub const MAX_INSTANCES: usize = 64;
 /// slices; this initial profile is not an Image's dispatch capacity.
 pub const EVENTS: usize = 32;
 
-/// One pass over every Instance: poll each, then post where a channel is free.
+/// Poll and post every Instance before preparing any successor Step.
 ///
 /// Polling comes first for both reasons: a fence publishes tokens *and* frees
 /// the channel the post needs, so an Instance whose Step fenced this pass can
@@ -49,11 +49,10 @@ pub fn pass<'a>(
         pass.overflow = candidates.len() > MAX_INSTANCES;
         // Service compute and admission/restore receipts before choosing the
         // next post. Compute-channel occupancy remains a separate observation.
-        for index in 0..count {
-            let candidate = &mut candidates[index];
+        for (candidate, instance) in candidates[..count].iter_mut().zip(instances.iter_mut()) {
             // What the Instance's own work allocates is its own (the ledger).
             unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
-            let Some(instance) = instances[index].as_deref_mut() else {
+            let Some(instance) = instance.as_deref_mut() else {
                 continue;
             };
             if instance.needs_poll() {
@@ -65,9 +64,6 @@ pub fn pass<'a>(
                 result.map_err(|(error, _)| error)?;
             }
             candidate.in_flight = u32::from(instance.step_in_flight());
-            if candidate.in_flight != 0 {
-                instance.prepare_step()?;
-            }
             candidate.step_ns = instance.step_ns();
             candidate.deadlines = instance.deadlines(now);
         }
@@ -94,6 +90,11 @@ pub fn pass<'a>(
                     Ok(posted as u64)
                 },
             )?;
+        }
+        for (candidate, instance) in candidates[..count].iter().zip(instances.iter_mut()) {
+            let Some(instance) = instance.as_deref_mut().filter(|instance| instance.step_in_flight()) else { continue };
+            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
+            instance.prepare_step()?;
         }
         Ok(())
     })();

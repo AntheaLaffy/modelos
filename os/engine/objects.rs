@@ -1492,7 +1492,6 @@ impl<'a> Instance<'a> {
             phase, first, count, step: self.engine.serial, posted_at: now,
             publish_cursor: 0, publish_ticket: None, answered: false,
         });
-        self.prepare_step()?;
         Ok(true)
     }
     // Snapshot publication is part of this Flight's lifetime. No next Step
