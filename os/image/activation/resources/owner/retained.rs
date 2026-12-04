@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Image-owned retained state over original allocations, CE and whole Steps.
 //! No independent tier, allocator, model runtime or completion authority.
-//! A KV in several extents parks and restores one Move an extent, each into
-//! the KV's part of the backup at that extent's offset in the KV.
+//! State spans park and restore in one listed Move, each at its exact offset
+//! in the backup; their original Mapping owners survive through its fence.
 use super::*;
 use crate::gpu::device::slots::SlotDevice;
 use crate::memory::state::transfer::Direction;
@@ -78,37 +78,38 @@ impl Layout {
             .ok_or(Error::Capacity)?;
         Ok((bytes, ZERO_BYTES))
     }
-    /// One Move a span, between its state Object (`state`, by slot) and its
-    /// place in the backup: a KV in several extents moves one Move an
-    /// extent, each at that extent's offset in the KV's part of the backup.
+    /// One listed Move between retained VRAM state spans and their RAM backup.
+    /// The first span supplies the direction for PCIe accounting; all spans
+    /// copy through their original Mapping owners at their exact sizes.
     /// # Safety
     /// As for `ObjectMemory::copy_range`.
-    pub(super) unsafe fn moves<'a, const O: usize, const R: usize>(
+    pub(super) unsafe fn movement<'a, const O: usize, const R: usize>(
         &self,
         memory: &memory::ObjectMemory<O, R>,
         state: impl Fn(usize) -> Option<MemoryRegion<&'a Mapping>>,
-        mut backup: MemoryRegion<&Mapping>,
+        mut backup: MemoryRegion<&'a Mapping>,
         direction: Direction,
-        out: &mut [Option<crate::memory::Move>],
         copies: &mut [CopyOperands],
-    ) -> memory::Result<()> {
+    ) -> memory::Result<crate::memory::Move> {
+        let mut movement = crate::memory::Move::EMPTY;
         let mut next = 0;
-        for (index, span) in self.spans[..self.count].iter().enumerate() {
+        for span in &self.spans[..self.count] {
             let mut owner = state(span.slot).ok_or(memory::Error::Invalid)?;
             let mut state = owner.slice_mut(0, span.bytes);
             let mut backup = backup.slice_mut(span.offset, span.bytes);
-            let (movement, source, destination) = match direction {
-                Direction::Save => (memory.copy_range(&state, &mut backup), state.address(), backup.address()),
-                Direction::Restore => (memory.copy_range(&backup, &mut state), backup.address(), state.address()),
+            let (source, destination) = match direction {
+                Direction::Save => (&state, &mut backup),
+                Direction::Restore => (&backup, &mut state),
             };
-            let start = next;
-            for copy in CopyOperands::chunks(source, destination, span.bytes, ZERO_BYTES) {
+            if next == 0 {
+                movement = memory.copy_range(source, destination);
+            }
+            for copy in CopyOperands::chunks(source.address(), destination.address(), span.bytes, ZERO_BYTES) {
                 copies[next] = copy;
                 next += 1;
             }
-            out[index] = Some(movement.listed(copies.as_ptr().add(start) as u64, (next - start) as u32));
         }
-        Ok(())
+        Ok(movement.listed(copies.as_ptr() as u64, next as u32))
     }
     /// A missing RAM extent is pressure, not a lost state or a completed park.
     /// No state/command owner is changed until this actual allocation succeeds.
@@ -185,9 +186,8 @@ impl<'c> Resources<'c> {
         self.backup.as_ref().map_or(0, |r| r.physical().bytes)
     }
     /// Park, after Engine detach and Model::retire, as one Step on the
-    /// retained channel: Map the backup, Move each state span into it, then
-    /// Unmap the state, each node appended once its predecessors fenced.
-    /// The original state stays mapped until every save Move fences.
+    /// retained channel: Map the backup, Move the state spans in one list,
+    /// then Unmap the state after the save fence.
     pub(crate) unsafe fn park_state(
         &mut self,
         space: &mut Space<'_>,
@@ -243,7 +243,7 @@ impl<'c> Resources<'c> {
         }
         if self.mover.is_none() && step.node_count() == 1 && step.completed_node(0).is_ok() {
             self.taken = channel.take();
-            self.state_moves(Direction::Save)?;
+            self.state_move(Direction::Save)?;
             let mapping = self.mapping(3)?;
             let command = self.command.as_ref().ok_or(Error::State)?;
             let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
@@ -252,20 +252,15 @@ impl<'c> Resources<'c> {
                 GpuDevice::new(channel),
                 mapping,
             ));
-            let moves = ptr::addr_of!(self.moves);
-            let step = self.step.as_mut().ok_or(Error::State)?;
-            for index in 0..plan.count {
-                step.append(Node {
-                    device: 1,
-                    op: Op::Move {
-                        plan: (*moves)[index].as_ref().unwrap(),
-                    },
-                    after: 1,
-                })?;
-            }
+            let movement = &*ptr::addr_of!(self.movement);
+            self.step.as_mut().ok_or(Error::State)?.append(Node {
+                device: 1,
+                op: Op::Move { plan: movement },
+                after: 1,
+            })?;
         }
         let step = self.step.as_mut().ok_or(Error::State)?;
-        if self.mover.is_some() && (1..=plan.count).all(|i| step.completed_node(i as u16).is_ok()) {
+        if self.mover.is_some() && step.completed_node(1).is_ok() {
             match self.mover.take().ok_or(Error::State)?.into_device() {
                 Ok(device) => self.device = Some(device),
                 Err(mover) => {
@@ -399,12 +394,8 @@ impl<'c> Resources<'c> {
         self.state_phase = Phase::Restoring;
         Ok(())
     }
-    /// Park and restore as Memory Moves: one a state span, between the state
-    /// object and its place in the RAM backup (`ObjectMemory::copy_range`),
-    /// in one Step on the channel's copy engine (`gpu::device::mover`).
-    /// The state spans' Moves, one a span between the state object and its
-    /// place in the RAM backup, and the mappings they resolve through.
-    unsafe fn state_moves(&mut self, direction: Direction) -> Result<()> {
+    /// One COPY list and Move over the original state and backup Mapping owners.
+    pub(super) unsafe fn state_move(&mut self, direction: Direction) -> Result<()> {
         self.fill_refs()?;
         let backup = self.mapping(MAPS)?;
         // The backup's Mapping follows the KV's other extents' (`fill_refs`).
@@ -412,33 +403,14 @@ impl<'c> Resources<'c> {
         self.refs.add(at).write(backup);
         let plan = self.state_layout()?;
         let slots = self.slots;
-        let moves = &mut self.moves;
-        objects::with_memory(|m| {
-            plan.moves(m, |slot| {
+        self.movement = objects::with_memory(|m| {
+            plan.movement(m, |slot| {
                 let map = (*slots.add(slot)).mapped.as_ref()?.mapping();
                 Some(MemoryRegion::mapped(map, 0, map.bytes()))
-            }, MemoryRegion::mapped(backup, 0, backup.bytes()), direction, moves,
+            }, MemoryRegion::mapped(backup, 0, backup.bytes()), direction,
                 core::slice::from_raw_parts_mut(self.copies, plan.copies))
         })
         .map_err(|_| Error::Invalid)?;
-        Ok(())
-    }
-    /// The restore's Moves as nodes of the body's activation Step, after
-    /// the pieces its Upload copied there, on the same copy engine; the
-    /// Step seals with them.
-    pub(super) unsafe fn append_state_moves(
-        &mut self,
-        body: &mut crate::image::activation::body::Body,
-    ) -> Result<()> {
-        self.state_moves(Direction::Restore)?;
-        let moves = ptr::addr_of!(self.moves);
-        for index in 0..self.state_layout()?.count {
-            let plan: &'static crate::memory::Move =
-                (*moves)[index].as_ref().ok_or(Error::State)?;
-            body.append_gpu(plan)?;
-        }
-        body.seal_gpu()?;
-        self.appended = true;
         Ok(())
     }
 }

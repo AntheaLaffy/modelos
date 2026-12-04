@@ -89,8 +89,10 @@ polling/backpressure, not only device time. Host fixtures emulate copies/fences;
 physical wake still needs its own served output and stage receipt.
 
 Resources writes retained local/KV/metadata `CopyOperands` directly into its
-charged storage, using the original 2 MiB serial CAB5 copies. Prefix Store
-writes its own schema Regions directly into its charged snapshot frame.
+charged storage: one listed Move and one Step node per save or restore, with
+the original 2 MiB CAB5 chunks and exact span offsets. The Move retains the
+VRAM/RAM direction for PCIe byte and time accounting. Prefix Store writes its
+schema Regions directly into its charged snapshot frame.
 Both use Move/Mover and the same CAB5 encoder; retained RAM, map retirement
 and exact Step publication remain with their existing owners.
 

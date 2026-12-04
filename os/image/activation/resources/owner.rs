@@ -852,8 +852,8 @@ pub(crate) struct Resources<'c> {
     mover: Option<crate::gpu::device::mover::Mover<'static, 'c>>,
     /// The park Step's Map or Unmap Op while the MMU device holds it.
     parking: crate::gpu::device::slots::Inflight,
-    /// Those Moves, one a state span, borrowed by the Step until it drains.
-    moves: [Option<crate::memory::Move>; retained::SPANS],
+    /// The listed initialization or state Move, retained until the Step drains.
+    movement: crate::memory::Move,
     step: Option<Step<'static>>,
     /// The activation Step a joined native Resources took from the body
     /// once it fenced: the Instance's binding names it.
@@ -1088,7 +1088,7 @@ impl<'c> Resources<'c> {
             device: None,
             parking: None,
             mover: None,
-            moves: [const { None }; retained::SPANS],
+            movement: crate::memory::Move::EMPTY,
             step: None,
             activation: None,
             appended: false,
@@ -1590,7 +1590,7 @@ impl<'c> Resources<'c> {
     }
     unsafe fn advance(&mut self, body: &mut Body, space: &mut Space<'_>) -> Result<bool> {
         if self.state_phase == StatePhase::Restoring {
-            // The map and the Move nodes come first, once.
+            // The map and the listed Move come first, once.
             if !self.appended {
                 let plan = self.state_layout()?;
                 let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
@@ -1603,7 +1603,10 @@ impl<'c> Resources<'c> {
                         return Ok(false);
                     }
                 }
-                self.append_state_moves(body)?;
+                self.state_move(crate::memory::state::transfer::Direction::Restore)?;
+                body.append_gpu(&*ptr::addr_of!(self.movement))?;
+                body.seal_gpu()?;
+                self.appended = true;
             }
         } else {
             if let Some(owner) = self.prepare_backings.as_mut() {
@@ -1781,8 +1784,8 @@ impl<'c> Resources<'c> {
         body.gpu = Some(crate::gpu::device::mover::Mover::over_command(
             self.command.as_ref().unwrap(), device, maps[own + 3],
         ));
-        self.moves[0] = Some(crate::memory::Move::EMPTY.listed(self.copies as u64, next as u32));
-        body.append_gpu((*ptr::addr_of!(self.moves))[0].as_ref().unwrap())?;
+        self.movement = crate::memory::Move::EMPTY.listed(self.copies as u64, next as u32);
+        body.append_gpu(&*ptr::addr_of!(self.movement))?;
         body.seal_gpu()?;
         self.appended = true;
         Ok(())

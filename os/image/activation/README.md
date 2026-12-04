@@ -64,8 +64,8 @@ accessors still qualify mappings, uploaded modules and completed bindings.
 Upload and retained state write each Move's COPY operands into their charged
 descriptor storage before appending nodes.
 The retained lifecycle maps and publishes the model's RamTier directly, with
-no Body forwarding port. The park Step appends its state Moves where it owns
-the mapped backup and channel, using the same span layout for completion. Room
+no Body forwarding port. Park and restore each append one listed state Move;
+the original span layout still governs exact copy sizes and unmapping. Room
 readiness belongs to the saved allocation plan across suspension and wake.
 The pending wait and Suspension name the same Stage that drives the pipeline;
 there is no second set of wait-site identities.
