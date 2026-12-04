@@ -99,7 +99,8 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         for (module, name) in [(printf, "vprintf"), (printf, "__assertfail"), (asm, "__cuda_syscall_asmFuncs")] {
             programs.push(model.graph_program(module, true, name.as_bytes()).unwrap());
         }
-        assert!(programs.len() > model.prompt().modules() as usize);
+        let modules: u32 = unsafe { modelos_core::image::record(model.image().part(modelos_core::image::Part::Prompt).unwrap().unwrap(), 24) }.unwrap();
+        assert!(programs.len() > modules as usize);
         let retained = programs.len()
             + model.image().program_aliases() as usize
             + model.image().tensors.maps() as usize

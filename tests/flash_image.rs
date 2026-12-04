@@ -26,7 +26,8 @@ fn quote(s: &str) -> String {
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
+fn prompt(p: &flash::Prompt<'_>, data: &[u8]) -> Result<String, modelos_core::Error> {
+    let modules = u32::from_le_bytes(data[24..28].try_into().unwrap());
     let w = p.weights();
     let g = w.geometry();
     let state = w.state()?;
@@ -40,7 +41,7 @@ fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
     }
     let mut sizes = Vec::new();
     let mut prefix = Vec::new();
-    for i in 0..p.modules() {
+    for i in 0..modules {
         let m = p.module(i)?;
         sizes.push(m.len().to_string());
         prefix.push(quote(&hex(&m[..m.len().min(8)])));
@@ -69,7 +70,7 @@ fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
         "null".into()
     };
     Ok(format!("{{\"chunk\":{},\"modules\":{},\"kernels\":{},\"layers\":{},\"hidden\":{},\"names\":[{}],\"module_bytes\":[{}],\"module_prefix\":[{}],\"source\":{},\"first_tensor\":{},\"global_columns\":{},\"draft\":{},\"rotary_table_bytes\":{},\"state\":{{\"gdn_conv_offset\":{},\"ple_conv\":{},\"rotary\":{{\"theta_scale\":{},\"freq_scale\":{},\"corr_low\":{},\"corr_high\":{},\"ext_factor\":{},\"attn_factor\":{},\"max_pos\":{},\"mrope\":{},\"cos\":{},\"sin\":{}}}}}}}",
-        p.chunk(),p.modules(),p.kernels(),g.layers,g.n,names.join(","),sizes.join(","),prefix.join(","),quote(&source),
+        p.chunk(),modules,p.kernels(),g.layers,g.n,names.join(","),sizes.join(","),prefix.join(","),quote(&source),
         w.tensor(0,0)?.data,w.global(0)?.ne1,draft,w.rotary_table().map_or(0,|t|t.len()),state.gdn_conv_offset,state.ple_conv,
         r.theta_scale,r.freq_scale,r.corr_low,r.corr_high,r.ext_factor,r.attn_factor,r.max_pos,r.mrope,r.cos,r.sin))
 }
@@ -138,7 +139,7 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     if mode == "--prompt" {
         let bytes = std::fs::read(path)?;
         let p = flash::Prompt::parse(&bytes).map_err(|_| "invalid prompt")?;
-        println!("{}", prompt(&p).map_err(|_| "invalid table")?);
+        println!("{}", prompt(&p, &bytes).map_err(|_| "invalid table")?);
         return Ok(());
     }
     if mode == "--initializer" {
@@ -206,7 +207,7 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
         }
         let local_window = directory.graphs.context().map_or(0, |c| c.local_window);
         println!("{{\"templates\":{},\"program_banks\":{},\"program_bytes\":{},\"loads\":[{},{},{}],\"local_window\":{}}}",
-            directory.graphs.count(), directory.program_banks(), directory.program_bytes(),
+            directory.graphs.count(), directory.program_banks(), unsafe { image::record::<u64>(&input, image::Directory::directory_range(&input, bytes).map_err(|_| "directory range")?.offset + 48) }.map_err(|_| "program bytes")?,
             counts[0],counts[1],counts[2],local_window);
         return Ok(());
     }
@@ -270,7 +271,7 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),image.controls().banks(),
         image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,binding_count,driver_windows,
         image.description().context,state_layout.kv_tokens,model.live().draft.context,model.prompt().weights().state().map_err(|_|"weight state")?.rotary.max_pos,
-        model.draft_appends.len(),prompt(model.prompt()).map_err(|_|"prompt")?);
+        model.draft_appends.len(),prompt(model.prompt(), image.part(image::Part::Prompt).map_err(|_| "prompt")?.unwrap()).map_err(|_|"prompt")?);
     Ok(())
 }
 fn main() {

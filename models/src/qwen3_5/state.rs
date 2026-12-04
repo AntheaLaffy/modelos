@@ -135,9 +135,6 @@ impl Layout {
     pub fn mtp_columns(&self) -> u32 {
         self.columns
     }
-    pub fn recurrent_slots(&self) -> u32 {
-        self.recurrent_slots
-    }
     pub fn hidden_row_bytes(&self) -> u64 {
         self.hidden_row
     }

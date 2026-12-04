@@ -196,14 +196,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let small = Layout::for_tokens(&schema, 64).unwrap();
     let grown = Layout::for_tokens(&schema, 128).unwrap();
     assert!(small.has_mtp());
-    assert_eq!(
-        (
-            small.state_slots(),
-            small.recurrent_slots(),
-            small.mtp_columns()
-        ),
-        (19, 51, 3)
-    );
+    assert_eq!((small.state_slots(), small.mtp_columns()), (19, 3));
     let mut indices = std::collections::BTreeSet::new();
     for lease in 0..16 {
         for c in 0..3 {

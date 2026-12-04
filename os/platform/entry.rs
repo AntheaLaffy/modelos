@@ -130,7 +130,7 @@ pub unsafe fn start_kernel(
         .install_activation_with_scheduling(alloc::boxed::Box::new(
             move |_now, runlists, copy, schedule, plan, budgets_only| {
                 activation.set_schedule_table(*schedule);
-                activation.set_copy_table(*copy);
+                activation.images.copies.pool.set_table(*copy);
                 // Consume the preceding policy publication before polling
                 // can change the acknowledged hardware state.
                 if let Some(plan) = plan {

@@ -24,7 +24,7 @@ fn parse_roundtrips_the_part_and_refuses_a_damaged_header() {
     with_prompt(|prompt| {
         let bytes: Vec<u8> = prompt.data.to_vec();
         let again = Prompt::parse(&bytes).unwrap();
-        assert_eq!(again.modules(), prompt.modules());
+        assert_eq!(again.header.modules, prompt.header.modules);
         assert_eq!(again.kernels(), prompt.kernels());
         assert_eq!(again.mmq_rows(), prompt.mmq_rows());
         assert_eq!(again.chunk(), prompt.chunk());
@@ -47,7 +47,7 @@ fn parse_roundtrips_the_part_and_refuses_a_damaged_header() {
 #[test]
 fn module_rows_resolve_inside_the_part() {
     with_prompt(|prompt| {
-        for n in 0..prompt.modules() {
+        for n in 0..prompt.header.modules {
             let m = prompt.module_source(n).unwrap();
             assert_eq!(prompt.module(n).unwrap().len() as u64, m.bytes);
         }
@@ -62,7 +62,7 @@ fn kernel_ordinals_retain_their_declared_module_and_name() {
             let Some(entry) = prompt.kernel(index).unwrap() else {
                 continue;
             };
-            assert!(entry.module < prompt.modules());
+            assert!(entry.module < prompt.header.modules);
             named += 1;
             let module = modelos_core::gpu::Cubin::parse(prompt.module(entry.module).unwrap()).unwrap();
             assert!(module.kernel(entry.name).is_ok());

@@ -342,7 +342,8 @@ fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
     let base = directory.prompt_offset();
     // No ELF anywhere in the programs part: the container is not code,
     // so `bank index -> module` is not a division.
-    let programs = directory.program_bytes() as usize;
+    let root = crate::image::Directory::directory_range(image, image.len() as u64).unwrap().offset;
+    let programs = unsafe { crate::image::record::<u64>(image, root + 48) }.unwrap() as usize;
     assert_eq!(
         image[..programs]
             .windows(4)

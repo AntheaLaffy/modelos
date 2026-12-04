@@ -10,8 +10,8 @@ use crate::{
 };
 use alloc::{boxed::Box, vec::Vec};
 
-pub(super) struct Copies {
-    pub(super) pool: Box<Pool<'static>>,
+pub(crate) struct Copies {
+    pub(crate) pool: Box<Pool<'static>>,
     pending: Vec<Taken<'static>>,
     clear: Option<Box<Clear>>,
     clear_lease: Option<Lease<'static>>,

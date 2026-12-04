@@ -204,9 +204,6 @@ impl<'a> Directory<'a> {
     pub fn program_aliases(&self) -> u32 {
         self.root.map_count
     }
-    pub fn program_bytes(&self) -> u64 {
-        self.root.program_bytes
-    }
     pub fn initializer_bytes(&self) -> u64 {
         self.bytes
     }

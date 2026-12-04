@@ -125,7 +125,8 @@ pub fn with_all(model: &flash::Model<'_>, check: impl FnOnce(flash::program::Reg
     let mut owner = Owner::new();
     let Modules { modules, code, indices, mut templates, .. } = modules(model, &mut owner);
     let mut data = Vec::new();
-    for i in 0..model.prompt().modules() {
+    let count: u32 = unsafe { modelos_core::image::record(model.image().part(modelos_core::image::Part::Prompt).unwrap().unwrap(), 24) }.unwrap();
+    for i in 0..count {
         let span = model.prompt().module_source(i).unwrap();
         data.resize(data.len().max((span.offset + span.bytes) as usize), 0);
         data[span.offset as usize..(span.offset + span.bytes) as usize].copy_from_slice(model.prompt().module(i).unwrap());

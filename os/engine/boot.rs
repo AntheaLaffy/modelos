@@ -22,7 +22,7 @@ pub struct Owner {
         >,
     >,
     restore_done: bool,
-    images: crate::engine::image_activation::owner::Owner,
+    pub(crate) images: crate::engine::image_activation::owner::Owner,
 }
 
 impl Owner {
@@ -80,10 +80,6 @@ impl Owner {
             .ok()?
             .booted()
             .map(|booted| booted.runlists())
-    }
-    /// Changes new loans only; accepted work retains its original queue.
-    pub fn set_copy_table(&mut self, table: crate::gpu::copy::Table) {
-        self.images.set_copy_table(table);
     }
     /// Policy is consumed at bootstrap/new bindings; accepted owners keep their queues.
     pub fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {

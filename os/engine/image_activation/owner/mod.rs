@@ -94,7 +94,7 @@ pub(crate) struct Owner {
     /// Whether a first activation's body had its RAM admitted
     /// (`policy::budget::admit_ram`) before its first read.
     body_admitted: bool,
-    copies: copies::Copies,
+    pub(crate) copies: copies::Copies,
     native_upload: Option<
         core::result::Result<
             image::activation::upload::Upload<'static>,
@@ -289,9 +289,6 @@ impl Owner {
             _ => false,
         };
         placed || block
-    }
-    pub(crate) fn set_copy_table(&self, table: crate::gpu::copy::Table) {
-        self.copies.pool.set_table(table);
     }
 
     /// Every stage's position, as one number: which stages have started,

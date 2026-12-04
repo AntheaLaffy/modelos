@@ -121,9 +121,6 @@ impl<'a> Prompt<'a> {
         }
         Ok(p)
     }
-    pub fn modules(&self) -> u32 {
-        self.header.modules
-    }
     pub fn kernels(&self) -> u32 {
         self.header.kernels
     }

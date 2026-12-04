@@ -153,10 +153,7 @@ impl<'a> Schema<'a> {
         let program = word(self.data, at + 4)?;
         let offset = word(self.data, at + 20)? as usize;
         let bytes = word(self.data, at + 24)? as usize;
-        let frame = self
-            .data
-            .get(offset..offset.checked_add(bytes).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
+        let frame = &self.data[offset..offset + bytes];
         Ok((program, word(self.data, at)?, frame))
     }
 }
