@@ -305,17 +305,21 @@ impl<'a> Runtime<'a> for Binding<'a> {
         w: Work,
         copy: os_model::StateCopy,
     ) -> Result<Option<os_model::CheckpointLayout>> {
-        Ok(self.checkpoint_view(w, copy)?.map(|view| view.layout()))
+        let prompt = match copy {
+            os_model::StateCopy::Restore(_) => self.inputs.prompt(w),
+            _ => self.inputs.consumed(w),
+        };
+        self.checkpoint_view(w)?.layout(copy, prompt)
     }
     fn checkpoint(
         &self,
         w: Work,
-        copy: os_model::StateCopy,
-        _layout: os_model::CheckpointLayout,
+        _copy: os_model::StateCopy,
+        layout: os_model::CheckpointLayout,
         schema: &mut [u8],
         regions: &mut [modelos_core::memory::Region],
     ) -> Result<()> {
-        self.checkpoint_view(w, copy)?.ok_or(Error::State)?.encode(schema, regions).map(|_| ())
+        self.checkpoint_view(w)?.encode(layout, schema, regions)
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !self.is_idle() {

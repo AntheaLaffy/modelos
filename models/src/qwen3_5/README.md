@@ -295,7 +295,9 @@ Memory-reserved FP8 KV prefix to the common Snapshot/COPY interface. It reuses
 the runtime's retained state mapping, rebound at activation and growth. Its
 opaque schema contains model geometry and layer kinds, without physical
 addresses, GDN row numbers or pool capacity. A fresh target can use its own
-row, KV indices and a grown backing. Serialization does not copy data, publish
+row, KV indices and a grown backing.
+Layout selection computes the Version and workspace once; encoding consumes that
+selected layout. Serialization does not copy data, publish
 a Version or provide a data lease; the existing owner retains all allocations
 and freezes producers through the actual copy Step and restore fence.
 

@@ -200,21 +200,15 @@ impl<'a> Binding<'a> {
         result
     }
 
-    /// Project the idle owner's exact reservation and input history once.
-    fn checkpoint_view(&self, w: Work, copy: modelos_core::model::runtime::StateCopy)
-        -> Result<Option<crate::qwen::checkpoint::Checkpoint<'_, 'a>>>
-    {
-        let prompt = match copy {
-            modelos_core::model::runtime::StateCopy::Restore(_) => self.inputs.prompt(w),
-            _ => self.inputs.consumed(w),
-        };
+    fn checkpoint_view(&self, w: Work) -> Result<crate::qwen::checkpoint::Checkpoint<'_, 'a>> {
         let reservation = self.inputs.reservation(w);
         match &self.model {
-            Source::Hybrid(rounds) => rounds.checkpoint(reservation, copy, prompt),
+            Source::Hybrid(rounds) => Ok(crate::qwen::checkpoint::Checkpoint::hybrid(
+                rounds.model.schema(), rounds.geometry(), rounds.state, reservation)),
             Source::Qwen(rounds) => {
                 let facts = rounds.model.binding.directory().metadata();
                 crate::qwen::checkpoint::Checkpoint::dense(rounds.inputs.kv, rounds.layers,
-                    facts.kv_heads, facts.head_dim, reservation, copy, prompt).map(Some)
+                    facts.kv_heads, facts.head_dim, reservation)
             }
         }
     }

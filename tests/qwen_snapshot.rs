@@ -39,10 +39,11 @@ fn freeze(r: &memory::KvReservation) {
     unsafe { r.initialize_after_fence() };
     support::publish_kv(r, 0, &[7i32; 128], 128);
 }
-fn header(view: &Checkpoint<'_, '_>) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
+fn header(view: &Checkpoint<'_, '_>, copy: StateCopy, prompt: &[u32]) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
     let mut schema = [0; 32];
     let mut regions = [Region::default(); 4];
-    let layout = view.encode(&mut schema, &mut regions).unwrap();
+    let layout = view.layout(copy, prompt).unwrap().unwrap();
+    view.encode(layout, &mut schema, &mut regions).unwrap();
     (layout, schema, regions)
 }
 #[test]
@@ -65,13 +66,11 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
         target.initialize_after_fence();
     }
     let view =
-        Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
-    let (layout, schema, regions) = header(&view);
+        Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
+    let (layout, schema, regions) = header(&view, StateCopy::Save, &[]);
     let version = layout.version;
-    let exact = Checkpoint::dense(
-        range, &layers, 1, 2, &source, StateCopy::SavePrefix(128), &[7; 128],
-    ).unwrap();
-    assert_eq!(header(&exact), (layout, schema, regions));
+    let exact = Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
+    assert_eq!(header(&exact, StateCopy::SavePrefix(128), &[7; 128]), (layout, schema, regions));
     assert_eq!(
         (
             layout.space.region_capacity,
@@ -106,17 +105,8 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
     );
     let (snapshot, lease) = save;
     owner.memory.unpin(lease);
-    let target_view = Checkpoint::dense(
-        range,
-        &layers,
-        1,
-        2,
-        &target,
-        StateCopy::Restore(version),
-        &[7; 256],
-    )
-    .unwrap();
-    let (target_layout, target_schema, target_regions) = header(&target_view);
+    let target_view = Checkpoint::dense(range, &layers, 1, 2, &target).unwrap();
+    let (target_layout, target_schema, target_regions) = header(&target_view, StateCopy::Restore(version), &[]);
     assert_eq!(schema, target_schema);
     assert_eq!(layout.version, target_layout.version);
     assert_eq!(layout.space, target_layout.space);
@@ -172,22 +162,21 @@ fn short_buffers_leave_checkpoint_outputs_untouched() {
     let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let layers = layers(range.address(), 2304);
     let view =
-        Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
+        Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
+    let layout = view.layout(StateCopy::Save, &[]).unwrap().unwrap();
     let mut schema = [0xa5; 32];
     let region = Region {
         address: 77,
         ..Region::default()
     };
     let mut regions = [region; 4];
-    assert!(view.encode(&mut schema[..31], &mut regions).is_err());
+    assert!(view.encode(layout, &mut schema[..31], &mut regions).is_err());
     assert_eq!(schema, [0xa5; 32]);
     assert_eq!(regions, [region; 4]);
-    assert!(view.encode(&mut schema, &mut regions[..3]).is_err());
+    assert!(view.encode(layout, &mut schema, &mut regions[..3]).is_err());
     assert_eq!(schema, [0xa5; 32]);
     assert_eq!(regions, [region; 4]);
-    assert_eq!(Checkpoint::dense(
-        range, &layers, 1, 2, &source, StateCopy::Restore(source.version()), &[],
-    ).unwrap().layout(), view.layout());
+    assert_eq!(Checkpoint::dense(range, &layers, 1, 2, &source).unwrap().layout(StateCopy::Restore(source.version()), &[]).unwrap().unwrap(), layout);
     drop(view);
     owner.unmap(mapped);
     pool.release(&mut owner.memory, source);
@@ -207,17 +196,8 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     let mapped = owner.map_object(pool.object(), 0x100000000);
     let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let layers = layers(range.address(), 2304);
-    let view = Checkpoint::dense(
-        range,
-        &layers,
-        1,
-        2,
-        &source,
-        StateCopy::SavePrefix(127),
-        &[7; 128],
-    )
-    .unwrap();
-    let (layout, schema, _) = header(&view);
+    let view = Checkpoint::dense(range, &layers, 1, 2, &source).unwrap();
+    let (layout, schema, _) = header(&view, StateCopy::SavePrefix(127), &[7; 128]);
     assert_eq!(
         (layout.version.position, layout.frozen.position),
         (127, 128)

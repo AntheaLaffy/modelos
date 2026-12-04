@@ -34,7 +34,6 @@ pub struct Checkpoint<'a, 'image> {
     range: MappedRange<'a>,
     reservation: &'a KvReservation,
     source: Source<'a, 'image>,
-    layout: CheckpointLayout,
 }
 impl<'a, 'image> Checkpoint<'a, 'image> {
     pub fn dense(
@@ -43,49 +42,35 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         kv_heads: u32,
         head_dim: u32,
         reservation: &'a KvReservation,
-        copy: StateCopy,
-        prompt: &[u32],
     ) -> Result<Self> {
         let row_bytes = (u64::from(kv_heads) * u64::from(head_dim)).checked_mul(2).ok_or(Error::Capacity)?;
-        Self::new(
-            range,
-            reservation,
-            copy,
-            prompt,
-            Source::Dense { layers, row_bytes },
-        )
+        Ok(Self {
+            range, reservation, source: Source::Dense { layers, row_bytes },
+        })
     }
     pub fn hybrid(
         schema: &'a Schema<'image>,
         geometry: state::Layout,
         range: MappedRange<'a>,
         reservation: &'a KvReservation,
-        copy: StateCopy,
-        prompt: &[u32],
-    ) -> Result<Self> {
-        let first = reservation.slot(0);
-        let slot = geometry.canonical_slot(reservation.handle().slot);
-        Self::new(
-            range,
-            reservation,
-            copy,
-            prompt,
-            Source::Hybrid {
-                schema,
-                geometry,
-                first,
-                slot,
+    ) -> Self {
+        Self {
+            range, reservation,
+            source: Source::Hybrid {
+                schema, geometry, first: reservation.slot(0),
+                slot: geometry.canonical_slot(reservation.handle().slot),
             },
-        )
+        }
     }
-    fn new(
-        range: MappedRange<'a>,
-        reservation: &'a KvReservation,
-        copy: StateCopy,
-        prompt: &[u32],
-        source: Source<'a, 'image>,
-    ) -> Result<Self> {
+    pub fn layout(&self, copy: StateCopy, prompt: &[u32]) -> Result<Option<CheckpointLayout>> {
+        let source = &self.source;
+        let reservation = self.reservation;
         let current = reservation.version();
+        if let StateCopy::SavePrefix(n) = copy {
+            if matches!(source, Source::Hybrid { .. }) && n != 0 && u64::from(n) < current.position {
+                return Ok(None);
+            }
+        }
         let version = match copy {
             StateCopy::Restore(saved) => saved,
             StateCopy::SavePrefix(tokens) if matches!(source, Source::Dense { .. }) => {
@@ -110,7 +95,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     .and_then(|n| n.checked_mul(2))
                     .ok_or(Error::Capacity)?;
                 let payload = u64::from(tokens)
-                    .checked_mul(row_bytes)
+                    .checked_mul(*row_bytes)
                     .and_then(|n| n.checked_mul(u64::from(regions)))
                     .ok_or(Error::Capacity)?;
                 (SCHEMA_BYTES, regions, payload)
@@ -143,39 +128,31 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 (schema_bytes, regions, payload)
             }
         };
-        Ok(Self {
-            range,
-            reservation,
-            source,
-            layout: CheckpointLayout {
-                version,
-                frozen: current,
-                schema_bytes,
-                space: SchemaWorkspace {
-                    records: schema_bytes as u64,
-                    regions: schema_bytes as u64,
-                    bytes: u64::from(regions)
-                        .checked_mul(core::mem::size_of::<Region>() as u64)
-                        .and_then(|n| n.checked_add(schema_bytes as u64))
-                        .ok_or(Error::Capacity)?,
-                    region_capacity: regions,
-                    map_capacity: 0,
-                    map_bytes: 0,
-                    payload_bytes: payload,
-                },
+        Ok(Some(CheckpointLayout {
+            version,
+            frozen: current,
+            schema_bytes,
+            space: SchemaWorkspace {
+                records: schema_bytes as u64,
+                regions: schema_bytes as u64,
+                bytes: u64::from(regions)
+                    .checked_mul(core::mem::size_of::<Region>() as u64)
+                    .and_then(|n| n.checked_add(schema_bytes as u64))
+                    .ok_or(Error::Capacity)?,
+                region_capacity: regions,
+                map_capacity: 0,
+                map_bytes: 0,
+                payload_bytes: payload,
             },
-        })
+        }))
     }
-    pub fn layout(&self) -> CheckpointLayout {
-        self.layout
-    }
-    fn region(&self, index: usize, offset: u64, ranks: &mut [u32; 2]) -> Result<Region> {
+    fn region(&self, layout: &CheckpointLayout, index: usize, offset: u64, ranks: &mut [u32; 2]) -> Result<Region> {
         match self.source {
             Source::Dense { layers, row_bytes } => {
                 let layer = &layers[index / 2];
                 let base = if index % 2 == 0 { layer.k } else { layer.v };
                 let first = self.reservation.slot(0);
-                let bytes = self.layout.version.position * row_bytes;
+                let bytes = layout.version.position * row_bytes;
                 Ok(Region {
                     address: base + u64::from(first) * row_bytes,
                     bytes,
@@ -194,12 +171,12 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 let layers = schema.layers();
                 let main = layers as usize * 2;
                 if index >= main {
-                    let head = if self.layout.version.position > 1 {
+                    let head = if layout.version.position > 1 {
                         index - main
                     } else {
                         2
                     };
-                    let bytes = (self.layout.version.position - 1) * geometry.kv_row_bytes();
+                    let bytes = (layout.version.position - 1) * geometry.kv_row_bytes();
                     let (range, size, skip, role) = match head {
                         0 | 1 => {
                             let (k, v) = geometry.mtp_kv(self.range);
@@ -233,7 +210,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 let kind = schema.layer(layer)?;
                 let pair = match kind {
                     Layer::GatedDelta => geometry.cell_bytes(),
-                    Layer::Attention => [self.layout.version.position * geometry.kv_row_bytes(); 2],
+                    Layer::Attention => [layout.version.position * geometry.kv_row_bytes(); 2],
                 };
                 let (banks, skip, role) = match kind {
                     Layer::GatedDelta => {
@@ -263,9 +240,9 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         }
     }
     /// Short output buffers leave the schema and Regions untouched.
-    pub fn encode(&self, schema: &mut [u8], regions: &mut [Region]) -> Result<CheckpointLayout> {
-        let count = self.layout.space.region_capacity as usize;
-        if schema.len() < self.layout.schema_bytes || regions.len() < count {
+    pub fn encode(&self, layout: CheckpointLayout, schema: &mut [u8], regions: &mut [Region]) -> Result<()> {
+        let count = layout.space.region_capacity as usize;
+        if schema.len() < layout.schema_bytes || regions.len() < count {
             return Err(Error::Capacity);
         }
         let mut header = [0; MTP_HEADER];
@@ -278,8 +255,8 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                         .map_err(|_| Error::Capacity)?
                         .to_le_bytes(),
                 );
-                header[16..24].copy_from_slice(&self.layout.version.position.to_le_bytes());
-                header[24..32].copy_from_slice(&self.layout.space.payload_bytes.to_le_bytes());
+                header[16..24].copy_from_slice(&layout.version.position.to_le_bytes());
+                header[24..32].copy_from_slice(&layout.space.payload_bytes.to_le_bytes());
                 SCHEMA_BYTES
             }
             Source::Hybrid {
@@ -307,8 +284,8 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     (8, f.key),
                     (32, conv),
                     (40, recurrent),
-                    (48, self.layout.version.position),
-                    (56, self.layout.space.payload_bytes),
+                    (48, layout.version.position),
+                    (56, layout.space.payload_bytes),
                 ] {
                     header[at..at + 8].copy_from_slice(&n.to_le_bytes());
                 }
@@ -329,10 +306,10 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         };
         let (mut offset, mut ranks) = (0, [0, 0]);
         for (i, target) in regions[..count].iter_mut().enumerate() {
-            *target = self.region(i, offset, &mut ranks)?;
+            *target = self.region(&layout, i, offset, &mut ranks)?;
             offset += target.bytes;
         }
-        schema[..self.layout.schema_bytes].fill(0);
+        schema[..layout.schema_bytes].fill(0);
         schema[..header_bytes].copy_from_slice(&header[..header_bytes]);
         if let Source::Hybrid { schema: model, .. } = self.source {
             for i in 0..model.facts().layers {
@@ -344,30 +321,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 schema[at..at + 4].copy_from_slice(&kind.to_le_bytes());
             }
         }
-        Ok(self.layout)
-    }
-}
-impl<'a> crate::qwen3_5::rounds::Rounds<'a> {
-    pub(crate) fn checkpoint<'r>(
-        &'r self,
-        reservation: &'r KvReservation,
-        copy: StateCopy,
-        sequence: &[u32],
-    ) -> Result<Option<Checkpoint<'r, 'a>>> {
-        if let StateCopy::SavePrefix(n) = copy {
-            let current = reservation.version();
-            if n != 0 && u64::from(n) < current.position {
-                return Ok(None);
-            }
-        }
-        Checkpoint::hybrid(
-            self.model.schema(),
-            self.geometry(),
-            self.state,
-            reservation,
-            copy,
-            sequence,
-        )
-        .map(Some)
+        Ok(())
     }
 }
