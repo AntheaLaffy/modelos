@@ -228,11 +228,11 @@ impl<'c> Resources<'c> {
         let mut slots = SlotDevice { inflight: &mut self.parking, space: &mut *space };
         let step = self.step.as_mut().ok_or(Error::State)?;
         if let Some(done) = slots.poll().map_err(|_| Error::Engine)? {
-            step.complete(0, done)?;
+            step.complete(done)?;
         }
         if let Some(mover) = self.mover.as_mut() {
             if let Some(done) = mover.poll()? {
-                step.complete(1, done)?;
+                step.complete(done)?;
             }
         }
         if let Some(error) = step.failure() {

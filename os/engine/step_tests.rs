@@ -76,11 +76,11 @@ fn owner_polls_fanout_backpressure_and_join() {
         step.post_ready(&mut [&mut disk, &mut cpu, &mut worker, &mut gpu]),
         Ok(3)
     );
-    step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
-    step.complete(2, worker.poll().unwrap().unwrap()).unwrap();
+    step.complete(disk.poll().unwrap().unwrap()).unwrap();
+    step.complete(worker.poll().unwrap().unwrap()).unwrap();
     assert!(cpu.ticket.is_none());
     assert_eq!(step.complete_prefix, 0, "later completions cannot open the prefix gate");
-    step.complete(3, gpu.poll().unwrap().unwrap()).unwrap();
+    step.complete(gpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.complete_prefix, 3);
     assert_eq!(
         step.post_ready(&mut [&mut disk, &mut cpu, &mut worker, &mut gpu]),
@@ -91,7 +91,7 @@ fn owner_polls_fanout_backpressure_and_join() {
         step.post_ready(&mut [&mut disk, &mut cpu, &mut worker, &mut gpu]),
         Ok(1)
     );
-    step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
+    step.complete(cpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
     assert!(step.is_drained());
 }
@@ -109,7 +109,7 @@ fn cancellation_drains_the_accepted_ticket() {
     assert_eq!(step.status(), Status::Draining);
     assert!(!step.is_drained());
     let c = q.poll().unwrap().unwrap();
-    step.complete(0, c).unwrap();
+    step.complete(c).unwrap();
     assert_eq!(step.status(), Status::Cancelled);
     assert!(step.is_drained());
 }
@@ -213,7 +213,7 @@ fn a_copy_posts_after_the_worker_publishes_and_its_consumer_waits_for_its_releas
     assert!(cpu.ticket.is_none(), "the consumer waits for the copy's release");
     assert!(step.flag_blocked);
     let completion = disk.poll().unwrap().unwrap();
-    step.complete(0, completion).unwrap();
+    step.complete(completion).unwrap();
     assert_eq!(copied.load(Ordering::Acquire), 4);
     assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(1));
     assert!(cpu.ticket.is_some());
@@ -249,17 +249,10 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     let mut step = Step::new(4, &nodes, &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut a, &mut b]), Ok(2));
     let c = a.poll().unwrap().unwrap();
-    step.complete(
-        0,
-        Completion {
-            result: Err(Error::Engine),
-            ..c
-        },
-    )
-    .unwrap();
+    step.complete(Completion { result: Err(Error::Engine), ..c }).unwrap();
     assert_eq!(step.status(), Status::Draining);
     assert_eq!(step.post_ready(&mut [&mut a, &mut b]), Ok(0));
-    step.complete(1, b.poll().unwrap().unwrap()).unwrap();
+    step.complete(b.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Failed(Error::Engine));
     assert_eq!(step.complete_prefix, 0, "failure cannot advance a successful prefix");
     assert!(step.is_drained());
@@ -316,9 +309,9 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
     let mut a = Queue::default();
     let mut b = Queue::default();
     step.post_ready(&mut [&mut a, &mut b]).unwrap();
-    step.complete(0, a.poll().unwrap().unwrap()).unwrap();
+    step.complete(a.poll().unwrap().unwrap()).unwrap();
     step.post_ready(&mut [&mut a, &mut b]).unwrap();
-    step.complete(1, b.poll().unwrap().unwrap()).unwrap();
+    step.complete(b.poll().unwrap().unwrap()).unwrap();
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the owner collected both node fences");
     };
@@ -450,7 +443,7 @@ fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
     step.post_ready(&mut devices).unwrap();
     for (index, busy_ns) in [(0usize, 40u64), (1, 2)] {
         let completion = devices[index].poll().unwrap().unwrap();
-        step.complete(index, Completion { busy_ns, ..completion }).unwrap();
+        step.complete(Completion { busy_ns, ..completion }).unwrap();
     }
     let busy = step.busy();
     assert_eq!((busy.kernel_ns, busy.copy_ns, busy.cpu_ns), (40, 0, 2));
@@ -509,25 +502,14 @@ fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
 }
 
 #[test]
-fn a_completion_for_another_step_device_or_an_unposted_op_is_refused() {
+fn a_completion_uses_the_posted_ticket_op_and_checks_its_bounds() {
     let mut step = Step::new(5, &[gpu_node(), gpu_node()], &[]).unwrap();
-    let completion = |step, op| Completion {
-        ticket: Ticket { step, op },
-        result: Ok(()),
-        busy_ns: 0,
-    };
-    // Nothing is posted yet.
-    assert_eq!(step.complete(0, completion(5, 0)), Err(Error::Invalid));
     let mut q = Queue::default();
     assert_eq!(step.post_ready(&mut [&mut q]), Ok(1));
-    assert_eq!(step.complete(0, completion(6, 0)), Err(Error::Invalid));
-    assert_eq!(step.complete(1, completion(5, 0)), Err(Error::Invalid));
-    assert_eq!(step.complete(0, completion(5, 9)), Err(Error::Invalid));
-    // The second node is still pending, not posted.
-    assert_eq!(step.complete(0, completion(5, 1)), Err(Error::Invalid));
-    step.complete(0, completion(5, 0)).unwrap();
-    // A duplicate of the accepted completion never advances the Step.
-    assert_eq!(step.complete(0, completion(5, 0)), Err(Error::Invalid));
+    let completion = q.poll().unwrap().unwrap();
+    assert_eq!(step.complete(Completion { ticket: Ticket { op: 9, ..completion.ticket }, ..completion }), Err(Error::Invalid));
+    assert_eq!(step.status(), Status::Running);
+    step.complete(completion).unwrap();
     assert_eq!(step.status(), Status::Ready);
 }
 
@@ -549,11 +531,7 @@ fn a_post_error_fails_the_step_and_keeps_it_draining_until_the_op_fences() {
     assert_eq!(step.status(), Status::Draining);
     assert!(!step.is_drained());
     assert!(step.has_posted_work());
-    step.complete(
-        0,
-        Completion { ticket: Ticket { step: 8, op: 0 }, result: Ok(()), busy_ns: 0 },
-    )
-    .unwrap();
+    step.complete(Completion { ticket: Ticket { step: 8, op: 0 }, result: Ok(()), busy_ns: 0 }).unwrap();
     assert_eq!(step.status(), Status::Failed(Error::Engine));
     assert!(step.is_drained());
 }
@@ -567,7 +545,7 @@ fn a_node_is_inspectable_only_after_its_own_op_fenced() {
     step.post_ready(&mut [&mut q]).unwrap();
     // Node 0 is posted, node 1 waits for the single-ticket queue.
     assert_eq!(step.completed_node(0).err(), Some(Error::State));
-    step.complete(0, q.poll().unwrap().unwrap()).unwrap();
+    step.complete(q.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.completed_node(0).unwrap().device, 0);
     assert_eq!(step.completed_node(1).err(), Some(Error::State));
 }
@@ -581,7 +559,7 @@ fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
     let mut q = Queue::default();
     for _ in 0..2 {
         step.post_ready(&mut [&mut q]).unwrap();
-        step.complete(0, q.poll().unwrap().unwrap()).unwrap();
+        step.complete(q.poll().unwrap().unwrap()).unwrap();
     }
     assert_eq!((step.id(), step.node_count(), step.status()), (6, 2, Status::Ready));
     assert!(!step.is_drained(), "an activation may still append before sealing");
@@ -589,13 +567,13 @@ fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
     step.seal();
     assert!(!step.is_drained(), "sealing does not complete its last Op");
     step.post_ready(&mut [&mut q]).unwrap();
-    step.complete(0, q.poll().unwrap().unwrap()).unwrap();
+    step.complete(q.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
     let mut failing = Step::new(7, &[gpu_node()], &[]).unwrap();
     failing.post_ready(&mut [&mut q]).unwrap();
     let mut done = q.poll().unwrap().unwrap();
     done.result = Err(Error::Engine);
-    failing.complete(0, done).unwrap();
+    failing.complete(done).unwrap();
     assert_eq!(failing.status(), Status::Failed(Error::Engine));
     assert!(failing.is_drained());
 }

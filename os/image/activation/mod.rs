@@ -292,7 +292,7 @@ impl Activation {
             let step = self.step.as_mut().ok_or(Error::State)?;
             let disk = &mut state.disk.as_mut().ok_or(Error::State)?.devices[0];
             if let Some(completion) = disk.poll()? {
-                step.complete(0, completion)?;
+                step.complete(completion)?;
             }
             if step.status() != Status::Complete {
                 step.post_ready(&mut [disk])?;

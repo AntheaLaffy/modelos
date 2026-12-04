@@ -81,10 +81,6 @@ impl Owner {
             .booted()
             .map(|booted| booted.runlists())
     }
-    /// Policy is consumed at bootstrap/new bindings; accepted owners keep their queues.
-    pub fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
-        self.images.schedule_table = table;
-    }
     /// ModelOS's own runlist schedule (`policy::schedule::Table::choose`), posted
     /// on the restored GPU's GSP queue once its initial schedule is ready
     /// (`Restore::replace_schedule`). Without a GPU nothing is posted; a

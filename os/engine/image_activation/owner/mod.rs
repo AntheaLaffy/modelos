@@ -55,7 +55,7 @@ type Slot<X, E = crate::engine::objects::Error> = Option<core::result::Result<X,
 pub(crate) struct Owner {
     pending_room: Option<(Stage, suspended::Room)>,
     stages: Stages,
-    pub(in crate::engine) schedule_table: crate::engine::policy::schedule::Table,
+    pub(crate) schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     serving: bool,
     pub(crate) startup_failed: bool,

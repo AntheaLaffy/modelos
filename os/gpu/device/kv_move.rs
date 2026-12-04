@@ -120,7 +120,7 @@ impl BlockMove {
                 if let Some(step) = self.step.as_mut() {
                     let mapping: &'static Mapping = &*(self.command.mapped.as_ref().unwrap().mapping() as *const Mapping);
                     let mut device = Mover::over_command(self.frame.as_ref().unwrap(), self.device.as_mut().unwrap_or(native), mapping);
-                    if let Some(done) = device.poll()? { step.complete(0, done)? }
+                    if let Some(done) = device.poll()? { step.complete(done)? }
                     if reset {
                         step.cancel();
                         // Post errors precede visibility; accepted work must

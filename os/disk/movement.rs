@@ -131,7 +131,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         }
         match j.device.poll() {
             Ok(Some(done)) => {
-                if j.step.as_mut().unwrap().complete(0, done).is_err() {
+                if j.step.as_mut().unwrap().complete(done).is_err() {
                     return Ok(j.fault());
                 }
             }

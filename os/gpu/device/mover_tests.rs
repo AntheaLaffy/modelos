@@ -99,7 +99,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         .unwrap();
         let mut disk = Disk(None);
         assert_eq!(step.post_ready(&mut [&mut disk]), Ok(1));
-        step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
+        step.complete(disk.poll().unwrap().unwrap()).unwrap();
         assert_eq!(*source.pointer(), 0x5a);
         assert_eq!(step.status(), Status::Ready);
 
@@ -156,7 +156,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         let release = mmu.translate(root, mover.release).unwrap();
         (release.address as *mut u32).write_volatile(1);
         mover = mover.into_device().err().unwrap();
-        step.complete(1, mover.poll().unwrap().unwrap()).unwrap();
+        step.complete(mover.poll().unwrap().unwrap()).unwrap();
         assert!(step.completed_node(node).is_ok());
         assert_eq!(step.status(), if reset { Status::Failed(Error::Engine) } else { Status::Complete });
         assert_eq!(core::slice::from_raw_parts(target.pointer(), 4096), core::slice::from_raw_parts(disk_bytes.pointer(), 4096));

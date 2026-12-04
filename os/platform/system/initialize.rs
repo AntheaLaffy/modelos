@@ -154,7 +154,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         }
         let step = self.step.as_mut().unwrap();
         if let Some(completion) = self.parts.disk.poll()? {
-            step.complete(0, completion)?;
+            step.complete(completion)?;
         }
         if step.status() == Status::Complete {
             let load = self.load(self.current);

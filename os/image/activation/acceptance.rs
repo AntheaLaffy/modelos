@@ -53,7 +53,7 @@ pub(crate) struct Acceptance {
     pub(crate) execution: ExecutionLayout,
     pub(crate) binding: Option<&'static mut dyn Runtime<'static>>,
     refused_channel: Option<Taken<'static>>,
-    failed: Option<Error>,
+    pub(crate) failed: Option<Error>,
     pub(crate) instance: u64,
     pub(crate) image_key: u64,
     done: bool,
@@ -303,16 +303,6 @@ impl Acceptance {
         result
     }
 
-    /// Return the original model binding after every resource/MMU fence.
-    /// The caller owns registry publication and must retain a refused binding.
-    pub fn take_binding(&mut self) -> Result<&'static mut dyn Runtime<'static>> {
-        self.binding.take().ok_or(Error::State)
-    }
-    /// Retain the same failed publication, including its channel/operand views.
-    pub(crate) fn refuse_binding(&mut self, error: Error, binding: &'static mut dyn Runtime<'static>) {
-        self.binding = Some(binding);
-        self.failed = Some(error);
-    }
     /// A refused binding never enters Engine. Poll its own detach and retain
     /// the original runtime and backing until the Runtime returns the Channel.
     pub(crate) fn detach_refused_binding(&mut self) -> Option<crate::Channel<'static>> {

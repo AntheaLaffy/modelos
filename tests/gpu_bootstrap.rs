@@ -247,7 +247,7 @@ fn run(ex: &mut Executor<'_, Mock>, s: &mut Step<'_>) -> bool {
     for _ in 0..2000 {
         match ex.poll() {
             Ok(Some(c)) => {
-                s.complete(0, c).unwrap();
+                s.complete(c).unwrap();
                 return true;
             }
             Ok(None) => {}
@@ -368,7 +368,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
             device_register(&barwords, 0x110c80, injected);
         }
         if let Some(c) = ex.poll().unwrap() {
-            s.complete(0, c).unwrap();
+            s.complete(c).unwrap();
             break;
         }
     }
@@ -510,7 +510,7 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
             .poll()
             .unwrap_or_else(|e| panic!("simulated corpus failed at offset {}: {e:?}", ex.offset()))
         {
-            s.complete(0, c).unwrap();
+            s.complete(c).unwrap();
         }
     }
     assert_eq!(s.status(), Status::Complete);

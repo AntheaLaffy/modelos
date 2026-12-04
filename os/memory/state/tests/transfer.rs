@@ -131,7 +131,7 @@ fn state_save_and_restore_operands_require_the_original_step_fence() {
             "accepted copy bytes alone are not a park/wake completion proof"
         );
         ready.set(true);
-        step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+        step.complete(device.poll().unwrap().unwrap()).unwrap();
         assert_eq!(step.status(), Status::Complete);
         drop(device);
         if !restore {

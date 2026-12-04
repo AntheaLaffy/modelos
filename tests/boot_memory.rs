@@ -406,7 +406,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     for _ in 0..100 {
         if let Some(c) = device.poll().unwrap() {
             let op = c.ticket.op;
-            step.complete(0, c).unwrap();
+            step.complete(c).unwrap();
             if op == 0 {
                 assert_ne!(step.status(), Status::Complete);
                 first_fenced = true;

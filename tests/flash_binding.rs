@@ -295,17 +295,19 @@ fn actual() {
             }
             .unwrap()
             .unwrap();
+            let object = view.range.mapping().object();
             assert_eq!(
                 (
-                    first.object,
+                    first.object_namespace,
+                    first.object_slot,
                     first.bank,
                     first.role,
                     first.layer,
                     first.bytes
                 ),
-                (view.range.mapping().object(), slot, 0, 0, bytes)
+                (object.namespace, object.slot, slot, 0, 0, bytes)
             );
-            assert_eq!(owner.memory.get(first.object).unwrap().kind, Kind::Tensor);
+            assert_eq!(owner.memory.get(object).unwrap().kind, Kind::Tensor);
             assert_eq!(
                 first.offset,
                 view.range.mapping().object_offset() + (view.range.address() - view.range.mapping().virtual_address())

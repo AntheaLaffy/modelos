@@ -115,7 +115,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         let executor = self.executor.as_mut().ok_or(Error::State)?;
         if let Some(completion) = executor.poll()? {
             let result = completion.result;
-            step.complete(0, completion)?;
+            step.complete(completion)?;
             result?;
         }
         if step.status() == Status::Complete {

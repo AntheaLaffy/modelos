@@ -260,15 +260,10 @@ impl<'a> Step<'a> {
         }
         Ok(posted)
     }
-    /// The owner routes the completion from this device's ring. Completions
-    /// for other Steps and duplicate tickets never advance the DAG.
-    pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
-        let Ticket { step, op } = completion.ticket;
-        let i = usize::from(op);
-        let node = *self.nodes.get(i).ok_or(Error::Invalid)?;
-        if step != self.id || node.device != device || self.states[i] != State::Posted {
-            return Err(Error::Invalid);
-        }
+    /// Collect the original posted ticket from this Step's exclusive device queues.
+    pub fn complete(&mut self, completion: Completion) -> Result<()> {
+        let i = usize::from(completion.ticket.op);
+        let node = self.nodes.get(i).ok_or(Error::Invalid)?;
         if self.batch.is_empty() && matches!(node.op, Op::Move { .. }) {
             crate::image::activation::timing::observe(1, completion.busy_ns);
         }
@@ -324,8 +319,8 @@ pub(crate) struct Observed {
     pub(crate) kv_pending: Option<crate::memory::access::Usage>,
     pub(crate) kv_accesses: u64,
     pub(crate) kv: Option<crate::memory::access::Usage>,
-    pub(crate) state_pending: Option<crate::memory::access::StateUsage>,
-    pub(crate) state: Option<crate::memory::access::StateUsage>,
+    pub(crate) state_pending: Option<modelos_policy_abi::StateRow>,
+    pub(crate) state: Option<modelos_policy_abi::StateRow>,
     pub(crate) heat: crate::memory::access::Heat,
 }
 

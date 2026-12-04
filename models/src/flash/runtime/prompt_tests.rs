@@ -397,8 +397,8 @@ fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
     let mut devices: [&mut dyn Device; 3] = [&mut gpu, &mut cpu, &mut copy];
     step.seal();
     while step.post_ready(&mut devices).unwrap() != 0 {
-        for (index, device) in devices.iter_mut().enumerate() {
-            while let Some(done) = device.poll().unwrap() { step.complete(index, done).unwrap(); }
+        for device in devices.iter_mut() {
+            while let Some(done) = device.poll().unwrap() { step.complete(done).unwrap(); }
         }
     }
     assert!(step.is_drained());
@@ -455,7 +455,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut step = Step::new(92, &nodes, &[]).unwrap();
             assert_eq!(step.post_ready(&mut [unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap()]), Ok(1));
             assert_eq!(slot.release_copy(), Err(Error::State));
-            step.complete(0, unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
+            step.complete(unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
             let proof = unsafe { step.retirement() }.unwrap();
             assert_eq!(slot.retire(proof, &mut []), Err(Error::State));
             assert!(unsafe { &mut *composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() }.copy.get_mut().is_none());
@@ -561,10 +561,10 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     let mut done = copy.poll().unwrap().unwrap();
                     if turn == 4 { done.result = Err(Error::Engine); }
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
-                    step.complete(2, done).unwrap();
+                    step.complete(done).unwrap();
                     assert!(!step.is_drained(), "the accepted GPU and CPU still own their operands");
-                    for (index, device) in [&mut gpu, &mut cpu].into_iter().enumerate() {
-                        while let Some(done) = device.poll().unwrap() { step.complete(index, done).unwrap(); }
+                    for device in [&mut gpu, &mut cpu] {
+                        while let Some(done) = device.poll().unwrap() { step.complete(done).unwrap(); }
                     }
                     assert!(step.is_drained());
                     assert_eq!(step.status(), if turn == 4 { Status::Failed(Error::Engine) } else { Status::Complete });

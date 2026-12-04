@@ -226,7 +226,7 @@ pub fn complete_step(
     let mut device = CopyDevice(None);
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     let completion = device.poll().unwrap().unwrap();
-    step.complete(0, completion).unwrap();
+    step.complete(completion).unwrap();
     (step, completion)
 }
 

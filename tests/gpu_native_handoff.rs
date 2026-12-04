@@ -211,7 +211,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
     assert_eq!(owner.memory.free(pending_object), Err(memory::Error::Busy));
     unsafe { std::ptr::write_volatile(release.get(), 17) };
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    step.complete(device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), modelos_core::step::Status::Complete);
     let channel = device.into_channel().ok().unwrap();
     assert_eq!(channel.put(), 1);
@@ -262,7 +262,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert!(!clear_step.is_drained());
     unsafe { std::ptr::write_volatile(release.get(), 23) };
     clear_step
-        .complete(0, clear_device.poll().unwrap().unwrap())
+        .complete(clear_device.poll().unwrap().unwrap())
         .unwrap();
     assert!(clear_step.is_drained());
     assert_eq!(clear_step.status(), modelos_core::step::Status::Cancelled);
@@ -361,7 +361,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
     unsafe { std::ptr::write_volatile(release.get(), 23) };
     loan_step
-        .complete(0, model.poll().unwrap().unwrap())
+        .complete(model.poll().unwrap().unwrap())
         .unwrap();
     assert_eq!(loan_step.status(), modelos_core::step::Status::Cancelled);
     model.clear_prepared();

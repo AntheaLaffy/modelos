@@ -111,7 +111,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(serial));
     assert!(worker.run_one(&mut |_, _, _| core::task::Poll::Ready(Ok(()))));
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    step.complete(device.poll().unwrap().unwrap()).unwrap();
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the original worker must return the completion");
     };
@@ -145,7 +145,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), Some(cancel_serial));
     assert!(worker.run_one(&mut |_, _, _| core::task::Poll::Ready(Ok(()))));
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    step.complete(device.poll().unwrap().unwrap()).unwrap();
     let Some(drained) = (unsafe { step.retirement() }) else {
         panic!("the cancelled worker must drain without a publication proof");
     };

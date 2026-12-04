@@ -427,17 +427,7 @@ impl Inputs {
         });
         self.states.clear();
         if let Some(rows) = states {
-            self.states.extend(rows.iter().flat_map(crate::memory::access::StateCounter::rows).map(|usage| abi::StateRow {
-                object_namespace: usage.object.namespace,
-                object_slot: usage.object.slot,
-                version: usage.version,
-                offset: usage.offset,
-                bytes: usage.bytes,
-                bank: usage.bank,
-                role: usage.role,
-                layer: usage.layer,
-                counts: usage.counts,
-            }));
+            self.states.extend(rows.iter().flat_map(crate::memory::access::StateCounter::rows));
         }
     }
 }

@@ -98,15 +98,11 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         );
         let mut step = Step::new(7, &node, &[]).unwrap();
         step.post_ready(&mut [&mut Fence]).unwrap();
-        step.complete(
-            0,
-            Completion {
-                ticket: Ticket { step: 7, op: 0 },
-                result: Ok(()),
-                busy_ns: 0,
-            },
-        )
-        .unwrap();
+        step.complete(Completion {
+            ticket: Ticket { step: 7, op: 0 },
+            result: Ok(()),
+            busy_ns: 0,
+        }).unwrap();
         code.fence = Some(step.id());
         code.park().unwrap();
         code.park().unwrap();

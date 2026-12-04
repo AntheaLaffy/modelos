@@ -113,10 +113,10 @@ impl<'a, R> StepTicket<'a, R> {
             self.step.post_ready(devices)?;
         }
         if !self.step.is_drained() && self.step.has_posted_work() {
-            for (index, device) in devices.iter_mut().enumerate() {
+            for device in devices.iter_mut() {
                 let collected = device.poll().and_then(|completion| match completion {
                     Some(completion) => {
-                        self.step.complete(index, completion)
+                        self.step.complete(completion)
                     }
                     None => Ok(()),
                 });

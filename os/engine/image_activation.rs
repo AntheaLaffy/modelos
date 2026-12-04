@@ -200,13 +200,14 @@ unsafe fn bind(
     if prepared.reactivation.is_none() {
         instance.engine.prefix.invalidate()?;
     }
-    let binding = acceptance.take_binding()?;
+    let binding = acceptance.binding.take().ok_or(Error::State)?;
     let result = match prepared.reactivation {
         Some(_) => instance.bind_model_reactivation(binding, prepared.step),
         None => instance.bind_model_activation(binding),
     };
     if let Err((error, binding)) = result {
-        acceptance.refuse_binding(error, binding);
+        acceptance.binding = Some(binding);
+        acceptance.failed = Some(error);
         return Err(error);
     }
     // Publish prefixes at the real binding handoff, before first admission.

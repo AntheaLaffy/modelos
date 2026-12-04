@@ -3,6 +3,7 @@
 //! Caller charges one row per observed KV Object; these rows are policy data,
 //! not a cache, placement table or independent allocator.
 use crate::memory::{Error, Kind, ObjectId, Result};
+use modelos_policy_abi::StateRow;
 /// Owner-clock time over which a row's heat halves. A KV whose Instance
 /// stopped running with heat `h` stays hot for `log2(h) + 1` half-lives: an
 /// agent's tool call shorter than that keeps its KV in VRAM ahead of every
@@ -103,21 +104,6 @@ pub struct StateView<'a> {
     /// Without one, the single observation row is used instead.
     pub counter: Option<&'a StateCounter>,
 }
-/// Read-only counters for an exact physical state view in a retained Object.
-/// Offset is within that Object, not the canonical Image or selected GPU VA.
-/// A view across a KV's extents has one interval an Object: `offset` and
-/// `bytes` are the view's part in that Object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StateUsage {
-    pub object: ObjectId,
-    pub version: u64,
-    pub offset: u64,
-    pub bytes: u64,
-    pub bank: u32,
-    pub role: u32,
-    pub layer: u32,
-    pub counts: Counts,
-}
 /// The most Objects one state view runs through: a KV's extents.
 const VIEW_OBJECTS: usize = crate::memory::state::kv::KV_EXTENTS;
 /// One caller-charged counter row a view, with one entry for each Object the
@@ -126,13 +112,13 @@ const VIEW_OBJECTS: usize = crate::memory::state::kv::KV_EXTENTS;
 /// policy borrows its read-only value between Steps. A row lives in the
 /// activation's composition and is rebuilt with it, so it ends with the Objects
 /// it names, as an Object's own access counts do.
-pub struct StateCounter([core::cell::Cell<Option<StateUsage>>; VIEW_OBJECTS]);
+pub struct StateCounter([core::cell::Cell<Option<StateRow>>; VIEW_OBJECTS]);
 impl StateCounter {
     pub const fn new() -> Self {
         Self([const { core::cell::Cell::new(None) }; VIEW_OBJECTS])
     }
     /// The view's interval in each Object it was observed in, in VA order.
-    pub fn rows(&self) -> impl Iterator<Item = StateUsage> + '_ {
+    pub fn rows(&self) -> impl Iterator<Item = StateRow> + '_ {
         self.0.iter().filter_map(core::cell::Cell::get)
     }
 }
@@ -147,12 +133,12 @@ impl StateCounter {
 /// same retained channel/PDB and active clear/drain as `observe`.
 pub unsafe fn observe_state<const O: usize, const R: usize>(
     memory: &crate::memory::ObjectMemory<O, R>,
-    usage: &mut Option<StateUsage>,
+    usage: &mut Option<StateRow>,
     view: &StateView<'_>,
     event: crate::gpu::access::Event,
     binding: &crate::gpu::fault::Binding,
     granule: u64,
-) -> Result<Option<StateUsage>> {
+) -> Result<Option<StateRow>> {
     let Some((start, end)) = crate::gpu::access::sampled(event, binding, granule) else {
         return Ok(None);
     };
@@ -176,8 +162,9 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
         let (from, to) = (first.max(at), (first + bytes).min(stop));
         let offset = mapping.object_offset() + (from - at);
         covered += end.min(stop) - start.max(at);
-        *part = Some(StateUsage {
-            object: object.id,
+        *part = Some(StateRow {
+            object_namespace: object.id.namespace,
+            object_slot: object.id.slot,
             version: object.version,
             offset,
             bytes: to - from,
@@ -222,9 +209,10 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
 mod tests {
     use super::*;
 
-    fn usage(slot: u32, notifications: u64) -> StateUsage {
-        StateUsage {
-            object: ObjectId { namespace: 1, slot },
+    fn usage(slot: u32, notifications: u64) -> StateRow {
+        StateRow {
+            object_namespace: 1,
+            object_slot: slot,
             version: 3,
             offset: 0,
             bytes: 4096,
@@ -245,7 +233,7 @@ mod tests {
         assert_eq!(counter.rows().count(), 0);
         counter.0[2].set(Some(usage(7, 1)));
         counter.0[0].set(Some(usage(5, 2)));
-        assert!(counter.rows().map(|row| row.object.slot).eq([5, 7]));
+        assert!(counter.rows().map(|row| row.object_slot).eq([5, 7]));
     }
 
     #[test]

@@ -180,7 +180,7 @@ impl SlotStep {
         let mut slots = SlotDevice { inflight, space };
         let posted = step.post_ready(&mut [&mut slots]).map(drop);
         let done = posted.and_then(|()| slots.poll()).and_then(|done| match done {
-            Some(done) => step.complete(0, done),
+            Some(done) => step.complete(done),
             None => Ok(()),
         });
         if done.is_err() || step.status() == Status::Complete {

@@ -9,7 +9,6 @@ use modelos_core::{
         page_tables::{Hardware, Mapping, PageTables, Quiescent},
     },
     memory::{self, Kind, Location, ObjectMemory, Range, Tier},
-    Error,
 };
 use std::{cell::UnsafeCell, collections::BTreeMap};
 #[derive(Default)]
@@ -238,8 +237,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         unsafe { release(&words[i], 7) };
         let done = device.poll().unwrap().unwrap();
         assert_eq!(done.ticket, Ticket { step: 81 + i as u64, op: 0 });
-        step.complete(0, done).unwrap();
-        assert_eq!(step.complete(0, done), Err(Error::Invalid));
+        step.complete(done).unwrap();
         assert_eq!(step.status(), Status::Complete);
         assert_eq!(device.poll(), Ok(None));
         device.clear_prepared();
@@ -312,7 +310,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         assert_eq!(owner.memory.free(m.object()), Err(memory::Error::Busy));
     }
     unsafe { release(&release_word, 1) };
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    step.complete(device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Cancelled);
     assert!(device.into_device().ok().unwrap().into_channel().is_ok());
     owner.retire(main);

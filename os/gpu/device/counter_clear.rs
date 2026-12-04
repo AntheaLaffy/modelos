@@ -116,11 +116,11 @@ impl Clear {
                 space: &mut *space,
             };
             if let Some(done) = slots.poll()? {
-                step.complete(0, done)?;
+                step.complete(done)?;
             }
             if let Some(device) = self.device.as_mut() {
                 if let Some(done) = device.poll()? {
-                    step.complete(1, done)?;
+                    step.complete(done)?;
                 }
             }
             if let Some(error) = step.failure() {

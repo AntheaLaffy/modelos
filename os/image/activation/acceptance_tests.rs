@@ -27,7 +27,7 @@ fn acceptance_keeps_binding_handoff_separate_from_prepared_state() {
         input_va: None,
     };
     assert!(!stage.is_prepared());
-    assert!(matches!(stage.take_binding(), Err(Error::State)));
+    assert!(stage.binding.take().is_none());
     stage.done = true;
     assert!(stage.is_prepared());
     stage.failed = Some(Error::Engine);

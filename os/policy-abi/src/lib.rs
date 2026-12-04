@@ -59,7 +59,7 @@ pub struct KvRow {
     pub counts: Counts,
 }
 
-/// One physical state view's counter row (`memory::access::StateUsage`): a
+/// One physical state view's counter row: a
 /// consecutive interval of one exact Object version, in physical
 /// Object-relative offsets.
 #[repr(C)]
