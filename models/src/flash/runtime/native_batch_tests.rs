@@ -48,11 +48,11 @@ fn publish(slot: &mut FlashSlot<'_>, output: &mut [u32]) -> Result<()> {
     let step = metadata_step();
     let proof = unsafe { step.retirement().unwrap() };
     for group in slot.native.as_ref().unwrap().groups.iter().flatten() {
-        slot.request(group.work)?.reservation.begin_write(step.id(), group.work.position);
+        slot.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.begin_write(step.id(), group.work.position);
     }
     slot.publish_native_batch(&proof, output)?;
     for group in slot.native.as_ref().unwrap().groups.iter().flatten() {
-        unsafe { slot.request(group.work)?.reservation.release_writer_after_fence() };
+        unsafe { slot.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.release_writer_after_fence() };
     }
     Ok(())
 }
@@ -166,7 +166,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.native = None;
 
     for work in works {
-        let reservation = &slot.request(work).unwrap().reservation;
+        let reservation = &slot.requests[work.handle.slot as usize].as_ref().unwrap().reservation;
         reservation.begin_write(2, work.position);
         assert_eq!(slot.committed_output(work), Ok(None));
         unsafe { reservation.release_writer_after_fence() };

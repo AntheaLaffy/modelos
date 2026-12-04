@@ -243,7 +243,7 @@ impl<'a> FlashSlot<'a> {
                 Err(error)
             })?;
         for group in r.groups.iter().flatten() {
-            self.request(group.work)?.reservation.begin_write(serial, group.work.position);
+            self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.begin_write(serial, group.work.position);
         }
         self.native = Some(r);
         if solo { self.lookup = None; }
@@ -583,7 +583,7 @@ impl<'a> FlashSlot<'a> {
         let r = self.native.as_ref().ok_or(Error::State)?;
         let decode = r.groups.iter().flatten().any(|g| !g.known);
         for group in r.groups.iter().flatten() {
-            unsafe { self.request(group.work)?.reservation.release_writer_after_fence() };
+            unsafe { self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.release_writer_after_fence() };
         }
         self.native = None;
         self.filler.land_swaps(decode);

@@ -281,16 +281,13 @@ impl<'a> FlashSlot<'a> {
         if request.reservation.writer().is_some() { Version::default() }
         else { request.reservation.version() }
     }
-    fn request(&self, work: Work) -> Result<&Request<'a>> {
-        self.requests[work.handle.slot as usize].as_ref().ok_or(Error::Invalid)
-    }
 }
 
 impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn drafts(&mut self, work: Work) -> modelos_core::engine::policy::abi::Drafts {
         use modelos_core::engine::policy::abi::Drafts;
         let mut drafts = Drafts { outcome: self.draft_outcome.take().unwrap_or_default(), ..Drafts::EMPTY };
-        let request = self.request(work).unwrap();
+        let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
         let start = work.position as usize;
         if self.requests.iter().flatten().count() != 1 || start < request.count
             || start >= request.prompt.len()
@@ -397,12 +394,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// The retained copy, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]> {
-        let request = self.request(work)?;
+        let request = self.requests[work.handle.slot as usize].as_ref().ok_or(Error::Invalid)?;
         Ok(&request.prompt[..request.count])
     }
     /// A token published into this Request by a successfully drained window.
     fn committed_output(&self, work: Work) -> Result<Option<u32>> {
-        let request = self.request(work)?;
+        let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
         let rows = if (work.position as usize) < request.count {
             work.count
         } else {
@@ -415,7 +412,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(Some(request.prompt[at as usize]))
     }
     fn consumed(&self, work: Work) -> Result<&[u32]> {
-        let request = self.request(work)?;
+        let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
         let version = self.request_version(request);
         Ok(&request.prompt[..if version.position != 0 { version.position as usize } else { request.count }])
     }
@@ -543,7 +540,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut capacity = window;
         if ready.len() == 1 && self.prefill {
-            let request = self.request(ready[0].work)?;
+            let request = self.requests[ready[0].work.handle.slot as usize].as_ref().unwrap();
             if (request.count as u32).saturating_sub(ready[0].work.position) > window
                 && self.state_bank(request.bank).is_some() {
                 round = StepRound::Prefill;
@@ -559,7 +556,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut used = 0;
         for ready in ready.iter_mut() {
             let item = ready.work;
-            let request = self.request(item)?;
+            let request = self.requests[item.handle.slot as usize].as_ref().unwrap();
             let left = (request.count as u32).saturating_sub(item.position);
             let useful = if left == 0 { 1 } else {
                 ready.ready_tokens.min(left).min(capacity)
@@ -751,7 +748,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         version: &Version,
         done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        self.request(work)?.reservation.restore_after_fence(done, version);
+        self.requests[work.handle.slot as usize].as_ref().unwrap().reservation.restore_after_fence(done, version);
         Ok(())
     }
     /// The existing Snapshot Object owns running state, positional KV and maps.
@@ -761,7 +758,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         };
         let version = match copy {
             StateCopy::Restore(version) => version,
-            _ => self.request_version(self.request(work)?),
+            _ => self.request_version(self.requests[work.handle.slot as usize].as_ref().unwrap()),
         };
         let (count, payload_bytes) = self.model.state()?.checkpoint_regions(version.position, &mut [])?;
         Ok(Some(CheckpointLayout {
@@ -788,7 +785,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         bank.project(regions).map_err(|_| Error::Invalid)
     }
     fn version(&self, work: Work) -> Result<Version> {
-        Ok(self.request_version(self.request(work)?))
+        Ok(self.request_version(self.requests[work.handle.slot as usize].as_ref().unwrap()))
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
