@@ -13,25 +13,6 @@ use crate::{
     Error, Phase, Result, Work,
 };
 
-/// Which backing a history writer can touch during the Step. The writer
-/// still needs the corresponding runtime lease and actual completion proof.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HistoryWrites {
-    Absent,
-    /// The original committed byte ranges stay intact until promotion.
-    Shadowed,
-    /// An accepted failure may leave live bytes changed. Isolation persists
-    /// until a restore Step proves their recovery.
-    InPlace,
-}
-
-/// Image declaration of its state groups. The model writes append-only
-/// attention KV and describes recurrent and draft history independently.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StateContract {
-    pub recurrent: HistoryWrites,
-    pub draft: HistoryWrites,
-}
 /// The caller's state-copy intent. Restore carries the exact saved Version;
 /// it does not publish it or grant a data/mapping fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

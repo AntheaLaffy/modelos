@@ -154,10 +154,6 @@ pub trait Factory {
 pub trait Model<'a> {
     /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
-    /// Declare which state groups a prepared Step may write.
-    /// Every model states its actual KV and history ownership; there is no
-    /// implicit recovery contract.
-    fn state_contract(&self) -> crate::model::StateContract;
     /// Bind this Image's immutable Tensor aliases after their MMU fences.
     /// # Safety
     /// Same activation assignment; retain the exact mapping reference slice

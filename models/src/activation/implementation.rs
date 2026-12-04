@@ -20,10 +20,7 @@ use modelos_core::{
     image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
     memory::{KvPool, ObjectMemory},
     platform::objects,
-    model::{
-        graph::ShapeClassId,
-        HistoryWrites, StateContract,
-    },
+    model::graph::ShapeClassId,
     Error, Result,
 };
 
@@ -41,7 +38,7 @@ enum Live<'a> {
     },
 }
 /// The one native model context. What differs between models is the
-/// Image's: its facts, graph, shapes and state contract.
+/// Image's: its facts, graph, shapes and state layouts.
 struct Context<'a> {
     model: UnsafeCell<Live<'a>>,
     programs: alloc::vec::Vec<Program<'a>>,
@@ -55,21 +52,6 @@ struct Context<'a> {
     >,
 }
 
-/// Recurrent state is written in place; a declared draft writes shadowed.
-const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
-    StateContract {
-        recurrent: if recurrent {
-            HistoryWrites::InPlace
-        } else {
-            HistoryWrites::Absent
-        },
-        draft: if draft {
-            HistoryWrites::Shadowed
-        } else {
-            HistoryWrites::Absent
-        },
-    }
-}
 /// Flash's checked model in the same charged metadata frame.
 ///
 /// It holds the parsed graph Image, which owns the checked prompt, Live,
@@ -230,9 +212,6 @@ impl<'a> FlashContext<'a> {
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
-    }
-    fn state_contract(&self) -> modelos_core::model::StateContract {
-        state_contract(true, self.model.composed_draft_declared())
     }
     unsafe fn bind_tensors(&self, binding: modelos_core::image::TensorBinding<'a>) -> Result<()> {
         self.model.prompt().weights().bind(binding.mappings())
@@ -687,10 +666,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Live::Hybrid { model, .. } => model.schema().facts(),
         }
     }
-    fn state_contract(&self) -> StateContract {
-        let hybrid = matches!(unsafe { &*self.model.get() }, Live::Hybrid { .. });
-        state_contract(hybrid, hybrid)
-    }
     /// Dense and speculative state start at one prompt Step; the owner grows
     /// the pool from actual Request demand, up to the Image's ceiling.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
@@ -908,27 +883,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         let slot: &'a mut Option<qwen::Binding<'a>> = &mut *slot;
         let runtime = slot.insert(binding);
         Ok(runtime)
-    }
-}
-#[cfg(test)]
-mod state_contract_tests {
-    use modelos_core::model::{HistoryWrites, StateContract};
-
-    #[test]
-    fn dense_writes_only_kv_and_recurrent_models_shadow_only_real_drafts() {
-        let contract = |recurrent, draft| StateContract { recurrent, draft };
-        assert_eq!(
-            super::state_contract(false, false),
-            contract(HistoryWrites::Absent, HistoryWrites::Absent)
-        );
-        assert_eq!(
-            super::state_contract(true, false),
-            contract(HistoryWrites::InPlace, HistoryWrites::Absent)
-        );
-        assert_eq!(
-            super::state_contract(true, true),
-            contract(HistoryWrites::InPlace, HistoryWrites::Shadowed)
-        );
     }
 }
 
