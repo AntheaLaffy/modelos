@@ -90,7 +90,9 @@ jobs:
           created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
           if [ -z "$PART" ] || [ "$PART" = hourly ]; then
             parts=(RQ1-small RQ1-large RQ4 RQ2 RQ3 RQ5-M1)
-            PART=${parts[$(( $(date -u -d "$created" +%s) / 3600 % ${#parts[@]} ))]}
+            hour=$(( $(date -u -d "$created" +%s) / 3600 ))
+            if [ "$DEVICE" = modelos-lab ]; then hour=$((hour + 3)); fi
+            PART=${parts[$(( hour % ${#parts[@]} ))]}
           fi
           echo "MODELOS_ROTATION_TIME=$(date -u -d "$created" +%s)" >> "$GITHUB_ENV"
           if [ "$DEVICE" = modelos-lab ] && [ "$PART" = RQ1-large ]; then

@@ -794,6 +794,7 @@ def run_job(item, cfg, out, deadline, build):
     child.start()
     termed = False
     client_gone = False
+    errors = []
     try:
         while child.is_alive() or processes(job):
             now = time.monotonic()
@@ -818,7 +819,15 @@ def run_job(item, cfg, out, deadline, build):
             child.join(.2)
             if not child.is_alive():
                 time.sleep(.1)
+    except KeyboardInterrupt:
+        termed = True
+        errors.append('Device batch interrupted at its time limit')
     finally:
+        kill(processes(job), signal.SIGTERM)
+        group(child.pid, signal.SIGTERM)
+        grace = min(end, time.monotonic()+5)
+        while time.monotonic() < grace and (child.is_alive() or processes(job)):
+            child.join(.1)
         kill(processes(job), signal.SIGKILL)
         group(child.pid, signal.SIGKILL)
         if child.is_alive():
@@ -831,7 +840,11 @@ def run_job(item, cfg, out, deadline, build):
             raw = job/f'window-{n}.json'
             if not raw.exists():
                 continue
-            values = json.loads(raw.read_text())
+            try:
+                values = json.loads(raw.read_text())
+            except (OSError, ValueError) as error:
+                errors.append(f'{raw}: {error}')
+                continue
             row = dict(id=f'{job.name}-window-{n}', case=window['label'],
                 date=datetime.fromtimestamp(raw.stat().st_mtime, timezone.utc).isoformat(), status='current',
                 table=bench.manifest().get(window['label'], bench.manifest()[name])['claim'],
@@ -850,15 +863,26 @@ def run_job(item, cfg, out, deadline, build):
             index.write(json.dumps(row)+'\n')
     files = [str(path) for path in (job, out/(job.name+".log")) if path.exists()]
     receipt = job / "inputs.json"
-    runtime = json.loads(receipt.read_text()).get("build", {}).get("runtime", {}) if receipt.is_file() else {}
+    try:
+        runtime = json.loads(receipt.read_text()).get("build", {}).get("runtime", {}) if receipt.is_file() else {}
+    except (OSError, ValueError) as error:
+        runtime = {}
+        errors.append(f'{receipt}: {error}')
+    try:
+        missing = outputs(cfg, job)
+    except Exception as error:
+        missing = [f'Output accounting: {type(error).__name__}: {error}']
+    if termed or child.exitcode:
+        errors.append('Point time limit reached' if termed else f'Point exited with status {child.exitcode}')
     return dict(build_options=cfg.get("build_options", []), cargo_features=runtime.get("cargo_features"),
                 points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
-                missing_outputs=outputs(cfg, job),
+                missing_outputs=missing, **(dict(error='; '.join(errors)) if errors else {}),
                 elapsed_s=round(time.monotonic()-start, 3), raw_data=files,
                 **(dict(stages=collect_stages(job), stages_attempted=(job/'guest/eval-boot.log').is_file()) if name in M1_SCENES else {}))
 
 
 def main():
+    started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--dry-run", action="store_true")
@@ -876,18 +900,13 @@ def main():
         part, seconds = BATCHES[args.part]
         items = jobs[part]
         pending = [j for j in items if j.get('vendor') and not (ONCE/(j['names'][0]+'.json')).exists()]
-        if pending:
-            items = pending[:1]
-            seconds = max(seconds, items[0]['limit_s']+60)
-            items[0]['deferred_jobs'] = [j['names'][0] for j in pending[1:]]
-        elif part == 'RQ1':
+        if part == 'RQ1':
             cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
             if args.part == 'RQ1-small':
                 point = cycle % len(items[0]['names'])
                 names = [j['names'][point] for j in items[:2]]
-                items = [dict(items[0], names=names,
-                              rotating_points=[j['names'] for j in items[:2]],
-                              limit_s=sum(j['limit_s'] for j in items[:2]), window_s=8, timing=timing(names, receipts(history)))]
+                items = [dict(j, names=[name], rotating_points=j['names'], window_s=8,
+                              timing=timing([name], receipts(history))) for j, name in zip(items[:2], names)]
             else:
                 items = [j for j in items[2:] if not j.get('vendor')]
                 names = items[0]['names']
@@ -897,19 +916,23 @@ def main():
         if os.environ.get('RUNNER_NAME') == 'modelos-lab':
             items = [j for j in items if 'flash' not in j['names'][0]
                 and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
-        if not pending:
-            items = [j for j in items if not j.get('vendor')]
+        items = pending + [j for j in items if not j.get('vendor')]
         jobs, selected = {part: items}, {part: seconds}
     for part, items in jobs.items():
         if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
             continue
-        scale = (selected[part]-60)/sum(j['limit_s'] for j in items) if items else 1
+        native = [j for j in items if not j.get('vendor')]
+        scale = (selected[part]-60)/sum(j['limit_s'] for j in native) if native else 1
         if part != 'RQ3':
             scale = min(1, scale)
         for item in items:
+            if item.get('vendor'):
+                continue
             item['limit_s'] = int(item['limit_s']*scale)
             if item['window_s'] is not None and part != 'RQ3':
                 item['window_s'] *= scale
+    if args.part:
+        selected = {part: 1800 for part in selected}
     report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],
                   margin_s=0 if args.part else 300, complete=False,
                   batch=args.part, commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
@@ -936,26 +959,6 @@ def main():
                     *([evidence['job']] if evidence.get('job') else [])]))
     report['unavailable'] = [v for v in report['unavailable'] if v.split()[0] in selected]
     report['reused'][:] = [r for r in report['reused'] if r['part'] in selected]
-    from eval.bench.inputs import provision
-    configs = [(name, scene(name)) for items in jobs.values() for item in items for name in item['names']]
-    for name, _ in list(configs):
-        if name.startswith('agentx-') and 'modelos' in name and not name.endswith('sessions20'):
-            model = '27b' if '27b' in name else 'flash'
-            configs.append((name, scene(f"agentx-{model}-modelos-sessions20")))
-            configs.extend((name, dict(corpus=f'bench/corpora/sharegpt-{variant}-{model}.jsonl'))
-                           for variant in ('1x', 'in2x', 'out2x'))
-            if not args.part:
-                configs.extend((name, scene(extra)) for extra in
-                    (['qwen38-27b-nvfp4-modelos'] if model == '27b' else
-                     ['flash-sharegpt-1client', 'flash-sharegpt-4clients']))
-    missing = provision(ROOT, configs, args.out, fetch=args.prepare_inputs)
-    if missing:
-        report['missing_outputs'] = [f"{row['path']}: {row['error']}" for row in missing]
-        report['parts'] = {part: dict(planned_jobs=items, jobs=[]) for part, items in jobs.items()}
-        save(args.out/'suite.json', report)
-        print(json.dumps(report, indent=1))
-        return 1
-    started = time.monotonic()
     report['cpu'] = []
     for script, extra in (('m2_model_idle.py', []), ('m3_agentx_state.py', []),
                           ('rq5_static.py', ['lines', '--repo', str(ROOT)])):
@@ -984,43 +987,64 @@ def main():
                     report['missing_outputs'].append(script+': CPU budget exhausted')
     report['M4'] = dict(reused_directory='/workspaces/modelos/jobs/m4-uvm-20261125/r2',
                          boundary='Existing UVM receipt; no GPU rerun')
-    prepared, preparation_errors = {}, []
-    for part, items in jobs.items():
-        folder = args.out/part
-        folder.mkdir()
-        for n, item in enumerate(items):
-            try:
-                prepared[part, n] = prepare(item, folder, real_traffic=bool(args.part))
-                bench.cmd_run(SimpleNamespace(experiment=item['names'][0], build=args.build,
-                    output=paths['jobs']/('suite-dry-'+str(time.time_ns())), wait=True,
-                    dry_run=True), scene_override=prepared[part, n])
-            except (Exception, SystemExit) as error:
-                preparation_errors.append(f"{item['names']}: {type(error).__name__}: {error}")
-    if preparation_errors:
-        report['missing_outputs'].extend(preparation_errors)
-        report['parts'] = {part: dict(planned_jobs=items, jobs=[]) for part, items in jobs.items()}
-        save(args.out/'suite.json', report)
-        print(json.dumps(report, indent=1))
-        return 1
+    from eval.bench.inputs import provision
     start = time.monotonic()
     for part, seconds in selected.items():
-        deadline = started+seconds if args.part else min(start+6900, time.monotonic()+seconds)
+        deadline = started+seconds-20 if args.part else min(start+6900, time.monotonic()+seconds)
+        folder = args.out/part
+        folder.mkdir()
         result = dict(budget_s=seconds, jobs=[], planned_jobs=jobs[part],
                       deferred_jobs=jobs[part][0].get('deferred_jobs', []) if jobs[part] else [])
         report["parts"][part] = result
         for n, item in enumerate(jobs[part]):
+            observation = dict(points=item['names'], missing_outputs=[])
+            result['jobs'].append(observation)
+            save(args.out/'suite.json', report)
             try:
-                cfg = prepared[part, n]
+                if not args.dry_run and time.monotonic() >= deadline-12:
+                    observation.update(status='part_budget_exhausted', censored=True,
+                                       missing_outputs=['point not run before batch deadline'])
+                    continue
+                inputs = folder/str(n)
+                inputs.mkdir()
+                configs = [(name, scene(name)) for name in item['names']]
+                for name, _ in list(configs):
+                    if name.startswith('agentx-') and 'modelos' in name and not name.endswith('sessions20'):
+                        model = '27b' if '27b' in name else 'flash'
+                        configs.append((name, scene(f'agentx-{model}-modelos-sessions20')))
+                        configs.extend((name, dict(corpus=f'bench/corpora/sharegpt-{variant}-{model}.jsonl'))
+                                       for variant in ('1x', 'in2x', 'out2x'))
+                        if not args.part:
+                            configs.extend((name, scene(extra)) for extra in
+                                (['qwen38-27b-nvfp4-modelos'] if model == '27b' else
+                                 ['flash-sharegpt-1client', 'flash-sharegpt-4clients']))
+                missing = provision(ROOT, configs, inputs, fetch=args.prepare_inputs)
+                if missing:
+                    observation.update(error='Missing declared inputs',
+                        missing_outputs=[f"{row['path']}: {row['error']}" for row in missing])
+                    continue
+                cfg = prepare(item, inputs, real_traffic=bool(args.part))
+                code = bench.cmd_run(SimpleNamespace(experiment=item['names'][0], build=args.build,
+                    output=paths['jobs']/('suite-dry-'+str(time.time_ns())), wait=True,
+                    dry_run=True), scene_override=cfg)
+                if code:
+                    raise RuntimeError(f'Point dry run exited with status {code}')
                 if args.dry_run:
-                    result["jobs"].append(dict(points=item["names"], status="resolved"))
+                    observation['status'] = 'resolved'
                 elif time.monotonic() < deadline-12:
                     report["gpu_started"] = True
-                    result["jobs"].append(run_job(item, cfg, args.out, deadline, args.build))
+                    observation.update(run_job(item, cfg, args.out, deadline, args.build))
                 else:
-                    result["jobs"].append(dict(points=item["names"], status="part_budget_exhausted", censored=True))
-            except (Exception, SystemExit) as error:
-                result["jobs"].append(dict(points=item["names"], error=f"{type(error).__name__}: {error}"))
-            save(args.out/"suite.json", report)
+                    observation.update(status='part_budget_exhausted', censored=True,
+                                       missing_outputs=['point not run before batch deadline'])
+            except (Exception, SystemExit, KeyboardInterrupt) as error:
+                observation.update(error=f'{type(error).__name__}: {error}',
+                                   missing_outputs=['point did not produce a complete receipt'])
+                if isinstance(error, KeyboardInterrupt):
+                    observation['censored'] = True
+                    deadline = min(deadline, time.monotonic())
+            finally:
+                save(args.out/'suite.json', report)
         result["sum_job_caps_s"] = sum(j["limit_s"] for j in jobs[part])
         result["hard_bound_s"] = seconds
         result['unverified_timing'] = [j['names'] for j in jobs[part] if j['timing']['setup_s'] is None]
@@ -1071,4 +1095,5 @@ def main():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     raise SystemExit(main())
