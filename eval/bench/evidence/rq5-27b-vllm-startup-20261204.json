@@ -1,0 +1,80 @@
+{
+  "scene": "rq5-27b-vllm-sample20",
+  "job": "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670",
+  "commit": "875638ef84d95cd0626197ea830fd3a015d8e3e6",
+  "run_id": "47270585572",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47270585572",
+  "runner": "modelos-g485",
+  "elapsed_s": 767.063,
+  "exitcode": 1,
+  "censored": false,
+  "raw_data": [
+    "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/lifecycle/model-0/server.log",
+    "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/lifecycle/ready.json",
+    "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/perf-done.json",
+    "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/done.json",
+    "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/memory.json",
+    "results/bench/20261204T050011Z-875638ef8-modelos-g485.json"
+  ],
+  "deployment": {
+    "vllm_version": "0.32.0",
+    "max_model_len": 262144,
+    "gpu_memory_utilization": 0.85,
+    "max_num_seqs": 16,
+    "max_num_batched_tokens": 8192,
+    "max_cudagraph_capture_size": 16,
+    "speculation": {
+      "method": "mtp",
+      "num_speculative_tokens": 2
+    },
+    "kv_cache_dtype": "fp8_e4m3"
+  },
+  "observations": {
+    "model_loading_gib": 19.75,
+    "model_loading_s": 63.039687,
+    "graph_capture_s": 67,
+    "graph_memory_gib": 0.22,
+    "worker_available_kv_cache_gib": 4.85,
+    "engine_available_kv_cache_gib": 4.79,
+    "required_kv_cache_gib": 9.13,
+    "estimated_max_model_len": 128000,
+    "engine_failure_time": "2026-12-04T05:12:49Z",
+    "peak_tree_rss_bytes": 35917443072,
+    "budget_bytes": 38654705664,
+    "requests_json_exists": false,
+    "observed_jsonl_exists": false
+  },
+  "cause": "EngineCore raises ValueError during KV cache initialization: the 262144-token sequence needs 9.13 GiB, exceeding the 4.79 GiB budget. The process exits before HTTP readiness and replay; this is not the 1020-second readiness or 1200-second suite deadline, an address-in-use error, or a missing summary writer after replay.",
+  "request_output_path": "eval/perf.py:959 propagates lifecycle/ready.json startup failure before replay writes requests.json; eval/lifecycle.py:113 reports the exited server. No requests.json or observed.jsonl is fabricated.",
+  "scope": {
+    "batch_jobs": 1,
+    "batch_planned_jobs": 1,
+    "batch_selected_points": [
+      "rq5-27b-vllm-sample20"
+    ],
+    "same_launcher_m1": "m1-27b-vllm-stages-sample20 uses the same full-context MTP launcher and therefore the same cache requirement under these conditions; it was not run in this batch.",
+    "other_baselines": "Flash reuses the existing five-complete-request receipt listed in the summary. SGLang and Flash use independent launchers. This batch supplies no new serving, native-counter, or same-Image Linux observations for them.",
+    "historical_m1": "The historical vLLM M1 receipt at 6c5d62bb8 ended at its 180-second cap before readiness; its raw observations stay unchanged."
+  },
+  "blocker": {
+    "status": "Root cause identified; runtime fix blocked by frozen engine settings.",
+    "setting_source": "eval/bench/scripts/vllm-27b-nvfp4.sh:27 fixes gpu-memory-utilization=0.85; eval/bench/scripts/vllm-27b-nvfp4-mtp-agent.sh:7 fixes max-model-len=262144.",
+    "freeze_source": "eval/bench/README.md:188-189 requires engine argv, readiness/request timeouts and request lengths to stay frozen; eval/bench/evidence/vllm-27b-mtp-function-r1.json records the same 0.85/16/full-context deployment.",
+    "remaining": "The measured cache capacity does not meet the frozen full-context startup requirement. No in-scope implementation defect was found that restores this capacity with the original stock engine, checkpoint, precision and argv; the failure remains unresolved.",
+    "device_runs_started": 0
+  },
+  "boundary": "Read-only investigation of the failed job and existing receipts. No benchmark setting, engine package, paper, design, measured number or original output is changed. No performance result is inferred from the dry-run.",
+  "host_validation": {
+    "compiled_commit": "3b2df54f6c30388f46c2e9b9ab06c1b7f3b63d3c",
+    "compilation": "os and models: test --no-run --lib --tests, both ordinary and kernel; tools/arch release; kernel/role release for x86_64-unknown-none with build-std. All six passed.",
+    "focused_tests": "33 existing bench, identity, replay-report and lifecycle tests passed; tested implementation and tests match origin/main, with no new failures.",
+    "dry_runs": [
+      "rq5-27b-vllm-sample20",
+      "m1-27b-vllm-stages-sample20"
+    ],
+    "shell_syntax": "All three vLLM 27B launcher scripts pass bash -n.",
+    "production_line_delta": 0,
+    "test_line_delta": 0,
+    "logs": "/workspaces/.agent-state/coordinator/analysis/t-0518-rq5-vllm-fix"
+  }
+}
