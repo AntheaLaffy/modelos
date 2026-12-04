@@ -23,11 +23,11 @@ fn describe(bytes: &[u8], geometry: Value, rows: u32) -> Value {
     let g = Graph::parse(bytes).unwrap();
     let buffers:Vec<_>=(0..g.buffers()).map(|i|{
         let b=g.buffer(i).unwrap();
-        json!({"name":g.name(b.name).unwrap(),"element":b.element,"dims":b.dims.map(|t|[t.kind,t.value])})
+        json!({"name":g.name(b.name),"element":b.element,"dims":b.dims.map(|t|[t.kind,t.value])})
     }).collect();
     let stages:Vec<_>=(0..g.stages()).map(|i|{
         let s=g.stage(i).unwrap();
-        json!({"op":g.name(s.op).unwrap(),"first":s.first,"last":s.last,"every":s.every,
+        json!({"op":g.name(s.op),"first":s.first,"last":s.last,"every":s.every,
             "residues":s.residues,"segment":s.segment,
             "operands":s.operands[..s.count as usize].iter().map(|o|[o.kind,o.index]).collect::<Vec<_>>()})
     }).collect();
