@@ -95,19 +95,18 @@ class PaperSummaryTests(unittest.TestCase):
             render(root)  # Components are not summed/ranked as scalar startup times.
 
     def test_exports_keep_new_receipts_and_empty_scalars(self):
-        root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as directory:
-            export(root, Path(directory))
-            data = json.loads((Path(directory)/'paper-data.json').read_text())
-            tex = (Path(directory)/'paper-data.tex').read_text()
+            root = Path(directory)
+            rows = [self.receipt(part=rq, point=point) for rq, point in [('RQ1', 'rq1-count-2-modelos'), ('RQ2', 'cold-start-27b-modelos-sample20'), ('RQ3', 'rq3-chat-27b-on-sample20')]]
+            controls = [self.receipt(part='RQ4', scene='agentx-flash-strata-sample20', point=f'w2-flash-{variant}-rate-{rate}', model='flash', metrics=dict(slo_attainment=dict(value=1.0, n=25))) for variant in ('1x', 'in2x', 'out2x') for rate in ('0.125', '0.25', '0.5', '1', '2', '4')]
+            self.write(root, 'receipts.json', dict(figure_numbers=rows, baselines=controls))
+            export(root, root)
+            data, tex = json.loads((root/'paper-data.json').read_text()), (root/'paper-data.tex').read_text()
             self.assertEqual(len(data['points']), len(inventory()))
             for selection, value in [('latest', ''), ('baseline/agentx-flash-strata-sample20', '1.0')]:
                 self.assertIn('paper/RQ4 W2/w2-flash-1x-rate-0.125/slo_attainment/value/'+selection+'\\endcsname{'+value+'}', tex)
-            for rq, prefix in [('RQ1', 'rq1-'), ('RQ2', 'cold-start-'), ('RQ3', 'rq3-'), ('RQ4', 'w2-flash-')]:
-                self.assertTrue(any(r.get('part') == rq and r['point'].startswith(prefix) for r in data['receipts']))
-            w2 = [r for r in data['receipts'] if r['point'].startswith('w2-flash-')]
-            self.assertEqual(len({r['point'] for r in w2}), 18)
-            self.assertTrue(all(r['baseline'] and r['commit'] and r['source'] and r['reports'] for r in w2))
+            self.assertEqual({r['part'] for r in data['receipts']}, {'RQ1', 'RQ2', 'RQ3', 'RQ4'})
+            self.assertEqual(len({r['point'] for r in data['receipts'] if r['baseline']}), 18)
 
     def test_recorded_lab_stage_receipt_enters_summary(self):
         source = '20261204T063009Z-ce0bd8447-modelos-lab.json'

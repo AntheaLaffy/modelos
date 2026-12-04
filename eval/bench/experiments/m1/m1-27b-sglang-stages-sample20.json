@@ -54,10 +54,6 @@
    "immutable": true
   },
   {
-   "path": "bench/scripts/m1-large-stages.sh",
-   "immutable": true
-  },
-  {
    "path": "{data:vllm8b_capture_hook}/capture.so",
    "immutable": true
   },
@@ -82,7 +78,6 @@
    "immutable": true
   }
  ],
- "server_script": "bench/scripts/m1-large-stages.sh",
  "request_timeout_ms": 30000,
  "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
  "replay_time_scale": 1.0,
@@ -115,7 +110,8 @@
      "MODELOS_SCENE_JOB": "{job}",
      "LD_PRELOAD": "{data:vllm8b_capture_hook}/capture.so",
      "MODELOS_KERNEL_CAPTURE": "{backend}",
-     "MODELOS_CAPTURE_TIMELINE": "1"
+     "MODELOS_CAPTURE_TIMELINE": "1",
+     "LD_LIBRARY_PATH": "{data:venv_sglang}/lib/python3.12/site-packages/nvidia/cu13/lib"
     },
     "headers": {}
    }
@@ -129,7 +125,6 @@
  "ready_timeout_s": 1020,
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",
-  "baseline_script": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh",
   "stages": {
    "library": "{data:vllm8b_capture_hook}/stages.so"
   }

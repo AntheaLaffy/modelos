@@ -36,8 +36,14 @@ def once_marker(name, selection=None):
     if marker.is_file():
         attempted = json.loads(marker.read_text()).get('commit')
         if attempted:
+            cfg = scene(name)
             revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%h', '--',
-                str(bench.scene_path(name).relative_to(ROOT)), 'eval/bench/suite.py'], text=True).strip()
+                str(bench.scene_path(name).relative_to(ROOT)), 'eval/bench/suite.py',
+                'eval/stock.py',
+                *(['eval/source_control.py', cfg['source_control']['module'].replace('.', '/')+'.py']
+                  if cfg.get('source_control') else ['eval/perf.py', 'eval/lifecycle.py']),
+                *(a['path'].replace('bench/', 'eval/bench/', 1) for a in cfg.get('artifacts', [])
+                  if a['path'].startswith('bench/scripts/'))], text=True).strip()
             if subprocess.run(['git', '-C', str(ROOT), 'merge-base', '--is-ancestor', revision, attempted], capture_output=True).returncode == 1:
                 return marker.with_name(marker.stem+'-'+revision+'.json')
     return marker

@@ -184,6 +184,7 @@ class HourlySuite(unittest.TestCase):
                      patch.object(suite.subprocess, 'check_output', return_value='fixture-commit'), \
                      patch.object(suite.bench, 'manifest', return_value={'fixture': {}}), \
                      patch.object(suite.bench, 'scene_path', return_value=root/'fixture.json'), \
+                     patch.object(suite, 'scene', return_value={}), \
                      patch.object(suite.bench, 'cmd_run', submit):
                     item = dict(names=['fixture'], limit_s=11 if timeout else 30, vendor=not timeout)
                     result = suite.run_job(item,
@@ -474,14 +475,14 @@ class Rq3Figures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self.assertNotEqual(suite.once_marker('agentx-27b-vllm-sample20', 'w2-27b-1x-rate-1'), suite.once_marker('agentx-27b-vllm-sample20', 'w2-27b-1x-rate-2'))
-            name = 'rq3-mps-priority-chat-agent'
+            name = 'rq5-27b-linux-image-sample20'
             original = root/(name+'.json')
             original.write_text(json.dumps(dict(commit='original-attempt')))
             with patch.object(suite, 'ONCE', root), \
-                    patch.object(suite.subprocess, 'check_output', return_value='scene-fix\n'), \
+                    patch.object(suite.subprocess, 'check_output', return_value='scene-fix\n') as revision, \
                     patch.object(suite.subprocess, 'run', return_value=SimpleNamespace(returncode=1)):
                 repaired = suite.once_marker(name)
-                self.assertEqual(repaired.name, name+'-scene-fix.json')
+                self.assertEqual((repaired.name, revision.call_args.args[0][-2:]), (name+'-scene-fix.json', ['eval/source_control.py', 'eval/linux_image.py']))
                 repaired.write_text('{}')
                 self.assertEqual(suite.once_marker(name), repaired)
                 self.assertEqual(json.loads(original.read_text())['commit'], 'original-attempt')

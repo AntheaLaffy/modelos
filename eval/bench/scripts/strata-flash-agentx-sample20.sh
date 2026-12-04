@@ -21,7 +21,7 @@ CONFIG
 BUNDLE=/local-nvme/assets/offload-original-worker-r2
 ENGINE="$BUNDLE/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata"
 python3 - "$OUT/server.json" "$MODEL_DISK" "$ENGINE" "$BUNDLE" <<'CONFIG'
-import json, sys
+import json, os, sys
 path, model_disk, engine, bundle = sys.argv[1:5]
 json.dump(dict(
     exe=engine,
@@ -40,7 +40,7 @@ json.dump(dict(
     arch=None, api_key="modelos-local-benchmark",
     sampling=dict(temperature=0, presence_penalty=0, frequency_penalty=0, repetition_penalty=1),
     env=dict(
-        LD_LIBRARY_PATH=engine.rsplit("/", 1)[0] + ":/usr/lib",
+        LD_LIBRARY_PATH=engine.rsplit("/", 1)[0] + ":/usr/lib:" + os.environ.get('LD_LIBRARY_PATH', ''),
         STRATA_OFFLINE="1", STRATA_SLOT_COPY_DIRECT="1", STRATA_SLOT_COPY_BATCHSYNC="1",
         STRATA_SLOT_CKPT_MOVE="1", STRATA_QSA_SLOTS="1"),
 ), open(path, "w"), indent=1)

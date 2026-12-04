@@ -1,0 +1,247 @@
+{
+ "base_commit": "3ac9fae534d7aea9bf528d304b1484d5f3b94855",
+ "scope": "CPU-only repair and receipt review for the existing hourly queue. No device dispatch, new GPU slot, frozen paper edit, engine argument, request length, timeout, SLO, or sampling change.",
+ "reviewed_receipts": [
+  {
+   "source": "results/bench/20261204T163010Z-ccc7cc802-modelos-lab.json",
+   "commit": "ccc7cc802da9bf8e11dca0c8d9b54eecbb830fd9",
+   "runner": "modelos-lab",
+   "jobs": {
+    "RQ2": {
+     "attempted": 5,
+     "nonzero_exits": 5,
+     "selections": [],
+     "scenes": [
+      "activation-27b-vllm-sleep1-long-sample20",
+      "activation-27b-vllm-sleep2-long-sample20",
+      "activation-modelos-27b",
+      "cold-start-27b-modelos-sample20",
+      "cold-start-27b-sglang-sample20"
+     ]
+    }
+   }
+  },
+  {
+   "source": "results/bench/20261204T160011Z-ff3072634-modelos-g485.json",
+   "commit": "ff3072634820d7fce9d90e5092130896d8d8812e",
+   "runner": "modelos-g485",
+   "jobs": {
+    "RQ4": {
+     "attempted": 18,
+     "nonzero_exits": 0,
+     "selections": [
+      "w2-flash-1x-rate-0.125",
+      "w2-flash-1x-rate-0.25",
+      "w2-flash-1x-rate-0.5",
+      "w2-flash-1x-rate-1",
+      "w2-flash-1x-rate-2",
+      "w2-flash-1x-rate-4",
+      "w2-flash-in2x-rate-0.125",
+      "w2-flash-in2x-rate-0.25",
+      "w2-flash-in2x-rate-0.5",
+      "w2-flash-in2x-rate-1",
+      "w2-flash-in2x-rate-2",
+      "w2-flash-in2x-rate-4",
+      "w2-flash-out2x-rate-0.125",
+      "w2-flash-out2x-rate-0.25",
+      "w2-flash-out2x-rate-0.5",
+      "w2-flash-out2x-rate-1",
+      "w2-flash-out2x-rate-2",
+      "w2-flash-out2x-rate-4"
+     ],
+     "scenes": [
+      "agentx-flash-modelos-sample20"
+     ]
+    }
+   }
+  },
+  {
+   "source": "results/bench/20261204T153010Z-b376ed121-modelos-lab.json",
+   "commit": "b376ed12197c040ef0942a8b7fcd316fce02ed78",
+   "runner": "modelos-lab",
+   "jobs": {
+    "RQ5-M1": {
+     "attempted": 2,
+     "nonzero_exits": 2,
+     "selections": [],
+     "scenes": [
+      "m1-27b-sglang-stages-sample20",
+      "rq5-27b-modelos-sample20"
+     ]
+    }
+   }
+  },
+  {
+   "source": "results/bench/20261204T150010Z-f500af68b-modelos-g485.json",
+   "commit": "f500af68b41ead08d06bf073876071b50f8da18e",
+   "runner": "modelos-g485",
+   "jobs": {
+    "RQ1": {
+     "attempted": 1,
+     "nonzero_exits": 1,
+     "selections": [],
+     "scenes": [
+      "rq1-large-count-2-modelos-sample20"
+     ]
+    }
+   }
+  },
+  {
+   "source": "results/bench/20261204T143009Z-fb80f31da-modelos-lab.json",
+   "commit": "fb80f31da378f0f81da50aec2e72732c2227003a",
+   "runner": "modelos-lab",
+   "jobs": {
+    "RQ4": {
+     "attempted": 18,
+     "nonzero_exits": 0,
+     "selections": [
+      "w2-27b-1x-rate-0.125",
+      "w2-27b-1x-rate-0.25",
+      "w2-27b-1x-rate-0.5",
+      "w2-27b-1x-rate-1",
+      "w2-27b-1x-rate-2",
+      "w2-27b-1x-rate-4",
+      "w2-27b-in2x-rate-0.125",
+      "w2-27b-in2x-rate-0.25",
+      "w2-27b-in2x-rate-0.5",
+      "w2-27b-in2x-rate-1",
+      "w2-27b-in2x-rate-2",
+      "w2-27b-in2x-rate-4",
+      "w2-27b-out2x-rate-0.125",
+      "w2-27b-out2x-rate-0.25",
+      "w2-27b-out2x-rate-0.5",
+      "w2-27b-out2x-rate-1",
+      "w2-27b-out2x-rate-2",
+      "w2-27b-out2x-rate-4"
+     ],
+     "scenes": [
+      "agentx-27b-modelos-sample20"
+     ]
+    }
+   }
+  }
+ ],
+ "fixes": [
+  {
+   "area": "Baseline repair eligibility",
+   "source": "eval/bench/suite.py:once_marker",
+   "problem": "Repair markers only followed a scene JSON or suite change. A corrected shared lifecycle runner, source-control worker, stock preparation or declared launch script alone left a failed baseline suppressed.",
+   "resolution": "Include the consumed runner files and declared repository launch scripts in the repair revision. Source controls track their declared module. Each repair uses its own marker; original markers and complete successful receipts retain their existing behavior."
+  },
+  {
+   "area": "RQ5-M1 startup",
+   "job": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796398483739533350",
+   "commit": "b376ed12197c040ef0942a8b7fcd316fce02ed78",
+   "source": "lifecycle/model-0/server.log",
+   "error": "bash: error while loading shared libraries: libcupti.so.13: cannot open shared object file: No such file or directory",
+   "cause": "capture.so requires libcupti.so.13; its published RUNPATH names perf-vllm while this scene declares the perf-sglang environment. LD_PRELOAD acts before the shell can configure engine libraries.",
+   "resolution": "Set the declared perf-sglang CUPTI library path in all three lifecycle stage deployments before exec. Preserve it in the Strata child environment. Delete the unused alternate M1 wrapper and its declarations; lifecycle already installs both observers."
+  }
+ ],
+ "areas": [
+  {
+   "area": "RQ2",
+   "existing_27b_controls": [
+    "activation-27b-vllm-sleep1-sample20",
+    "activation-27b-vllm-sleep2-sample20",
+    "activation-27b-vllm-sleep1-long-sample20",
+    "activation-27b-vllm-sleep2-long-sample20",
+    "cold-start-27b-sglang-sample20",
+    "cold-start-27b-vllm-sample20",
+    "cold-start-27b-llamacpp-sample20"
+   ],
+   "latest_lab_failure": {
+    "source": "results/bench/20261204T163010Z-ccc7cc802-modelos-lab.json",
+    "guest_log": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796402125069144622/guest/eval-boot.log",
+    "error": "vfio 0000:02:00.0: Could not open '/dev/vfio/15': Device or resource busy",
+    "effect": "All five RQ2 jobs in that batch failed before serving; no new device run started in this repair."
+   },
+   "remaining": "SGLang/sLLM/CRIU lifecycle declarations target 0.6B, Strata activation targets Flash, and no 27B CRIU checkpoint or sLLM cold deployment is declared. These do not supply 27B activation/cold numbers.",
+   "sources": [
+    "eval/bench/experiments/lifecycle-baselines/sglang-level1.json",
+    "eval/bench/experiments/activation/activation-sllm-native.json",
+    "eval/bench/experiments/cold-start/cold-start-criu.json",
+    "eval/bench/experiments/cold-start/cold-start-sllm-native.json",
+    "eval/bench/experiments/activation/activation-strata-fresh.json"
+   ]
+  },
+  {
+   "area": "RQ5 Linux",
+   "scenes": [
+    "rq5-27b-linux-image-sample20",
+    "rq5-flash-linux-image-sample20"
+   ],
+   "resolution": "Existing 1740-second full-cap candidates remain in their original runner queues. Source-control-only repairs now advance their retry revision without needing an unrelated suite edit.",
+   "remaining": "Same-Image Linux CPU/GPU metrics must come from the next existing scheduled attempts; no replacement measurements were generated."
+  },
+  {
+   "area": "M2",
+   "recorded": 0,
+   "required": 21,
+   "source": "eval/bench/evidence/empty-main-coordinates-20261204.json",
+   "remaining": "Frozen Azure/BurstGPT inputs have source arrivals and token lengths but no request completion timestamps or service durations. Original-source idle intervals cannot be calculated; matching measured resident footprints are also required for idle VRAM. Replay intervals remain separate."
+  },
+  {
+   "area": "RQ4",
+   "scenes": [
+    "agentx-27b-vllm-sample20",
+    "agentx-27b-sglang-sample20"
+   ],
+   "resolution": "Both non-MTP deployments and all 38 existing W1/W2 selected configurations dry-run successfully. Existing selection-specific markers remain; declared launch-script fixes now advance the corresponding retry revision.",
+   "remaining": "KTransformers 0.7.2 has no required full Flash qwen4exp GGUF server in the recorded distribution; no architecture alias or different checkpoint was used.",
+   "source": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json"
+  },
+  {
+   "area": "RQ1",
+   "scenes": [
+    "rq1-count-2-resident-timeslice",
+    "rq1-count-2-mps",
+    "rq1-count-2-sleep1",
+    "rq1-count-2-sleep2"
+   ],
+   "source": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+   "raw_artifact": "https://github.com/yunwei37/modelos/actions/runs/47277935281",
+   "observed": "All four attempts ended at the former HTTP readiness deadline during serial engine loading/compilation; model-0 logs retain graph capture or completed sleep while model-1 startup is incomplete.",
+   "existing_fix": "eval/perf.py already honors the lifecycle setup allowance. Retry revisions now track that shared runner as well as their declared scripts.",
+   "remaining": "Original 600-request replay, fixed memory shares, engine flags and SLOs remain unchanged; measurement completion requires the existing scheduled queue."
+  }
+ ],
+ "validation": {
+  "python_baseline_tests": 53,
+  "python_baseline_failures": 1,
+  "python_baseline_failure": "test_exports_keep_new_receipts_and_empty_scalars assumed that committed Flash W2 native data was absent. The test now uses explicit temporary receipts without changing recorded data.",
+  "python_after_tests": 53,
+  "python_after_failures": 0,
+  "test_method_delta": 0,
+  "test_source_line_delta": 0,
+  "dry_run_candidates": 65,
+  "dry_run_failures": 0,
+  "loader_without_cupti_path": 127,
+  "loader_with_scene_cupti_path": 0,
+  "loader_boundary": "Dynamic-loader dependency listing only; no observer constructors, engine, guest or CUDA calls executed.",
+  "strata_configuration": {
+   "engine_argv_and_serving_fields_unchanged": true,
+   "old_library_path": "/bundle:/usr/lib",
+   "new_library_path": "/bundle:/usr/lib:/declared/cupti",
+   "remaining_engine_environment_unchanged": true
+  },
+  "scene_boundary": "All three M1 scenes retain identical engine argv, request/corpus/tokenizer fields, timeouts, pacing, and sampling settings; only loader path and the unused wrapper declarations differ.",
+  "rust_compile_checks": [
+   "os plain",
+   "os kernel",
+   "models plain",
+   "models kernel",
+   "kernel role x86_64-unknown-none release"
+  ],
+  "rust_compile_failures": 0,
+  "production_rust_line_delta": 0,
+  "production_shell_line_delta": -22,
+  "evidence_directory": "/workspaces/.agent-state/coordinator/analysis/t-1640-lab-eval-missing-rq2-rq4-rq5-baselines",
+  "python_related_caller_tests": 28,
+  "python_related_caller_failures": 0,
+  "python_total_after_tests": 81,
+  "production_runner_line_delta": 6,
+  "production_code_line_delta_excluding_data_and_tests": -16
+ },
+ "scheduling_boundary": "Only CPU plans were evaluated. They used pre-commit marker state, local inputs and committed receipts; current device outcomes are not predicted."
+}

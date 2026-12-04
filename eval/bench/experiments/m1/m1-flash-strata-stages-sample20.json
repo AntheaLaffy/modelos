@@ -52,10 +52,6 @@
    "immutable": true
   },
   {
-   "path": "bench/scripts/m1-large-stages.sh",
-   "immutable": true
-  },
-  {
    "path": "{data:vllm8b_capture_hook}/capture.so",
    "immutable": true
   },
@@ -76,7 +72,6 @@
    "immutable": true
   }
  ],
- "server_script": "bench/scripts/m1-large-stages.sh",
  "disk": "{data:strata_pack}",
  "ready_timeout_s": 1020,
  "request_timeout_ms": 30000,
@@ -121,7 +116,8 @@
      "MODELOS_SCENE_JOB": "{job}",
      "LD_PRELOAD": "{data:vllm8b_capture_hook}/capture.so",
      "MODELOS_KERNEL_CAPTURE": "{backend}",
-     "MODELOS_CAPTURE_TIMELINE": "1"
+     "MODELOS_CAPTURE_TIMELINE": "1",
+     "LD_LIBRARY_PATH": "{data:venv_sglang}/lib/python3.12/site-packages/nvidia/cu13/lib"
     },
     "headers": {
      "Authorization": "Bearer modelos-local-benchmark"
@@ -136,7 +132,6 @@
  },
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",
-  "baseline_script": "bench/scripts/strata-flash-agentx-sample20.sh",
   "stages": {
    "library": "{data:vllm8b_capture_hook}/stages.so"
   }
