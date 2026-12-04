@@ -471,12 +471,12 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
         assert!(c.acquire().is_none());
         assert_eq!(c.entry.readers, 1);
         assert_eq!(op.as_mut().take_reader().err(), Some(Error::State));
+        // Flush hides lookup while the original Move still owns the reader.
+        radix::invalidate_entry(&mut *c.entry);
         assert_eq!(c.drain(&mut op), MoveStatus::Committed);
         let returned = op.as_mut().take_reader().unwrap().unwrap();
         assert_eq!(c.entry.readers, 1);
         assert_eq!(c.snapshot.version(), version);
-        // Flush hides future lookup but the original readback reader survives.
-        radix::invalidate_entry(&mut *c.entry).unwrap();
         assert!(c.acquire().is_none());
         returned.release_after_fence();
         assert_eq!(c.entry.readers, 0);

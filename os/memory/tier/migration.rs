@@ -55,7 +55,7 @@ impl<Q: BlockQueue> Migration<Q> {
     /// source is its original sole RAM pin, or None for disk readback.
     /// All GPU/CPU/DMA users and mappings are drained, and no CPU/GPU payload
     /// aliases a disk frame. No competing migration or reader admission runs
-    /// outside this serialized owner; invalidation is excluded while MOVING.
+    /// outside this serialized owner; invalidation retains the entry until fencing.
     pub unsafe fn begin<const O: usize, const R: usize>(
         self: Pin<&mut Self>,
         memory: &mut ObjectMemory<O, R>,

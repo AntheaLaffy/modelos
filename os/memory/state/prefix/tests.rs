@@ -85,6 +85,10 @@ fn a_saving_entry_is_hidden_until_published_and_erased_when_refused() {
     // The key and the entry can be saved again after the refusal.
     publish(&mut f, &mut e, &key, 2);
     assert!(hit(&mut f, &[1, 2, 3, 4]).is_some());
+    unsafe { invalidate_entry(&mut *e) };
+    save(&mut f, &mut e, &key, 2, ram(100)).unwrap();
+    unsafe { invalidate_entry(&mut *e); finish_save(&mut *e, true) };
+    assert_eq!(e.phase, EMPTY);
 }
 
 #[test]
@@ -250,13 +254,12 @@ fn remove_and_invalidate_wait_for_readers_and_refund_the_ledger() {
     let base = f.used();
     let (mut a, mut b) = (entry(), entry());
     save(&mut f, &mut a, &[1, 2, 3], 2, ram(64)).unwrap();
-    // Neither can touch a frame that is still being saved.
+    // Removal cannot touch a frame that is still being saved.
     assert_eq!(unsafe { remove(&mut *a) }, Err(Error::Busy));
-    assert_eq!(unsafe { invalidate_entry(&mut *a) }, Err(Error::Busy));
     unsafe { finish_save(&mut *a, true) };
     let lease = unsafe { acquire_prefix(f.cache(), &[1, 2, 3, 4]) }.unwrap().unwrap();
     assert_eq!(unsafe { remove(&mut *a) }, Err(Error::Busy));
-    unsafe { invalidate_entry(&mut *a) }.unwrap();
+    unsafe { invalidate_entry(&mut *a) };
     assert_eq!(a.phase, INVALIDATED);
     assert!(hit(&mut f, &[1, 2, 3, 4]).is_none());
     assert_eq!(unsafe { remove(&mut *a) }, Err(Error::Busy));
@@ -266,7 +269,7 @@ fn remove_and_invalidate_wait_for_readers_and_refund_the_ledger() {
     assert!(!unsafe { contains(&*f.cache(), &[1, 2, 3]) });
     // Without readers the entry is erased at once.
     publish(&mut f, &mut b, &[1, 2, 3], 2);
-    unsafe { invalidate_entry(&mut *b) }.unwrap();
+    unsafe { invalidate_entry(&mut *b) };
     assert_eq!(f.used(), base);
     assert_eq!(b.phase, EMPTY);
 }
@@ -303,7 +306,9 @@ fn a_move_charges_the_target_then_commits_or_restores_the_ledger() {
     assert!(unsafe { MoveOp::begin(&mut *e, ram(5), None) }.is_err());
     // Readback passes its own lease as the sole reader.
     let op = unsafe { MoveOp::begin(&mut *e, ram(5), Some(&lease)) }.unwrap();
+    unsafe { invalidate_entry(&mut *e); invalidate_entry(&mut *e) };
     unsafe { op.finish(true) };
-    assert!(e.backing == ram(5) && e.readers == 1);
+    assert!(e.backing == ram(5) && e.readers == 1 && e.phase == INVALIDATED);
+    assert!(hit(&mut f, &[1, 2, 3, 4]).is_none());
     unsafe { lease.release_after_fence() };
 }

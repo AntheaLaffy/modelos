@@ -22,8 +22,7 @@ impl Store {
         self.frames
             .iter()
             .position(|f| {
-                f.valid
-                    && !f.entry.cache.is_null()
+                f.entry.phase == index::READY
                     && f.entry.readers == 0
                     && f.entry.backing.tier == Tier::Ram as u32
                     && f.snapshot.is_some()
@@ -46,7 +45,7 @@ impl Store {
     ) -> Result<()> {
         let f = &mut self.frames[slot];
         let snapshot = f.snapshot.as_ref().unwrap();
-        if !f.valid || f.buffer.is_some() || f.mapping.has_ownership() {
+        if f.buffer.is_some() || f.mapping.has_ownership() {
             return Err(Error::State);
         }
         f.planned = true; // The detached original pin still consumes RAM.
@@ -143,9 +142,6 @@ impl Store {
             }
         }
         self.moving = None;
-        if !f.valid && !f.entry.cache.is_null() {
-            f.invalidate_entry()?;
-        }
         Ok(status)
     }
 }
@@ -278,7 +274,7 @@ mod tests {
                 .unwrap();
             assert!(store.pending.as_ref().unwrap().lease.is_none());
             store.invalidate().unwrap();
-            assert!(!store.frames[slot].valid);
+            assert_eq!(store.frames[slot].entry.phase & index::INVALIDATED, index::INVALIDATED);
             assert!(store.pending.as_ref().unwrap().cancelled);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             loop {

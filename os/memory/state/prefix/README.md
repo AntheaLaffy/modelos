@@ -40,8 +40,9 @@ Selected append snapshots retain both the saved prefix Version and the
 producing frozen Version. The model supplies the exact selection; Memory
 checks lineage and final source stability without decoding model geometry.
 The same radix can extend stable caller-owned node arenas. Invalidation hides
-a READY key from new lookup while existing reader leases retain its Entry;
-removal still waits for the last reader.
+a key from new lookup in its Entry phase, including during SAVE or Move.
+Accepted work and reader leases retain that Entry until fencing; completing
+invalidated work cannot publish it again. Frames keep no separate valid flag.
 
 MoveOp's typed begin/finish methods call the same radix implementation. Begin
 blocks new readers and charges both backings. A real completed data/flush fence

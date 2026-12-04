@@ -536,7 +536,7 @@ impl Store {
             // Snapshot in RAM. Reattach its CPU owner before model restore
             // can cancel or memory pressure can select it for another Move.
             let frame = &mut self.frames[slot];
-            if frame.entry.backing.tier == crate::memory::Tier::Ram as u32 {
+            if frame.planned {
                 frame.backed()?;
             }
         }
@@ -644,7 +644,7 @@ mod detach_tests {
         assert!(store.pending.is_none());
         store.invalidate().unwrap();
         assert!(store.detaching.is_none());
-        assert!(!store.frames[slot].valid);
+        assert!(store.frames[slot].entry.cache.is_null());
         assert_eq!(store.frames[slot].entry.readers, 0);
         assert_eq!(
             memory.get(object).unwrap().location.tier,

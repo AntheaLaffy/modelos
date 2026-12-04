@@ -32,9 +32,10 @@ use core::{
 const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
-const READY: u32 = 2;
+pub(in crate::memory) const READY: u32 = 2;
 const MOVING: u32 = 3;
-const INVALIDATED: u32 = 4;
+// Also marks an in-flight SAVE or Move; its owner retains the entry until fencing.
+pub(in crate::memory) const INVALIDATED: u32 = 4;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Node {
@@ -406,7 +407,7 @@ unsafe fn erase(e: *mut Entry) {
 /// All accepted users have fenced. A refused preparation may be erased only
 /// before the original frame is visible to a device.
 pub unsafe fn finish_save(e: *mut Entry, published: bool) {
-    if published {
+    if published && (*e).phase == SAVING {
         (*e).phase = READY;
     } else {
         erase(e);
@@ -449,20 +450,14 @@ pub unsafe fn acquire_prefix(
     (*best).last_used = (*c).clock;
     Ok(Some(PrefixLease { entry: best }))
 }
-/// Hide a completed key from new lookup, removing it immediately if no
-/// readers remain. A leased entry stays live until its last reader fences.
+/// Hide the key now; accepted SAVE/Move owners and readers retain it until fencing.
 /// # Safety
-/// One owner, same stable Entry and backing; no Move or SAVE is in flight.
-pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
-    if (*e).phase != READY && (*e).phase != INVALIDATED {
-        return Err(Error::Busy);
-    }
-    if (*e).readers == 0 {
+/// One owner, same stable Entry and backing through accepted work and readers.
+pub(crate) unsafe fn invalidate_entry(e: *mut Entry) {
+    (*e).phase = match (*e).phase { READY => INVALIDATED, phase => phase | INVALIDATED };
+    if (*e).phase == INVALIDATED && (*e).readers == 0 {
         erase(e);
-    } else {
-        (*e).phase = INVALIDATED;
     }
-    Ok(())
 }
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
@@ -516,7 +511,10 @@ impl MoveOp {
         } else {
             (*cache).used[self.target.tier as usize] -= self.target.bytes;
         }
-        (*entry).phase = READY;
+        (*entry).phase = if (*entry).phase == MOVING { READY } else { INVALIDATED };
+        if (*entry).phase == INVALIDATED && (*entry).readers == 0 {
+            erase(entry);
+        }
         fence(Ordering::Release);
     }
 }

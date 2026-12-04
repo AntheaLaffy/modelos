@@ -58,7 +58,6 @@ struct Frame {
     copy: memory::Move,
     schema: Vec<u8>,
     snapshot: Option<Snapshot>,
-    valid: bool,
     planned: bool,
 }
 impl Frame {
@@ -77,12 +76,11 @@ impl Frame {
         &mut self.entry
     }
     /// Hide a ready entry, retaining its radix key while readers still hold it.
-    /// The owner has excluded active saves and moves.
-    unsafe fn invalidate_entry(&mut self) -> Result<()> {
+    /// Accepted saves and moves retain the invalidated entry until their fence.
+    unsafe fn invalidate_entry(&mut self) {
         if !self.entry.cache.is_null() {
-            index::invalidate_entry(self.entry())?;
+            index::invalidate_entry(self.entry());
         }
-        Ok(())
     }
     /// Retire the backing after the radix entry, readers and GPU view drain.
     unsafe fn retire_backing(&mut self) -> Result<()> {
@@ -214,7 +212,7 @@ impl Pending {
         // A cancelled or fenced copy no longer borrows the snapshot.
         // Report any adoption failure after retiring the mapping.
         self.release_prefix()?;
-        if !frame.valid && !frame.entry.cache.is_null() {
+        if frame.entry.phase == index::INVALIDATED {
             index::remove(frame.entry())?;
         }
         self.restore_error = adoption.err();
@@ -338,9 +336,8 @@ impl Store {
                 .iter()
                 .enumerate()
                 .filter(|(slot, f)| {
-                    f.valid
+                    f.entry.phase == index::READY
                         && f.buffer.is_some()
-                        && !f.entry.cache.is_null()
                         && f.entry.readers == 0
                         && f.entry.backing.tier == Tier::Ram as u32
                         && !f.mapping.has_ownership()
@@ -354,8 +351,7 @@ impl Store {
             let f = &mut self.frames[slot];
             // SAFETY: the one owner; the entry is idle, so no lease, save or
             // Move borrows it or its backing.
-            unsafe { f.invalidate_entry()? };
-            f.valid = false;
+            unsafe { f.invalidate_entry() };
             let bytes = f.buffer.as_ref().ok_or(Error::State)?.physical().bytes;
             // SAFETY: no reader, transfer or GPU view of this frame remains.
             unsafe { f.retire_backing()? };
@@ -464,7 +460,6 @@ impl Store {
                             copy: memory::Move::EMPTY,
                             schema: Vec::new(),
                             snapshot: None,
-                            valid: false,
                             planned: false,
                         }));
                         self.frames.len() - 1
@@ -527,11 +522,10 @@ impl Store {
         let op = self.pending.as_mut().filter(|op| op.ticket == ticket)
             .ok_or(Error::State)?;
         op.cancel();
-        if op.done && op.kind == Kind::Save && op.published {
+        if op.kind == Kind::Save {
             let f = &mut self.frames[op.slot];
-            f.valid = false;
             op.published = false;
-            unsafe { f.invalidate_entry()? };
+            unsafe { f.invalidate_entry() };
         }
         Ok(())
     }
@@ -584,23 +578,12 @@ impl Store {
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self) -> Result<()> {
         { self.detaching = None; }
-        let moving = self.moving.as_ref().map(|op| op.slot);
-        let saving = self
-            .pending
-            .as_mut()
-            .and_then(|p| {
-                p.cancel();
-                p.published = false;
-                (p.kind == Kind::Save && !p.done).then_some(p.slot)
-            });
-        for (index, f) in self.frames.iter_mut().enumerate() {
-            f.valid = false;
-            if !f.entry.cache.is_null()
-                && Some(index) != saving
-                && Some(index) != moving
-            {
-                unsafe { f.invalidate_entry()? };
-            }
+        if let Some(p) = self.pending.as_mut() {
+            p.cancel();
+            p.published = false;
+        }
+        for f in &mut self.frames {
+            unsafe { f.invalidate_entry() };
         }
         Ok(())
     }
@@ -652,7 +635,7 @@ impl Store {
             return result.map(|progress| progress || disk.progress);
         }
         for f in &mut self.frames {
-            if f.valid || !f.entry.cache.is_null() {
+            if !f.entry.cache.is_null() {
                 continue;
             }
             if f.mapping.has_ownership() && !f.retire_mapping(space)? {
@@ -850,7 +833,6 @@ impl Store {
         }
         let published = succeeded && !op.cancelled;
         index::finish_save(f.entry(), published);
-        f.valid = published;
         f.planned = false;
         op.published = published;
         Self::record(
@@ -979,7 +961,6 @@ mod tests {
                 copy: memory::Move::EMPTY,
                 schema: alloc::vec![5; 32],
                 snapshot: None,
-                valid: true,
                 planned: false,
             });
             let c = &mut *self.scopes[scope];
@@ -1038,9 +1019,8 @@ mod tests {
             assert_eq!(a.ram_bytes(), 2 * frame, "1 gave back two");
             assert_eq!(b.ram_bytes(), 4 * frame, "2's share covers all four");
             // The two least recently saved went; their keys left the radix.
-            assert!(!a.frames[0].valid && !a.frames[1].valid);
-            assert!(a.frames[2].valid && a.frames[3].valid);
-            assert!(a.frames[0].entry.cache.is_null());
+            assert!(a.frames[0].entry.cache.is_null() && a.frames[1].entry.cache.is_null());
+            assert!(a.frames[2].entry.phase == index::READY && a.frames[3].entry.phase == index::READY);
             // No save takes a Store past its share.
             assert_eq!(a.ram_capacity().checked_sub(a.bytes()).unwrap_or(0), 0);
             assert!((frame..=2 * frame).contains(&b.ram_capacity().checked_sub(b.bytes()).unwrap()));
@@ -1072,7 +1052,7 @@ mod tests {
             assert!(a.frames[0].key.is_empty() && a.frames[0].schema.is_empty());
             assert_eq!((a.frames[0].key.as_ptr(), a.frames[0].schema.as_ptr()), (key, schema));
             assert_eq!(a.ram_bytes(), 2 * frame);
-            assert!(!a.frames[0].valid, "the least recently saved went first");
+            assert!(a.frames[0].entry.cache.is_null(), "the least recently saved went first");
             a.frames[1].entry.readers = 1;
             a.frames[2].entry.readers = 1;
             assert_eq!(a.shed(0).unwrap(), 0, "frames with a reader stay");
@@ -1110,7 +1090,6 @@ mod tests {
             let slot = add_saved(&mut store, memory, &[9, 10]);
             let f = &mut store.frames[slot];
             index::finish_save(f.entry(), true);
-            f.valid = true;
             (store, slot)
         }
     }
@@ -1169,7 +1148,6 @@ mod tests {
                 copy: memory::Move::EMPTY,
                 schema,
                 snapshot: Some(snapshot),
-                valid: false,
                 planned: false,
             });
             let c = &mut *store.scopes[scope];
@@ -1312,7 +1290,6 @@ mod tests {
             let owner = s.owner;
             s.invalidate().unwrap();
             s.enable(owner, 10);
-            assert!(!s.frames[slot].valid);
             assert!((*entry).cache.is_null());
             assert_eq!(
                 s.start_restore(work(), &[9, 10, 11], 7, 21),
@@ -1347,7 +1324,6 @@ mod tests {
             s.invalidate().unwrap();
             assert_eq!((*entry).readers, 1);
             assert!(s.pending.as_ref().unwrap().cancelled);
-            assert!(!s.frames[slot].valid);
             assert!(s.frames[slot].snapshot.is_some());
             let p = s.pending.as_mut().unwrap();
             p.release_prefix().unwrap();
