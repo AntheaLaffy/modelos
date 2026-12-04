@@ -1086,6 +1086,8 @@ impl Retained {
         }
         let now = crate::platform::envelope::role_now_ns();
         let share = self.equal_share(tier);
+        let demanded = crate::engine::owner::registry::get(exclude)
+            .is_ok_and(|i| i.pending_state_tokens() != 0);
         // The floor guards VRAM bytes. When the one ledger is short of Object
         // records, parking (and the RAM eviction after it) is what frees them,
         // so the floor yields: RQ1 count-12's setup left 25 records for an
@@ -1118,12 +1120,14 @@ impl Retained {
             if !instance.engine.prefix.is_idle() {
                 continue;
             }
-            // The same tier's equal-share floor guards both a Ready park
-            // and a parked body's eviction. In particular a RAM wake does
-            // not evict neighbours whose RAM fits their share merely
-            // because their VRAM was protected by the other floor.
+            // Borrow only unused dynamic shares for actual buffered demand.
+            // Setup, fixed shares and peers with live/queued work keep the floor.
+            let borrow_idle = demanded && !instance.holds_requests()
+                && instance.pending_state_tokens() == 0
+                && crate::engine::owner::registry::explicit_vram_share(owner.instance)
+                    .is_ok_and(|share| share.is_none());
             let held = crate::platform::objects::with_memory(|m| m.owned(owner.instance, tier).1);
-            if !crate::engine::policy::budget::may_displace(tier, held, share, records_short) {
+            if !crate::engine::policy::budget::may_displace(tier, held, share, records_short, borrow_idle) {
                 continue;
             }
             // A parked Image stands at its Step boundary for good: its RAM
@@ -1177,7 +1181,7 @@ impl Retained {
             }
         }
         // No idle one parked: the share rule (`policy::budget`). Every
-        // candidate here holds more than its equal share; a busy one closes
+        // busy candidate holds more than its equal share; it closes
         // admission and parks once drained when the asker is within its own
         // share, or is worth more than it (`drain_pays`). RQ1 count-6: a
         // neighbour over its share that never idles otherwise starves a

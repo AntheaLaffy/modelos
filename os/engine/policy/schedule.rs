@@ -65,7 +65,7 @@ pub struct Choice {
 }
 
 impl Table {
-    /// Latency holds High, earliest wake deadline then lowest id first.
+    /// Active latency work holds High, on-time token deadlines then id first.
     /// A measured long Step yields to a shorter Step whose token it would
     /// delay, or whose work is on time while all of its own work is late.
     /// Unmeasured and equal-length Steps never hold each other back.
@@ -88,11 +88,12 @@ impl Table {
             .filter(|c| {
                 self.priority
                     && c.class == Class::Latency
+                    && (c.deadlines.0.is_some() || c.in_flight != 0)
                     && usize::try_from(c.channel)
                         .ok()
                         .is_some_and(|at| held.get(at).is_some())
             })
-            .min_by_key(|c| (c.waiting_deadline.unwrap_or(u64::MAX), c.id));
+            .min_by_key(|c| (c.deadlines.1.is_none(), c.deadlines.1.or(c.deadlines.0).unwrap_or(u64::MAX), c.id));
         let runlists = high.and_then(|high| {
             let at = high.channel as usize;
             let compute = |i| held.get(i).is_some_and(|l| l.engine == Engine::Compute);
@@ -118,7 +119,7 @@ impl Table {
                     b"ROLE_SCHEDULE high instance=",
                     &[
                         (b"", high.id),
-                        (b" deadline=", high.waiting_deadline.unwrap_or(0)),
+                        (b" deadline=", high.deadlines.0.unwrap_or(0)),
                         (b" contenders=", candidates.len() as u64),
                         (b" now=", now),
                     ],
@@ -135,10 +136,10 @@ mod tests {
     use super::*;
     use crate::gpu::channel::Engine as Channel;
     fn contender(id: u64, class: Class, channel: i32, deadline: Option<u64>) -> Candidate {
-        Candidate { id, class, channel, waiting_deadline: deadline, ..Candidate::default() }
+        Candidate { id, class, channel, deadlines: (deadline, deadline), in_flight: 1, ..Candidate::default() }
     }
     #[test]
-    fn the_latency_instance_due_first_holds_the_high_runlist() {
+    fn the_active_latency_instance_due_first_holds_the_high_runlist() {
         let held = Runlists::of([Channel::Compute; 4].into_iter());
         let batch = contender(1, Class::Batch, 0, Some(5));
         let chat = contender(2, Class::Latency, 1, None);
@@ -151,10 +152,10 @@ mod tests {
         assert_eq!(Table::DEFAULT.choose(&[batch], &held, 0).runlists, None);
         assert_eq!(high(&[batch, chat]), Some(1));
         assert_eq!(high(&[batch, chat, later, due]), Some(2));
-        assert_eq!(high(&[chat, later]), Some(3));
+        assert_eq!(high(&[Candidate { deadlines: (Some(1), None), ..due }, later]), Some(3));
         let twin = Candidate { id: 9, channel: 3, ..due };
         assert_eq!(high(&[twin, due]), Some(2));
-        assert_eq!(Table::DEFAULT.choose(&[], &held, 0).runlists, None);
+        assert_eq!(Table::DEFAULT.choose(&[Candidate { in_flight: 0, ..chat }], &held, 0).runlists, None);
         let off = Table { priority: false, ..Table::DEFAULT };
         assert_eq!(off.choose(&[chat, due], &held, 0).runlists, None);
         let wfi = Table { preemption: false, ..Table::DEFAULT };

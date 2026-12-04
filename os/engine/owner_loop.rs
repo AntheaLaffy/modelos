@@ -68,7 +68,6 @@ pub fn pass<'a>(
             if candidate.in_flight != 0 {
                 instance.prepare_step()?;
             }
-            candidate.waiting_deadline = instance.waiting_deadline();
             candidate.step_ns = instance.step_ns();
             candidate.deadlines = instance.deadlines(now);
         }
@@ -199,8 +198,6 @@ pub struct Candidate {
     pub channel: i32,
     /// Steps this Instance has posted that have not yet fenced.
     pub in_flight: u32,
-    /// Wake-order deadline, distinct from producing Requests' token deadlines.
-    pub waiting_deadline: Option<u64>,
     pub step_ns: u64,
     /// Earliest token deadline and earliest one still on time.
     pub deadlines: (Option<u64>, Option<u64>),

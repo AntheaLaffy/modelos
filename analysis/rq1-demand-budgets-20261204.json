@@ -1,0 +1,210 @@
+{
+  "baseline_commit": "1c39a95fd8fc32b70cda95acf949eba9755399a6",
+  "count2": {
+    "source_commit": "6847a2e24",
+    "source_directory": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844",
+    "case_id": "rq1-m01-00183",
+    "request_index": 0,
+    "ttft_ms": 6995.857894,
+    "dispatch_us": 2.118,
+    "guest_ready_ns": 17377959373,
+    "guest_admitted_ns": 17390247200,
+    "body": {
+      "instance": 2,
+      "logical_transfer_bytes": 16570760192,
+      "first_accepted_ns": 9415755819,
+      "last_fenced_ns": 14383767622,
+      "elapsed_ns": 4968011803,
+      "read_steps_ns": 4907670922
+    },
+    "estimated_clock_offset_ns": 10125395178,
+    "estimated_intervals_ms": {
+      "arrival_to_final_disk_fence": 3791.672944,
+      "final_disk_fence_to_ready": 2994.191751,
+      "ready_to_admission": 12.287827,
+      "admission_to_first_token": 197.705372
+    },
+    "clock_alignment": "Estimate from same response final flush minus host done offset; includes TCP/serial delay. GPU prefill is not isolated.",
+    "existing_change": "096ffd5f1 selects WC BAR1 in Claim and Space; inherited in current checkout.",
+    "window_metrics": {
+      "ttft_p50_ms": 4061.115914,
+      "ttft_p99_ms": 6995.857894,
+      "slo": {
+        "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+        "requests": 25,
+        "met": 4,
+        "attainment": 0.16,
+        "models": 2,
+        "models_at_90pct": 0,
+        "scale": 1.0
+      },
+      "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0.json"
+    },
+    "activation_at_arrival": "profile-start.json reports Instance 2 activating. The initial first-token wait precedes any park/wake of that Instance."
+  },
+  "count8": {
+    "source_commit": "33948531b",
+    "source_directory": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749",
+    "windows": [
+      {
+        "window": 0,
+        "fixed": false,
+        "slo": {
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "requests": 49,
+          "met": 27,
+          "attainment": 0.5510204081632653,
+          "models": 8,
+          "models_at_90pct": 6,
+          "scale": 1.0
+        },
+        "models": [
+          {
+            "model_id": "rq1-m03",
+            "requests": 7,
+            "complete": 7,
+            "slo_target_requests": 7
+          },
+          {
+            "model_id": "rq1-m01",
+            "requests": 18,
+            "complete": 0,
+            "slo_target_requests": 0
+          },
+          {
+            "model_id": "rq1-m07",
+            "requests": 4,
+            "complete": 4,
+            "slo_target_requests": 4
+          },
+          {
+            "model_id": "rq1-m00",
+            "requests": 7,
+            "complete": 7,
+            "slo_target_requests": 7
+          },
+          {
+            "model_id": "rq1-m04",
+            "requests": 5,
+            "complete": 5,
+            "slo_target_requests": 5
+          },
+          {
+            "model_id": "rq1-m02",
+            "requests": 1,
+            "complete": 1,
+            "slo_target_requests": 1
+          },
+          {
+            "model_id": "rq1-m05",
+            "requests": 4,
+            "complete": 0,
+            "slo_target_requests": 0
+          },
+          {
+            "model_id": "rq1-m06",
+            "requests": 3,
+            "complete": 3,
+            "slo_target_requests": 3
+          }
+        ],
+        "failed_requests_by_model": {
+          "rq1-m01": 18,
+          "rq1-m05": 4
+        }
+      },
+      {
+        "window": 1,
+        "fixed": true,
+        "slo": {
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "requests": 49,
+          "met": 27,
+          "attainment": 0.5510204081632653,
+          "models": 8,
+          "models_at_90pct": 6,
+          "scale": 1.0
+        },
+        "models": [
+          {
+            "model_id": "rq1-m03",
+            "requests": 7,
+            "complete": 7,
+            "slo_target_requests": 7
+          },
+          {
+            "model_id": "rq1-m01",
+            "requests": 18,
+            "complete": 0,
+            "slo_target_requests": 0
+          },
+          {
+            "model_id": "rq1-m07",
+            "requests": 4,
+            "complete": 4,
+            "slo_target_requests": 4
+          },
+          {
+            "model_id": "rq1-m00",
+            "requests": 7,
+            "complete": 7,
+            "slo_target_requests": 7
+          },
+          {
+            "model_id": "rq1-m04",
+            "requests": 5,
+            "complete": 5,
+            "slo_target_requests": 5
+          },
+          {
+            "model_id": "rq1-m02",
+            "requests": 1,
+            "complete": 1,
+            "slo_target_requests": 1
+          },
+          {
+            "model_id": "rq1-m05",
+            "requests": 4,
+            "complete": 0,
+            "slo_target_requests": 0
+          },
+          {
+            "model_id": "rq1-m06",
+            "requests": 3,
+            "complete": 3,
+            "slo_target_requests": 3
+          }
+        ],
+        "failed_requests_by_model": {
+          "rq1-m01": 18,
+          "rq1-m05": 4
+        }
+      }
+    ]
+  },
+  "implementation": {
+    "budget": "For actual buffered demand only, dynamic neighbours with no live work, pending tokens or explicit share may yield positive held bytes within their equal share through the original park/eviction. Setup and busy/queued/fixed neighbours retain the existing equal-share floor and record-pressure rules. Existing marginal-value and KV-heat victim ordering is unchanged.",
+    "runlist": "Use the current producing Requests token deadlines, on-time work before overdue work, excluding candidates with neither ready deadlines nor an in-flight Step. Delete the duplicate wake-deadline Candidate field.",
+    "reason": "The old equal-share predicate excluded every small idle donor before victim ranking, so dynamic and fixed windows left the same 18+4 large-model requests pending. A wake deadline reset only at placement changes could retain priority after the associated Request finished.",
+    "expected_benefit": "Make unused RAM/VRAM reclaimable to the queued 8B models and avoid idle or obsolete wake priority delaying current token work. Physical completion, SLO, TTFT and park/wake counts remain for the next existing scheduled batch.",
+    "device_measurements_for_this_change": null,
+    "benchmark_settings_changed": false
+  },
+  "verification": {
+    "source_base": "d666c13aa2e6d5124cd7d4e0d2b4eb4aaf2f382b",
+    "builds": [
+      "os lib/tests host",
+      "models lib/tests host",
+      "os lib/tests kernel",
+      "models lib/tests kernel",
+      "tools/arch release",
+      "kernel/role release x86_64-unknown-none with build-std"
+    ],
+    "focused_cases_per_configuration": 108,
+    "policy_baseline_matches_per_configuration": 81,
+    "test_failures": 0,
+    "production_rust_delta": -9,
+    "test_rust_delta": 0,
+    "device_started": false
+  }
+}

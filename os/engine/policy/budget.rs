@@ -180,23 +180,12 @@ pub fn equal_share(models_bytes: u64, bound: u64) -> u64 {
     }
 }
 
-/// An Instance holding `held` bytes of VRAM keeps them against any
-/// waiter when within its equal share, so the budget moves only VRAM
-/// that fixed shares would leave unused and serves no model worse than they
-/// would. RQ1 count-8 on cac574c8d: the 8Bs' wakes parked the six 0.6B
-/// Images one to four times each and 460 of 2400 requests completed (SLO
-/// attainment 9%), while the fixed-share twin, which never serves the 8Bs,
-/// completed 1769 with six of eight models at 90% (71%).
-///
-/// Whether pressure may displace a neighbour in `tier`. The equal-share
-/// floor applies before either a Ready park or a Retained body eviction:
-/// RAM pressure must not bypass the VRAM floor by evicting the same small
-/// neighbours' bodies (RQ1 count-12, job 1795882042729921120).
-/// Object-record pressure keeps the existing VRAM escape: retiring an
-/// owner releases records even when its device bytes are within its share.
-/// It never turns a RAM shortfall into permission to take an in-share body.
-pub fn may_displace(tier: crate::memory::Tier, held: u64, share: u64, records_short: bool) -> bool {
-    held > share || (tier == crate::memory::Tier::Vram && records_short)
+/// A tier's equal-share floor protects demanded and explicitly capped peers.
+/// Real queued demand may borrow an idle dynamic peer's share (`borrow_idle`),
+/// through the same fenced park/eviction, never by draining its live Requests.
+/// Object-record pressure retains its VRAM escape independently of bytes.
+pub fn may_displace(tier: crate::memory::Tier, held: u64, share: u64, records_short: bool, borrow_idle: bool) -> bool {
+    held > (if borrow_idle { 0 } else { share }) || (tier == crate::memory::Tier::Vram && records_short)
 }
 
 /// One idle Instance that could park.
@@ -622,15 +611,15 @@ mod tests {
 mod room_cover_tests {
     use super::*;
     #[test]
-    fn an_instance_within_its_equal_share_keeps_it() {
+    fn only_unused_dynamic_shares_can_be_borrowed_below_the_floor() {
         // RQ1's fixed twins: 33,755,758,592 bytes over eight models.
         let share = equal_share(33_755_758_592, 8);
         assert_eq!(share, 4_219_469_824);
         assert_eq!(equal_share(7, 0), 7);
-        // A 0.6B Image's weights and KV stay; an 8B's 16 GiB is over.
-        assert!(!may_displace(crate::memory::Tier::Vram, 2 << 30, share, false));
-        assert!(!may_displace(crate::memory::Tier::Vram, share, share, false));
-        assert!(may_displace(crate::memory::Tier::Vram, 16 << 30, share, false));
+        // An unused share can yield, but a zero-byte donor provides no room.
+        for (held, borrow, expected) in [(0, true, false), (2 << 30, false, false), (share, true, true), (16 << 30, false, true)] {
+            assert_eq!(may_displace(crate::memory::Tier::Vram, held, share, false, borrow), expected);
+        }
     }
     #[test]
     fn an_in_share_wake_goes_before_an_over_share_one() {
@@ -662,7 +651,7 @@ mod room_cover_tests {
             let mut displaced = 0;
             let admission = admit_ram(60, 4, || {
                 for held in [0, 6, share] {
-                    if may_displace(Tier::Ram, held, share, records_short) {
+                    if may_displace(Tier::Ram, held, share, records_short, false) {
                         displaced += 1;
                     }
                 }
@@ -673,7 +662,7 @@ mod room_cover_tests {
         }
         // Sharing remains possible: a neighbour over its RAM share yields.
         assert_eq!(
-            admit_ram(60, 4, || may_displace(Tier::Ram, 70, share, false)),
+            admit_ram(60, 4, || may_displace(Tier::Ram, 70, share, false, false)),
             RamAdmission::Wait
         );
         assert_eq!(
@@ -687,19 +676,19 @@ mod room_cover_tests {
         let ram_share = equal_share(96, 6);
         let vram_share = equal_share(48, 6);
         // Over VRAM, within RAM: a RAM wake cannot evict this body.
-        assert!(!may_displace(Tier::Ram, 12, ram_share, false));
-        assert!(may_displace(Tier::Vram, 12, vram_share, false));
+        assert!(!may_displace(Tier::Ram, 12, ram_share, false, false));
+        assert!(may_displace(Tier::Vram, 12, vram_share, false, false));
         // Over RAM, within VRAM: the reverse demand has the reverse result.
-        assert!(may_displace(Tier::Ram, 20, ram_share, false));
-        assert!(!may_displace(Tier::Vram, 4, vram_share, false));
-        assert!(may_displace(Tier::Vram, 4, vram_share, true));
+        assert!(may_displace(Tier::Ram, 20, ram_share, false, false));
+        assert!(!may_displace(Tier::Vram, 4, vram_share, false, false));
+        assert!(may_displace(Tier::Vram, 4, vram_share, true, false));
         // No count, byte unit or model identity changes the boundary.
         assert!(!may_displace(
             Tier::Ram,
             u64::MAX,
             equal_share(u64::MAX, 1),
-            false
+            false, false
         ));
-        assert!(may_displace(Tier::Ram, 1, equal_share(0, 0), false));
+        assert!(may_displace(Tier::Ram, 1, ram_share, false, true));
     }
 }
