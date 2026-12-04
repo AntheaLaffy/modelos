@@ -100,9 +100,11 @@ queued Round. Its device math/activation/fences are emulated. The original
 the retained reference; CPU cases or activation receipts cannot replace it.
 
 `Instance::park` and `activate` now post placement to the same Image owner.
-Placement keeps its sole ticket in the Instance's `Gpu` until the actual disk/GPU/MMU
-Steps finish. The old model cannot admit work after detachment. Weight charges
-change only when backing retirement or re-activation has completed.
+The Instance owns one pending placement request until the actual disk/GPU/MMU
+Steps finish. Their completion callback publishes the lifecycle state directly;
+no separate placement completion or error record is polled. The old model cannot
+admit work after detachment. Weight charges change only when backing retirement
+or re-activation has completed.
 Wake and suspended reclamation share one ordering: within the equal VRAM
 share first, then on-time before expired deadlines, posted order and Instance id.
 Live and buffered demand may borrow an idle dynamic peer's unused RAM/VRAM share

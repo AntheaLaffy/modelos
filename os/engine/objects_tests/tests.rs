@@ -448,7 +448,7 @@ fn pressure_park_excludes_live_requests_and_posts_one_placement() {
         Ok(false),
         "pressure does not duplicate a placement"
     );
-    assert_eq!(c.poll_placement(), Ok(false));
+    assert!(c.placement_request().is_some());
     assert_eq!(
         (c.accounting().host, c.accounting().device),
         (charged.host, charged.device),
@@ -481,7 +481,7 @@ fn a_park_posts_one_placement_and_the_wake_waits_for_its_fence() {
     );
     assert_eq!(c.park_idle(), Ok(false));
     assert_eq!(c.activate(), Err(Error::State));
-    assert_eq!(c.poll_placement(), Ok(false));
+    assert!(c.placement_request().is_some());
     assert_eq!(c.state(), InstanceState::Parking);
     // The park finishes only on the Image owner's own placement Step: the
     // model is detached first, and the Step is not older than the ticket.

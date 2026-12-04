@@ -64,9 +64,10 @@ unsafe fn waiting(id: u64) -> Option<crate::engine::policy::budget::Waiting> {
         deadline: instance.waiting_deadline(),
     })
 }
-unsafe fn fail_placement(instance: u64, error: Error) {
+unsafe fn fail_placement(instance: u64) {
     if let Ok(owner) = super::owner::registry::get(instance) {
-        owner.fail_model_placement(error);
+        owner.engine.discard_step();
+        owner.refuse_wake();
     }
 }
 /// Engine alone selects/starts queued creation. Image only accepts that one
@@ -114,8 +115,8 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
                 && super::owner::registry::get(head.instance)
                     .is_ok_and(|i| i.placement_request().is_some())
             {
-                if let Err(error) = images.retained_activations.as_mut().unwrap().refuse_wake(head.instance, need, free) {
-                    fail_placement(head.instance, error);
+                if images.retained_activations.as_mut().unwrap().refuse_wake(head.instance, need, free).is_err() {
+                    fail_placement(head.instance);
                 }
             }
             let free = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
@@ -131,8 +132,8 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     }
     if let Some((instance, request)) = next.and_then(|w| Some((w.instance, request(images, w.instance)?))) {
         // The selected head or fitting replacement already has RAM this turn.
-        if let Err(error) = images.wake(instance, request) {
-            fail_placement(instance, error);
+        if images.wake(instance, request).is_err() {
+            fail_placement(instance);
         }
         return true;
     }
@@ -162,8 +163,8 @@ pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
     }
     if let Some((instance, prepared)) = images.prepared_binding() {
         let result = prepared.and_then(|prepared| bind(prepared));
-        if let Err(error) = images.binding_completed(instance, result) {
-            fail_placement(instance, error);
+        if images.binding_completed(instance, result).is_err() {
+            fail_placement(instance);
         }
         changed = true;
     }
@@ -179,9 +180,7 @@ pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
         if let Some(operation) = failure.operation {
             let _ = (&mut *core::ptr::addr_of_mut!(QUEUE)).fail(operation, failure.error);
         } else if let Some(instance) = failure.instance {
-            if let Ok(owner) = super::owner::registry::get(instance) {
-                owner.fail_model_placement(failure.error);
-            }
+            fail_placement(instance);
         }
         changed = true;
     }

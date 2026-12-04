@@ -24,8 +24,8 @@ pub enum InstanceState {
     Retained,
     /// An activation, placement or restore Step owns the move into service.
     Restoring,
-    /// A placement Step is posting the device copy out; `poll_placement`
-    /// completes it.
+    /// A placement Step is posting the device copy out; the Image owner
+    /// publishes Retained at its actual retirement fence.
     Parking,
 }
 /// Per-Request progress; the owning Instance is the only writer.
@@ -337,7 +337,6 @@ struct Flight {
     phase: Phase,
     first: usize,
     count: usize,
-    complete: bool,
     publish_cursor: usize,
     publish_ticket: Option<u64>,
     /// Whether the Step's events went out at its compute fence, before
@@ -483,6 +482,7 @@ pub struct Instance<'a> {
     image: Image,
     pub(crate) engine: crate::engine::Gpu<'a>,
     pub(crate) state: InstanceState,
+    pub(in crate::engine) placement: Option<crate::step::PlacementRequest>,
     policy: Policy,
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
@@ -565,6 +565,7 @@ impl<'a> Instance<'a> {
         );
         let _ = (label, error);
         self.flight = None;
+        self.placement = None;
         self.engine.discard_step();
         for r in self.requests.iter_mut().flatten() {
             if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
@@ -612,6 +613,7 @@ impl<'a> Instance<'a> {
         // weights, initial state and channel, and a typed Instance with no
         // channel yet is exactly what `Activating` records.
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
+        core::ptr::addr_of_mut!((*storage).placement).write(None);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
         core::ptr::addr_of_mut!((*storage).tier).write(crate::engine::policy::abi::Tier::default());
         core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
@@ -955,7 +957,8 @@ impl<'a> Instance<'a> {
         if self.state != from || self.holds_requests() || self.placement_request().is_some() {
             return Err(Error::State);
         }
-        self.engine.post_placement(false);
+        self.engine.serial += 1;
+        self.placement = Some(crate::step::PlacementRequest { ticket: self.engine.serial, resident: false });
         self.state = InstanceState::Parking;
         Ok(())
     }
@@ -1043,7 +1046,7 @@ impl<'a> Instance<'a> {
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
     /// `Activating` Instance back into service, invalidating prefix lookups first.
-    /// `poll_placement` publishes the arrival.
+    /// The Image owner publishes arrival at the binding fence.
     pub fn activate(&mut self) -> Result<()> {
         // A just-registered Instance activates from `Activating`; one that was
         // parked activates from `Retained`. Both post the engine's own
@@ -1078,7 +1081,8 @@ impl<'a> Instance<'a> {
             self.loaded.route(&self.tier),
             Some(crate::engine::policy::SELECT_CPU)
         );
-        self.engine.post_placement(resident);
+        self.engine.serial += 1;
+        self.placement = Some(crate::step::PlacementRequest { ticket: self.engine.serial, resident });
         self.placement_order = PLACEMENTS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
         self.waiting_deadline = 0;
         self.state = InstanceState::Restoring;
@@ -1093,27 +1097,6 @@ impl<'a> Instance<'a> {
     /// that an Image was parsed.
     pub fn complete_activation(&mut self) {
         self.state = InstanceState::Ready;
-    }
-    /// Poll the placement Step `activate` or `park` posted: `Ok(false)` while it is
-    /// outstanding, `Ok(true)` once it fenced, publishing `Ready` for a restore and
-    /// `Retained` for a park. An engine error records `Failed`.
-    pub fn poll_placement(&mut self) -> Result<bool> {
-        match self.engine.poll_placement() {
-            Ok(false) => Ok(false),
-            Ok(true) => {
-                self.state = if self.state == InstanceState::Parking {
-                    InstanceState::Retained
-                } else {
-                    InstanceState::Ready
-                };
-                Ok(true)
-            }
-            Err(_) => {
-                self.engine.discard_step();
-                self.state = InstanceState::Retained;
-                Err(Error::Engine)
-            }
-        }
     }
     /// The queue as the loaded plan hook reads it: what is waiting, the rows it
     /// would take, and this Image's own row capacity. A request's rows are
@@ -1508,7 +1491,7 @@ impl<'a> Instance<'a> {
         self.output[..count].fill(u32::MAX);
         self.flight = Some(Flight {
             phase, first, count, step: self.engine.serial, posted_at: now,
-            complete: false, publish_cursor: 0, publish_ticket: None, answered: false,
+            publish_cursor: 0, publish_ticket: None, answered: false,
         });
         self.prepare_step()?;
         Ok(true)
@@ -1613,8 +1596,6 @@ impl<'a> Instance<'a> {
                 return self.answer(None, events, false, now).map(Some);
             };
             let n = flight.count;
-            flight.complete = true;
-            self.flight = Some(flight);
             // The Step answers at its compute fence. The prompt checkpoints it
             // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
             // state that only this Instance's next Step writes, so the flight,

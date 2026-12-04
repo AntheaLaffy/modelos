@@ -303,12 +303,6 @@ pub struct PlacementRequest {
     pub ticket: u64,
     pub resident: bool,
 }
-struct Placement {
-    request: PlacementRequest,
-    complete: bool,
-    error: Option<Error>,
-}
-
 /// An idle COPY channel for a CPU peer's worker-selected transfers, once a
 /// Step. The pool keeps this exclusive view checked out until the
 /// serialized owner gets it back after drainage.
@@ -356,7 +350,6 @@ pub struct Gpu<'a> {
     pub(crate) seen: Observed,
     pub(in crate::engine) copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
-    placement: Option<Placement>,
     /// The single host table its policy last wrote, also read by Join.
     pub(crate) table: crate::engine::policy::abi::Placement,
     /// The channel `unload` detached from this model, held for the rebuild a
@@ -401,7 +394,6 @@ impl<'a> Gpu<'a> {
             },
             copy_pool: None,
             prefix: crate::memory::tier::Store::new(),
-            placement: None,
             table: crate::engine::policy::abi::Placement::NONE,
             released: None,
             busy: Busy { kernel_ns: 0, copy_ns: 0, cpu_ns: 0 },
@@ -456,7 +448,6 @@ impl<'a> Gpu<'a> {
             self.training_result = Some((Status::Failed(Error::Engine), 0));
         }
         self.planned_slot = None;
-        self.placement = None;
     }
     /// Bind the Instance's request capacity before its model. The original
     /// owner-charged Work copy remains retained through Step or recovery.
@@ -553,32 +544,6 @@ impl<'a> Gpu<'a> {
         (read.saturating_sub(self.fill_base.0), copy.saturating_sub(self.fill_base.1))
     }
 
-    pub fn post_placement(&mut self, resident: bool) {
-        self.serial += 1;
-        let ticket = self.serial;
-        self.placement = Some(Placement {
-            request: PlacementRequest { ticket, resident },
-            complete: false,
-            error: None,
-        });
-    }
-    pub fn poll_placement(&mut self) -> Result<bool> {
-        let p = self.placement.as_ref().ok_or(Error::State)?;
-        if let Some(e) = p.error {
-            return Err(e);
-        }
-        if !p.complete {
-            return Ok(false);
-        }
-        self.placement = None;
-        Ok(true)
-    }
-    fn complete_placement(&mut self, step: u64) -> Result<()> {
-        let p = self.placement.as_mut().ok_or(Error::State)?;
-        self.serial = self.serial.max(step);
-        p.complete = true;
-        Ok(())
-    }
     fn detach_model(&mut self) -> Result<Option<crate::gpu::channel::Channel<'a>>> {
         if self.training_active() { return Err(Error::State); }
         let native = self.native.take().ok_or(Error::State)?;
@@ -621,11 +586,7 @@ impl Default for Gpu<'_> {
 impl<'a> crate::Instance<'a> {
     /// The same Instance's requested park/restore, without publishing completion.
     pub fn placement_request(&self) -> Option<PlacementRequest> {
-        self.engine
-            .placement
-            .as_ref()
-            .filter(|p| !p.complete && p.error.is_none())
-            .map(|p| p.request)
+        self.placement
     }
     /// Detach only after the original park request and all Request/output work
     /// drained. None retains the same runtime while its worker acknowledges stop.
@@ -634,16 +595,14 @@ impl<'a> crate::Instance<'a> {
     }
     /// Finish a park only with the Image owner's final real retirement Step.
     pub(crate) fn complete_model_park(&mut self, step: u64) -> Result<()> {
-        self.engine.complete_placement(step)?;
-        self.poll_placement()?;
-        self.placement_weights(0, 0)?;
-        Ok(())
-    }
-    pub(crate) fn fail_model_placement(&mut self, error: Error) {
-        if let Some(p) = self.engine.placement.as_mut() {
-            p.error = Some(error);
-        }
-        let _ = self.poll_placement();
+        self.engine.serial = self.engine.serial.max(step);
+        self.placement = None;
+        self.state = if self.state == crate::InstanceState::Parking {
+            crate::InstanceState::Retained
+        } else {
+            crate::InstanceState::Ready
+        };
+        self.placement_weights(0, 0)
     }
     /// A wake the RAM budget refused before the activation pipeline took it
     /// (`Retained::refuse_wake`): the engine forgets the resident placement
@@ -652,7 +611,7 @@ impl<'a> crate::Instance<'a> {
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn refuse_wake(&mut self) {
         self.state = crate::InstanceState::Retained;
-        self.engine.placement = None;
+        self.placement = None;
     }
     /// Bind a newly rebuilt Image to this SAME retained Instance. The original
     /// completed resource Step must match its returned runtime binding.
@@ -661,16 +620,12 @@ impl<'a> crate::Instance<'a> {
         binding: &'a mut dyn Runtime<'a>,
         step: u64,
     ) -> core::result::Result<(), (Error, &'a mut dyn Runtime<'a>)> {
-        if let Err(error) = self.engine.complete_placement(step) {
-            return Err((error, binding));
-        }
+        self.engine.serial = self.engine.serial.max(step);
         self.engine.bind_model(binding)?;
         // The bound model reads its Instance's policy table from the first Step.
         self.restart_placement();
-        if let Err(error) = self.poll_placement() {
-            let native = self.engine.native.take().unwrap();
-            return Err((error, native));
-        }
+        self.placement = None;
+        self.state = crate::InstanceState::Ready;
         let bounds = self.image().bounds();
         if let Err(error) = self.placement_weights(bounds.weights_host, bounds.weights_device) {
             let native = self.engine.native.take().unwrap();
