@@ -256,7 +256,7 @@ impl Flight<'_> {
         // The full target-hidden save and the head's zero-padding copies are ports too.
         let padding = 1 + (ROWS as u64 * geometry.hidden_row_bytes()).div_ceil(4096).next_power_of_two().ilog2() as usize;
         6 + padding + 3 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
-            + if geometry.has_mtp() { ROWS + 3 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
+            + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(draft_bytes: usize) -> Result<u32> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * draft_bytes.div_ceil(8) as u64)
@@ -427,8 +427,11 @@ impl<'a> Binding<'a> {
                 core::slice::from_raw_parts_mut(copy_cpu.add(count).cast::<MaybeUninit<CopyOperands>>(), capacity - count))?;
             count += target_ports.operands.len();
             // Only declared pointer fields are resolved through the current owner's ranges.
+            let indices = |w: Work| self.inputs.range.sub(
+                (self.inputs.layout.ids + self.inputs.bank(w) * 4) as u64,
+                u64::from(self.inputs.reservation(w).capacity()) * 4);
             let ranges = [readback, rounds.workspace, rounds.state, rounds.metadata.destination, rounds.metadata.zeros]
-                .into_iter().chain(rounds.model.binding.parts().iter().map(|p|
+                .into_iter().chain(batch.iter().copied().map(indices)).chain(rounds.model.binding.parts().iter().map(|p|
                     MappedRange::over(p.mapping, p.more, 0, p.source.bytes)));
             let base_ports = if mtp { ARGUMENTS * batch.len() + rows } else { 0 };
             let arguments = core::slice::from_raw_parts_mut(
@@ -472,16 +475,8 @@ impl<'a> Binding<'a> {
             }
             let stride = rounds.metadata.layout.draft_bytes();
             let mut snapshots = 0;
-            let mut indices_ports = [None; ROWS];
             let mut drafts = core::array::from_fn::<_, ROWS, _>(|_| [None, None]);
             for (i, passes) in intent.request_passes().enumerate() {
-                if round.pass(i, true) && batch.len() > 1 {
-                    let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
-                    let indices = self.inputs.range.sub((self.inputs.layout.ids + self.inputs.bank(round.work[i]) * 4) as u64, u64::from(end) * 4);
-                    copy_cpu.add(count).write(CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: end * 4 });
-                    indices_ports[i] = Some(count);
-                    count += 1;
-                }
                 for pass in &passes[1..] {
                     let (prime, shape_rows) = (pass.pass == 1, pass.target_rows);
                     let shape_rows = if shape_rows > 16 { qwen3_5::workspace::prompt_rows(shape_rows)? } else { qwen3_5::workspace::padded_rows(shape_rows)? };
@@ -495,7 +490,8 @@ impl<'a> Binding<'a> {
                         prepared = Some(round.draft(rounds, i, prime, readback, cells, shape_rows, &mut scratch_layout)?);
                         snapshots += 1;
                     }
-                    let (draft, input) = prepared.unwrap();
+                    let (mut draft, input) = prepared.unwrap();
+                    draft.inputs.tables.indices = indices(input);
                     arguments[ARGUMENTS*i + 6 + usize::from(!prime)] = readback.address() + first as u64;
                     let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
                     let hidden = draft.scratch.get(Buffer::Hidden);
@@ -611,7 +607,6 @@ impl<'a> Binding<'a> {
                             "target" => true,
                             "accept" | "columns" => mtp && round.verify,
                             "next" => round.verify,
-                            "indices" => indices_ports[i].is_some(),
                             "prime_metadata" | "prime_hidden" | "prime" => round.pass(i, true),
                             "prime_ids" => round.pass(i, true) && (round.verify || round.work[i].position + round.work[i].count >= round.prompt[i]),
                             "prime_state" => round.pass(i, true) && round.verify,
@@ -650,7 +645,6 @@ impl<'a> Binding<'a> {
                                     readback.sub(first*8,n*8), bank(NEXT_BANK).sub((i*8) as u64,8),
                                     &[(216, ARGUMENTS*i+4), (664, ARGUMENTS*i+5)]).map_err(Into::into)
                             }
-                            "indices" => copy(indices_ports[i].unwrap()).map_err(Into::into),
                             _ => {
                                 let prime = op.starts_with("prime");
                                 let previous_hidden = drafts[i][0].as_ref().map(|d| d.0.scratch.get(Buffer::Hidden));

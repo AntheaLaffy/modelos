@@ -270,7 +270,7 @@ pub fn hybrid_program(directory: modelos_core::image::NativeDirectory<'_>, sourc
         w.once("next", i, 0, &[]);
     }
     for i in 0..batch {
-        for op in ["indices", "prime_metadata", "prime_state", "prime_hidden", "prime_ids", "prime",
+        for op in ["prime_metadata", "prime_state", "prime_hidden", "prime_ids", "prime",
             "second_metadata", "second_hidden", "second_ids", "second"] {
             w.once(op, i, 0, &[]);
         }

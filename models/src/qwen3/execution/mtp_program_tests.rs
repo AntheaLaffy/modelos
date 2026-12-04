@@ -163,8 +163,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 16).unwrap();
     let sibling = Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work };
     inputs.reserve(Work { position: 0, count: 2, ..sibling }, &[1, 2], 16).unwrap();
-    inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
-    inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    for w in [work, sibling] { inputs.set_speculation(w, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY }); }
     let state_layout = model.state_layout(256).unwrap();
     let layout = model.preparation_layout(
         model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
@@ -192,9 +191,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     for (previous, requested_slot, target_rows, request_slot) in [(0,0,3,0),(1,1,2,1),(2,0,3,1),(3,1,2,0),(0,1,3,0)] {
         let batch = &batches[request_slot];
         let work = batch[0];
-        let key = work.handle;
         let ready = [ReadyRequest { work, ..ready[0] }];
-        let demands = [0, 1, 2].map(|pass| PassDemand { request: key, pass,
+        let demands = [0, 1, 2].map(|pass| PassDemand { request: work.handle, pass,
             target_rows: if pass == 2 { 1 } else { target_rows }, target_query_work: u64::from(target_rows) });
         let mut speculation = native.inputs.speculation(work);
         speculation.previous = previous as u32;
@@ -237,17 +235,16 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             areas.descriptors.address());
         let attention: Vec<_> = parameters.iter().filter(|p| p.len() == 384 && p[380] == 1).map(|p| u32::from_le_bytes(p[376..380].try_into().unwrap())).collect();
         assert_eq!(attention, vec![1; geometry.layer_counts()[1] as usize]);
+        assert_eq!(parameters.iter().filter(|p| p.windows(8).any(|b| b == index_source.to_le_bytes())).count(), 2);
         assert_eq!(parameters.iter().filter(|p| p.len() == 1064).map(|p| u32::from_le_bytes(p[32..36].try_into().unwrap())).collect::<Vec<_>>(), [16, 1, 1]);
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;
             assert!(parameters.iter().any(|p| p.windows(8).any(|b| b == address.to_le_bytes())), "slot {requested_slot} address {address:x}");
-            if let Some(previous) = previous_readback {
-                if previous != areas.readback.address() {
-                    let stale = previous + offset as u64;
-                    assert!(!parameters.iter().any(|p| p.windows(8).any(|b| b == stale.to_le_bytes())),
-                        "previous slot address {stale:x}; current slot {requested_slot}, target {target_rows}");
-                }
+            if let Some(previous) = previous_readback.filter(|&address| address != areas.readback.address()) {
+                let stale = previous + offset as u64;
+                assert!(!parameters.iter().any(|p| p.windows(8).any(|b| b == stale.to_le_bytes())),
+                    "previous slot address {stale:x}; current slot {requested_slot}, target {target_rows}");
             }
         }
         let first = (0..model.schema().facts().layers).find(|&layer|
@@ -501,6 +498,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
 #[test]
 #[ignore = "sole 27B Image; compares fresh recording and retained replay, GPU/MMU emulated"]
 fn verification_row_distributions_and_wake_mappings_share_the_recording() {
+    let mut differences = Vec::new();
     for (phase, prompt, a, b) in [(Phase::Decode, 2, [1, 1], [1, 1]), (Phase::Decode, 2, [2, 3], [3, 2]),
         (Phase::Prefill, 8, [2, 3], [3, 2]), (Phase::Prefill, 8, [2, 5], [3, 4]),
         (Phase::Prefill, 32, [17, 18], [18, 17]), (Phase::Prefill, 1025, [1023, 1025], [1025, 1023])] {
@@ -509,10 +507,10 @@ fn verification_row_distributions_and_wake_mappings_share_the_recording() {
         assert!(replayed.iter().all(|r| r.0 == replayed[0].0), "{phase:?}, {a:?}/{b:?}");
         for (case, replay) in cases.into_iter().zip(replayed) {
             let fresh = row_distributions(&[case], phase, prompt).pop().unwrap();
-            assert!(replay.1 == fresh.1, "descriptor differences for {phase:?} {case:?}");
-            assert!(replay.2 == fresh.2, "COPY/release differences for {phase:?} {case:?}");
+            if replay.1 != fresh.1 || replay.2 != fresh.2 { differences.push((phase, case)); }
         }
     }
+    assert!(differences.is_empty(), "descriptor or COPY/release differences: {differences:?}");
 }
 fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> Vec<(usize, Vec<u8>, Vec<u32>)> {
     let (bytes, ranges, directory, payload_bytes) = current_image();
@@ -551,10 +549,9 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
     let words = (1..=prompt).collect::<Vec<_>>();
     inputs.reserve(Work { position: 0, count: prompt, ..work }, &words, 64).unwrap();
-    let sibling = Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work };
+    let sibling = Work { handle: modelos_core::Handle { slot: 5 }, request: 2, ..work };
     inputs.reserve(Work { position: 0, count: prompt, ..sibling }, &words, 64).unwrap();
-    inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
-    inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    for w in [work, sibling] { inputs.set_speculation(w, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY }); }
     let state_layout = model.state_layout(tokens).unwrap();
     let layout = model.preparation_layout(
         model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
@@ -586,8 +583,8 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let (original, mut result) = ([work, sibling], Vec::new());
     let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 2048, query_work: u64::MAX, per_request_rows: 2048 });
     let mut planner = Planner::new(16, 6).unwrap();
-    let batches = cases.iter().map(|(_, counts)| core::array::from_fn::<_, 2, _>(|i| Work {
-        position: if phase == Phase::Prefill { prompt - counts[i] } else { 2 }, ..original[i] })).collect::<Vec<_>>();
+    let batches = cases.iter().map(|(requested_slot, counts)| core::array::from_fn::<_, 2, _>(|i| Work {
+        position: if phase == Phase::Prefill { prompt - counts[i] } else { 2 }, ..original[(i + (requested_slot >> 1)) % 2] })).collect::<Vec<_>>();
     for (&(requested_slot, counts), batch) in cases.iter().zip(&batches) {
         unsafe { model.binding.attach(if requested_slot & 2 == 0 { &parts } else { &wake_parts }); }
         let rounds = if requested_slot & 2 == 0 { rounds } else { wake_rounds };
@@ -602,6 +599,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 16 }).unwrap();
         assert_eq!(intent.request_passes().map(|p| p[0].target_rows).collect::<Vec<_>>(), counts);
         native.prepare_hybrid_program(rounds, phase, batch, intent, &mut slot).unwrap();
+        assert_eq!(slot.program.as_ref().unwrap().1.iter().filter(|c| c.source >= input_map.virtual_address() && c.source - input_map.virtual_address() < input_map.bytes()).count(), batch.len());
         let mut step = native.seal_hybrid_program(modelos_core::step::Step::open(next_id(9001).unwrap(), batch), slot).unwrap();
         let descriptors = unsafe { core::slice::from_raw_parts(
             (base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
@@ -611,6 +609,8 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
             areas.push.bytes() as usize / 4) }.to_vec();
         let parameters = kernel_parameters(&descriptors, &push, areas.descriptors.address());
         for i in 0..batch.len() {
+            let indices = input_map.virtual_address() + (input_layout.ids + native.inputs.bank(batch[i]) * 4) as u64;
+            assert_eq!(parameters.iter().filter(|p| p.windows(8).any(|b| b == indices.to_le_bytes())).count(), 2);
             let next = (areas.readback.address() + ((NEXT_BANK * ROWS + i) * 8) as u64).to_le_bytes();
             assert_eq!(parameters.iter().filter(|p| p.get(..8) == Some(next.as_slice())).count(), usize::from(phase == Phase::Decode && counts.iter().any(|&n| n > 1)));
         }

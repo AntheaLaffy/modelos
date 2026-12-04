@@ -65,7 +65,7 @@ impl<'a> Model<'a, Schema<'a>> {
         let ports = crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, batch as usize);
         let extra = crate::qwen3::execution::mtp::Flight::layout().bytes
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
-            + (crate::qwen3::execution::mtp::ARGUMENTS * batch as usize + crate::qwen::arch::MTP_TARGET_ROWS as usize + 7) * size_of::<u64>();
+            + ((crate::qwen3::execution::mtp::ARGUMENTS + 1) * batch as usize + crate::qwen::arch::MTP_TARGET_ROWS as usize + 7) * size_of::<u64>();
         let layout = crate::activation::preparation::preparation_layout(
             modelos_core::gpu::program::StagingLayout {
                 push_words: shape.staging_layout(bank).push_words + batch as usize * modelos_core::gpu::program::CopySlot::WORDS,
