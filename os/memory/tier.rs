@@ -49,14 +49,14 @@ pub const POOL_RESERVE: u64 = 1 << 30;
 /// out its 120 s RAM admission (`q27-shared-agent-full-context-functional`,
 /// R5).
 fn pool_slots(sizing: &Sizing, room: u64) -> usize {
-    let mut used = 0;
-    let fit = (0..MAX_POOL)
+    let minimum = (sizing.minimum_slots as usize).min(MAX_POOL);
+    let mut used = minimum as u64 * (sizing.slot_bytes(0) + 4096);
+    minimum + (minimum..MAX_POOL)
         .take_while(|&slot| {
             used += sizing.slot_bytes(slot) + 4096;
             used <= room
         })
-        .count();
-    fit.max(sizing.minimum_slots as usize).min(MAX_POOL)
+        .count()
 }
 // Keep the original clock classes in the low bits. A profile-resident blob
 // stays in the same slot through ordinary assignment/release, until unload.

@@ -77,7 +77,8 @@ Expert RAM slots retain a page of sector padding per slot. Their payload offsets
 and charged chunk sizes come from the same Sizing layout, so direct disk reads
 can restore their edges without touching another slot's live payload. The tier
 retains its adopted table layout for map, clock and usage queries; kept GPU
-lookups borrow the map and clock together.
+lookups borrow the map and clock together. Pool sizing charges the fixed minimum
+prefix once before walking the variable slots.
 
 Each KV Object retains its sampled heat beside cumulative access counts, ending
 with that Object. Demand-block Moves keep the sole original Mapping pin while
