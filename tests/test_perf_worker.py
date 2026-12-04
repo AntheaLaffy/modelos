@@ -20,6 +20,7 @@ class PerfWorker(unittest.TestCase):
                 job = Path(directory)
                 cfg = dict(engine='vllm', python=sys.executable, payload=['server'],
                            replay='trace', oracle_provenance='fixture', artifacts=[])
+                if scenario == 'success': cfg['disk'] = '/declared/checkpoint.raw'
                 (job / 'inputs.json').write_text(json.dumps(dict(perf=cfg)))
                 client = job / 'client.py'
                 client.write_text(
@@ -78,11 +79,12 @@ class PerfWorker(unittest.TestCase):
                 try:
                     with patch.object(perf, '_batch_client',
                                       side_effect=lambda *a: batch_client(*a, client=client)), \
-                         patch.object(perf, 'launch', return_value=Guest()), \
+                         patch.object(perf, 'launch', return_value=Guest()) as launch, \
                          patch.object(perf, 'served_model', return_value='selected-model'), \
                          patch.object(perf, 'vendor', return_value=0x10de):
                         self.assertEqual(perf.guest(job), int(scenario != 'success'),
                                          (job / 'perf-done.json').read_text())
+                        if launch.called: self.assertEqual(launch.call_args.kwargs['no_disk'], scenario != 'success')
                 finally:
                     for number, handler in previous.items():
                         signal.signal(number, handler)

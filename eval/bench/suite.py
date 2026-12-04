@@ -31,7 +31,7 @@ ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/
 
 
 def once_marker(name):
-    marker = ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+'.json')
+    marker = ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+('-declared-disk' if name == 'cold-start-27b-sglang-sample20' else '')+'.json')
     if name.startswith('rq3-') and marker.is_file():
         attempted = json.loads(marker.read_text()).get('commit')
         if attempted:
@@ -166,7 +166,7 @@ def plan(history):
         for part in ("RQ4", "RQ5-M1"):
             add(part, f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
-        add("RQ2", f"activation-modelos-{model}", 120, window=None)
+        add("RQ2", f"activation-modelos-{model}", 300, window=None)
     add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
     for model in ("27b", "flash"):
         for mechanism in ("copy", "pages", "faults", "counters"):
@@ -211,7 +211,9 @@ def hourly_jobs(batch, jobs, history):
             elif part == 'RQ4':
                 core = not name.startswith('agentx-') or '-mtp' in name or name.endswith('-sessions20')
             elif part == 'RQ2':
-                core = not ('27b' in name or name == 'activation-modelos-flash')
+                # Finish native 27B cold/park/wake before a vendor's full cap;
+                # Flash points use the remainder on the runner carrying its disk.
+                return (int(item.get('vendor', False)) if '27b' in name else 2), complete, len(rows)
             elif part == 'RQ5-M1':
                 core = 0 if not item.get('vendor') else 1 if 'linux-image' in name else 2 if name in M1_SCENES else 3
             else:
@@ -511,16 +513,6 @@ def outputs(cfg, job):
         for n, graph in enumerate(graphs):
             fields(graph, ('capture_s', 'memory_bytes'), f'M1.graphs.{n}')
     return missing
-
-
-def finish(report):
-    report['complete'] = (not report['dry_run'] and not report['unavailable']
-        and not report['missing_outputs']
-        and set(report['parts']) == set(PARTS)
-        and all(len(p['jobs']) == len(p['planned_jobs']) for p in report['parts'].values())
-        and all(j.get('exitcode') == 0 and not j.get('censored') and not j.get('error')
-                and j.get('missing_outputs') == [] for p in report['parts'].values() for j in p['jobs']))
-    return 0 if report['complete'] else 1
 
 
 def figure_inputs(report, history=()):
@@ -1151,7 +1143,12 @@ def main():
         result = dict(budget_s=seconds, jobs=[], planned_jobs=jobs[part],
                       deferred_jobs=jobs[part][0].get('deferred_jobs', []) if jobs[part] else [])
         report["parts"][part] = result
-        for n, item in enumerate(jobs[part]):
+        for n, item in enumerate(jobs[part]+result['deferred_jobs'][:]):
+            if item in result['deferred_jobs']:
+                if args.dry_run or time.monotonic()+item['limit_s'] > deadline:
+                    continue
+                result['deferred_jobs'].remove(item)
+                jobs[part].append(item)
             observation = dict(points=item['names'], missing_outputs=[])
             result['jobs'].append(observation)
             save(args.out/'suite.json', report)
@@ -1251,19 +1248,21 @@ def main():
     figure_inputs(report, history)
     figure_numbers(report, history)
     report["elapsed_s"] = round(time.monotonic()-(started if args.part else start), 3)
-    code = finish(report)
+    jobs_complete = all(j.get('exitcode') == 0 and not j.get('censored') and not j.get('error')
+        and j.get('missing_outputs') == [] for p in report['parts'].values() for j in p['jobs'])
+    report['complete'] = (not args.dry_run and not report['unavailable'] and not report['missing_outputs']
+        and set(report['parts']) == set(PARTS) and jobs_complete
+        and all(len(p['jobs']) == len(p['planned_jobs']) for p in report['parts'].values()))
     if args.part:
         report['batch_complete'] = (not args.dry_run
             and not any(row.get('exitcode') or row.get('censored') for row in report['cpu'])
-            and all(j.get('exitcode') == 0 and not j.get('censored') and not j.get('error')
-                    and j.get('missing_outputs') == [] for p in report['parts'].values() for j in p['jobs']))
-        code = 0 if report['batch_complete'] else 1
+            and jobs_complete)
     save(args.out/"suite.json", report)
     print(json.dumps(report, indent=1))
     if args.dry_run:
         return int(any(j.get('status') != 'resolved'
             for part in report['parts'].values() for j in part['jobs']))
-    return code
+    return 0 if report['batch_complete' if args.part else 'complete'] else 1
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ class HourlySuite(unittest.TestCase):
             def run(item, cfg, out, deadline, build):
                 name = item['names'][0]
                 launched.append(name)
-                if consume: now[0] += item["limit_s"]
+                if consume: now[0] += consume.get(name, item['limit_s']) if isinstance(consume, dict) else item['limit_s']
                 if name == 'baseline-a' or (failure == 'independent' and name == 'independent-a'):
                     if failure == 'exception':
                         raise RuntimeError('submission failed')
@@ -96,18 +96,12 @@ class HourlySuite(unittest.TestCase):
                 self.assertEqual(report['total_hard_bound_s'], 1800)
 
     def test_dry_run_continues_after_one_preflight_failure_without_booting(self):
-        report, launched = self.batch(dry=True, failure='dry')
-        self.assertEqual(launched, [])
-        self.assertFalse(report['gpu_started'])
-        self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs'] if j['points'] != ['baseline-a']], ['resolved']*3)
-
-    def test_resolved_dry_run_succeeds_without_claiming_measurements(self):
-        report, launched = self.batch(dry=True)
-        self.assertEqual(launched, [])
-        self.assertFalse(report['gpu_started'])
-        self.assertFalse(report['complete'])
-        self.assertIn('Dry run resolves configurations; no new measurements produced', report['missing_outputs'])
-        self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs']], ['resolved']*4)
+        for failure in ('dry', None):
+            report, launched = self.batch(dry=True, failure=failure)
+            self.assertEqual(launched, [])
+            self.assertFalse(report['gpu_started'] or report['complete'])
+            self.assertIn('Dry run resolves configurations; no new measurements produced', report['missing_outputs'])
+            self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs'] if failure is None or j['points'] != ['baseline-a']], ['resolved']*(3 if failure else 4))
 
     def test_rotating_small_points_run_independently(self):
         report, launched = self.batch(part='RQ1-small', failure='independent')
@@ -119,7 +113,7 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(report['parts']['RQ1']['deferred_jobs'], [])
 
     def test_rq1_reserves_full_caps_and_records_deferred_baselines(self):
-        report, launched = self.batch(part='RQ1-small', caps=[510, 690, 1200, 1200], expected=0)
+        report, launched = self.batch(part='RQ1-small', caps=[510, 690, 1200, 1200], consume=True, expected=0)
         part = report['parts']['RQ1']
         self.assertEqual(launched, ['independent-a', 'independent-b'])
         self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [510, 690])
@@ -127,7 +121,7 @@ class HourlySuite(unittest.TestCase):
         self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
 
     def test_rq4_reserves_full_caps_and_reports_unlaunched_controls(self):
-        report, launched = self.batch(part='RQ4', caps=[540, 900, 1200, 1200], expected=0)
+        report, launched = self.batch(part='RQ4', caps=[540, 900, 1200, 1200], consume=True, expected=0)
         part = report['parts']['RQ4']
         self.assertEqual(launched, ['independent-a', 'independent-b'])
         self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [540, 900])
@@ -263,10 +257,11 @@ class HourlySuite(unittest.TestCase):
             self.assertTrue((Path(entries['receipt'])/'suite/suite.json').is_file())
 
 
-    def test_rq3_keeps_pending_baselines_and_native_after_a_failure(self):
-        report, launched = self.batch(part='RQ3', failure='exit')
+    def test_rq2_reclaims_early_failure_time_for_deferred_baselines(self):
+        report, launched = self.batch(caps=[210, 300, 1200, 1200], consume={'baseline-a': 50})
         self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
-        self.assertEqual(len(report['parts']['RQ3']['planned_jobs']), 4)
+        self.assertEqual(report['parts']['RQ2']['deferred_jobs'], [])
+        self.assertEqual(len(report['parts']['RQ2']['planned_jobs']), 4)
 
     def test_missing_controls_lead_repeated_native_attempts(self):
         items = [dict(names=[n], limit_s=cap, window_s=None, vendor=vendor)
@@ -289,6 +284,8 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(sum(j['limit_s'] for j in budget), 840)
         self.assertTrue(all(j['window_s'] is None for j in budget))
         self.assertFalse(any('rq3-budget-' in name for j in jobs['RQ1'] for name in j['names']))
+        self.assertEqual([(j['names'][0], j['limit_s']) for j in suite.hourly_jobs('RQ2', jobs, {})[0][:2]], [('cold-start-27b-modelos-sample20', 210), ('activation-modelos-27b', 300)])
+        self.assertEqual(suite.once_marker('cold-start-27b-sglang-sample20').name, 'cold-start-27b-sglang-sample20-declared-disk.json')
 
 
 class StageFigures(unittest.TestCase):

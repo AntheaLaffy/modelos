@@ -63,7 +63,7 @@ class BaselineStartup(unittest.TestCase):
             with patch.object(perf, 'verify'), patch('signal.signal'), \
                  patch.object(perf, '_batch_client', return_value=nullcontext(object())), \
                  patch.object(perf, '_client_ready'), \
-                 patch.object(perf, 'launch', return_value=nullcontext(vm)), \
+                 patch.object(perf, 'launch', return_value=nullcontext(vm)) as launch, \
                  patch.object(perf, 'served_model', return_value='perf'), \
                  patch.object(perf, '_client_result', return_value=dict(pass_=True)), \
                  patch.object(perf, 'vendor', return_value=0x10de), \
@@ -71,6 +71,7 @@ class BaselineStartup(unittest.TestCase):
                  patch.object(perf.time, 'sleep', side_effect=warming):
                 self.assertEqual(perf.guest(job), 0)
             self.assertTrue(json.loads((job/'perf-done.json').read_text())['pass_'])
+            self.assertTrue(launch.call_args.kwargs['no_disk'])
             vm.verify.assert_called_once()
 
     def test_worker_loading_and_measured_calls_use_separate_timeouts(self):

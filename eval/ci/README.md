@@ -17,6 +17,16 @@ The `remaining-20261204` campaign records each supplemental launch under
 `/workspaces/modelos/evidence/baseline-once/remaining-20261204/<scene>.json`.
 That marker prevents duplicate launches in this campaign; it is not a passed
 receipt. After a failed supplement, the next scheduled slot advances.
+Deferred candidates are reconsidered against the actual remaining time after
+the reserved jobs finish; each baseline still needs its full original cap.
+RQ2 reserves native 27B cold start and park/wake before a baseline. Activation
+has a 300-second submission-to-teardown cap, including the runtime build.
+Run 47325763797 at 614717ddc ended after its three selected jobs (336.154 s):
+activation's old 120-second cap terminated the kernel build before guest boot.
+Its SGLang cold guest failed on an undeclared default Flash disk. Stock perf
+guests now attach only their declared disk; that named repair has one
+`cold-start-27b-sglang-sample20-declared-disk.json` attempt marker, retaining the
+earlier marker and receipts. Frozen scenes and the hourly GPU slots are unchanged.
 A baseline retains its scene's whole-run cap plus the suite's 60-second margin,
 so its original readiness budget is no longer cut to 60–90 seconds.
 Suite results export `baselines` with original samples, commit and run identity.

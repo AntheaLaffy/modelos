@@ -930,6 +930,7 @@ def guest(job):
                 job / "guest",
                 profile=cfg.get("profile", "small"),
                 timing_disk=disk,
+                no_disk=disk is None,
                 lock_held=True,
                 firmware_disk=disk if modelos else None,
                 nvme=modelos,
