@@ -474,6 +474,16 @@ mod tests {
         assert_eq!(directory.alias(0).unwrap().va, 0x10_0000);
         assert_eq!(program_base(&directory, 0).unwrap(), BANK_ALIGN);
         assert!(program_base(&directory, 1).is_err());
+        let _pool = crate::platform::objects::HostPool::new(1 << 20);
+        let owner = unsafe { crate::memory::MemoryRegion::allocate_ram(crate::memory::Kind::Tensor, 8192, 4096).unwrap() };
+        for (va, bytes, conflict) in [(alias.va, bank.bytes, true), (alias.va + bank.bytes - 1, 1, true),
+            (alias.va - 4096, 4097, true), (0, bank.bytes, false), (1 << 62, 4096, false)] {
+            let residency = unsafe { crate::image::activation::residency::Residency::new(1, |_| {
+                Ok(crate::image::activation::residency::Part { object: owner.object(), offset: 0, bytes, va })
+            }).ok().unwrap() };
+            assert_eq!(residency.conflicts(&directory), conflict);
+        }
+        unsafe { owner.retire().ok().unwrap(); }
 
         // Two records in the unused Context area exercise the same aligned
         // offsets through alias placement and the load iterator.

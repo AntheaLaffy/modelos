@@ -36,9 +36,8 @@ pub struct SourceDisk {
     /// Extent table, borrowed by the queues for the disk's whole life.
     _extents: Option<MemoryRegion<CoherentRam>>,
     /// The devices, their rings and queue records, for every lane's life:
-    /// a weight disk has one a negotiated queue, so a Step's reads run one
-    /// a lane at once; an Image's own disk has one over every queue, so its
-    /// one read spreads its commands across all of them.
+    /// one per negotiated queue, so independent Image pieces and runtime
+    /// weight reads fill those queues without waiting for another piece.
     pub(crate) devices: Vec<crate::disk::DiskDevice<SourceQueue>>,
     /// That object's current pin, borrowed by every plan it sources.
     pub(crate) _pin: Option<crate::memory::Lease>,
@@ -58,12 +57,14 @@ impl SourceDisk {
     /// # Safety
     /// `extents` stay live for the disk's life.
     pub(crate) unsafe fn over<Q: crate::disk::BlockQueue + 'static>(
-        ports: impl Iterator<Item = Q>,
+        reader: &crate::disk::Reader<Q>,
         extents: &'static [crate::resources::SourceExtent],
         source: crate::resources::SourceExtent,
     ) -> Result<Self> {
         let mut devices = Vec::with_capacity(LANES);
-        for port in ports.take(LANES) {
+        let lanes = reader.facts(|q| Ok(q.read_lanes().min(LANES)))?;
+        for lane in 0..lanes {
+            let port = reader.fork_port(Some(lane));
             let queue = crate::disk::ExtentQueue::try_new(Box::new(port) as Box<dyn crate::disk::BlockQueue>, extents, source.physical + source.bytes)
                 .map_err(|(error, _)| error)?;
             devices.push(crate::disk::DiskDevice::new(queue, u32::MAX));
@@ -83,7 +84,7 @@ impl SourceDisk {
         queue: Q, table: MemoryRegion<CoherentRam>, count: usize, capacity: u64,
     ) -> Result<Self> {
         let extents = core::slice::from_raw_parts(table.pointer().cast::<crate::resources::SourceExtent>(), count);
-        let mut disk = Self::over(core::iter::once(queue), extents, crate::resources::SourceExtent { logical: 0, physical: 0, bytes: capacity })?;
+        let mut disk = Self::over(&crate::disk::Reader::new(queue), extents, crate::resources::SourceExtent { logical: 0, physical: 0, bytes: capacity })?;
         let logical = extents.iter().map(|e| e.logical + e.bytes).max().ok_or(Error::Invalid)?;
         let id = objects::with_memory(|m| {
             m.add_range(crate::memory::Tier::Disk, crate::memory::Range { address: 0, bytes: logical })?;
@@ -143,12 +144,7 @@ impl SourceDisk {
         }
         let extents: &'static [crate::resources::SourceExtent] =
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
-        let lanes = port.reader.facts(|q| Ok(q.read_lanes().min(LANES)))?;
-        let mut disk = Self::over(
-            (0..lanes).map(|lane| port.reader.fork_port(Some(lane))),
-            extents,
-            port.extent,
-        )?;
+        let mut disk = Self::over(&port.reader, extents, port.extent)?;
         let object = port.object();
         disk._pin = Some(objects::with_memory(|m| m.pin(object))?);
         disk._extents = Some(table);

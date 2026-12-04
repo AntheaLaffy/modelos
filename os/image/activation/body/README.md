@@ -3,7 +3,10 @@
 `Body::new` consumes `Activation::take_parts` once for either parsed Image
 format. The same original reader, source pin and DiskDevice load native
 extents or graph banks into canonical pinned RAM. Body retains one StepTicket;
-its poll advances the Image disk, weight lanes and GPU in the same device order.
+its poll advances all Image lanes, all weight lanes and then the GPU. Native
+pieces use independent physical queues before their separate disk fences;
+COPY borrows a piece only after its original tag lands. A wake uses the same
+device numbering with retained RAM and submits no disk reads.
 It collects already fenced read tags before refilling the lanes, so COPY-side
 polls can make the next disk piece ready in this pass. The GPU port borrows an
 idle independent COPY context when the pool's policy permits; the original

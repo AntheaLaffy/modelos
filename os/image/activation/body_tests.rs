@@ -20,6 +20,12 @@ fn activation_returns_its_copy_loan_and_compute_context_only_after_the_final_fen
     use crate::memory::state::transfer::MappedRange;
     use alloc::boxed::Box;
     use core::cell::UnsafeCell;
+    struct NoReads;
+    impl crate::disk::BlockQueue for NoReads {
+        fn read_lanes(&self) -> usize { 4 }
+        fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<crate::resources::Posted> { panic!("wake reads no disk") }
+        fn poll(&mut self) -> Result<Option<Result<()>>> { panic!("wake reads no disk") }
+    }
     let _host = objects::HostPool::new(1 << 20);
     let source = unsafe { MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap() };
     let pin = Box::leak(Box::new(unsafe { objects::with_memory(|m| m.pin(source.object())).unwrap() }));
@@ -35,17 +41,21 @@ fn activation_returns_its_copy_loan_and_compute_context_only_after_the_final_fen
         let done = Box::leak(Box::new(UnsafeCell::new(0)));
         let mover = Mover::bind(Registers::channel(Engine::Compute, 0),
             (push, Box::leak(Box::new([0; 48]))), (signal, done));
-        let mut body = Body::empty(SourceDisk::without_io_fixture(4096), pin, 7, 1, 0);
+        let reader = crate::disk::Reader::new(NoReads);
+        let extent = crate::disk::SourceExtent { logical: 0, physical: 0, bytes: 4096 };
+        let extents = Box::leak(Box::new([extent]));
+        let mut body = Body::empty(SourceDisk::over(&reader, extents, extent).unwrap(), pin, 7, 1, 0);
+        body.weight_disk = Some(SourceDisk::over(&reader, extents, extent).unwrap());
         body.attach_gpu(mover, pool).ok().unwrap();
         assert_eq!(body.copy.is_some(), independent);
         for last in [false, true] {
-            body.step.as_mut().unwrap().step.append(Node { device: 0, op: Op::Move { plan: movement }, after: 0 }).unwrap();
+            body.append_gpu(movement).unwrap();
             if last { body.seal_gpu().unwrap(); }
-            body.step.as_mut().unwrap().poll(&mut [body.gpu.as_mut().unwrap()]).unwrap();
+            body.step_pass().unwrap();
             assert!(body.take_gpu_step().unwrap().is_none());
             if independent { assert!(pool.take_matching(true, |t| t.id == 2).is_none()); }
             done.get().write_volatile(1);
-            body.step.as_mut().unwrap().poll(&mut [body.gpu.as_mut().unwrap()]).unwrap();
+            body.step_pass().unwrap();
             if !last {
                 assert!(body.take_gpu_step().unwrap().is_none(), "Upload cannot release an open activation");
                 let device = body.gpu.take().unwrap().into_device().ok().unwrap();
@@ -135,148 +145,128 @@ fn retiring_a_graph_body_releases_unuploaded_read_buffers() {
 
 #[test]
 fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payload() {
-    use super::*;
-    use crate::resources::{Completion, Posted, Ticket};
-    let _pool = objects::HostPool::new(12288 * 8);
-    struct Disk {
-        ticket: Option<Ticket>,
-    }
-    impl Device for Disk {
-        fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[crate::Work]) -> Result<Posted> {
-            assert!(batch.is_empty());
-            let Op::Move { plan } = op else {
-                return Err(Error::Invalid);
-            };
-            unsafe {
-                let (list, count) = plan.list();
-                if count == 0 {
-                    ptr::copy_nonoverlapping(plan.object().location.address as *const u8,
-                        plan.destination().address as *mut u8, plan.object().bytes as usize);
-                } else {
-                    for copy in core::slice::from_raw_parts(list as *const crate::gpu::program::CopyOperands, count as usize) {
-                        ptr::copy_nonoverlapping(copy.source as *const u8, copy.destination as *mut u8, copy.bytes as usize);
-                    }
-                }
-            }
-            self.ticket = Some(ticket);
+    use crate::disk::{BlockQueue, Reader, SourceExtent};
+    use crate::memory::{Location, Kind};
+    use crate::resources::Posted;
+    use std::{cell::{Cell, RefCell}, rc::Rc};
+    type Pending = Rc<RefCell<[Option<(u64, Location, u32)>; 4]>>;
+    struct Wire { pending: Pending, ready: Rc<Cell<u8>>, source: *const u8 }
+    impl BlockQueue for Wire {
+        fn read_lanes(&self) -> usize { 4 }
+        fn post(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> { panic!("use the admitted lane") }
+        fn poll(&mut self) -> Result<Option<Result<()>>> { panic!("poll the admitted lane") }
+        fn post_read_lane(&mut self, lane: usize, source: u64, to: Location, bytes: u32) -> Result<Posted> {
+            let mut pending = self.pending.borrow_mut();
+            if pending[lane].is_some() { return Ok(Posted::Busy); }
+            pending[lane] = Some((source, to, bytes));
             Ok(Posted::Accepted)
         }
-        fn poll(&mut self) -> Result<Option<Completion>> {
-            Ok(self.ticket.take().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
+        fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
+            if self.ready.get() & (1 << lane) == 0 { return Ok(None); }
+            Ok(self.pending.borrow_mut()[lane].take().map(|(offset, to, bytes)| {
+                unsafe { ptr::copy_nonoverlapping(self.source.add(offset as usize),
+                    (objects::map_base() + to.address) as *mut u8, bytes as usize); }
+                Ok(())
+            }))
         }
     }
     for (leading, logical) in [(0, 512), (0, 1), (21, 700), (511, 1), (511, 700)] {
-      for (owned, weight) in [(true, false), (false, false), (true, true), (false, true)] {
-        unsafe {
-            let source = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 512).unwrap();
-            let target = MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 512).unwrap();
-            for i in 0..4096 {
-                *source.pointer().add(i) = (i % 251 + 1) as u8;
-            }
-            ptr::write_bytes(target.pointer(), 0x5a, 4096);
-            let transfer = Plan::of(FileRange { offset: leading as u64, bytes: logical }).transfer;
-            let mut read = one_read(target, leading, logical as usize, transfer);
-            let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(
-                objects::with_memory(|m| m.pin(source.object())).unwrap()));
-            let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
-            read.weight = weight;
-            read.arena = 1;
-            if weight {
-                let mut disk = SourceDisk::without_io_fixture(4096);
-                body.read_lanes[1] = Some(ReadLanes::new(3, 1));
-                disk._pin = Some(objects::with_memory(|m| m.pin(source.object())).unwrap());
-                body.weight_disk = Some(disk);
-            }
-            body.arenas.resize_with(2, Arena::default);
-            if !owned {
-                body.arenas[1].buffer = read.buffer.take();
-                read.destination = 256 + leading as u64;
-            }
-            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
-            let payload = if owned { leading } else { 256 + leading };
-            source.pointer().add(4092).cast::<u32>().write(0);
-            let copies: alloc::vec::Vec<_> = crate::gpu::program::zero_copies(
-                source.address() + 4092, target.address() + payload as u64, logical + 13, 4).collect();
-            let movement = Move::EMPTY.listed(copies.as_ptr() as u64, copies.len() as u32);
-            let zero = Read { buffer: None, arena: 0, destination: 0,
-                source: FileRange { offset: 0, bytes: logical + 13 }, plan: Plan::of(FileRange { offset: 0, bytes: logical + 13 }),
-                zero: true, weight: false, finished: false };
-            let mut reads = [zero, read];
-            body.reads = reads.as_mut_ptr();
-            body.count = 2;
-            body.prepared = 2;
-            let read = &mut *body.reads.add(1);
-            body.step = Some(StepTicket::new(Step::open(29, &[]), (), None));
-            body.append_ready().unwrap();
-            assert_eq!(body.step.as_ref().unwrap().step.node_count(), 0, "payload waits for Zero");
-            let node = body.step.as_mut().unwrap().step.append(Node { device: 0, op: Op::Move { plan: &*ptr::addr_of!(movement) }, after: 0 }).unwrap();
-            let mut disks: [Disk; 4] = core::array::from_fn(|_| Disk { ticket: None });
-            let mut ports = disks.each_mut().map(|disk| disk as &mut dyn Device);
-            body.step.as_mut().unwrap().poll(&mut ports).unwrap();
-            body.finish_fenced(5).unwrap();
-            assert_eq!(body.current, 0);
-            body.step.as_mut().unwrap().poll(&mut ports).unwrap();
-            (*body.reads).finished = body.gpu_node_done(node);
-            body.finish_fenced(6).unwrap();
-            assert_eq!(body.current, 1);
-            body.append_ready().unwrap();
-            body.step.as_mut().unwrap().step.post_ready(&mut ports).unwrap();
-            assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Running);
-            body.finish_fenced(10).unwrap();
-            assert_eq!(body.current, 1);
-            assert_eq!(body.piece(0, 0).ok().map(|p| p.1.is_some()), owned.then_some(false));
-            assert!(body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
-            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
-            if !owned && leading != 0 {
-                assert_ne!(*target.pointer().add(256), 0x5a,
-                    "accepted data cannot restore alias neighbours before its fence");
-            }
-            body.step.as_mut().unwrap().poll(&mut ports).unwrap();
-            body.finish_fenced(20).unwrap();
-            assert_eq!(body.current, 2);
-            assert_eq!(body.piece(0, 0).ok().map(|p| p.1.is_some()), owned.then_some(true));
-            assert!(!body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
-            assert_eq!(body.read_bytes, transfer);
-            if owned { assert_eq!(body.piece(0, 0).unwrap().0, read.buffer.as_ref().unwrap().object()); assert_eq!(body.read_source(1).unwrap().bytes().len(), logical as usize); }
-            body.finish_fenced(30).unwrap();
-            assert_eq!(body.read_bytes, transfer, "a completion is consumed exactly once");
-            assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Ready);
-            assert!(body.take_gpu_step().unwrap().is_none());
-            body.seal_gpu().unwrap();
-            body.seal_gpu().unwrap();
-            assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Complete);
-            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
-            let payload = if owned { leading } else { 256 + leading };
-            assert_eq!(
-                core::slice::from_raw_parts(target.pointer().add(payload), logical as usize),
-                core::slice::from_raw_parts(source.pointer().add(leading), logical as usize)
-            );
-            if !owned {
-                assert!(core::slice::from_raw_parts(target.pointer(), payload)
-                    .iter().all(|v| *v == 0x5a));
-                let end = payload + logical as usize;
-                assert_eq!(core::slice::from_raw_parts(target.pointer().add(end), 13), &[0; 13]);
-                assert!(core::slice::from_raw_parts(target.pointer().add(end + 13), 4096 - end - 13)
-                    .iter().all(|v| *v == 0x5a));
-            }
-            body.step = None;
-            let id = target.object();
-            let extra = objects::with_memory(|m| m.pin(id)).unwrap();
-            let slot = if owned { &mut read.buffer } else { &mut body.arenas[1].buffer };
-            assert!(MemoryRegion::retire_slot(slot).is_err());
-            assert_eq!(slot.as_ref().unwrap().object(), id);
-            objects::with_memory(|m| m.unpin(extra));
-            MemoryRegion::retire_slot(slot).unwrap();
-            assert!(slot.is_none());
-            if let Some(disk) = body.weight_disk.as_mut() { disk.retire().unwrap(); }
-            drop(body);
-            objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease)));
-            assert!(source.retire().is_ok());
+      for (owned, weight) in [(true, false), (false, false), (true, true), (false, true)] { unsafe {
+        let _pool = objects::HostPool::new(1 << 20);
+        let source = MemoryRegion::allocate(Kind::Program, 4096, 512).unwrap();
+        for i in 0..4096 { *source.pointer().add(i) = (i % 251 + 1) as u8; }
+        let ready = Rc::new(Cell::new(0));
+        let pending: Pending = Rc::new(RefCell::new([None; 4]));
+        let wire = || Wire { pending: pending.clone(), ready: ready.clone(), source: source.pointer() };
+        let extent = SourceExtent { logical: 0, physical: 0, bytes: 4096 };
+        let table = MemoryRegion::allocate(Kind::Program, size_of::<SourceExtent>() as u64, 8).unwrap();
+        table.pointer().cast::<SourceExtent>().write(extent);
+        let extents = core::slice::from_raw_parts(table.pointer().cast::<SourceExtent>(), 1);
+        let disk = SourceDisk::from_queue(wire(), table, 1, 4096).unwrap();
+        assert_eq!(disk.devices.len(), 4, "Image pieces use every negotiated queue");
+        let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(
+            objects::with_memory(|m| m.pin(disk._pin.as_ref().unwrap().object())).unwrap()));
+        let mut body = Body::empty(disk, &*lease, 29, 1, 0);
+        if weight {
+            let mut disk = SourceDisk::over(&Reader::new(wire()), extents, extent).unwrap();
+            disk._pin = Some(objects::with_memory(|m| m.pin((*lease).object())).unwrap());
+            body.weight_disk = Some(disk);
         }
-      }
+        body.arenas.resize_with(2, Arena::default);
+        if !owned {
+            let target = MemoryRegion::allocate(Kind::Program, 8192, 512).unwrap();
+            ptr::write_bytes(target.pointer(), 0x5a, 8192);
+            body.arenas[1].buffer = Some(target);
+        }
+        let mut reads = alloc::vec![Read { buffer: None, arena: 0, destination: 0,
+            source: FileRange { offset: 0, bytes: 1 }, plan: Plan::of(FileRange { offset: 0, bytes: 1 }),
+            zero: true, weight: false, finished: false }];
+        for index in 0..4 {
+            let range = FileRange { offset: index * 512 + leading, bytes: logical };
+            let buffer = owned.then(|| {
+                let target = MemoryRegion::allocate(Kind::Program, 4096, 512).unwrap();
+                ptr::write_bytes(target.pointer(), 0x5a, 4096);
+                target
+            });
+            reads.push(Read { buffer, arena: 1, destination: index * 2048 + 256 + leading,
+                source: range, plan: Plan::of(range), zero: false, weight, finished: false });
+        }
+        body.reads = reads.as_mut_ptr();
+        body.count = reads.len();
+        body.prepared = reads.len();
+        body.step = Some(StepTicket::new(Step::open(29, &[]), (), None));
+        body.append_ready().unwrap();
+        assert_eq!(body.appended, 0, "payload waits for Zero");
+        reads[0].finished = true; // Zero COPY completion; exercised by the GPU mover fixtures.
+        body.finish_fenced(5).unwrap();
+        body.append_ready().unwrap();
+        assert_eq!(body.appended, 5, "four pieces append before any disk fence");
+        body.step_pass().unwrap();
+        assert!(pending.borrow().iter().all(Option::is_some));
+        assert!(body.disk_in_flight() || body.weight_disk.as_ref().unwrap().progress().1 == 4);
+        assert_eq!(body.current, 1);
+        ready.set(2); // Queue 1 completes before queue 0.
+        body.step_pass().unwrap();
+        body.finish_fenced(10).unwrap();
+        assert!(reads[2].finished);
+        assert!(!reads[1].finished);
+        assert_eq!(body.current, 1, "Ready still requires the entire load prefix");
+        ready.set(15);
+        body.step_pass().unwrap();
+        body.finish_fenced(20).unwrap();
+        assert_eq!(body.current, 5);
+        let bytes = reads[1..].iter().map(|r| r.plan.transfer).sum::<u64>();
+        assert_eq!(body.read_bytes, bytes);
+        body.finish_fenced(30).unwrap();
+        assert_eq!(body.read_bytes, bytes, "consume each original fence once");
+        assert!(body.take_gpu_step().unwrap().is_none());
+        body.seal_gpu().unwrap();
+        assert_eq!(body.step.as_ref().unwrap().step.status(), Status::Complete);
+        for (index, read) in reads[1..].iter().enumerate() {
+            let target = read.buffer.as_ref().or(body.arenas[1].buffer.as_ref()).unwrap();
+            let payload = if owned { leading } else { read.destination } as usize;
+            assert_eq!(core::slice::from_raw_parts(target.pointer().add(payload), logical as usize),
+                core::slice::from_raw_parts(source.pointer().add(index * 512 + leading as usize), logical as usize));
+            if owned { assert_eq!(body.read_source(index + 1).unwrap().bytes().len(), logical as usize); }
+            else {
+                let start = index * 2048;
+                assert!(core::slice::from_raw_parts(target.pointer().add(start), payload - start).iter().all(|v| *v == 0x5a));
+                assert!(core::slice::from_raw_parts(target.pointer().add(payload + logical as usize),
+                    start + 2048 - payload - logical as usize).iter().all(|v| *v == 0x5a));
+            }
+        }
+        body.step = None;
+        for read in &mut reads[1..] { MemoryRegion::retire_slot(&mut read.buffer).unwrap(); }
+        MemoryRegion::retire_slot(&mut body.arenas[1].buffer).unwrap();
+        if let Some(disk) = body.weight_disk.as_mut() { disk.retire().unwrap(); }
+        let object = (*lease).object();
+        objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease)));
+        body.disk.retire().unwrap();
+        objects::with_memory(|m| m.free(object)).unwrap();
+        source.retire().ok().unwrap();
+      } }
     }
 }
-
 
 #[test]
 fn graph_cache_layout_survives_fragmented_ram_admission_retries() {

@@ -38,12 +38,12 @@ fn event(cid: u16, status: u16) -> Completion {
 }
 #[test]
 fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
-    unsafe {
+    for depth in [4usize, 64, 128] { unsafe {
         let _pool = crate::platform::objects::HostPool::new(1 << 16);
-        let sq_region = MemoryRegion::allocate(crate::memory::Kind::Tensor, 4 * size_of::<Command>() as u64, 64).unwrap();
-        let cq_region = MemoryRegion::allocate(crate::memory::Kind::Tensor, 4 * size_of::<Completion>() as u64, 64).unwrap();
+        let sq_region = MemoryRegion::allocate(crate::memory::Kind::Tensor, depth as u64 * size_of::<Command>() as u64, 64).unwrap();
+        let cq_region = MemoryRegion::allocate(crate::memory::Kind::Tensor, depth as u64 * size_of::<Completion>() as u64, 64).unwrap();
         let (sq, cq) = (sq_region.pointer().cast::<Command>(), cq_region.pointer().cast::<Completion>());
-        let mut slots = [Slot::default(); 4];
+        let mut slots = std::vec![Slot::default(); depth];
         let mut q = Queue::bind(
             1,
             sq_region,
@@ -53,56 +53,58 @@ fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
         )
         .unwrap();
         let mut bar = Bar::default();
-        for cookie in 1..=3 {
+        for cookie in 1..depth as u64 {
             assert_eq!(
                 q.submit(&mut bar, cookie, |_| Ok(command())),
                 Ok(Submitted::Accepted)
             );
         }
         assert_eq!(
-            q.submit(&mut bar, 4, |_| panic!("Busy accepts nothing")),
+            q.submit(&mut bar, depth as u64, |_| panic!("Busy accepts nothing")),
             Ok(Submitted::Busy)
         );
         assert_eq!(q.poll(&mut bar), Ok(None));
-        ptr::write_volatile(cq, event(2, 1));
-        assert_eq!(q.poll(&mut bar).unwrap().unwrap().cookie, 3);
+        ptr::write_volatile(cq, event((depth - 2) as u16, 1));
+        assert_eq!(q.poll(&mut bar).unwrap().unwrap().cookie, depth as u64 - 1);
         let mut metadata_slot = 99;
         assert_eq!(
-            q.submit(&mut bar, 4, |slot| {
+            q.submit(&mut bar, depth as u64, |slot| {
                 metadata_slot = slot;
                 Ok(command())
             }),
             Ok(Submitted::Accepted)
         );
-        assert_eq!(metadata_slot, 2);
-        assert_eq!((*sq.add(3)).cid, 3); // Wire CID is not the reused metadata slot.
-        for (at, cid, cookie) in [(1, 0, 1), (2, 1, 2), (3, 3, 4)] {
-            ptr::write_volatile(cq.add(at), event(cid, 1));
+        assert_eq!(metadata_slot as usize, depth - 2);
+        assert_eq!((*sq.add(depth - 1)).cid as usize, depth - 1); // Wire CID is not the reused metadata slot.
+        for (at, cid) in (0..depth - 2).chain(core::iter::once(depth - 1)).enumerate() {
+            let (at, cookie) = (at + 1, cid as u64 + 1);
+            ptr::write_volatile(cq.add(at), event(cid as u16, 1));
             assert_eq!(q.poll(&mut bar).unwrap().unwrap().cookie, cookie);
         }
         assert_eq!(q.active(), 0);
         assert_eq!(
-            q.submit(&mut bar, 5, |_| Ok(command())),
+            q.submit(&mut bar, depth as u64 + 1, |_| Ok(command())),
             Ok(Submitted::Accepted)
         );
         assert_eq!(q.poll(&mut bar), Ok(None));
-        ptr::write_volatile(cq, event(4, 0));
+        ptr::write_volatile(cq, event(depth as u16, 0));
         let done = q.poll(&mut bar).unwrap().unwrap();
-        assert_eq!(done.cookie, 5);
+        assert_eq!(done.cookie, depth as u64 + 1);
         assert!(done.succeeded());
         assert_eq!(q.active(), 0);
         assert!(bar
             .writes
             .iter()
             .all(|(at, _)| *at == 0x1008 || *at == 0x100c));
-    }
+    } }
 }
 #[test]
 fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
-    unsafe {
-        let bytes = 4096 * 4;
-        assert_eq!(bytes, 16384);
-        let _pool = crate::platform::objects::HostPool::new(1 << 16);
+    for depth in [4u64, 64, 128] { unsafe {
+        let bytes = 4096 * depth;
+        let last = (depth - 1) as u16;
+        let at = last as usize * 512;
+        let _pool = crate::platform::objects::HostPool::new(1 << 20);
         let region = MemoryRegion::allocate(crate::memory::Kind::Tensor, bytes, 4096).unwrap();
         let base = region.physical().address;
         let words = core::slice::from_raw_parts(region.pointer().cast::<u64>(), (bytes / 8) as usize);
@@ -135,7 +137,7 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         assert!(words[..1024].iter().all(|w| *w == 0));
         let peer_bus = 0x380000000000;
         assert_eq!(
-            prps.prepare(3, peer_bus, 4096),
+            prps.prepare(last, peer_bus, 4096),
             Ok(Prp {
                 first: peer_bus,
                 second: 0
@@ -143,14 +145,14 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         );
         let before = words.to_vec();
         assert_eq!(
-            prps.prepare(3, peer_bus, 12288),
+            prps.prepare(last, peer_bus, 12288),
             Ok(Prp {
                 first: peer_bus,
-                second: base + 0x3000
+                second: base + u64::from(last) * 4096
             })
         );
-        assert_eq!(&words[1536..1538], &[peer_bus + 4096, peer_bus + 8192]);
-        assert_eq!(&words[..1536], &before[..1536]);
-        assert_eq!(&words[1538..], &before[1538..]);
-    }
+        assert_eq!(&words[at..at + 2], &[peer_bus + 4096, peer_bus + 8192]);
+        assert_eq!(&words[..at], &before[..at]);
+        assert_eq!(&words[at + 2..], &before[at + 2..]);
+    } }
 }

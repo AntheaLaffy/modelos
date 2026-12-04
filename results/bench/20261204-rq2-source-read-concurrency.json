@@ -1,0 +1,101 @@
+{
+  "cold": {
+    "commit": "614717ddc",
+    "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796384025319010252/perf-done.json",
+    "qemu_to_first_ns": 20681451129,
+    "guest_resume_to_first_ns": 10207984998,
+    "qemu_initialization_ns": 10473466131,
+    "model_source_device": 1,
+    "model_transport": "virtio-blk, four queues, 42 three-descriptor requests each, 4 MiB maximum request",
+    "ROLE_NATIVE_BODY disk_io_complete": {
+      "instance": 1,
+      "logical_transfer_bytes": 21106634752,
+      "first_accepted_ns": 8969205686,
+      "last_fenced_ns": 15437112493,
+      "elapsed_ns": 6467906807,
+      "read_steps_ns": 6467784158
+    },
+    "ROLE_NATIVE_UPLOAD dma_complete": {
+      "instance": 1,
+      "bytes": 21106634752,
+      "first_post_ns": 9206990824,
+      "last_fenced_ns": 15439952373,
+      "elapsed_ns": 6232961549,
+      "disk_outstanding_at_posts": 0
+    },
+    "ROLE_LIFECYCLE": {
+      "instance": 1,
+      "park": 0,
+      "initial": 1,
+      "start_ns": 6915091156,
+      "end_ns": 15664810801,
+      "submit_ns": 2526908,
+      "copy_ns": 7317491891,
+      "map_ns": 87002878,
+      "fence_ns": 0,
+      "ready_ns": 1139762
+    }
+  },
+  "wake": {
+    "commit": "4cd8733ae",
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796387410260327075/perf-done.json",
+    "scene": "bench-rq1-rate-0_125-modelos",
+    "median_s": 0.58907487,
+    "samples_ns": [
+      607742874,
+      570406866
+    ],
+    "note": "This wake median belongs to RQ1 rate-0_125 multi-Instance observations, not the RQ2 27B cold-start job.",
+    "source_audit": "Retained Resources already emits one listed state Move over original mappings; Upload batches all ready retained native pieces after one mapping batch. No duplicate reload or per-span COPY wait was found in that wake path."
+  },
+  "scope": "Existing receipts only; no device started and no post-change timing claimed.",
+  "source_audit": {
+    "native_piece_bytes": 536870912,
+    "image_queue_count": 4,
+    "per_queue_requests": 42,
+    "physical_request_bytes": 4194304,
+    "before_logical_piece_concurrency": 1,
+    "after_logical_piece_concurrency": 4,
+    "before_max_pending_bytes": 536870912,
+    "after_max_pending_bytes": 704643072,
+    "nvme_before_queue_entries": 4,
+    "nvme_after_queue_entries_at_4k_mqes_ge_63": 64,
+    "hardware_mechanisms": "Peer route and pre/post visibility, large-page alignment, independent COPY lease, semaphores, preemption, faults, counters, and CPU waits retained."
+  },
+  "base_commit": "43acba265",
+  "change": "Use the canonical per-physical-queue source projection for Image and weight reads, with all Image lanes followed by weight lanes and COPY in the activation Step. Size the original NVMe I/O SQ from one controller page bounded by CAP.MQES.",
+  "host_control": {
+    "baseline": "43acba265",
+    "baseline_observed_image_lanes": 1,
+    "changed_observed_image_lanes": 4,
+    "reads_posted_before_any_disk_fence": 4,
+    "out_of_order_queue": 1,
+    "copy_device_index_with_four_image_and_four_weight_lanes": 8,
+    "nvme_queue_depths_exercised": [
+      4,
+      64,
+      128
+    ],
+    "nvme_prp_last_slots_exercised": [
+      3,
+      63,
+      127
+    ],
+    "timing_claim": "No device timing after this change.",
+    "residency_fixture": "The archived Flash directory declares zero program banks and aliases. All five original fixed-range conflict assertions now share the existing valid program-bank parser fixture; original Image bytes stay unchanged."
+  },
+  "line_delta": {
+    "rust_production": -4,
+    "rust_tests": -29
+  },
+  "validation_evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1319-lab-perf-rq2-coldstart-nvme-peerdma/evidence/",
+  "validation": {
+    "os_models_host_and_kernel_lib_tests_no_run": "pass in all four configurations",
+    "focused_tests_per_feature": 107,
+    "interface_tests_per_feature": 11,
+    "focused_and_interface_tests_total": 236,
+    "skipped_tests": 0,
+    "freestanding_role_release": "pass, x86_64-unknown-none",
+    "device_started": false
+  }
+}

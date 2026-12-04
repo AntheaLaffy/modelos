@@ -562,7 +562,7 @@ pub struct Body {
     /// Loads appended to the Step, a prefix of the plan.
     appended: usize,
     /// The channel's copy engine while Upload's Moves are nodes of this
-    /// Step (device `1 + weight lanes`): a native Image's loads and its
+    /// Step (device `Image lanes + weight lanes`): a native Image's loads and its
     /// copies into VRAM are one Step of disk and DMA Ops.
     pub(crate) gpu: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
     /// The COPY loan and original compute context survive command rebinding
@@ -829,7 +829,7 @@ impl Body {
         Ok(())
     }
 
-    /// Post the Step's ready nodes to its one disk.
+    /// Post the Step's ready nodes to its admitted disk lanes.
     unsafe fn advance(&mut self, now: u64) -> Result<bool> {
         if self.waiting_ram.is_some() && !self.is_native() {
             return Ok(false);
@@ -893,8 +893,10 @@ impl Body {
             }
             let disk = usize::from(read.weight);
             if self.read_lanes[disk].is_none() {
-                let count = if read.weight { self.weight_disk.as_ref().ok_or(Error::State)?.devices.len() } else { 1 };
-                self.read_lanes[disk] = Some(ReadLanes::new(count, disk));
+                let (count, first) = if read.weight {
+                    (self.weight_disk.as_ref().ok_or(Error::State)?.devices.len(), self.disk.devices.len())
+                } else { (self.disk.devices.len(), 0) };
+                self.read_lanes[disk] = Some(ReadLanes::new(count, first));
             }
             let (source, offset) = if read.buffer.is_some() {
                 // Private staging keeps the whole transfer, including its padding.
@@ -913,21 +915,17 @@ impl Body {
         }
         Ok(())
     }
-    /// Advance the original ticket with one device order: the Image disk,
+    /// Advance the original ticket with one device order: the Image lanes,
     /// weight lanes, then the GPU. ReadLanes restores landed neighbours in
     /// the body's pass before their buffers can be reused.
     pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
         let step = self.step.as_mut().ok_or(Error::State)?;
-        let image = &mut self.disk.devices[0];
-        let mut ports: [MaybeUninit<&mut dyn Device>; 6] =
-            [const { MaybeUninit::uninit() }; 6];
-        ports[0].write(image);
-        let mut count = 1;
-        if let Some(weights) = self.weight_disk.as_mut() {
-            for lane in &mut weights.devices {
-                ports[count].write(lane);
-                count += 1;
-            }
+        let mut ports = [const { MaybeUninit::<&mut dyn Device>::uninit() }; 2 * crate::disk::weights::LANES + 1];
+        let mut count = 0;
+        for lane in self.disk.devices.iter_mut()
+            .chain(self.weight_disk.iter_mut().flat_map(|disk| &mut disk.devices)) {
+            ports[count].write(lane);
+            count += 1;
         }
         if let Some(gpu) = self.gpu.as_mut() {
             ports[count].write(gpu);
@@ -959,7 +957,7 @@ impl Body {
     }
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
-        let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.devices.len());
+        let device = self.disk.devices.len() + self.weight_disk.as_ref().map_or(0, |d| d.devices.len());
         self.step.as_mut().ok_or(Error::State)?.step.append(Node {
             device,
             op: Op::Move { plan },
@@ -1066,7 +1064,7 @@ impl Body {
     ) -> Result<bool> {
         let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
         if self.read_lanes[1].is_none() {
-            self.read_lanes[1] = Some(ReadLanes::new(disk.devices.len(), 1));
+            self.read_lanes[1] = Some(ReadLanes::new(disk.devices.len(), self.disk.devices.len()));
         }
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {

@@ -247,8 +247,9 @@ ordering across physical queues, reopen/reset, or write authority is inferred.
 
 WeightReader, Body loads and activation cache fills append source reads through
 the same ReadLanes Step interface, borrowing the source owner's existing pin.
-Body metadata uses device 0; its weight loads and cache fill share the lanes
-starting at device 1 in the original activation Step. Runtime lanes share one open StepTicket, so a completed lane
+Body metadata and native pieces use every Image lane; weight loads and cache
+fill follow those lanes, and COPY follows both complete disk ranges in the
+original activation Step. Runtime lanes share one open StepTicket, so a completed lane
 can accept another read while its peers run. Callers lend the retained target
 Object and payload offset, and disk DMA writes it directly. The common completion
 record saves sector neighbours and restores only those edges after the original
@@ -286,6 +287,13 @@ still validated by Queue before completion, and that record remains occupied
 until the peer visibility fence completes. ReadLanes allocates just its live
 lanes; construction is infallible and drained lane storage retires with its
 owner, without a separate per-lane retirement state machine.
+
+Image and weight sources use the same physical-lane projection; each native
+piece can fill its queue while other pieces read and already fenced pieces
+upload. The original Reader still owns each queue through its own completions.
+The System NVMe I/O SQ uses one controller page, bounded by CAP.MQES (64
+entries at 4 KiB, retaining one empty entry); admin commands keep their small
+serial queue. Each I/O slot retains its own PRP page and DmaTransfer record.
 
 SourceDisk stores only its live lane devices in one vector; readers, Body loads
 and GPU device numbering use that vector's length. There is no separate lane

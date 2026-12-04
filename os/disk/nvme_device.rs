@@ -23,9 +23,6 @@ use crate::{memory::Location, step::Posted, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
-/// Queue entries. Four is the smallest legal depth and enough for a boot;
-/// every entry is a command and a completion the device may write.
-const DEPTH: usize = 4;
 /// The one namespace an Image disk exposes.
 const NAMESPACE: u32 = 1;
 /// Boot controller deadline. Expiry never proves completion or DMA drainage.
@@ -219,30 +216,35 @@ impl Disk {
         // CAP.MPSMIN is the same geometry Configure will admit. Queue/data
         // DMA must already obey it before any enable or command publication.
         let page_bytes = 1u64 << (12 + ((cap >> 48) & 15));
+        // Admin commands are serial. Model reads use one full SQ page,
+        // bounded by CAP.MQES, with a PRP page and record for every slot.
+        let limit = (cap as usize & 65535) + 1;
+        let admin_depth = limit.min(4);
+        let io_depth = limit.min(page_bytes as usize / core::mem::size_of::<nvme::Command>());
 
         // Admin and I/O queue pairs, one Identify region and one PRP list
         // region: every one an object, and every one retained to the end.
         let allocate = |bytes, alignment| MemoryRegion::allocate_ram(crate::memory::Kind::Program, bytes, alignment)
             .map_err(|_| Refusal::Capacity);
-        let mut admin_slots = allocate(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)?;
-        let mut io_slots = allocate(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)?;
+        let mut admin_slots = allocate(admin_depth as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)?;
+        let mut io_slots = allocate(io_depth as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)?;
         let identify = allocate(4096, page_bytes)?;
-        let prps = allocate(page_bytes * DEPTH as u64, page_bytes)?;
+        let prps = allocate(page_bytes * io_depth as u64, page_bytes)?;
         let stride = 4u32 << ((cap >> 32) & 15);
-        let bind = |qid, metadata, phase| {
+        let bind = |qid, depth, metadata, phase| {
             Queue::bind(qid,
-                allocate(DEPTH as u64 * 64, page_bytes)?,
-                allocate(DEPTH as u64 * 16, page_bytes)?,
+                allocate(depth as u64 * 64, page_bytes)?,
+                allocate(depth as u64 * 16, page_bytes)?,
                 metadata, stride,
             ).map_err(|_| { report(phase, Refusal::Invalid); Refusal::Invalid })
         };
-        let admin = bind(0, slots(&mut admin_slots), "admin_queue")?;
-        let io = bind(1, slots(&mut io_slots), "io_queue")?;
+        let admin = bind(0, admin_depth, slots(&mut admin_slots), "admin_queue")?;
+        let io = bind(1, io_depth, slots(&mut io_slots), "io_queue")?;
         let controller = Controller::bind(bar, admin, io, identify, NAMESPACE);
-        let commands = allocate(DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64, 64)?;
+        let commands = allocate(io_depth as u64 * core::mem::size_of::<DmaTransfer>() as u64, 64)?;
         // Rust command metadata is initialized as its actual type, not by
         // assuming all-zero bytes are the Option/Result representation.
-        for at in 0..DEPTH {
+        for at in 0..io_depth {
             commands
                 .pointer()
                 .cast::<DmaTransfer>()
