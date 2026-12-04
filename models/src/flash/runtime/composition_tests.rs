@@ -90,8 +90,9 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         // several entries use the same ELF module and Mapping owner.
         let mut programs = Vec::new();
         for index in 0..model.prompt().kernels() {
-            if let Some(binding) = model.kernel_binding(index).unwrap() {
-                if !programs.contains(&binding) { programs.push(binding); }
+            if model.prompt().program_ordinal(index) as usize == programs.len() {
+                let kernel = model.prompt().kernel(index).unwrap().unwrap();
+                programs.push(model.graph_program(kernel.module, false, kernel.name.as_bytes()).unwrap());
             }
         }
         let (printf, asm) = model.prompt().symbol_modules();

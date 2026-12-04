@@ -17,8 +17,7 @@ pub fn record(
         Step::Copy { source, destination, bytes } =>
             sequence.copy(*source, *destination, *bytes, None).map(Some),
         Step::Kernel { role: (program, _), parameters, grid, block, shared } => {
-            let source = directory.program(*program);
-            let entry = registry.find(|s| s == source)?;
+            let entry = &registry.entries[directory.program_ordinal(*program) as usize];
             sequence.kernel(entry.resources(), entry.template(), parameters, *grid, *block, *shared, None, entry.vendor).map(|_| None)
         }
     }

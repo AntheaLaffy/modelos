@@ -209,7 +209,7 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
 }
 
 #[test]
-fn registry_finds_one_entry_without_auditing_later_aliases() {
+fn registry_ordinals_retain_original_entry_and_mapping_owners() {
     use crate::{
         gpu::{
             page_tables::{PageTables, Quiescent},
@@ -261,19 +261,13 @@ fn registry_finds_one_entry_without_auditing_later_aliases() {
 
         let entries = [same_a, same_b, other];
         let registry = Registry { entries: &entries[..2] };
-        let found = registry.find(|_| true).ok().unwrap();
+        let found = &registry.entries[0];
         assert!(core::ptr::eq(found.code().unwrap(), &code_a));
-        assert_eq!(registry.find(|_| false).err(), Some(gpu::Error::Missing));
         assert_eq!(registry.largest_constant_bank(), Some(found.resources().constant0_bytes));
 
         let registry = Registry { entries: &entries[1..] };
-        let visited = core::cell::Cell::new(0);
-        let found = registry.find(|_| {
-            visited.set(visited.get() + 1);
-            true
-        }).unwrap();
+        let found = &registry.entries[0];
         assert!(core::ptr::eq(found, &entries[1]));
-        assert_eq!(visited.get(), 1);
         assert_eq!(Registry { entries: &[] }.largest_constant_bank(), None);
     });
 }

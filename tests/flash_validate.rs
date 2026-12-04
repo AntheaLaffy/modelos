@@ -145,8 +145,11 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
             assert!(core::ptr::eq(list, model.kernel_bindings()));
             let original = flash::Model::from_directory(directory).unwrap();
             for index in 0..original.prompt().kernels() {
-                if let Some(binding) = original.kernel_binding(index).unwrap() {
-                    assert_eq!(list.iter().filter(|&&p| p == binding).count(), 1);
+                if let Some(kernel) = original.prompt().kernel(index).unwrap() {
+                    let binding = list[original.prompt().program_ordinal(index) as usize];
+                    let module = original.prompt().module_source(kernel.module).unwrap();
+                    assert_eq!((binding.entry, binding.offset, binding.bytes),
+                        (kernel.name.as_bytes(), original.image().prompt_offset() + module.offset, module.bytes));
                 }
             }
             let programs = list;

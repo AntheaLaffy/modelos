@@ -19,16 +19,16 @@ directly there too. Dense MMQ owns its matrix launch and split-K fixup;
 it has no intermediate Expert product adapter. Commit roles select their buffer
 directly from the parsed layer ports, without a second mapped-input enum.
 HC read and output share one operand binding and the common HC encoder. Builders resolve Image kernel
-ordinals to full Program sources, including the module extent and original symbol,
-then match the activation Registry exactly. `models/flash/programs.py` fixes
+roles to published Registry ordinals. Activation binds full Program sources,
+including the module extent and original symbol, in that same order. `models/flash/programs.py` fixes
 vocabulary ordinals before variable MMQ rows. Recording launches that Entry directly.
 CUTLASS matrices encode the shared GPU parameter frame; each caller binds the
 Registry entry directly into the final Call.
 H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
-Activation enumerates each prompt binding once, deduplicating complete Program
-sources in first-occurrence order before appending callable imports. The
-temporary list is discarded after filling Body's charged Program table.
+Activation enumerates each published ordinal once in first-occurrence order,
+then appends callable imports. Its context retains these Program sources while
+Body borrows them for its charged Program table.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the

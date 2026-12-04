@@ -128,10 +128,7 @@ with tempfile.TemporaryDirectory() as d:
         }
         let context = model.image().graphs.context().unwrap();
         let windows = DriverWindows { local: context.local_window, shared: context.shared_window };
-        let greedy = (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap()
-            .is_some_and(|k| k.name.contains("VerifyTreeGreedyIli"))).unwrap();
-        let modules = registry::modules_with(&model, &mut owner, &[greedy,
-            crate::flash::native_commit::COPY_KEY]);
+        let modules = registry::modules(&model, &mut owner);
         let mut templates = modules.templates;
         let entries = registry::register(&model, &modules.indices, &modules.modules,
             &modules.code, &mut templates, 0x550000000, &windows);

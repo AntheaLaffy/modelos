@@ -13,53 +13,12 @@ pub struct Modules {
     pub templates: Vec<Vec<u8>>,
     pub max_local: u32,
 }
+/// Admit every original entry once, in the published Registry order.
 pub fn modules(model: &flash::Model<'_>, owner: &mut Owner) -> Modules {
-    modules_with(model, owner, &[])
-}
-/// Explicit original entries a new graph slice needs, admitted by the same
-/// production module/Entry path as the existing prompt fixtures.
-pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) -> Modules {
     let prompt = model.prompt();
-    let mut indices = vec![
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-        41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
-    ];
-    indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
-    indices.extend([0, 18, 19, 25, 26, 27, 28, 29, 30]);
-    indices.extend_from_slice(extra);
-    for key in [
-        flash::native_qsa::norm_rope_key(true), flash::native_qsa::index_append_key(true),
-        flash::native_qsa::kv_append_key(true), flash::native_qsa::SNAPSHOT_KEY,
-    ] {
-        indices.push(key);
-    }
-    let mut types: Vec<_> = (0..model.experts().layers())
-        .flat_map(|layer| {
-            let format = model.experts().format(layer).unwrap();
-            [format.gu_type, format.down_type]
-        })
-        .collect();
-    if prompt.weights().draft_options().is_some() {
-        types.push(8);
-        for key in [
-            flash::prelude::NATIVE_EMBEDDING,
-            flash::prelude::BROADCAST_STREAMS,
-            flash::mtp::IOTA,
-            flash::mtp::ADD_STREAMS,
-            flash::mtp::GROUPED_NORM,
-        ] {
-            indices.push(key);
-        }
-    }
-    for i in 0..prompt.mmq_rows() {
-        let m = prompt.mmq(i).unwrap();
-        if types.contains(&m.kind) {
-            indices.extend([m.kernel, m.fixup]);
-            indices.extend(prompt.quantize(m.layout).unwrap().into_iter().flatten());
-        }
-    }
-    indices.sort();
-    indices.dedup();
+    let mut indices: Vec<_> = (0..prompt.kernels()).filter(|&i| prompt.kernel(i).unwrap().is_some()).collect();
+    indices.sort_by_key(|&i| prompt.program_ordinal(i));
+    indices.dedup_by_key(|i| prompt.program_ordinal(*i));
     let (a, b) = prompt.symbol_modules();
     let mut modules = vec![a, b];
     for &i in &indices {
@@ -154,7 +113,7 @@ pub fn register_payload<'a, 'image: 'a>(
         .map(|(&i, t)| {
             let e = prompt.kernel(i).unwrap().unwrap();
             unsafe {
-                Entry::after_module_upload(&super::support::module_info(model.kernel_binding(i).unwrap().unwrap(), payload), map(e.module), t, frame, windows)
+                Entry::after_module_upload(&super::support::module_info(model.graph_program(e.module, false, e.name.as_bytes()).unwrap(), payload), map(e.module), t, frame, windows)
             }
             .unwrap()
         })
@@ -164,8 +123,7 @@ pub fn register_payload<'a, 'image: 'a>(
 
 pub fn with_all(model: &flash::Model<'_>, check: impl FnOnce(flash::program::Registry<'_>)) {
     let mut owner = Owner::new();
-    let extra: Vec<_> = (0..model.prompt().kernels()).filter(|&i| model.prompt().kernel(i).unwrap().is_some()).collect();
-    let Modules { modules, code, indices, mut templates, .. } = modules_with(model, &mut owner, &extra);
+    let Modules { modules, code, indices, mut templates, .. } = modules(model, &mut owner);
     let mut data = Vec::new();
     for i in 0..model.prompt().modules() {
         let span = model.prompt().module_source(i).unwrap();

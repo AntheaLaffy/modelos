@@ -38,6 +38,8 @@ those modules directly, without a program-bank arena.
 
 `modules::upload` owns the common original module relocation/upload capability;
 its `Entry` and `Registry` retain exact Image source/code identity.
+Flash prompt v8 and native directory v2 publish dispatchable ordinals in the
+same order activation binds them; recording indexes those retained entries.
 `Uploaded` keeps every code Mapping, including callable dependencies; relocation
 resolves their exports directly without a second callable binding table.
 Native `Entry` retains the uploaded code Mapping, entry resources and constant

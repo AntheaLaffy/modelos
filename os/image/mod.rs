@@ -130,7 +130,8 @@ struct ProgramRecord {
     bytes: u64,
     max_sequences: u32,
     dynamic_shared: u32,
-    reserved: [u32; 2],
+    ordinal: u32,
+    reserved: u32,
 }
 /// Immutable tensor source; its name borrows the admitted directory.
 #[derive(Clone, Copy, Debug)]
@@ -211,6 +212,10 @@ impl<'a> NativeDirectory<'a> {
     pub fn programs(&self) -> impl Iterator<Item = Program<'a>> + '_ {
         (0..self.header.program_count).map(|i| self.program(i))
     }
+    /// Published dispatchable Registry ordinal; callable-only records take no slot.
+    pub fn program_ordinal(&self, index: u32) -> u32 {
+        u32::from_le_bytes(self.programs[index as usize][40..44].try_into().unwrap())
+    }
     pub fn program(&self, index: u32) -> Program<'a> {
         let p: ProgramRecord = unsafe { ptr::read_unaligned(self.programs[index as usize].as_ptr().cast()) };
         Program {
@@ -237,7 +242,7 @@ impl<'a> NativeDirectory<'a> {
             programs: records(data, h.programs as u64, h.program_count)?,
         };
         if h.magic != *b"MOSNDS01"
-            || h.version != 1
+            || h.version != 2
             || h.header_bytes != size_of::<Header>() as u32
             || h.bytes != data.len() as u64
             || h.bytes > u32::MAX as u64
@@ -453,7 +458,7 @@ mod tests {
         let inline = strings + text.len() as u32;
         let mut h = Header {
             magic: *b"MOSNDS01",
-            version: 1,
+            version: 2,
             header_bytes: size_of::<Header>() as u32,
             bytes: DIRECTORY_BYTES,
             key: 77,
@@ -504,7 +509,7 @@ mod tests {
             bytes: 64,
             max_sequences: 2,
             dynamic_shared: 16,
-            reserved: [0; 2],
+            ordinal: 0, reserved: 0,
         };
         let mut p = [
             program(decode, entry, origin, 0, 12288),
@@ -531,7 +536,7 @@ mod tests {
 
     #[test]
     fn a_native_directory_names_its_tensors_programs_and_inline_bytes() {
-        let data = directory_bytes(|_, _, _| {});
+        let data = directory_bytes(|_, _, programs| programs[0].ordinal = 17);
         let d = NativeDirectory::embedded(&data, 4 * 4096 + DIRECTORY_BYTES).expect("a consistent directory is bound");
         assert_eq!(d.name(), b"model");
         assert_eq!(d.metadata().key, 77);
@@ -548,6 +553,7 @@ mod tests {
         assert_eq!(d.tensor_inline_named(b"blob").unwrap(), Some(&[9u8, 8, 7, 6][..]));
         assert!(d.tensor_inline_named(b"absent").is_err());
 
+        assert_eq!(d.program_ordinal(0), 17);
         let decode = d.program_named(b"decode").unwrap();
         assert_eq!((decode.entry, decode.origin, decode.function_only), (&b"entry"[..], Some(&b"origin"[..]), false));
         assert_eq!((decode.offset, decode.bytes, decode.max_sequences, decode.dynamic_shared), (12288, 64, 2, 16));
@@ -575,7 +581,7 @@ mod tests {
             NativeDirectory::embedded(&directory_bytes(edit), 4 * 4096 + DIRECTORY_BYTES).is_err()
         };
         assert!(bind(|h, _, _| h.magic = *b"MOSNDS02"));
-        assert!(bind(|h, _, _| h.version = 2));
+        assert!(bind(|h, _, _| h.version = 3));
         assert!(bind(|h, _, _| h.kv_heads = 0));
         assert!(bind(|h, _, _| h.tensor_count = 0));
         assert!(bind(|h, _, _| h.program_count = 0));

@@ -104,7 +104,7 @@ fn original_mtp_head_tail_arguments_and_registered_layouts() {
                         raw[at..at + 8].copy_from_slice(&address.to_le_bytes());
                     }
                     assert_eq!(actual[i].bytes, raw);
-                    assert_eq!(model.kernel_binding(actual[i].role).unwrap(), model.kernel_binding(KEYS[i]).unwrap());
+                    assert_eq!(model.prompt().program_ordinal(actual[i].role), model.prompt().program_ordinal(KEYS[i]));
                     let (grid, threads) = match i {
                         0 => ([8, 1, 1], 128),
                         1 => ([1, 1, 1], 64),

@@ -46,7 +46,7 @@ impl Greedy {
         let name: &[u8] = if self.wide {
             b"_ZN6sglang11speculative16VerifyTreeGreedyIllEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj"
         } else { b"_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj" };
-        let entry = registry.find(|p| p.entry == name)?;
+        let entry = registry.entries.iter().find(|entry| entry.source().entry == name).ok_or(gpu::Error::Missing)?;
         sequence.kernel(entry.resources(), entry.template(), &args, [batch as u32, 1, 1], [1, 1, 1], 0, None, entry.vendor)
     }
 }

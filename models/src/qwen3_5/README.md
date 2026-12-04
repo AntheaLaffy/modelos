@@ -204,7 +204,8 @@ GDN row indices and attention tables staged from the same KV reservations.
 The owner initializes immutable zeros and fresh state cells through actual
 data fences. Every build refusal discards the complete staged DAG.
 `commands::record` lowers to the common Sequence using the actual
-uploaded Image registry; this is a recipe, without a queue or runtime loop.
+uploaded Image registry by its published dispatchable ordinal; callable-only
+program records take no registry slot. This is a recipe, without a queue or runtime loop.
 Full-attention MLPs retain the source's BF16 activation materialization; GDN
 MLPs use the original fused SiLU quantizer. Native snapshots use the existing
 Memory projector; the recipe has no separate SGLang prefix-cache destination.

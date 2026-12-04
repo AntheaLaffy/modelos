@@ -3,7 +3,7 @@ import struct
 
 HEADER = struct.Struct('<8sIIQ14IQQ')
 MODULE = struct.Struct('<QQ')
-ENTRY = struct.Struct('<II')
+ENTRY = struct.Struct('<III')
 MMQ = struct.Struct('<10I')
 QUANTIZE = struct.Struct('<II')
 NATIVE_HEADER = struct.Struct('<4I')
@@ -49,15 +49,16 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
     na = native_at + len(native)*NATIVE_MMVQ.size
     names = bytearray()
     erows = []
+    ordinals = {}
     for module, name in entries:
         if name is None:
             if module != 0xffffffff:
                 raise ValueError('Absent prompt role has a module')
-            erows.append(ENTRY.pack(module, 0))
+            erows.append(ENTRY.pack(module, 0, 0xffffffff))
         else:
             if not 0 <= module < len(modules) or not name or '\0' in name:
                 raise ValueError('Invalid prompt entry')
-            erows.append(ENTRY.pack(module, na+len(names)))
+            erows.append(ENTRY.pack(module, na+len(names), ordinals.setdefault((module, name), len(ordinals))))
             names.extend(name.encode('ascii')+b'\0')
     names.extend(bytes(-len(names) % 8))
     weight_at=na+len(names)
@@ -71,7 +72,7 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
         cursor += len(blobs[-1])
     if nv_module == nv_asm or not all(0 <= i < len(modules) for i in (nv_module,nv_asm)):
         raise ValueError('Invalid NVIDIA prompt module ownership')
-    header = HEADER.pack(b'MOSPRM01',7,ma,cursor,len(modules),len(entries),
+    header = HEADER.pack(b'MOSPRM01',8,ma,cursor,len(modules),len(entries),
         len(mmq),len(quantize),ma,ea,qa,za,na,pa,nv_module,nv_asm,chunk,int(parallel),weight_at,len(weights))
     header += NATIVE_HEADER.pack(len(native),native_at,
                                  native_mmvq['device_class'] if native_mmvq is not None else 0,0)

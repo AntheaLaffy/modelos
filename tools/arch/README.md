@@ -135,3 +135,9 @@ bytes. Refresh replaces the prior State suffix in place and keeps one Image.
 The `records` command accepts consecutive Image/output-directory pairs. A build
 refreshes every selected native Image in one host invocation, retaining the same
 per-Image records and in-place publication.
+
+Flash prompt version 8 stores each role's dispatchable Registry ordinal beside
+its module and symbol. Native directory version 2 stores that ordinal in each
+program record, skipping callable-only entries. Publication and activation use
+the same order, so Flash and Hybrid recording index the retained entries directly.
+Republish the Image metadata when changing from the earlier versions.

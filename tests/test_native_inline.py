@@ -29,6 +29,10 @@ class NativeInline(unittest.TestCase):
             new=json.loads((root/'image.json').read_text())
             self.assertEqual(struct.unpack_from('<I',disk.read_bytes(),8)[0],2)
             self.assertEqual(new['runtime_descriptor']['format'],'modelos-image-directory-v11')
+            programs=new['layout']['programs'];programs.extend([dict(programs[0],role='assertfail'),dict(programs[0],role='second')])
+            raw=native_descriptor.encode(new);fields=dict(zip(native_descriptor.FIELDS,native_descriptor.HEADER.unpack_from(raw)[5:]))
+            self.assertEqual([native_descriptor.PROGRAM.unpack_from(raw,fields['programs']+i*native_descriptor.PROGRAM.size)[-2]
+                              for i in range(3)],[0,0xffffffff,1])
             data=b'HOST RECORD';new=publish.publish(root,root,{'modelos.arch':data})
             self.assertEqual(bytes.fromhex(new['layout']['tensors'][-1]['inline_bytes']),data)
             self.assertEqual(disk.read_bytes()[4096:tail],before[4096:tail]);self.assertEqual(disk.stat().st_ino,inode)

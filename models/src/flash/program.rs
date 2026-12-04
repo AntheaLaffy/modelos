@@ -5,11 +5,9 @@
 use super::Model;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::{self, program::{Launch, Sequence}};
-type Result<T> = gpu::Result<T>;
 
 /// The one registry the activation built: `image::modules`'s entries and
-/// functions over this Image's uploaded modules. A Flash kernel's entry is the
-/// one whose source is `Model::kernel_binding`'s record for it.
+/// functions over this Image's uploaded modules, in published program order.
 pub use modelos_core::image::modules::{Entry, Registry};
 
 /// One already-qualified original invocation, consumed immediately by the
@@ -67,9 +65,8 @@ pub(super) fn copy_range<'a>(
 }
 
 impl Model<'_> {
-    /// Bind an Image table's ordinal before a Call enters the recorder.
-    pub(super) fn entry<'a>(&self, registry: Registry<'a>, index: u32) -> Result<&'a Entry<'a>> {
-        let source = self.kernel_binding(index).map_err(|_| gpu::Error::Invalid)?.ok_or(gpu::Error::Missing)?;
-        registry.find(|s| s == source)
+    /// Resolve a prompt role through its published Registry ordinal.
+    pub(super) fn entry<'a>(&self, registry: Registry<'a>, index: u32) -> gpu::Result<&'a Entry<'a>> {
+        registry.entries.get(self.prompt.program_ordinal(index) as usize).ok_or(gpu::Error::Missing)
     }
 }

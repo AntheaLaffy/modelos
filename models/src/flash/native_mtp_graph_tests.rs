@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use super::{arch::*, mtp::tensor as W, native_head::Tensor, native_mtp_head, native_qsa, vocabulary as V};
-use crate::flash::{
-    self, native_hc, native_mmvf, native_mmvq, native_moe, native_mtp_experts, program::Registry,
-    state,
-};
+use super::{arch::*, mtp::tensor as W, native_head::Tensor, native_qsa, vocabulary as V};
+use crate::flash::{self, program::Registry, state};
 use core::cell::UnsafeCell;
 use modelos_core::image::Part;
 use modelos_core::{
@@ -214,61 +211,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let weights = assets(&model, &mut owner, &states);
             let inputs = owner.map(0xb800000000, (16 << 20) + (256 << 10));
             let outputs = owner.map_in(Tier::Ram, 0xb900000000, 8192);
-            let keys = [
-                native_mmvq::QUANTIZE_KEY,
-                native_hc::down_key(1).unwrap(),
-                native_hc::up_key(1).unwrap(),
-                native_hc::POST_KEY,
-                native_qsa::norm_rope_key(true),
-                native_qsa::FWHT_KEY,
-                native_qsa::kv_append_key(true),
-                native_qsa::chunks_key(1).unwrap(),
-                native_qsa::MERGE_KEY,
-                native_qsa::GATE_KEY,
-                native_mmvf::key(1).unwrap(),
-                native_moe::router_key(1).unwrap(),
-                native_moe::SWIGLU_KEY,
-                native_moe::SCALE_KEY,
-                279,
-                native_mtp_experts::RESIDENT_KEY,
-                native_mtp_experts::QUANTIZE_KEY,
-                native_mtp_experts::GU_KEY,
-                native_mtp_experts::SWIGLU_KEY,
-                native_mtp_experts::DOWN_KEY,
-                flash::native_head::GREEDY_KEY,
-                native_mtp_head::PROBABILITY_KEY,
-                native_mtp_head::MAP_KEY,
-                native_mtp_head::SELECT_KEY,
-                flash::native_commit::COPY_KEY,
-                71,
-            ];
             let w = model.prompt().weights();
-            let mut extra = keys.to_vec();
-            for weight in [
-                W::KEY,
-                W::VALUE,
-                W::QUERY,
-                W::OUTPUT,
-                W::SHARED_GATE,
-                W::SHARED_UP,
-                W::SHARED_DOWN,
-            ]
-            .map(|role| w.draft_tensor(role).unwrap())
-            .into_iter()
-            .chain([w.head_tensor(Tensor::Draft).unwrap()])
-            {
-                let s = model.prompt()
-                    .native_mmvq_for(weight.kind, weight.ne0, 1, weight.ne1)
-                    .unwrap().unwrap();
-                extra.push(s.kernel);
-            }
             let flash_registry::Modules {
                 modules,
                 code,
                 indices,
                 mut templates,
                 max_local,
-            } = flash_registry::modules_with(&model, &mut owner, &extra);
+            } = flash_registry::modules(&model, &mut owner);
             let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 32768);
             let windows = DriverWindows {
                 shared: 0x5000000000,

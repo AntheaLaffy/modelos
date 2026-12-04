@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Uploaded original Image entries and source identity shared by model builders.
+//! Uploaded Image entries in their published dispatchable program order.
 //! This registry borrows the original code/template owners; it allocates,
 //! schedules and submits nothing. Readiness still requires the real upload fence.
 use crate::{
@@ -85,16 +85,11 @@ impl<'a> Entry<'a> {
 /// Uploaded retains all module mappings, including callable dependencies.
 #[derive(Clone, Copy)]
 pub struct Registry<'a> {
-    /// Dispatchable source entries; the owner retains their code and templates.
+    /// Entries indexed by published ordinal; owners retain code and templates.
     pub entries: &'a [Entry<'a>],
 }
 
 impl<'a> Registry<'a> {
-    /// The first entry whose source satisfies `matches`.
-    pub fn find(self, matches: impl Fn(Program<'a>) -> bool) -> Result<&'a Entry<'a>> {
-        self.entries.iter().find(|e| matches(e.source())).ok_or(gpu::Error::Missing)
-    }
-
     /// Largest constant bank among the dispatchable entries.
     pub fn largest_constant_bank(&self) -> Option<usize> {
         self.entries
@@ -107,11 +102,10 @@ impl<'a> Registry<'a> {
 mod tests {
     use super::*;
     #[test]
-    fn an_empty_registry_finds_nothing_and_has_no_constant_bank() {
+    fn an_empty_registry_has_no_constant_bank() {
         let registry = Registry {
             entries: &[],
         };
-        assert!(matches!(registry.find(|_| true), Err(gpu::Error::Missing)));
         assert_eq!(registry.largest_constant_bank(), None);
     }
 }

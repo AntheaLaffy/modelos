@@ -37,6 +37,7 @@ pub struct PromptModule {
 struct Entry {
     module: u32,
     name: u32,
+    ordinal: u32,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct PromptEntry<'a> {
@@ -88,7 +89,7 @@ impl<'a> Prompt<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = unsafe { read(data, 0) }?;
         if h.magic != *b"MOSPRM01"
-            || (h.version, h.header) != (7, 112)
+            || (h.version, h.header) != (8, 112)
             || h.bytes != data.len() as u64
             || h.weights > u64::from(h.payload)
             || h.payload as usize > data.len()
@@ -172,10 +173,14 @@ impl<'a> Prompt<'a> {
             )
             .ok_or(Error::Invalid)
     }
+    /// Published dispatchable Registry slot, independent of prompt role aliases.
+    pub fn program_ordinal(&self, index: u32) -> u32 {
+        unsafe { read::<Entry>(self.data, u64::from(self.header.entry_at) + u64::from(index) * size_of::<Entry>() as u64) }.unwrap().ordinal
+    }
     pub fn kernel(&self, index: u32) -> Result<Option<PromptEntry<'a>>> {
         let e: Entry = unsafe { read(
             self.data,
-            u64::from(self.header.entry_at) + u64::from(index) * 8,
+            u64::from(self.header.entry_at) + u64::from(index) * size_of::<Entry>() as u64,
         ) }?;
         if e.module == u32::MAX {
             return Ok(None);
@@ -187,8 +192,7 @@ impl<'a> Prompt<'a> {
         let n = tail.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
         let name = core::str::from_utf8(&tail[..n]).map_err(|_| Error::Invalid)?;
         Ok(Some(PromptEntry {
-            module: e.module,
-            name,
+            module: e.module, name,
         }))
     }
     pub fn mmq(&self, index: u32) -> Result<PromptMmq> {

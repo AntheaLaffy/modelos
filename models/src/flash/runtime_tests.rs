@@ -380,7 +380,7 @@ use entry_support::Owner;
 mod entry_registry;
 pub(crate) use entry_registry::with_all as with_entries;
 pub(crate) fn call_index(model: &Model<'_>, call: &crate::flash::program::Call<'_>) -> u32 {
-    (0..model.prompt().kernels()).find(|&i| model.kernel_binding(i).unwrap() == Some(call.entry.source())).unwrap()
+    (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap().is_some_and(|k| model.graph_program(k.module, false, k.name.as_bytes()).unwrap() == call.entry.source())).unwrap()
 }
 
 #[path = "../../../tests/support/flash_catalogue.rs"]

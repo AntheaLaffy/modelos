@@ -129,23 +129,6 @@ impl<'a> Model<'a> {
             .chain(core::iter::once(self.prompt.chunk()))
             .max().unwrap_or(0)
     }
-    /// Image kernel ordinal `index` as the OS binds it: its module's own ELF body
-    /// inside this Image's bytes and its original symbol, or `None` for a
-    /// slot the prompt leaves empty. Activation and ordinal-bearing Image
-    /// tables name their exact original source through this.
-    pub fn kernel_binding(
-        &self,
-        index: u32,
-    ) -> Result<Option<modelos_core::image::Program<'a>>> {
-        let Some(kernel) = self.prompt.kernel(index).map_err(|_| Error::Invalid)? else {
-            return Ok(None);
-        };
-        Ok(Some(self.graph_program(
-            kernel.module,
-            false,
-            kernel.name.as_bytes(),
-        )?))
-    }
     /// One module as the Program the loader uploads: its body sits at the
     /// prompt part's own file origin plus its offset inside that part.
     pub(crate) fn graph_program(

@@ -560,10 +560,9 @@ impl modelos_core::model::Factory for Models {
         programs.try_reserve_exact(prompt.kernels() as usize + 3).map_err(|_| Error::Capacity)?;
         // Keep dispatchable entries in first-occurrence order, then imports.
         for index in 0..prompt.kernels() {
-            if let Some(binding) = model.kernel_binding(index)? {
-                if !programs.contains(&binding) {
-                    programs.push(binding);
-                }
+            if prompt.program_ordinal(index) as usize == programs.len() {
+                let kernel = prompt.kernel(index).map_err(|_| Error::Invalid)?.unwrap();
+                programs.push(model.graph_program(kernel.module, false, kernel.name.as_bytes())?);
             }
         }
         // Retain the prompt's full callable modules: the shared loader also

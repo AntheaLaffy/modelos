@@ -13,7 +13,7 @@ FIELDS = ('family', 'layers', 'hidden', 'intermediate', 'query_heads', 'kv_heads
           'tensor_count', 'program_count', 'tensors', 'programs', 'strings')
 HEADER = struct.Struct('<8sIIQQ' + 'I' * len(FIELDS))
 TENSOR = struct.Struct('<IIQQIII4x')  # name, flags, extent, shape, dtype
-PROGRAM = struct.Struct('<IIIIQQIIII')  # strings, flags, extent, launch ABI
+PROGRAM = struct.Struct('<IIIIQQIIII')  # strings, flags, extent, launch ABI, Registry ordinal
 
 
 def _u32(value):
@@ -89,6 +89,7 @@ def encode(manifest):
             inline_rows.append((len(tensor_rows)-1,raw))
     program_rows = []
     seen = set()
+    ordinal = 0
     for row in programs:
         role = row['role']
         if role in seen:
@@ -97,7 +98,8 @@ def encode(manifest):
         function = role in ('assertfail', 'assertfail_asm')
         program_rows.append(PROGRAM.pack(string(role), string(row['entry']),
             string(module_origin(row), optional=True), int(function), *extent(row, program=True),
-            _u32(row.get('max_sequences', 0)), _u32(row.get('dynamic_shared', 0)), 0, 0))
+            _u32(row.get('max_sequences', 0)), _u32(row.get('dynamic_shared', 0)), 0xffffffff if function else ordinal, 0))
+        ordinal += not function
     # A family/model_type is not a catalogue identity. In particular both
     # Qwen checkpoints have model_type=qwen3; never alias them by default.
     catalog = manifest.get('catalog')
@@ -137,7 +139,7 @@ def encode(manifest):
     total = strings_at + len(strings) + len(inline)
     if total > 0xffffffff:
         raise ValueError('Native descriptor exceeds offset address space')
-    return (HEADER.pack(MAGIC, 1, HEADER.size, total, key,
+    return (HEADER.pack(MAGIC, 2, HEADER.size, total, key,
                         *(_u32(values[n]) for n in FIELDS)) +
             b''.join(tensor_rows) + b''.join(program_rows) + strings + inline)
 

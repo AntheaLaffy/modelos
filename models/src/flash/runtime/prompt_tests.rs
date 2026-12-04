@@ -63,10 +63,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 owner.map_object(object, alias.va)
             } else { owner.map(alias.va, bytes) }
         }).collect();
-        let extra: std::vec::Vec<_> = (0..model.prompt().kernels())
-            .filter(|&i| model.prompt().kernel(i).unwrap().is_some()).collect();
         let registry::Modules { modules, code, indices, mut templates, max_local } =
-            registry::modules_with(&model, &mut owner, &extra);
+            registry::modules(&model, &mut owner);
         let local = owner.map(0xb500000000, LocalStorage::requirements(max_local, 512).unwrap().1);
         let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
         let entries = registry::register(&model, &indices, &modules, &code,

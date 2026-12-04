@@ -42,7 +42,7 @@ else:
 modules=[raw[a:a+n] for a,n in (MODULE.unpack_from(raw,h[8]+i*MODULE.size) for i in range(h[4]))]
 entries=[]
 for i in range(h[5]):
- m,n=ENTRY.unpack_from(raw,h[9]+i*ENTRY.size)
+ m,n=struct.unpack_from('<II',raw,h[9]+i*((h[10]-h[9])//h[5]))
  entries.append((m,None if m==0xffffffff else raw[n:raw.index(b'\0',n)].decode('ascii')))
 name='_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj'
 if not any(n==name for _,n in entries):

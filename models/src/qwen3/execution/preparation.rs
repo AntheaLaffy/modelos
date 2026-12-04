@@ -100,7 +100,7 @@ impl<'a> Preparation<'a> {
             }
             plan.lower(&model.family, u32::from_le_bytes(facts[9]), last_rows, sampled, op, layer, o, &mut |command, pointers| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
-                    let entry = registry.find(|s| s.role == role)?;
+                    let entry = registry.entries.iter().find(|entry| entry.source().role == role).ok_or(gpu::Error::Missing)?;
                     sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
                     for pointer in pointers {
                         let value = u64::from_le_bytes(parameters[pointer..pointer + 8].try_into().unwrap());

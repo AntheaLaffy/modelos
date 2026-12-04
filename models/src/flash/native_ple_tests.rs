@@ -121,17 +121,12 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
     let prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     let data = crate::flash::runtime::tests::physical_parts().unwrap();
     let model = crate::flash::Model::parse(&data).unwrap();
-    let expected = model.kernel_binding(GATE_KEY).unwrap().unwrap();
-    let mut info = [modelos_core::image::modules::upload::ModuleInfo::new(expected, 0)];
-    modelos_core::image::modules::upload::Layout::for_image(&mut info, model.payload()).unwrap();
-    let exact = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 1) };
-    info[0].source.offset += 8; // Same original symbol, another module extent.
-    let other = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 0) };
-    let entries = [other, exact];
-    let registry = crate::flash::program::Registry { entries: &entries };
-    assert_eq!(model.entry(registry, GATE_KEY).unwrap().source(), expected);
-    let absent = crate::flash::program::Registry { entries: &entries[..1] };
-    assert!(matches!(model.entry(absent, GATE_KEY), Err(modelos_core::gpu::Error::Missing)));
+    let kernel = model.prompt().kernel(GATE_KEY).unwrap().unwrap();
+    let expected = model.graph_program(kernel.module, false, kernel.name.as_bytes()).unwrap();
+    crate::flash::runtime::tests::with_entries(&model, |registry| {
+        assert_eq!(model.entry(registry, GATE_KEY).unwrap().source(), expected);
+        assert!(matches!(model.entry(crate::flash::program::Registry { entries: &[] }, GATE_KEY), Err(modelos_core::gpu::Error::Missing)));
+    });
     for (key, bytes) in [
         (NORM_KEY, 32),
         (GATE_KEY, 28),

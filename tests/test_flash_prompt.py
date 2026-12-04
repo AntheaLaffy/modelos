@@ -2,7 +2,7 @@
 from pathlib import Path
 import json,struct,subprocess,tempfile,unittest
 from unittest.mock import patch
-from models.flash.prompt import encode,HEADER,NATIVE_HEADER
+from models.flash.prompt import encode,HEADER,ENTRY,NATIVE_HEADER
 from models.flash.weights import encode as encode_weights,draft_weights,DRAFT,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
 
 def unbound(state):
@@ -39,7 +39,7 @@ class Prompt(unittest.TestCase):
     def data(self,chunk=128,extra=False,native_mmvq=None):
         modules=[b'original-module-one',b'original-module-two']
         entries=[(0,'base'),(0xffffffff,None),(1,'mmq'),(1,'fixup'),(0,'quantize')]
-        if extra:modules.append(b'original-module-three');entries.append((2,'other'))
+        if extra:modules.append(b'original-module-three');entries.extend([(2,'other'),(0,'base')])
         return encode(modules,entries,[(42,0,64,128,256,1,16384,0,2,3)],[(4,4)],
             nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weight_data(3 if extra else 2,64 if extra else 32),
             native_mmvq=native_mmvq)
@@ -50,8 +50,11 @@ class Prompt(unittest.TestCase):
         return json.loads(p.stdout) if expected==0 else None
     def test_two_catalogues_keep_original_modules_names_counts_and_state_bits(self):
         for chunk,extra in ((128,False),(2048,True)):
-            out=self.decode(self.data(chunk,extra));width=64 if extra else 32
-            self.assertEqual((out['chunk'],out['modules'],out['kernels']),(chunk,3 if extra else 2,6 if extra else 5))
+            data=self.data(chunk,extra);out=self.decode(data);width=64 if extra else 32
+            h=HEADER.unpack_from(data)
+            self.assertEqual([ENTRY.unpack_from(data,h[9]+i*ENTRY.size)[2] for i in range(h[5])],
+                             [0,0xffffffff,1,2,3]+([4,0] if extra else []))
+            self.assertEqual((out['chunk'],out['modules'],out['kernels']),(chunk,3 if extra else 2,7 if extra else 5))
             self.assertEqual(out['names'][:3],['base',None,'mmq'])
             self.assertEqual((out['layers'],out['hidden']),(3 if extra else 2,width))
             self.assertEqual(out['first_tensor'],0);self.assertEqual(out['global_columns'],512)

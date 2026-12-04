@@ -158,35 +158,13 @@ pub(super) fn exercise(
         .into_iter()
         .map(|(a, b)| owner.map(a, b - a))
         .collect();
-    let roles = [
-        ple::NORM_KEY,
-        ple::GATE_KEY,
-        ple::BROADCAST_KEY,
-        ple::CONV_KEY,
-        ple::ADVANCE_KEY,
-        qsa::SNAPSHOT_KEY,
-        crate::flash::native_mmvf::key(1).unwrap(),
-        crate::flash::native_mmvf::key(2).unwrap(),
-        crate::flash::native_mmvf::key(3).unwrap(),
-        c::CONV_KEY,
-        c::STEP_KEY,
-        c::index_key(true),
-        c::COPY_KEY,
-        crate::flash::native_gdn::ab_key(3).unwrap(),
-        crate::flash::native_gdn::ab_key(2).unwrap(),
-        crate::flash::native_gdn::CONV_KEY,
-        crate::flash::native_gdn::step_key(true, false),
-        qsa::SCORES_KEY, qsa::TOPK_KEY, qsa::chunks_key(1).unwrap(), qsa::MERGE_KEY, qsa::GATE_KEY,
-        (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap().is_some_and(|e| e.name == "_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj")).unwrap(),
-    ]
-    ;
     let registry::Modules {
         modules,
         code,
         indices,
         mut templates,
         max_local,
-    } = registry::modules_with(model, owner, &roles);
+    } = registry::modules(model, owner);
     let command = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
     let prompt_data = owner.map(0x8000000000, 1 << 30);
     let seed = owner.map_in(Tier::Ram, 0x8500000000, 4096);
