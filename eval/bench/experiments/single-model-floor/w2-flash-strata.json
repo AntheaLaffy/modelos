@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
  "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
- "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "measurement_policy": "Report each labelled W2 window separately: complete original requests, TTFT/TPOT, per-model SLO and the full offered denominator. Text/ID differences remain observations. Original per-request/readiness limits apply inside one 1200-second whole-run cap; no incomplete window is a successful receipt.",
  "open_repeats": 1,
  "open_rates": [],
  "open_duration": 20,

@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "corpus": "bench/corpora/rq3-chat-agent-27b-sample20.jsonl",
- "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "measurement_policy": "Original sample20 chat and agent texts/lengths, roles, per-model SLO and offered denominator. Report completion, chat P99 TTFT and agent request throughput; independent sampled turns do not supply complete session throughput. Original engine/context/readiness and request limits apply inside the 840-second whole-run cap. Text differences remain observations.",
  "open_repeats": 1,
  "open_rates": [],
  "open_duration": 20,
