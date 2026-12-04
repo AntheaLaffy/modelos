@@ -86,18 +86,17 @@ class HourlySuite(unittest.TestCase):
                 report, launched = self.batch(failure=failure)
                 jobs = report['parts']['RQ2']['jobs']
                 self.assertEqual([j['points'][0] for j in jobs],
-                                 ['baseline-a', 'baseline-b', 'independent-a', 'independent-b'])
-                self.assertTrue(jobs[0]['error'])
-                self.assertTrue(jobs[0]['missing_outputs'])
-                self.assertEqual(launched[-3:], ['baseline-b', 'independent-a', 'independent-b'])
-                self.assertTrue(all(j['exitcode'] == 0 for j in jobs[1:]))
+                                 ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
+                self.assertTrue(jobs[2]['error'] and jobs[2]['missing_outputs'])
+                self.assertEqual([n for n in launched if n != 'baseline-a'], ['independent-a', 'independent-b', 'baseline-b'])
+                self.assertTrue(all(j['exitcode'] == 0 for j in jobs[:2]+jobs[3:]))
                 self.assertEqual(report['total_hard_bound_s'], 1800)
 
     def test_dry_run_continues_after_one_preflight_failure_without_booting(self):
         report, launched = self.batch(dry=True, failure='dry')
         self.assertEqual(launched, [])
         self.assertFalse(report['gpu_started'])
-        self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs'][1:]], ['resolved']*3)
+        self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs'] if j['points'] != ['baseline-a']], ['resolved']*3)
 
     def test_resolved_dry_run_succeeds_without_claiming_measurements(self):
         report, launched = self.batch(dry=True)
@@ -173,12 +172,11 @@ class HourlySuite(unittest.TestCase):
 
     def test_timeout_during_preflight_saves_failure_and_stops_submission(self):
         report, launched = self.batch(failure='interrupt')
-        self.assertEqual(launched, [])
+        self.assertEqual(launched, ['independent-a', 'independent-b'])
         jobs = report['parts']['RQ2']['jobs']
-        self.assertTrue(jobs[0]['censored'])
-        self.assertIn('batch deadline', jobs[0]['error'])
-        self.assertTrue(jobs[0]['missing_outputs'])
-        self.assertTrue(all(j['status'] == 'part_budget_exhausted' for j in jobs[1:]))
+        self.assertTrue(jobs[2]['censored'] and jobs[2]['missing_outputs'])
+        self.assertIn('batch deadline', jobs[2]['error'])
+        self.assertEqual(jobs[3]['status'], 'part_budget_exhausted')
 
     def test_run_job_records_exit_and_timeout_and_releases_processes(self):
         for timeout in (False, True):

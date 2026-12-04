@@ -149,7 +149,13 @@ RQ2 uses one fresh guest per cold-start point in the hourly subset. The 27B
 cold start and activation jobs get 210 and 120 seconds; Flash gets 180 and 120
 seconds, followed by a 210-second session job. This keeps each model's jobs
 together, so its cold build is followed by activation before switching inputs.
-With the existing vendor receipts reused, caps total 840 seconds plus 60 seconds of margin. The activation jobs
+Native caps total 840 seconds on g485 (330 on lab). Hourly RQ2 runs these
+native points first, then pending baselines against the remaining part of the
+existing 30-minute deadline. A baseline keeps its scene's whole-run cap, bounded
+by that deadline; its 1020-second readiness allowance is not a completion
+prediction. Unstarted points retain their budget-exhausted receipt and no launch
+marker, so the next scheduled RQ2 slot can attempt them. No native point loses
+its cap to a baseline. The activation jobs
 use one sample of their existing original wake corpus and retain the park/wake
 submit, copy, map, fence and ready counters in `activation-cost.json`.
 `perf-done.json` also retains lifecycle samples and joins each replay row's
@@ -161,7 +167,12 @@ remain null. Each window's stage distribution uses only its own request file;
 initial activations stay tagged in the samples and are excluded from load-time distributions.
 Missing filenames and historical failures remain in the report; incomplete
 baseline scenes are eligible for the quote 667 supplement. Lifecycle baselines are read from
-`lifecycle/activation.json` and `lifecycle/idle-cost.json`. Submission logs mark
+`lifecycle/activation.json` and `lifecycle/idle-cost.json`. New park observations
+also retain each target park/stop call in `lifecycle/idle-cost.jsonl`; its
+`park_target_ns` exports as `deactivate_to_inactive_s`, excluding resource
+sampling and active-model startup. Old resource-only rows have no inferred
+park duration. Legacy scenes wrapped in a lone `lifecycle` block provision
+the same stock init/root/kernel as direct engine scenes. Submission logs mark
 the build/submission lease wait and the builder invocation before guest submission.
 
 RQ2 also schedules the existing 27B sleep1/2 long-context scenes and Flash

@@ -40,7 +40,7 @@ class BaselineStartup(unittest.TestCase):
             root = Path(directory)
             stock = {key: root/key for key in ('stock_init', 'stock_root', 'stock_kernel')}
             with patch.dict(paths, stock):
-                missing = provision(root, [('sglang', dict(engine='sglang-stock'))], root)
+                missing = provision(root, [('sglang', dict(lifecycle=dict(engine='sglang-stock')))], root)
                 self.assertEqual({r['path'] for r in missing}, {str(p) for p in stock.values()})
                 for path in stock.values():
                     path.touch()

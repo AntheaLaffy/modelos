@@ -69,14 +69,16 @@ class RQ2Baselines(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             native = root/'native'; native.mkdir()
+            parked = root/'old-flash/lifecycle'; parked.mkdir(parents=True)
+            (parked/'idle-cost.jsonl').write_text(''.join(json.dumps(dict(park_target_ns=n))+'\n' for n in (2000000, 6000000)))
             (native/'perf-done.json').write_text(json.dumps(dict(activation=dict(samples=[dict(completed=True, activate_to_first_token_ns=700000000)]))))
             old = dict(id='old-flash', commit='original-flash', values=dict(**{'pass': False}, measurements=dict(lifecycle=[dict(completed=True, activation_to_first_ns=31000000000)])))
             report = dict(commit='current', reused=[],
                           parts=dict(RQ2=dict(jobs=[dict(points=['activation-modelos-flash'], job=str(native))], planned_jobs=[])))
-            with patch.object(suite, 'receipts', return_value={'activation-strata-fresh': [old]}):
+            with patch.object(suite, 'receipts', return_value={'activation-strata-fresh': [old]}), patch.dict(suite.paths, jobs=root):
                 suite.figure_numbers(report)
             baseline = report['baselines'][0]
-            self.assertEqual(baseline['model'], 'flash')
+            self.assertEqual((baseline['model'], baseline['metrics']['deactivate_to_inactive_s']['p50'], baseline['metrics']['deactivate_to_inactive_s']['n']), ('flash', .002, 2))
             best = report['figure_numbers'][0]['strongest_baseline']['activate_to_first_token_s']
             self.assertEqual(best['measurement']['p50'], 31)
             self.assertEqual(best['commit'], 'original-flash')

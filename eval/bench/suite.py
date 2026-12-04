@@ -592,6 +592,8 @@ def figure_numbers(report, history=()):
 
     def read(path):
         try:
+            if path.suffix == '.jsonl':
+                return dict(samples=[json.loads(line) for line in path.read_text().splitlines() if line.strip()])
             return json.loads(path.read_text())
         except (OSError, ValueError):
             return {}
@@ -666,6 +668,7 @@ def figure_numbers(report, history=()):
             for filename, data in (
                 ('cold-start.json', dict(samples=perf.get('cold_start'))),
                 ('activation-cost.json', perf.get('activation') or {}),
+                ('lifecycle/idle-cost.jsonl', {}),
                 ('parking.json', perf.get('parking') or dict(samples=(perf.get('activation') or {}).get('parks'),
                     boundary=(perf.get('activation') or {}).get('boundary'))),
                 ('lifecycle/activation.json', perf.get('activation') or dict(samples=perf.get('lifecycle') if isinstance(perf.get('lifecycle'), list) else [], boundary=perf.get('boundary')))):
@@ -675,11 +678,13 @@ def figure_numbers(report, history=()):
                 source = str(folder/filename) if (folder/filename).is_file() else row['source']
                 for key in ('qemu_to_first_ns', 'guest_resume_to_first_ns', 'qemu_initialization_ns',
                             'qemu_to_complete_ns', 'activate_to_ready_ns', 'activate_to_first_token_ns',
-                            'deactivate_to_inactive_ns', 'activation_to_first_ns', 'control_to_ready_ns'):
+                            'deactivate_to_inactive_ns', 'park_target_ns', 'activation_to_first_ns', 'control_to_ready_ns'):
                     canonical = dict(activation_to_first_ns='activate_to_first_token_ns',
-                                     control_to_ready_ns='activate_to_ready_ns').get(key, key)
+                                     control_to_ready_ns='activate_to_ready_ns',
+                                     park_target_ns='deactivate_to_inactive_ns').get(key, key)
                     samples(canonical.removesuffix('_ns')+'_s',
-                        [s[key]/1e9 for s in observations if s.get(key) is not None], 's', boundary, source)
+                        [s[key]/1e9 for s in observations if s.get(key) is not None], 's',
+                        'Guest target park/stop call; excludes resource sampling and active-model startup' if key == 'park_target_ns' else boundary, source)
                 for action in ('park', 'wake'):
                     for key in ('ns', 'submit_ns', 'copy_ns', 'map_ns', 'fence_ns', 'ready_ns'):
                         field = action+'_'+key
@@ -1053,7 +1058,7 @@ def main():
         if part == 'RQ4':
             deferred = pending[2:]
             pending = pending[:2]
-        items = items + pending if part in ('RQ1', 'RQ3', 'RQ4', 'RQ5-M1') else pending + items
+        items = items + pending
         if part in ('RQ3', 'RQ4') and items:
             items[0]['deferred_jobs'] = deferred
         jobs, selected = {part: items}, {part: 1800 if part in ('RQ4', 'RQ5-M1') else seconds}

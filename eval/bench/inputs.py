@@ -153,6 +153,7 @@ def provision(root, configs, out, fetch=False):
                 require(value, owner)
 
     for owner, config in configs:
+        config = config['lifecycle'] if set(config) == {'lifecycle'} else config
         stock_guest = config.get('engine') not in (None, 'modelos') and not config.get('payload')
         if config.get('source_control') or stock_guest:
             from tools.paths import paths

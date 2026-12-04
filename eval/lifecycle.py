@@ -483,8 +483,8 @@ def servers(job):
             try:
                 before=time.monotonic_ns()
                 if self.path in ('/begin','/park'):
-                    target.park(level)
-                    parked=target.resources()
+                    target.park(level);parked_at=time.monotonic_ns()
+                    parked=dict(target.resources(),park_target_ns=parked_at-before)
                     with (root/'idle-cost.jsonl').open('a') as journal:journal.write(json.dumps(parked)+'\n')
                     save(root/'idle-cost.json',parked)
                     active.start();result=dict(parked_target=parked)
