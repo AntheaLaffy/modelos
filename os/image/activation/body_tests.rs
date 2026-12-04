@@ -253,10 +253,10 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
         )
         .unwrap();
     let arenas = [Arena { bytes: 0x149c00000, ..Arena::default() }];
-    let requests = || super::graph_ram_requests(&arenas, &[0], MetadataLayout::new(1083, 0).unwrap().layout);
+    let requests = || super::graph_ram_requests(&arenas, &[0], MetadataLayout::new(1083, 0, true).unwrap().layout);
     assert_eq!(
         requests().map(|(bytes, _)| bytes).sum::<u64>(),
-        0x149c00000 + MetadataLayout::new(1083, 0).unwrap().layout.size() as u64
+        0x149c00000 + MetadataLayout::new(1083, 0, true).unwrap().layout.size() as u64
     );
     assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE);
     assert_eq!(memory.largest_free_aligned(Tier::Ram, L).unwrap(), GAP);
@@ -658,7 +658,10 @@ mod program_tests {
     use super::*;
     #[test]
     fn program_layout_places_modules_and_requests_after_the_programs() {
-        let layout = MetadataLayout::new(7, 3).unwrap();
+        let layout = MetadataLayout::new(7, 3, true).unwrap();
+        let graph = MetadataLayout::new(7, 3, false).unwrap();
+        assert_eq!(graph.modules, graph.programs);
+        assert!(graph.modules < layout.modules);
         assert!(layout.programs >= core::mem::size_of::<Read>() * 7);
         assert!(layout.modules >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3);
         assert!(layout.requests >= layout.modules + core::mem::size_of::<crate::image::modules::upload::ModuleInfo<'_>>() * 3);
@@ -675,7 +678,7 @@ mod program_tests {
     #[test]
     fn program_layout_refuses_a_count_that_overflows() {
         assert!(matches!(
-            MetadataLayout::new(0, usize::MAX),
+            MetadataLayout::new(0, usize::MAX, true),
             Err(Error::Capacity)
         ));
     }

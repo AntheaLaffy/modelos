@@ -335,11 +335,11 @@ impl Body {
     fn metadata_layout(&self) -> Result<MetadataLayout> {
         let count = match self.directory.and_then(|directory| directory.native) {
             Some(directory) => directory.metadata().program_count as usize,
-            None => self.model().kernel_bindings(None)?,
+            None => self.model().kernel_bindings().len(),
         };
-        MetadataLayout::new(self.count, count)
+        MetadataLayout::new(self.count, count, self.is_native())
     }
-    /// The Read records, Programs and cached demand share one charged frame.
+    /// Reads, native Programs and cached demand share one charged frame.
     unsafe fn prepare_metadata(&mut self, layout: &MetadataLayout) -> Result<()> {
         self.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, layout.layout.size() as u64, layout.layout.align() as u64)
             .map_err(|error| match error {
@@ -350,36 +350,25 @@ impl Body {
         self.reads = base.cast();
         let count = layout.program_count;
         let target = base.add(layout.programs).cast::<crate::image::Program<'static>>();
-        if let Some(directory) = self.directory.and_then(|directory| directory.native) {
+        let list = if let Some(directory) = self.directory.and_then(|directory| directory.native) {
             for (index, program) in directory.programs().enumerate() {
                 target.add(index).write(program.map_err(|_| Error::Invalid)?);
             }
+            core::slice::from_raw_parts(target, count)
         } else {
-            for index in 0..count {
-                target.add(index).write(crate::image::Program {
-                    role: b"",
-                    entry: b"",
-                    offset: 0,
-                    bytes: 0,
-                    max_sequences: 0,
-                    dynamic_shared: 0,
-                    function_only: false,
-                    origin: None,
-                });
-            }
-            self.model().kernel_bindings(Some(core::slice::from_raw_parts_mut(target, count)))?;
-        }
+            self.model().kernel_bindings()
+        };
         let requests = base.add(layout.requests).cast::<crate::memory::Ask>();
         for index in 0..layout.request_count {
             requests.add(index).write(crate::memory::Ask::from((0, 4096)));
         }
         let modules = base.add(layout.modules).cast::<crate::image::modules::upload::ModuleInfo>();
         for index in 0..count {
-            modules.add(index).write(crate::image::modules::upload::ModuleInfo::new(*target.add(index), index));
+            modules.add(index).write(crate::image::modules::upload::ModuleInfo::new(list[index], index));
         }
         self.programs = Some(ProgramTable {
             modules: core::slice::from_raw_parts_mut(modules, count),
-            list: core::slice::from_raw_parts(target, count),
+            list,
             requests: core::slice::from_raw_parts_mut(requests, layout.request_count),
             code: None,
             remaining: None,
@@ -503,7 +492,7 @@ impl Body {
     }
 }
 
-/// One charged Read/Program/demand frame for either Image format. Its size
+/// One charged Read/native Program/demand frame. Its size
 /// follows the load plan and model declaration, including callable imports.
 struct MetadataLayout {
     pub layout: core::alloc::Layout,
@@ -514,10 +503,10 @@ struct MetadataLayout {
     pub request_count: usize,
 }
 impl MetadataLayout {
-    pub fn new(reads: usize, count: usize) -> Result<Self> {
+    pub fn new(reads: usize, count: usize, native: bool) -> Result<Self> {
         use core::alloc::Layout;
         let (layout, programs) = Layout::array::<Read>(reads).map_err(|_| Error::Capacity)?
-            .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
+            .extend(Layout::array::<crate::image::Program<'_>>(if native { count } else { 0 }).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
         let (layout, modules) = layout
             .extend(Layout::array::<crate::image::modules::upload::ModuleInfo<'_>>(count).map_err(|_| Error::Capacity)?)

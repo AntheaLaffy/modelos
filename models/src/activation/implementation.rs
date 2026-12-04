@@ -44,6 +44,7 @@ enum Live<'a> {
 /// Image's: its facts, graph, shapes and state contract.
 struct Context<'a> {
     model: UnsafeCell<Live<'a>>,
+    programs: alloc::vec::Vec<Program<'a>>,
     /// The weights and rotary banks as the model's tensors resolve them,
     /// written by `bind_tensors` once residency mapped the banks.
     parts: UnsafeCell<Option<[MappedPart<'a>; 2]>>,
@@ -79,6 +80,7 @@ const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
 /// views and the architecture data for the runtime.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
+    programs: alloc::vec::Vec<Program<'a>>,
     composition_layout: UnsafeCell<Option<flash::runtime::NativeExecutionLayout<'a>>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a>>>,
@@ -363,39 +365,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         most
     }
-    /// Admit each complete kernel source once, preserving prompt order, then
-    /// append the prompt's callable imports. Role indices remain in Prompt.
-    fn kernel_bindings(
-        &self,
-        out: Option<&mut [modelos_core::image::Program<'a>]>,
-    ) -> modelos_core::Result<usize> {
-        let prompt = self.model.prompt();
-        let mut programs = alloc::vec::Vec::new();
-        programs.try_reserve_exact(prompt.kernels() as usize + 3).map_err(|_| Error::Capacity)?;
-        // The prompt names only dispatchable kernels, so each binds as an
-        // `Entry`, in first-occurrence order. Parse each binding once instead
-        // of rebuilding every preceding binding for each duplicate lookup.
-        for index in 0..prompt.kernels() {
-            if let Some(binding) = self.model.kernel_binding(index)? {
-                if !programs.contains(&binding) {
-                    programs.push(binding);
-                }
-            }
-        }
-        // Retain the prompt's full callable modules: the shared loader also
-        // resolves their exported symbols beyond these directory entries.
-        let (printf_module, asm_module) = prompt.symbol_modules();
-        for (module, name) in [
-            (printf_module, "vprintf"),
-            (printf_module, "__assertfail"),
-            (asm_module, "__cuda_syscall_asmFuncs"),
-        ] {
-            programs.push(self.model.import_binding(module, name)?);
-        }
-        if let Some(out) = out {
-            out.get_mut(..programs.len()).ok_or(Error::Capacity)?.copy_from_slice(&programs);
-        }
-        Ok(programs.len())
+    fn kernel_bindings(&self) -> &[Program<'a>] {
+        &self.programs
     }
     /// Both Program producers charge the Image's declared state storage.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
@@ -604,9 +575,31 @@ impl modelos_core::model::Factory for Models {
             return self.bind_native(NativeBinding::new(native, &[]), storage);
         }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
+        let prompt = model.prompt();
+        let mut programs = alloc::vec::Vec::new();
+        programs.try_reserve_exact(prompt.kernels() as usize + 3).map_err(|_| Error::Capacity)?;
+        // Keep dispatchable entries in first-occurrence order, then imports.
+        for index in 0..prompt.kernels() {
+            if let Some(binding) = model.kernel_binding(index)? {
+                if !programs.contains(&binding) {
+                    programs.push(binding);
+                }
+            }
+        }
+        // Retain the prompt's full callable modules: the shared loader also
+        // resolves their exported symbols beyond these directory entries.
+        let (printf_module, asm_module) = prompt.symbol_modules();
+        for (module, name) in [
+            (printf_module, "vprintf"),
+            (printf_module, "__assertfail"),
+            (asm_module, "__cuda_syscall_asmFuncs"),
+        ] {
+            programs.push(model.import_binding(module, name)?);
+        }
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model,
+            programs,
             composition_layout: UnsafeCell::new(None),
             composition_frame: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
@@ -674,6 +667,8 @@ impl modelos_core::model::Factory for Models {
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
         context.write(Context {
             model: UnsafeCell::new(model),
+            programs: directory.programs().map(|program| program.map_err(|_| Error::Invalid))
+                .collect::<Result<_>>()?,
             parts: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             inputs: UnsafeCell::new(None),
@@ -839,18 +834,8 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         }
         Ok(())
     }
-    /// The native directory's own Program per module, in Image order.
-    fn kernel_bindings(&self, out: Option<&mut [Program<'a>]>) -> Result<usize> {
-        let directory = match unsafe { &*self.model.get() } {
-            Live::Dense { model, .. } => model.binding.directory(),
-            Live::Hybrid { model, .. } => model.binding.directory(),
-        };
-        if let Some(out) = out {
-            for (slot, program) in out.iter_mut().zip(directory.programs()) {
-                *slot = program.map_err(|_| Error::Invalid)?;
-            }
-        }
-        Ok(directory.metadata().program_count as usize)
+    fn kernel_bindings(&self) -> &[Program<'a>] {
+        &self.programs
     }
     unsafe fn initialize_program_preparation(
         &self,

@@ -148,9 +148,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
             extra: core::slice::from_raw_parts_mut((slot.virtual_address() + 16) as *mut UnsafeCell<u64>, extra / 8),
         }), None],
     })?;
-    let mut programs = vec![modelos_core::image::Program { role: &[], entry: &[], offset: 0, bytes: 0,
-        max_sequences: 0, dynamic_shared: 0, function_only: false, origin: None }; model.kernel_bindings(None)?];
-    model.kernel_bindings(Some(&mut programs))?;
+    let programs = model.kernel_bindings();
     let payload = original.payload();
     let mut modules = programs.iter().enumerate().map(|(i, &p)| modelos_core::image::modules::upload::ModuleInfo::new(p, i)).collect::<Vec<_>>();
     modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)?;

@@ -258,28 +258,7 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|_| "factory binding")?
     };
     let facts = bound.facts();
-    let binding_count = bound
-        .kernel_bindings(None)
-        .map_err(|_| "kernel binding count")?;
-    let empty = image::Program {
-        role: b"",
-        entry: b"",
-        offset: 0,
-        bytes: 0,
-        max_sequences: 0,
-        dynamic_shared: 0,
-        function_only: false,
-        origin: None,
-    };
-    let mut bindings = vec![empty; binding_count];
-    assert_eq!(
-        bound
-            .kernel_bindings(Some(&mut bindings))
-            .map_err(|_| "kernel bindings")?,
-        binding_count
-    );
-    let programs = bindings;
-    assert_eq!(programs.len(), binding_count);
+    let binding_count = bound.kernel_bindings().len();
     let state_layout = bound.state_layout().map_err(|_| "state layout")?;
     let cache_slots = bound.cache().map_or(0, |cache| cache.slots);
     let driver_windows = bound.driver_windows().is_some();

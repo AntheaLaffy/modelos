@@ -56,22 +56,9 @@ fn bind() {
             .unwrap()
     };
     assert_eq!(model.facts().key, directory.description().key);
-    let count = model.kernel_bindings(None).unwrap();
-    assert_eq!(count, native.metadata().program_count as usize);
-    let mut listed = vec![
-        modelos_core::image::Program {
-            role: b"",
-            entry: b"",
-            offset: 0,
-            bytes: 0,
-            max_sequences: 0,
-            dynamic_shared: 0,
-            function_only: false,
-            origin: None,
-        };
-        count
-    ];
-    assert_eq!(model.kernel_bindings(Some(&mut listed)).unwrap(), count);
+    let listed = model.kernel_bindings();
+    assert_eq!(listed.len(), native.metadata().program_count as usize);
+    assert!(core::ptr::eq(listed, model.kernel_bindings()));
     for (got, want) in listed.iter().zip(native.programs()) {
         assert_eq!(*got, want.unwrap());
         let module = payload.module(*got);

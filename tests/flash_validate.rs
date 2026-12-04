@@ -122,7 +122,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| {
-            use modelos_core::image::{Directory, FileRange, Program, ProgramPayload};
+            use modelos_core::image::{Directory, FileRange, ProgramPayload};
             use modelos_core::model::Factory as _;
             let path = std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
                 || paths::root("model_disks").join("flash-live8/flash-parts.raw"),
@@ -141,23 +141,15 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
                 )
             }
             .unwrap();
-            let count = model.kernel_bindings(None).unwrap();
-            let mut list = vec![
-                Program {
-                    role: b"", entry: b"", offset: 0, bytes: 0,
-                    max_sequences: 0, dynamic_shared: 0, function_only: false, origin: None
-                };
-                count
-            ];
-            assert_eq!(model.kernel_bindings(Some(&mut list)), Ok(count));
-            assert_eq!(model.kernel_bindings(Some(&mut list[..count - 1])), Err(modelos_core::Error::Capacity));
+            let list = model.kernel_bindings();
+            assert!(core::ptr::eq(list, model.kernel_bindings()));
             let original = flash::Model::from_directory(directory).unwrap();
             for index in 0..original.prompt().kernels() {
                 if let Some(binding) = original.kernel_binding(index).unwrap() {
                     assert_eq!(list.iter().filter(|&&p| p == binding).count(), 1);
                 }
             }
-            let programs = &list;
+            let programs = list;
             let payload = ProgramPayload::new(
                 FileRange {
                     offset: 0,
