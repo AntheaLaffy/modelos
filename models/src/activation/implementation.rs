@@ -41,7 +41,6 @@ enum Live<'a> {
 /// Image's: its facts, graph, shapes and state layouts.
 struct Context<'a> {
     model: UnsafeCell<Live<'a>>,
-    programs: alloc::vec::Vec<Program<'a>>,
     /// The weights and rotary banks as the model's tensors resolve them,
     /// written by `bind_tensors` once residency mapped the banks.
     parts: UnsafeCell<Option<[MappedPart<'a>; 2]>>,
@@ -509,11 +508,8 @@ impl modelos_core::model::Factory for Models {
         }
         Ok(Layout::new::<Context<'static>>())
     }
-    /// Select the context type; binding parses the model into that context.
-    fn graph_layout(&self, directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
-        if directory.native.is_some() {
-            return Ok(Layout::new::<Context<'static>>());
-        }
+    /// Select the Flash context; binding parses the model into that context.
+    fn graph_layout(&self, _directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
         Ok(Layout::new::<FlashContext<'static>>())
     }
     /// Bind the Flash model into the charged context frame.
@@ -526,11 +522,6 @@ impl modelos_core::model::Factory for Models {
         directory: &modelos_core::image::Directory<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        // A native model's own directory rides in the Live part; its banks
-        // attach in `bind_tensors`, once residency mapped them.
-        if let Some(native) = directory.native {
-            return self.bind_native(NativeBinding::new(native, &[]), storage);
-        }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
         let prompt = model.prompt();
         let mut programs = alloc::vec::Vec::new();
@@ -622,7 +613,6 @@ impl modelos_core::model::Factory for Models {
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
         context.write(Context {
             model: UnsafeCell::new(model),
-            programs: directory.programs().collect(),
             parts: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             inputs: UnsafeCell::new(None),
@@ -775,9 +765,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Live::Hybrid { model: m, .. } => m.binding.attach(parts),
         }
         Ok(())
-    }
-    fn kernel_bindings(&self) -> &[Program<'a>] {
-        &self.programs
     }
     unsafe fn initialize_program_preparation(
         &self,

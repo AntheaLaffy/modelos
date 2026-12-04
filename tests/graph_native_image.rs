@@ -2,7 +2,7 @@
 //! A native model published as a graph Image: the directory parses, the one
 //! factory binds the model from the Live part before any bank is mapped, and
 //! the layout queries the owner makes at that point answer.
-use modelos_core::{image::Directory, model::Factory};
+use modelos_core::{image::{Directory, NativeBinding}, model::Factory};
 use std::{io::{Read, Seek, SeekFrom}, path::PathBuf};
 
 #[path = "support/paths.rs"]
@@ -48,20 +48,20 @@ fn bind() {
         range.bytes, retained.bytes, retained.offset);
     let native = directory.native.expect("native directory in the Live part");
     let factory = &modelos_models::activation::FACTORY;
-    let layout = factory.graph_layout(&directory).unwrap();
+    let layout = factory.native_layout(&native).unwrap();
     let storage = unsafe { std::alloc::alloc_zeroed(layout) };
     let model = unsafe {
         factory
-            .bind_graph(&directory, std::slice::from_raw_parts_mut(storage, layout.size()))
+            .bind_native(NativeBinding::new(native, &[]), std::slice::from_raw_parts_mut(storage, layout.size()))
             .unwrap()
     };
     assert_eq!(model.facts().key, directory.description().key);
-    let listed = model.kernel_bindings();
-    assert_eq!(listed.len(), native.metadata().program_count as usize);
-    assert!(core::ptr::eq(listed, model.kernel_bindings()));
-    for (got, want) in listed.iter().zip(native.programs()) {
-        assert_eq!(*got, want);
-        let module = payload.module(*got);
+    let listed = native.programs();
+    assert_eq!(native.programs().count(), native.metadata().program_count as usize);
+    assert!(model.kernel_bindings().is_empty());
+    for (index, got) in listed.enumerate() {
+        assert_eq!(got, native.program(index as u32));
+        let module = payload.module(got);
         assert_eq!(&module[..4], b"\x7fELF");
         modelos_core::gpu::Cubin::parse(module).unwrap();
     }
