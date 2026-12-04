@@ -81,19 +81,37 @@ explicit dispatch option, outside the automatic missing-number rotation.
 No additional device run is dispatched for this change.
 
 Each hourly job retains the 30-minute ceiling, with 1740 seconds of complete
-job caps and the existing cleanup margin. `suite.py` orders incomplete points
+job caps and the existing cleanup margin. `suite.py` orders missing points
 before completed receipts, core figure points before secondary variants, then
-fewer prior attempts before repeated attempts. RQ4 prioritizes native AgentX
-and non-MTP W1 controls; RQ5-M1 prioritizes Linux Image and M1 controls. RQ1
-prioritizes count-2/count-8/rate-0.125, choosing one original native point per
-job. Its fixed-share peer is a separate candidate. RQ1-large gives one missing
-large-model count its 1740-second cap. Small-model windows retain the 7.6-second
-arrival prefix (scaled by 0.5/rate), original lengths, SLOs and model bindings.
-`rotating_points` records every original candidate. A pending baseline can lead
-repeated native attempts and retains its original whole-run cap. Candidates
-that do not fit remain in `deferred_jobs`, without consuming launch markers.
-Successful baseline receipts remain reused; campaign markers remain once-only.
-The frozen full-suite invocation and `docs/osdi/experiments.md` are unchanged.
+older attempts before newer ones. RQ1 count-2/count-8 and large-model retests
+also require a successful receipt containing the latest `os`/`models`/`kernel`
+source change; earlier observations retain their original numbers and commits.
+The least recently attempted count can therefore precede a repeatedly failing
+rate point. Fixed-share peers remain separate candidates. The four existing count-8
+kvcached, sleep1/2 and native sLLM controls join count-2 in the same RQ1 queue.
+RQ1-large gives one
+large-model count the complete 1740-second cap. Small-model windows retain the
+7.6-second arrival prefix (scaled by 0.5/rate), original lengths, SLOs and model
+bindings. `rotating_points` records every original candidate.
+
+Hourly RQ4 runs each native W2 coordinate independently of the long W1 sample:
+300 seconds per 27B point and 420 per Flash point, inside the same slot. The
+five original W1 requests keep a separate 1740-second candidate. The non-MTP
+vLLM/SGLang controls also keep W1 and every W2 window as
+separate candidates, with one launch marker per selected coordinate and the
+original whole-run cap and engine arguments. The `selection` field preserves
+the chosen window across reports; a W2 baseline receipt never
+completes its native peer. RQ4 and RQ5 native 27B work runs on lab, Flash on g485.
+RQ5 native and same-Image Linux candidates each reserve 1740 seconds and rotate
+by missing data and last attempt, so a failed native attempt cannot permanently
+precede Linux. Both keep their original complete request corpus.
+
+Pending controls retain their whole-run caps and can precede repeated native
+attempts. Candidates that do not fit remain in `deferred_jobs`, without consuming
+launch markers. Successful baseline receipts remain reused across runners.
+After a scene or suite repair, a failed control gets one marker named for that
+repair commit; the previous marker and raw attempt remain. No extra device slot
+is dispatched. Frozen paper files and request settings remain unchanged.
 
 `rq1-count-2-aegaeon` runs "Aegaeon's policy, reimplemented" on the existing
 vLLM 0.30/kvcached stack, with serial logical prefill/decode phases on one GPU.
@@ -115,10 +133,11 @@ represented with at least 90% per-model attainment in a complete window.
 Hourly batches keep every figure point and original request length. They shorten
 arrival windows and use one repeat. Hourly admission retains complete job caps;
 the full suite retains its existing proportional scaling.
-RQ4 replays AgentX and the W2 Poisson rates directly, without the old fixed-shape
-closed loops or Flash functional prompts. Its hourly W2 windows use the original
+RQ4 replays AgentX and the W2 Poisson rates directly, without fixed-shape
+closed loops or Flash functional prompts in hourly jobs. Its hourly W2 windows use the original
 two-second source-arrival prefix at every rate; the full suite keeps ten seconds.
-Both five-request AgentX samples and all labelled W2 points remain. Complete successful baseline receipts are cited;
+Both five-request AgentX samples and all labelled W2 points remain as independent
+hourly candidates; the full suite retains its consecutive windows. Complete successful baseline receipts are cited;
 prior hourly summaries also supply baseline references and RQ1/RQ4 source jobs.
 Each job is dry-run before submission. Budget termination is recorded separately
 from completion. `results/bench/` summaries name the RQ portion, source commit,
@@ -126,7 +145,8 @@ runner, job paths and reused receipts; the original jobs and logs stay on disk.
 The hourly RQ4 native Flash/27B jobs select the existing `--trace` builder option.
 Each suite job copies actual `cargo_features` from its frozen `inputs.json`
 build/runtime and retains requested `build_options` beside the raw job directory.
-Missing inputs remain null; trace does not add a scene or alter request lengths.
+Missing inputs remain null; trace does not alter request lengths. A native RQ5
+receipt missing CPU cycles, threads or interrupts remains incomplete.
 Use the next scheduled hour to verify a change; do not dispatch another device run.
 
 The explicit RQ3 dispatch retains its original scene definitions and point caps;
@@ -157,12 +177,13 @@ larger files carry original head/tail byte ranges, with omissions recorded.
 Runner originals remain untouched. Artifacts are retained for 30 days.
 
 RQ2 uses one fresh guest per cold-start point in the hourly subset. The 27B
-cold start and activation jobs get 210 and 120 seconds; Flash gets 180 and 120
+cold start and activation jobs get 210 and 300 seconds; Flash gets 180 and 300
 seconds, with a 210-second Flash session candidate. Selection follows missing
 figure priority within the existing window.
-Native caps total 840 seconds on g485 (330 on lab). Hourly RQ2 prioritizes
-missing 27B lifecycle/cold-start and native activation points, then other
-incomplete controls. Every candidate keeps its cap; deferred jobs consume no
+Native caps total 1200 seconds on g485 (510 on lab). Hourly RQ2 prioritizes
+missing 27B lifecycle/cold-start and activation points, including controls, before
+completed native observations. The two 27B long-context vLLM sleep controls run
+on lab without requiring the Flash disk; mixed-model activation stays on g485. Every candidate keeps its cap; deferred jobs consume no
 launch marker. The activation jobs
 use one sample of their existing original wake corpus and retain the park/wake
 submit, copy, map, fence and ready counters in `activation-cost.json`.
@@ -329,3 +350,11 @@ they are not performance measurements at the submitting commit. The paper
 summary lists these statuses and matches the model-specific MPS/time-slicing
 controls to the corresponding RQ3 chat family, preserving every other cohort
 condition. No unchanged failed external configuration is resubmitted.
+
+The remaining M2 and baseline input gaps are recorded in
+`evidence/empty-main-coordinates-20261204.json`. W3 source arrivals have no
+service durations; replay-clock intervals do not fill original-source idle
+fractions. The installed KTransformers distribution lacks the frozen Flash
+architecture. Existing sLLM/CRIU activation scenes target 0.6B, and Strata targets
+Flash; none supplies a missing 27B observation. These gaps remain explicit,
+without substituting another model, changing engine flags or changing the paper.

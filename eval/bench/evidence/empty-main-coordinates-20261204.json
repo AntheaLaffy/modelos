@@ -1,0 +1,490 @@
+{
+ "base_commit": "d820078b97d63bb5103bf243167c870173875993",
+ "scope": "CPU-only scheduler and input review against the committed summary. No added GPU slot, guest launch, frozen paper edit, engine argument change, or request-length change.",
+ "reviewed_commits": [
+  "d8e09bcff",
+  "85cb3386e",
+  "997b47eb0"
+ ],
+ "coverage_at_reference_summary": {
+  "source": "results/paper-summary-20261204.md",
+  "rq5_recorded": 2,
+  "rq5_required": 10,
+  "m2_recorded": 0,
+  "m2_required": 21,
+  "rq4_w2_native_recorded": 0,
+  "rq4_w2_required": 180,
+  "rq4_w2_baseline_recorded": 90
+ },
+ "findings": [
+  {
+   "area": "RQ1",
+   "cause": "Historical completion hid count-2/count-8 retests after runtime changes; an incomplete rate point kept leading. Four existing count-8 controls had no baseline_part.",
+   "fix": "Check the requested native retests against the latest os/models/kernel commit; rotate incomplete peers by last attempt; admit the existing count-8 controls in RQ1."
+  },
+  {
+   "area": "RQ4",
+   "cause": "Eighteen native W2 windows followed all five long W1 requests; timeouts prevented W2 execution. Non-MTP controls had the same coupled windows.",
+   "fix": "Use independent W1/W2 selections with persistent scene identity. Native W2 caps are 300s for 27B and 420s for Flash; native W1 gets 1740s. Non-MTP controls retain 1200s and their original engine arguments. Each selected control has its own once marker."
+  },
+  {
+   "area": "RQ5",
+   "cause": "The isolated native scenes inherited 540/900s, while same-Image Linux controls had only 180s, including their build. Native-first ordering could repeatedly exclude Linux.",
+   "fix": "Reserve 1740s per native/Linux candidate in the existing 1800s batch; rotate missing peers by last attempt, account for missing native CPU counters.",
+   "counter_source": "os/server/serve.rs Route::Stats and eval/perf.py execution-start/final snapshots are available without changing the RQ5 build options."
+  },
+  {
+   "area": "RQ2",
+   "cause": "Completed native 27B jobs preceded missing controls, and the two single-model long-context sleep controls defaulted to g485.",
+   "fix": "Missing 27B controls precede completed native jobs. Route the existing long-context sleep1/2 controls to lab; preserve mixed Flash/27B activation on g485."
+  },
+  {
+   "area": "Baseline reuse",
+   "cause": "One whole-scene marker cannot represent independent selected windows, and consumed failed markers did not follow a suite repair.",
+   "fix": "Preserve old markers; use selection-specific markers and one new attempt after the scene/suite repair commit. Reuse complete successful data without rerunning it."
+  }
+ ],
+ "remaining": [
+  {
+   "area": "M2 idle and idle VRAM",
+   "source": "eval/m2_model_idle.py:audit_w3; eval/traces/sources.json",
+   "reason": "Both original Azure CSVs contain only arrival timestamp and token lengths; BurstGPT additionally records model/log type and total tokens. None contains service duration or completion timestamp. No original-source idle interval can be computed from these inputs, and matched measured per-model resident footprints remain required.",
+   "original_csv_headers": {
+    "azure-code.csv": [
+     "TIMESTAMP",
+     "ContextTokens",
+     "GeneratedTokens"
+    ],
+    "azure-conv.csv": [
+     "TIMESTAMP",
+     "ContextTokens",
+     "GeneratedTokens"
+    ],
+    "burst-first20000.csv": [
+     "Timestamp",
+     "Model",
+     "Request tokens",
+     "Response tokens",
+     "Total tokens",
+     "Log Type"
+    ]
+   }
+  },
+  {
+   "area": "RQ2 27B non-vLLM activation",
+   "source": "eval/bench/experiments/activation/activation-sllm-native.json; eval/bench/experiments/lifecycle-baselines/sglang-level1.json; eval/bench/experiments/cold-start/cold-start-criu.json; eval/bench/experiments/activation/activation-strata-fresh.json",
+   "reason": "The existing sLLM/SGLang lifecycle and CRIU checkpoint scenes target Qwen3-0.6B. Strata activation targets Flash. No matching 27B activation scene/checkpoint is declared; their observations cannot be substituted."
+  },
+  {
+   "area": "RQ4 KTransformers",
+   "source": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+   "reason": "The pinned distribution records supported=false for the required full Flash qwen4exp GGUF server. No alternate checkpoint or architecture is substituted."
+  },
+  {
+   "area": "RQ1 large baselines",
+   "source": "eval/bench/manifest.toml; eval/bench/experiments/rq1/rq1-large-count-2-modelos-sample20.json",
+   "reason": "Only native large-count scenes are declared; small-model controls do not provide the same large-model corpus and bindings."
+  },
+  {
+   "area": "Device measurements",
+   "reason": "Actual completion and new figure values must be recorded by the already scheduled windows; no device was started during this review."
+  }
+ ],
+ "validation": {
+  "python_tests": 95,
+  "python_failures": 0,
+  "test_source_line_delta": -3,
+  "new_test_methods": 0,
+  "rust_compile_checks": [
+   "os plain",
+   "os kernel",
+   "models plain",
+   "models kernel",
+   "kernel role x86_64-unknown-none release"
+  ],
+  "rust_compile_failures": 0,
+  "initial_dry_run_candidates": 103,
+  "initial_dry_run_passes": 102,
+  "recovered_input": "/workspaces/modelos/assets/cold-flash-128-llamacpp.jsonl",
+  "recovered_input_dry_run_exitcode": 0,
+  "split_control_dry_runs": 42,
+  "split_control_dry_run_failures": 0,
+  "original_w2_corpora_compared": 36,
+  "original_w2_corpora_equal": 36,
+  "gpu_runs_started": 0,
+  "boundary": "Checks run on the patch over base_commit before synchronization with main. Original logs and dry-run configurations remain in Workspace evidence."
+ },
+ "scheduler_comparison": {
+  "boundary": "Before and after planner code with their respective manifests, committed receipts and this host marker/input availability; planning only, not a device outcome.",
+  "plans": [
+   {
+    "runner": "modelos-lab",
+    "implementation": "before",
+    "batch": "RQ5-M1",
+    "selected": [
+     {
+      "scene": "rq5-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 540
+     },
+     {
+      "scene": "rq5-27b-linux-image-sample20",
+      "selection": null,
+      "limit_s": 180
+     }
+    ],
+    "deferred": 1
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "before",
+    "batch": "RQ4",
+    "selected": [
+     {
+      "scene": "agentx-27b-vllm-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 540
+     }
+    ],
+    "deferred": 3
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "before",
+    "batch": "RQ2",
+    "selected": [
+     {
+      "scene": "activation-modelos-27b",
+      "selection": null,
+      "limit_s": 300
+     },
+     {
+      "scene": "cold-start-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 210
+     },
+     {
+      "scene": "cold-start-27b-sglang-sample20",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ],
+    "deferred": 0
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "before",
+    "batch": "RQ1-small",
+    "selected": [
+     {
+      "scene": "rq1-rate-0_125-modelos",
+      "selection": null,
+      "limit_s": 510
+     },
+     {
+      "scene": "rq1-rate-2-fixed-modelos",
+      "selection": null,
+      "limit_s": 690
+     }
+    ],
+    "deferred": 0
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "before",
+    "batch": "RQ1-large",
+    "selected": [],
+    "deferred": 0
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "after",
+    "batch": "RQ5-M1",
+    "selected": [
+     {
+      "scene": "rq5-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "deferred": 2
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "after",
+    "batch": "RQ4",
+    "selected": [
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": "w2-27b-1x-rate-0.125",
+      "limit_s": 300
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": "w2-27b-1x-rate-0.25",
+      "limit_s": 300
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": "w2-27b-1x-rate-0.5",
+      "limit_s": 300
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": "w2-27b-1x-rate-1",
+      "limit_s": 300
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": "w2-27b-1x-rate-2",
+      "limit_s": 300
+     }
+    ],
+    "deferred": 54
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "after",
+    "batch": "RQ2",
+    "selected": [
+     {
+      "scene": "activation-27b-vllm-sleep2-long-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "activation-modelos-27b",
+      "selection": null,
+      "limit_s": 300
+     },
+     {
+      "scene": "cold-start-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 210
+     }
+    ],
+    "deferred": 2
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "after",
+    "batch": "RQ1-small",
+    "selected": [
+     {
+      "scene": "rq1-count-2-modelos",
+      "selection": null,
+      "limit_s": 510
+     },
+     {
+      "scene": "rq1-count-2-fixed-modelos",
+      "selection": null,
+      "limit_s": 690
+     }
+    ],
+    "deferred": 0
+   },
+   {
+    "runner": "modelos-lab",
+    "implementation": "after",
+    "batch": "RQ1-large",
+    "selected": [],
+    "deferred": 0
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "before",
+    "batch": "RQ5-M1",
+    "selected": [
+     {
+      "scene": "rq5-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 540
+     },
+     {
+      "scene": "rq5-flash-modelos-sample20",
+      "selection": null,
+      "limit_s": 900
+     },
+     {
+      "scene": "rq5-flash-linux-image-sample20",
+      "selection": null,
+      "limit_s": 180
+     }
+    ],
+    "deferred": 3
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "before",
+    "batch": "RQ4",
+    "selected": [
+     {
+      "scene": "agentx-flash-llamacpp-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "agentx-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 540
+     }
+    ],
+    "deferred": 14
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "before",
+    "batch": "RQ2",
+    "selected": [
+     {
+      "scene": "activation-modelos-27b",
+      "selection": null,
+      "limit_s": 300
+     },
+     {
+      "scene": "cold-start-27b-modelos-sample20",
+      "selection": null,
+      "limit_s": 210
+     },
+     {
+      "scene": "activation-27b-vllm-sleep2-long-sample20",
+      "selection": null,
+      "limit_s": 1200
+     }
+    ],
+    "deferred": 10
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "before",
+    "batch": "RQ1-small",
+    "selected": [
+     {
+      "scene": "rq1-count-2-aegaeon",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-rate-0_125-modelos",
+      "selection": null,
+      "limit_s": 510
+     }
+    ],
+    "deferred": 6
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "before",
+    "batch": "RQ1-large",
+    "selected": [
+     {
+      "scene": "rq1-large-count-8-modelos-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "deferred": 0
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "after",
+    "batch": "RQ5-M1",
+    "selected": [
+     {
+      "scene": "rq5-flash-modelos-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "deferred": 4
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "after",
+    "batch": "RQ4",
+    "selected": [
+     {
+      "scene": "agentx-flash-modelos-sample20",
+      "selection": "w2-flash-1x-rate-0.125",
+      "limit_s": 420
+     },
+     {
+      "scene": "agentx-flash-modelos-sample20",
+      "selection": "w2-flash-1x-rate-0.25",
+      "limit_s": 420
+     },
+     {
+      "scene": "agentx-flash-modelos-sample20",
+      "selection": "w2-flash-1x-rate-0.5",
+      "limit_s": 420
+     },
+     {
+      "scene": "agentx-flash-modelos-sample20",
+      "selection": "w2-flash-1x-rate-1",
+      "limit_s": 420
+     }
+    ],
+    "deferred": 28
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "after",
+    "batch": "RQ2",
+    "selected": [
+     {
+      "scene": "activation-27b-vllm-sleep2-sample20",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "activation-modelos-flash",
+      "selection": null,
+      "limit_s": 300
+     },
+     {
+      "scene": "agentx-flash-modelos-sessions20",
+      "selection": null,
+      "limit_s": 210
+     }
+    ],
+    "deferred": 8
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "after",
+    "batch": "RQ1-small",
+    "selected": [
+     {
+      "scene": "rq1-count-8-kvcached",
+      "selection": null,
+      "limit_s": 1200
+     },
+     {
+      "scene": "rq1-count-2-modelos",
+      "selection": null,
+      "limit_s": 510
+     }
+    ],
+    "deferred": 10
+   },
+   {
+    "runner": "modelos-g485",
+    "implementation": "after",
+    "batch": "RQ1-large",
+    "selected": [
+     {
+      "scene": "rq1-large-count-2-modelos-sample20",
+      "selection": null,
+      "limit_s": 1740
+     }
+    ],
+    "deferred": 0
+   }
+  ]
+ }
+}

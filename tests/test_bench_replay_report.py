@@ -125,7 +125,8 @@ class SuiteReplayReportTest(unittest.TestCase):
         native=[j for j in jobs['RQ1'] if not j['vendor']]
         self.assertEqual([len(j['names']) for j in native],[13,13,4])
         self.assertEqual({j['names'][0] for j in jobs['RQ1'] if j['vendor']},
-            {'rq1-count-2-'+b for b in ('sleep1','sleep2','sllm-native','mps','resident-timeslice','aegaeon')})
+            {'rq1-count-2-'+b for b in ('sleep1','sleep2','sllm-native','mps','resident-timeslice','aegaeon')}
+                | {'rq1-count-8-'+b for b in ('kvcached','sleep1','sleep2','sllm-native')})
         self.assertTrue(all(j['limit_s']==1200 for j in jobs['RQ1'] if j['vendor']))
         with tempfile.TemporaryDirectory() as d:
             for n in range(13):

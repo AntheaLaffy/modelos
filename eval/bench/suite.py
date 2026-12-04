@@ -30,15 +30,16 @@ BATCHES = {"RQ1-small": "RQ1", "RQ1-large": "RQ1", **{p: p for p in PARTS if p !
 ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/'baseline-once'/os.environ.get('MODELOS_BASELINE_CAMPAIGN', 'remaining-20261204')
 
 
-def once_marker(name):
-    marker = ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+('-declared-disk' if name == 'cold-start-27b-sglang-sample20' else '')+'.json')
-    if name.startswith('rq3-') and marker.is_file():
+def once_marker(name, selection=None):
+    suffix = '-'+selection if selection and selection != name else '-declared-disk' if name == 'cold-start-27b-sglang-sample20' else ''
+    marker = ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+suffix+'.json')
+    if marker.is_file():
         attempted = json.loads(marker.read_text()).get('commit')
         if attempted:
             revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%h', '--',
-                str(bench.scene_path(name).relative_to(ROOT))], text=True).strip()
-            if subprocess.run(['git', '-C', str(ROOT), 'merge-base', '--is-ancestor', revision, attempted]).returncode == 1:
-                return marker.with_name(name+'-'+revision+'.json')
+                str(bench.scene_path(name).relative_to(ROOT)), 'eval/bench/suite.py'], text=True).strip()
+            if subprocess.run(['git', '-C', str(ROOT), 'merge-base', '--is-ancestor', revision, attempted], capture_output=True).returncode == 1:
+                return marker.with_name(marker.stem+'-'+revision+'.json')
     return marker
 
 
@@ -54,8 +55,10 @@ def receipts(prior=()):
         for part in report.get('parts', {}).values():
             for job in part['jobs']:
                 if job.get('job'):
-                    for name in job['points']:
+                    for name in [job['selection']] if job.get('selection') else job['points']:
                         found.setdefault(name.removesuffix("-window300"), []).append(dict(id=Path(job['job']).name,
+                            scene=job['points'][0],
+                            selection=job.get('selection'),
                             raw_data=job.get('raw_data'), commit=report.get('commit'),
                             runner=report.get('runner'), run_url=report.get('run_url'), run_id=report.get('run_id'),
                             censored=job.get('censored'), missing_outputs=job.get('missing_outputs'),
@@ -103,14 +106,15 @@ def passed(name, row):
     """A successful, complete observation; an attempt alone is never success."""
     if row.get('values', {}).get('pass') is not True or row.get('censored') or row.get('missing_outputs'):
         return False
-    if (scene(name).get('lifecycle') or {}).get('windows'):
-        return not outputs(scene(name), paths['jobs']/row['id'])
     if row.get('missing_outputs') == [] and row.get('censored') is False:
         return True
+    cfg = scene(Path(row.get('scene') or row.get('bench', {}).get('scene') or name).name.removesuffix('.json'))
+    if (cfg.get('lifecycle') or {}).get('windows'):
+        return not outputs(cfg, paths['jobs']/row['id'])
     if row['values'].get('strata_baseline', {}).get('pass_') is True:
         return True
     if name in M1_SCENES or name.endswith(('-sessions20', '-linux-image-sample20')) or name.startswith('w2-'):
-        return not outputs(scene(name), paths['jobs']/row['id'])
+        return not outputs(cfg, paths['jobs']/row['id'])
     measured = row['values'].get('measurements')
     if measured is None:
         path = paths['jobs']/row['id']/'perf-done.json'
@@ -123,7 +127,6 @@ def passed(name, row):
     samples = measured.get('cold_start') or measured.get('lifecycle')
     if samples:
         field = 'qemu_to_first_ns' if measured.get('cold_start') else 'activation_to_first_ns'
-        cfg = scene(name)
         cfg = cfg.get('lifecycle') if 'engine' not in cfg else cfg
         expected = cfg.get('cold_start', cfg.get('lifecycle', {})).get('samples', 5)
         return len(samples) == expected and all(r.get('completed') is True and r.get(field) is not None for r in samples)
@@ -145,7 +148,7 @@ def plan(history):
     def add(part, names, seconds, window=10, vendor=False):
         if isinstance(names, str):
             names = [names]
-        if vendor and (rows := [r for r in history.get(names[0].removesuffix("-window300"), []) if passed(names[0], r)]):
+        if vendor and (rows := [r for r in history.get(names[0].removesuffix("-window300"), []) if not r.get('selection') and passed(names[0], r)]):
             for r in rows if names[0] in M1_SCENES else rows[-1:]:
                 reused.append(dict(part=part, scene=names[0], receipt=r["id"],
                                raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
@@ -182,7 +185,7 @@ def plan(history):
     for name, entry in bench.manifest().items():
         if part := entry.get('baseline_part'):
             cfg = scene(name)
-            add(part, name, 180 if 'source_control' in cfg else cfg.get('whole_run_timeout_s', 1200),
+            add(part, name, 1740 if 'source_control' in cfg else cfg.get('whole_run_timeout_s', 1200),
                 window=None, vendor=True)
     return jobs, reused
 
@@ -195,30 +198,65 @@ def hourly_jobs(batch, jobs, history):
         items = items[:2] + [j for j in items if j.get('vendor')]
     elif batch == 'RQ1-large':
         items = [j for j in items[2:] if not j.get('vendor')]
+    if part == 'RQ4':
+        points = []
+        for item in items:
+            name = item['names'][0]
+            if not item.get('vendor') and name.startswith('agentx-'):
+                model = '27b' if '27b' in name else 'flash'
+                points.extend(dict(item, selection=f'w2-{model}-{variant}-rate-{rate:g}',
+                    limit_s=420 if model == 'flash' else 300)
+                    for variant in ('1x', 'in2x', 'out2x') for rate in (.125, .25, .5, 1, 2, 4))
+                points.append(dict(item, selection=name, limit_s=1740))
+            elif name in ('agentx-27b-vllm-sample20', 'agentx-27b-sglang-sample20'):
+                points.extend(dict(item, selection=w['label']) for w in scene(name)['lifecycle']['windows'])
+            else:
+                points.append(item)
+        items = points
+    revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%H', '--',
+        'os', 'models', 'kernel'], text=True).strip() if part == 'RQ1' else None
+    current = {}
     candidates = []
     for item in items:
-        if item.get('vendor') and once_marker(item['names'][0]).exists():
+        if item.get('vendor') and once_marker(item['names'][0], item.get('selection')).exists():
             continue
         if os.environ.get('RUNNER_NAME') == 'modelos-lab' and ('flash' in item['names'][0]
                 or bench.data()['strata_pack']['path'] in [a['path'] for a in scene(item['names'][0]).get('artifacts', [])]):
             continue
+        if part in ('RQ4', 'RQ5-M1') and not item.get('vendor') and '27b' in item['names'][0] and os.environ.get('RUNNER_NAME') == 'modelos-g485':
+            continue
         def priority(name):
             rows = history.get(name, [])
-            complete = any(passed(name, row) for row in rows)
+            if part == 'RQ4' and name.startswith('w2-'):
+                rows = [r for r in rows if Path(r.get('scene') or r.get('bench', {}).get('scene') or item['names'][0]).stem == item['names'][0]]
+            complete = False
+            for row in rows:
+                if not passed(name, row):
+                    continue
+                if not item.get('vendor') and name.startswith(('rq1-count-2-', 'rq1-count-8-', 'rq1-large-')):
+                    commit = row.get('commit')
+                    if commit not in current:
+                        current[commit] = bool(commit) and subprocess.run(['git', '-C', str(ROOT),
+                            'merge-base', '--is-ancestor', revision, commit], capture_output=True).returncode == 0
+                    if not current[commit]:
+                        continue
+                complete = True
+                break
+            last = max((int(r['id'].rsplit('-', 1)[-1]) if r.get('id', '').rsplit('-', 1)[-1].isdigit()
+                        else len(rows) for r in rows), default=0)
             if part == 'RQ1':
                 core = not (name.startswith(('rq1-count-2-', 'rq1-count-8-', 'rq1-rate-0_125-', 'rq1-large-'))
                     and '-fixed-' not in name)
             elif part == 'RQ4':
-                core = not name.startswith('agentx-') or '-mtp' in name or name.endswith('-sessions20')
+                core = not name.startswith(('agentx-', 'w2-')) or '-mtp' in name or name.endswith('-sessions20')
             elif part == 'RQ2':
-                # Finish native 27B cold/park/wake before a vendor's full cap;
-                # Flash points use the remainder on the runner carrying its disk.
-                return (int(item.get('vendor', False)) if '27b' in name else 2), complete, len(rows)
+                # A completed native observation must yield to missing controls.
+                return complete, 0 if '27b' in name else 1, last
             elif part == 'RQ5-M1':
-                core = 0 if not item.get('vendor') else 1 if 'linux-image' in name else 2 if name in M1_SCENES else 3
+                core = 0 if not item.get('vendor') or 'linux-image' in name else 1 if name in M1_SCENES else 2
             else:
                 core = 0
-            return complete, core, len(rows)
+            return complete, core, last
         if part == 'RQ1' and not item.get('vendor'):
             names = item['names']
             name = min(names, key=priority)
@@ -227,7 +265,11 @@ def hourly_jobs(batch, jobs, history):
                 item['window_s'] = 7.6
             else:
                 item['limit_s'] = 1740
-        candidates.append((priority(item['names'][0]), item))
+        if part == 'RQ5-M1' and item['names'][0].startswith('rq5-') and (not item.get('vendor') or 'linux-image' in item['names'][0]):
+            item = dict(item, limit_s=1740)
+        order = priority(item.get('selection', item['names'][0]))
+        if not item.get('vendor') or not order[0]:
+            candidates.append((order, item))
     selected, deferred, remaining = [], [], 1740
     for _, item in sorted(candidates, key=lambda entry: entry[0]):
         if item['limit_s'] <= remaining:
@@ -259,6 +301,10 @@ def prepare(item, out, real_traffic=False):
     names = item["names"]
     cfg = scene(names[0])
     if item.get('vendor'):
+        if item.get('selection'):
+            mode = cfg['lifecycle']
+            mode['windows'] = [w for w in mode['windows'] if w['label'] == item['selection']]
+            cfg['corpus'] = mode['corpus'] = mode['windows'][0]['corpus']
         if names == ['agentx-flash-strata-sessions20']:
             target = out/'flash-strata-sessions-1.jsonl'
             target.write_text(''.join(json.dumps(r)+'\n' for r in session_rows(absolute(cfg['corpus']), 1)))
@@ -359,6 +405,9 @@ def prepare(item, out, real_traffic=False):
         cfg["artifacts"].extend(session["artifacts"])
         cfg["scene"]["windows"].append(dict(label=session_name, corpus=absolute(session["corpus"]),
             timeout_ms=session["request_timeout_ms"], closed_clients=session["scene"]["closed_clients"]))
+        if item.get('selection'):
+            cfg['scene']['windows'] = [w for w in cfg['scene']['windows'] if w['label'] == item['selection']]
+            cfg['corpus'] = cfg['scene']['windows'][0]['corpus']
     if real_traffic:
         cfg.pop('closed_shapes', None)
         if cfg.get('lifecycle'):
@@ -476,6 +525,8 @@ def outputs(cfg, job):
                 missing.append('RQ5.Linux: complete output '+source['case_id'])
         return missing
     perf = read('perf-done.json')
+    if any(w.get('label', '').startswith('rq5-') for w in cfg.get('scene', {}).get('windows', [])):
+        fields(perf, ('cpu_cycles', 'threads', 'interrupts'), 'RQ5.ModelOS')
     if cfg.get('cold_start'):
         samples = read('cold-start.json').get('samples') or []
         if len(samples) != cfg['cold_start']['samples']:
@@ -931,9 +982,10 @@ def run_job(item, cfg, out, deadline, build):
     name = item["names"][0]
     job = paths["jobs"] / f"bench-{name}-{time.time_ns()}"
     if item.get('vendor'):
-        once_marker(name).parent.mkdir(parents=True, exist_ok=True)
+        marker = once_marker(name, item.get('selection'))
+        marker.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with once_marker(name).open('x') as marker:
+            with marker.open('x') as marker:
                 json.dump(dict(id=job.name, commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
                     run_id=os.environ.get('GITHUB_RUN_ID', job.name), runner=os.environ.get('RUNNER_NAME'),
                     raw_data=[str(job)], values={}), marker)
@@ -1033,6 +1085,7 @@ def run_job(item, cfg, out, deadline, build):
     if termed or child.exitcode:
         errors.append('Point time limit reached' if termed else f'Point exited with status {child.exitcode}')
     return dict(build_options=cfg.get("build_options", []), cargo_features=runtime.get("cargo_features"),
+                **(dict(selection=item['selection']) if item.get('selection') else {}),
                 points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
                 missing_outputs=missing, **(dict(error='; '.join(errors)) if errors else {}),
                 elapsed_s=round(time.monotonic()-start, 3), raw_data=files,
@@ -1147,7 +1200,8 @@ def main():
                     continue
                 result['deferred_jobs'].remove(item)
                 jobs[part].append(item)
-            observation = dict(points=item['names'], missing_outputs=[])
+            observation = dict(points=item['names'], missing_outputs=[],
+                **(dict(selection=item['selection']) if item.get('selection') else {}))
             result['jobs'].append(observation)
             save(args.out/'suite.json', report)
             try:

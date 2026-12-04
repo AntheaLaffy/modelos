@@ -23,7 +23,7 @@ class RQ2Baselines(unittest.TestCase):
                 self.assertEqual([r['receipt'] for r in reused if r['scene'] == name], ['original-llama'])
                 self.assertEqual('cold-start-27b-sglang-sample20' in vendors, runner == 'modelos-lab')
                 if runner == 'modelos-lab':
-                    self.assertEqual(vendors, ['cold-start-27b-sglang-sample20'])
+                    self.assertEqual(set(vendors), {'cold-start-27b-sglang-sample20', 'activation-27b-vllm-sleep1-long-sample20', 'activation-27b-vllm-sleep2-long-sample20'})
         with tempfile.TemporaryDirectory() as root, patch.object(suite, 'ONCE', Path(root)):
             marker = suite.once_marker('activation-27b-vllm-sleep1-sample20')
             self.assertEqual(marker.parent.name, 'rq2-wiring-20261204')

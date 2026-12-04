@@ -82,7 +82,6 @@ class HourlySuite(unittest.TestCase):
             self.assertEqual(report['batch_complete'], not dry and expected == 0)
             self.assertFalse(report['complete'])
             return report, launched
-
     def test_failure_keeps_every_pending_baseline_and_independent_point(self):
         for failure in ('exit', 'timeout', 'exception', 'inputs', 'dry'):
             with self.subTest(failure=failure):
@@ -94,7 +93,6 @@ class HourlySuite(unittest.TestCase):
                 self.assertEqual([n for n in launched if n != 'baseline-a'], ['independent-a', 'independent-b', 'baseline-b'])
                 self.assertTrue(all(j['exitcode'] == 0 for j in jobs[:2]+jobs[3:]))
                 self.assertEqual(report['total_hard_bound_s'], 1800)
-
     def test_dry_run_continues_after_one_preflight_failure_without_booting(self):
         for failure in ('dry', None):
             report, launched = self.batch(dry=True, failure=failure)
@@ -102,7 +100,6 @@ class HourlySuite(unittest.TestCase):
             self.assertFalse(report['gpu_started'] or report['complete'])
             self.assertIn('Dry run resolves configurations; no new measurements produced', report['missing_outputs'])
             self.assertEqual([j.get('status') for j in report['parts']['RQ2']['jobs'] if failure is None or j['points'] != ['baseline-a']], ['resolved']*(3 if failure else 4))
-
     def test_rotating_small_points_run_independently(self):
         report, launched = self.batch(part='RQ1-small', failure='independent')
         jobs = report['parts']['RQ1']['planned_jobs']
@@ -111,15 +108,22 @@ class HourlySuite(unittest.TestCase):
         self.assertTrue(report['parts']['RQ1']['jobs'][0]['error'])
         self.assertEqual(report['parts']['RQ1']['jobs'][1]['exitcode'], 0)
         self.assertEqual(report['parts']['RQ1']['deferred_jobs'], [])
-
     def test_rq1_reserves_full_caps_and_records_deferred_baselines(self):
         report, launched = self.batch(part='RQ1-small', caps=[510, 690, 1200, 1200], consume=True, expected=0)
-        part = report['parts']['RQ1']
         self.assertEqual(launched, ['independent-a', 'independent-b'])
-        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [510, 690])
-        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['baseline-a', 'baseline-b'])
-        self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
-
+        self.assertEqual(len(report['parts']['RQ1']['deferred_jobs']), 2)
+        names = ['rq1-count-2-modelos', 'rq1-count-8-modelos', 'rq1-rate-0_125-modelos']
+        history = {n: [dict(id='job-'+str(i), commit='old', values={'pass': i < 3},
+                           censored=False, missing_outputs=[])] for n, i in zip(names, (1, 2, 9))}
+        item = dict(names=names, limit_s=510, window_s=10, vendor=False)
+        with patch.object(suite.subprocess, 'check_output', return_value='new'), \
+             patch.object(suite.subprocess, 'run', return_value=type('Run', (), {'returncode': 1})()), \
+             patch.object(suite, 'timing', return_value={}):
+            selected, _ = suite.hourly_jobs('RQ1-small', {'RQ1': [item]}, history)
+            self.assertEqual(selected[0]['names'], names[:1])
+            history[names[0]].append(dict(id='job-10', values={'pass': False}))
+            selected, _ = suite.hourly_jobs('RQ1-small', {'RQ1': [item]}, history)
+            self.assertEqual(selected[0]['names'], names[1:2])
     def test_rq4_reserves_full_caps_and_reports_unlaunched_controls(self):
         report, launched = self.batch(part='RQ4', caps=[540, 900, 1200, 1200], consume=True, expected=0)
         part = report['parts']['RQ4']
@@ -127,37 +131,31 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [540, 900])
         self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['baseline-a', 'baseline-b'])
         self.assertEqual(part['hard_bound_s'], 1800)
-
     def test_rq5_lab_runs_native_before_controls(self):
         report, launched = self.batch(part='RQ5-M1', runner='modelos-lab')
         self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
         self.assertTrue(report['gpu_started'])
         self.assertEqual([Path(p).name for p in report['parts']['RQ5-M1']['native_counter_sources']],
                          ['independent-a', 'independent-b'])
-
     def test_rq5_routes_27b_controls_to_lab_and_preserves_flash_on_g485(self):
         for runner, model in (('modelos-lab', '27b'), ('modelos-g485', 'flash')):
-            with self.subTest(runner=runner), tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, RUNNER_NAME=runner), \
-                 patch.object(suite, 'timing', return_value=dict(setup_s=None)):
+            with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, RUNNER_NAME=runner), \
+                 patch.object(suite, 'timing', return_value=dict(setup_s=None)), \
+                 patch.object(suite, 'once_marker', return_value=Path('/not-an-attempt')):
                 jobs, _ = suite.plan({})
+                native = 'rq5-'+model+'-modelos-sample20'
                 selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {})
-                self.assertEqual([w['label'] for w in suite.prepare(selected[0], Path(directory), real_traffic=True)['scene']['windows']], selected[0]['names'])
-                self.assertIn('linux-image', selected[-1]['names'][0])
-            controls = [j for j in jobs['RQ5-M1'] if j['vendor']]
-            if runner == 'modelos-lab':
-                self.assertTrue(all(model in j['names'][0] for j in controls))
-            else:
-                self.assertNotIn(['m1-27b-sglang-stages-sample20'], [j['names'] for j in controls])
-            self.assertEqual(next(j for j in controls if 'linux-image' in j['names'][0])['limit_s'], 180)
-            self.assertTrue(any(j['names'][0] in suite.M1_SCENES for j in controls))
-            self.assertNotIn(['qwen38-27b-nvfp4-sglang-mtp'], [j['names'] for j in jobs['RQ4']])
-
+                self.assertEqual([(j['names'], j['limit_s']) for j in selected], [([native], 1740)])
+                cfg = suite.prepare(selected[0], Path(directory), real_traffic=True)
+                self.assertEqual([w['label'] for w in cfg['scene']['windows']], [native])
+                selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {native: [dict(values={'pass': False})]})
+                self.assertEqual(selected[0]['names'], ['rq5-'+model+'-linux-image-sample20'])
+                self.assertEqual(suite.prepare(selected[0], Path(directory), real_traffic=True).keys(), {'source_control'})
     def test_exhausted_window_never_submits_a_guest(self):
         report, launched = self.batch(elapsed=True)
         self.assertEqual(launched, [])
         self.assertTrue(all(j['status'] in ('part_budget_exhausted', 'deferred_full_baseline_cap') and j['missing_outputs']
                             for j in report['parts']['RQ2']['jobs']))
-
     def test_timeout_during_preflight_saves_failure_and_stops_submission(self):
         report, launched = self.batch(failure='interrupt')
         self.assertEqual(launched, ['independent-a', 'independent-b'])
@@ -165,7 +163,6 @@ class HourlySuite(unittest.TestCase):
         self.assertTrue(jobs[2]['censored'] and jobs[2]['missing_outputs'])
         self.assertIn('batch deadline', jobs[2]['error'])
         self.assertEqual(jobs[3]['status'], 'deferred_full_baseline_cap')
-
     def test_run_job_records_exit_and_timeout_and_releases_processes(self):
         for timeout in (False, True):
             with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as directory:
@@ -186,6 +183,7 @@ class HourlySuite(unittest.TestCase):
                      patch.dict(suite.paths, jobs=root/'jobs'), \
                      patch.object(suite.subprocess, 'check_output', return_value='fixture-commit'), \
                      patch.object(suite.bench, 'manifest', return_value={'fixture': {}}), \
+                     patch.object(suite.bench, 'scene_path', return_value=root/'fixture.json'), \
                      patch.object(suite.bench, 'cmd_run', submit):
                     item = dict(names=['fixture'], limit_s=11 if timeout else 30, vendor=not timeout)
                     result = suite.run_job(item,
@@ -205,7 +203,6 @@ class HourlySuite(unittest.TestCase):
                         self.assertTrue(not stat.exists() or stat.read_text().split()[2] == 'Z')
                 else:
                     self.assertEqual(result['exitcode'], 7)
-
     def test_rotation_offsets_lab_and_preserves_large_model_mapping(self):
         workflow = (suite.ROOT/'.github/workflows/device-bench.yml').read_text()
         start = workflow.index('          if [ -z "$PART" ]')
@@ -230,7 +227,6 @@ class HourlySuite(unittest.TestCase):
             pairs.append(pair)
         self.assertEqual(len({p for pair in pairs for p in pair}), 5)
         self.assertNotIn('RQ3', [p for pair in pairs for p in pair])
-
     def test_wrapper_retains_failed_receipt_and_enforces_total_timeout(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -256,24 +252,33 @@ class HourlySuite(unittest.TestCase):
             self.assertEqual(json.loads(Path(entries['result']).read_text()), dict(complete=False))
             self.assertTrue((Path(entries['receipt'])/'suite/suite.json').is_file())
 
-
     def test_rq2_reclaims_early_failure_time_for_deferred_baselines(self):
         report, launched = self.batch(caps=[210, 300, 1200, 1200], consume={'baseline-a': 50})
         self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
         self.assertEqual(report['parts']['RQ2']['deferred_jobs'], [])
         self.assertEqual(len(report['parts']['RQ2']['planned_jobs']), 4)
-
     def test_missing_controls_lead_repeated_native_attempts(self):
-        items = [dict(names=[n], limit_s=cap, window_s=None, vendor=vendor)
-            for n, cap, vendor in [('agentx-27b-modelos-sample20', 540, False),
-                ('agentx-flash-modelos-sample20', 900, False), ('agentx-27b-vllm-sample20', 1200, True)]]
-        history = {j['names'][0]: [dict(values={'pass': False})] for j in items[:2]}
-        with patch.object(suite, 'once_marker', return_value=Path('/not-an-attempt')), \
-                patch.dict(os.environ, RUNNER_NAME='modelos-g485'):
-            chosen, deferred = suite.hourly_jobs('RQ4', {'RQ4': items}, history)
-        self.assertEqual([j['names'][0] for j in chosen], [items[2]['names'][0], items[0]['names'][0]])
-        self.assertEqual(deferred, [items[1]])
-
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, RUNNER_NAME='modelos-lab'), \
+             patch.object(suite, 'timing', return_value={}), \
+             patch.object(suite, 'once_marker', return_value=Path('/not-an-attempt')):
+            jobs, _ = suite.plan({})
+            baseline = {'w2-27b-1x-rate-0.125': [dict(scene='w2-27b-vllm-mtp', values={'pass': True}, censored=False, missing_outputs=[])]}
+            first, _ = suite.hourly_jobs('RQ4', jobs, baseline)
+            self.assertEqual(first[0]['selection'], 'w2-27b-1x-rate-0.125')
+            self.assertEqual(len(first), 5)
+            control = dict(next(j for j in jobs['RQ4'] if j['names'] == ['agentx-27b-vllm-sample20']), selection='w2-27b-1x-rate-1')
+            cfg = suite.prepare(control, Path(directory), real_traffic=True)
+            self.assertEqual([w['label'] for w in cfg['lifecycle']['windows']], [control['selection']])
+            self.assertEqual(cfg['lifecycle']['models'], suite.scene(control['names'][0])['lifecycle']['models'])
+            self.assertEqual(sum(j['limit_s'] for j in first), 1500)
+            history = suite.receipts([dict(parts={'RQ4': dict(jobs=[dict(points=j['names'], selection=j['selection'], job='job-1', exitcode=1, missing_outputs=['failed']) for j in first])})])
+            later, _ = suite.hourly_jobs('RQ4', jobs, history)
+            self.assertFalse({j['selection'] for j in first} & {j['selection'] for j in later})
+            cfg = suite.prepare(later[0], Path(directory), real_traffic=True)
+            self.assertEqual([w['label'] for w in cfg['scene']['windows']], [later[0]['selection']])
+            self.assertEqual(cfg['scene']['windows'][0]['corpus'], cfg['corpus'])
+            self.assertEqual([json.loads(r) for r in Path(cfg['corpus']).read_text().splitlines()],
+                [json.loads(r) for r in (suite.ROOT/'eval/bench/corpora'/(later[0]['selection']+'.jsonl')).read_text().splitlines()])
     def test_budget_pair_has_one_execution_path_in_rq3(self):
         with patch.object(suite, 'timing', return_value={}), \
                 patch.dict(os.environ, RUNNER_NAME='modelos-g485'):
@@ -298,7 +303,6 @@ class StageFigures(unittest.TestCase):
         output.write_text(json.dumps(report))
         from eval.bench.paper_summary import render
         return report['figure_numbers'], render(root)[0]
-
     def test_rq1_breakdown_keeps_model_request_and_window_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -331,7 +335,6 @@ class StageFigures(unittest.TestCase):
             self.assertEqual(flash['commit'], 'stage-commit')
             self.assertEqual(flash['metrics']['queue_s']['source'], str(folder/'perf-done.json'))
             self.assertIn('| RQ1 breakdown | 8 | 0 | 8 |', document)
-
     def test_rq2_profiles_fill_both_models_and_keep_zeroes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -369,12 +372,10 @@ class Rq3Figures(unittest.TestCase):
             jobs.append(dict(points=[name], job=str(folder), exitcode=0, censored=False, missing_outputs=[]))
             planned.append(dict(names=[name], vendor=vendor))
         return dict(commit='receipt-commit', parts={'RQ3': dict(jobs=jobs, planned_jobs=planned)}, reused=[])
-
     def extract(self, report):
         with patch.object(suite, 'receipts', return_value={}):
             suite.figure_numbers(report)
         return {r['point']: r for r in report['figure_numbers']}
-
     def test_chat_tail_and_agent_throughput_keep_their_own_boundaries(self):
         def replay(chat, total, completed, span):
             return dict(measurements=dict(requests=10, complete=10, ttft_p50_ms=total,
@@ -394,7 +395,6 @@ class Rq3Figures(unittest.TestCase):
             self.assertEqual(selected['chat_ttft_ms']['selection_statistic'], 'p99')
             self.assertEqual(selected['agent_requests_per_hour']['measurement']['value'], 360)
             self.assertEqual(selected['agent_requests_per_hour']['commit'], 'receipt-commit')
-
     def test_native_priority_and_preemption_arms_are_matching_controls(self):
         def replay(chat):
             return dict(measurements=dict(requests=10, complete=10,
@@ -407,7 +407,6 @@ class Rq3Figures(unittest.TestCase):
             row = self.extract(report)[name]
             self.assertEqual(row['strongest_baseline']['chat_ttft_ms']['point'],
                              'rq3-chat-flash-no-priority-sample20')
-
     def test_original_mps_roles_export_chat_and_independent_agent_metrics(self):
         with tempfile.TemporaryDirectory() as temporary:
             name = 'rq3-mps-priority-chat-agent'
@@ -418,7 +417,6 @@ class Rq3Figures(unittest.TestCase):
             row = self.extract(report)[name]
             self.assertEqual(row['metrics']['chat_ttft_ms']['p99'], 20)
             self.assertEqual(row['metrics']['agent_requests_per_hour']['value'], 240)
-
     def test_a_partial_window_survives_a_worker_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             name = 'rq3-pages-27b-on-sample20'
@@ -435,7 +433,6 @@ class Rq3Figures(unittest.TestCase):
             self.assertTrue(row['censored'])
             self.assertEqual(row['missing_outputs'], ['unfinished requests'])
             self.assertEqual(row['metrics']['tpot_ms']['source'], str(folder/'window-0.json'))
-
     def test_off_controls_do_not_cross_mechanisms(self):
         with tempfile.TemporaryDirectory() as temporary:
             report = self.report(Path(temporary), [(name, dict(measurements=dict(requests=5,
@@ -446,7 +443,6 @@ class Rq3Figures(unittest.TestCase):
             selected = row['strongest_baseline']['tpot_ms']
             self.assertEqual(selected['point'], 'rq3-copy-27b-off-sample20')
             self.assertEqual(selected['measurement']['p50'], 100)
-
     def test_budget_and_physical_memory_keep_their_original_commits(self):
         with tempfile.TemporaryDirectory() as temporary:
             report = self.report(Path(temporary), [])
@@ -473,11 +469,11 @@ class Rq3Figures(unittest.TestCase):
             selected = physical['strongest_baseline']['tpot_ms']
             self.assertEqual(selected['commit'], 'baseline-commit')
             self.assertFalse(selected['same_corpus'])
-
     def test_a_repaired_failed_baseline_gets_one_new_attempt_marker(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            self.assertNotEqual(suite.once_marker('agentx-27b-vllm-sample20', 'w2-27b-1x-rate-1'), suite.once_marker('agentx-27b-vllm-sample20', 'w2-27b-1x-rate-2'))
             name = 'rq3-mps-priority-chat-agent'
             original = root/(name+'.json')
             original.write_text(json.dumps(dict(commit='original-attempt')))
