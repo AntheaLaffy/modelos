@@ -329,25 +329,23 @@ impl Store {
             return Ok(0);
         }
         let reclaim = self.ram_bytes().saturating_sub(target);
+        if reclaim == 0 {
+            return Ok(0);
+        }
         let mut freed = 0u64;
-        while freed < reclaim {
-            let Some(slot) = self
-                .frames
-                .iter()
-                .enumerate()
-                .filter(|(slot, f)| {
-                    f.entry.phase == index::READY
-                        && f.buffer.is_some()
-                        && f.entry.readers == 0
-                        && f.entry.backing.tier == Tier::Ram as u32
-                        && !f.mapping.has_ownership()
-                        && self.pending.as_ref().is_none_or(|p| p.slot != *slot)
-                })
-                .min_by_key(|(_, f)| f.entry.last_used)
-                .map(|(slot, _)| slot)
-            else {
+        let mut slots: Vec<_> = self.frames.iter().enumerate().filter_map(|(slot, f)| {
+            (f.entry.phase == index::READY
+                && f.buffer.is_some()
+                && f.entry.readers == 0
+                && f.entry.backing.tier == Tier::Ram as u32
+                && !f.mapping.has_ownership()
+                && self.pending.as_ref().is_none_or(|p| p.slot != slot)).then_some(slot)
+        }).collect();
+        slots.sort_unstable_by_key(|&slot| (self.frames[slot].entry.last_used, slot));
+        for slot in slots {
+            if freed >= reclaim {
                 break;
-            };
+            }
             let f = &mut self.frames[slot];
             // SAFETY: the one owner; the entry is idle, so no lease, save or
             // Move borrows it or its backing.
@@ -997,8 +995,10 @@ mod tests {
                 frame = a.saved_fixture(1, 10 + 2 * n, mib).unwrap();
                 assert_eq!(b.saved_fixture(2, 10 + 2 * n, mib).unwrap(), frame);
             }
+            for (f, used) in a.frames.iter_mut().zip([3, 2, 2, 1]) {
+                f.entry.last_used = used;
+            }
             assert_eq!(a.ram_bytes(), 4 * frame);
-            // Instance 1's share covers two frames; Instance 2's covers all four.
             objects::with_memory(|m| {
                 m.replace_ram_shares(alloc::vec![(1, 2 * frame), (2, 6 * frame)]);
             });
@@ -1017,10 +1017,8 @@ mod tests {
             }
             assert_eq!(a.ram_bytes(), 2 * frame, "1 gave back two");
             assert_eq!(b.ram_bytes(), 4 * frame, "2's share covers all four");
-            // The two least recently saved went; their keys left the radix.
-            assert!(a.frames[0].entry.cache.is_null() && a.frames[1].entry.cache.is_null());
-            assert!(a.frames[2].entry.phase == index::READY && a.frames[3].entry.phase == index::READY);
-            // No save takes a Store past its share.
+            assert!(a.frames[1].entry.cache.is_null() && a.frames[3].entry.cache.is_null());
+            assert!(a.frames[0].entry.phase == index::READY && a.frames[2].entry.phase == index::READY);
             assert_eq!(a.ram_capacity().checked_sub(a.bytes()).unwrap_or(0), 0);
             assert!((frame..=2 * frame).contains(&b.ram_capacity().checked_sub(b.bytes()).unwrap()));
             // A frame a reader holds is never given back.
