@@ -135,11 +135,8 @@ pub fn table(now: u64, rows: &mut [Row]) {
         rows[at].decision = decision;
         ahead |= p.deadline.is_some() && !rows[at].late && decision != Decision::Defer;
     }
-    order_within_instances(rows);
-}
-/// Preserve every Instance's positions in the cross-model order, and each
-/// row's already-decided wake/late observation; reorder only its own attempts.
-fn order_within_instances(rows: &mut [Row]) {
+    // Preserve every Instance's positions in the cross-model order, and each
+    // row's already-decided wake/late observation; reorder only its own attempts.
     for at in 0..rows.len() {
         let instance = rows[at].pending.instance;
         let oldest = (at..rows.len())

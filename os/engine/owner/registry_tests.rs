@@ -265,7 +265,7 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
                     Policy::Deadline,
                 )
                 .unwrap();
-            assert_eq!(image_key(id).unwrap(), 17);
+            assert_eq!(get(id).unwrap().image().key(), 17);
             assert_eq!(is_copy(id), copy);
             assert_eq!(workload_class(id), Ok(op.class));
             assert_eq!(op.vram_share, copy.then_some(u64::MAX));

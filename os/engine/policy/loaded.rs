@@ -35,23 +35,6 @@ const PAGE: usize = 0x1000;
 /// loader copy each segment in, and release it when the object drops.
 struct Map;
 
-impl Map {
-    /// Make `len` bytes at `at` executable. The guest's mapping already is;
-    /// a host heap's pages are not until `mprotect` says so.
-    #[cfg(not(target_os = "none"))]
-    unsafe fn executable(at: *mut u8, len: usize) {
-        extern "C" {
-            fn mprotect(address: *mut c_void, len: usize, prot: i32) -> i32;
-        }
-        // PROT_READ | PROT_WRITE | PROT_EXEC on the host's own heap.
-        let _ = mprotect(at.cast(), len, 0x1 | 0x2 | 0x4);
-    }
-    /// A kernel build reaches its own code through the direct map, where the
-    /// page-table walk already allows execution; nothing to do.
-    #[cfg(target_os = "none")]
-    unsafe fn executable(_at: *mut u8, _len: usize) {}
-}
-
 impl Mmap for Map {
     unsafe fn mmap(
         addr: Option<usize>,
@@ -75,7 +58,14 @@ impl Mmap for Map {
                 msg: "policy segment space".into(),
             });
         }
-        Map::executable(memory, len);
+        // The guest's direct map is executable; host heap pages need mprotect.
+        #[cfg(not(target_os = "none"))]
+        {
+            extern "C" {
+                fn mprotect(address: *mut c_void, len: usize, prot: i32) -> i32;
+            }
+            let _ = mprotect(memory.cast(), len, 0x1 | 0x2 | 0x4);
+        }
         Ok(NonNull::new_unchecked(memory.cast()))
     }
     unsafe fn mmap_anonymous(
@@ -137,14 +127,6 @@ impl elf_loader::object::ElfObject for Bytes<'_> {
     }
 }
 
-/// Symbols a loaded policy may import. Empty: the ABI is tables and
-/// arithmetic, so a policy that names any symbol at all was built against
-/// something this OS does not export, and is refused rather than bound to a
-/// guess.
-fn import(_name: &str) -> Option<*const ()> {
-    None
-}
-
 /// One loaded policy: its mapped object, its entry, and the ABI it names.
 struct Loaded {
     /// Kept, never read: it owns the mapping `entry` points into, and a
@@ -175,7 +157,7 @@ impl Loaded {
         // object scope of one object is this object itself.
         let scope = core::iter::empty::<&'static RelocatedDylib<'static>>();
         let object = object
-            .easy_relocate(scope, &import)
+            .easy_relocate(scope, &|_| None)
             .map_err(|_| crate::Error::Invalid)?;
         // Safety: the object stays mapped in `self` for as long as either
         // symbol is read, and both are the object's own definitions.

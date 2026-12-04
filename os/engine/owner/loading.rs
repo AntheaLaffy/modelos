@@ -137,7 +137,6 @@ impl Queue {
             usize::try_from(id.checked_sub(1).ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
         self.operations
             .get(index)
-            .filter(|op| op.operation == id)
             .ok_or(Error::Invalid)?;
         Ok(index)
     }

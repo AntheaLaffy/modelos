@@ -79,12 +79,9 @@ unsafe fn find(id: u64) -> Result<*mut Entry> {
 }
 /// The registered Instance `id` names; `State` if it is not ready.
 pub unsafe fn get(id: u64) -> Result<&'static mut Instance<'static>> {
-    Ok((*ready(id)?).instance.assume_init_mut())
-}
-unsafe fn ready(id: u64) -> Result<*mut Entry> {
     let p = find(id)?;
     if (*p).ready {
-        Ok(p)
+        Ok((*p).instance.assume_init_mut())
     } else {
         Err(Error::State)
     }
@@ -100,11 +97,6 @@ pub(crate) unsafe fn object(id: u64) -> Result<ObjectId> {
 pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
     core::str::from_utf8(get(id)?.image().name()).map_err(|_| Error::State)
 }
-/// The Image key the Instance was loaded from.
-pub unsafe fn image_key(id: u64) -> Result<u64> {
-    Ok((*ready(id)?).image)
-}
-
 /// Whether `id` is a `copies/post` Instance. `false` for an absent id: a
 /// unknown number is not a copy, and the caller's own lookup reports it.
 /// # Safety

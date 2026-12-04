@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Serving batch planning from ready requests to committed Step inputs.
 
-use super::super::StepRound;
+use super::StepRound;
 use crate::{Error, Handle, Result, Work};
 pub use modelos_policy_abi::{ReadyRequest, RowPolicy};
 use alloc::vec::Vec;
@@ -161,7 +161,7 @@ impl Planner {
             return Ok(self.intent());
         }
         let entry_cap = match budget.round {
-            StepRound::Slots => usize::try_from(budget.batch_slots).map_err(|_| Error::Capacity)?,
+            StepRound::Slots => budget.batch_slots as usize,
             StepRound::Window | StepRound::Prefill => 1,
         }
         .min(self.entry_limit).min(self.row_limits[2]);

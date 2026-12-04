@@ -197,20 +197,19 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
                 _ => return Err(Error::State),
             },
             Management::Activate => match instance.state() {
-                InstanceState::Retained => instance.activate()?,
                 InstanceState::Restoring | InstanceState::Ready => (),
                 // An unloaded Instance keeps its entry, as the C's single
                 // service did: its `0` state is "unloaded", not "gone", and the
                 // scene reads that row before it loads again. `activate`
                 // reloads it and posts the same resident placement a parked
                 // model uses.
-                InstanceState::Retired => instance.activate()?,
+                InstanceState::Retained | InstanceState::Retired => instance.activate()?,
                 _ => return Err(Error::State),
             },
         }
         Ok(registry::Info {
             id,
-            image: registry::image_key(id)?,
+            image: instance.image().key(),
             state: registry::state_code(instance.state()),
             live: instance.accounting().live,
             copy: registry::is_copy(id),

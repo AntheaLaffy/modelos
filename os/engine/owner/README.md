@@ -2,7 +2,8 @@
 
 The `Gpu` a registered Instance drives: one serialized port
 per Instance over the runtime registry, with no second owner loop.
-Image bounds and the catalogue key stay on the Instance. Prefix binding uses
+Image bounds and the catalogue key stay on the Instance; management reads
+the key directly from it. Prefix binding uses
 that key and the original Instance Object; Gpu keeps no identity copy. The
 Image handoff invalidates prefixes when installing a fresh Image; waking the
 same retained Image preserves them. Catalogue publication and control clients
