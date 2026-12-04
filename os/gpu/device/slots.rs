@@ -2,7 +2,7 @@
 //! The GPU MMU as a Step device: a Map or Unmap Op is one batch of slots with
 //! one shared MMU fence, complete once every fence has.
 use crate::{
-    gpu::device::space::{Pending, Space, Unmapping},
+    gpu::device::space::Space,
     image::activation::retirement::Allocation,
     memory,
     resources::{Completion, Device, Op, Posted, SlotBatch, Status, Ticket, Work},
@@ -65,7 +65,7 @@ impl SlotDevice<'_, '_> {
             }
             let Some(id) = slot.id else { continue };
             let Some(reservation) = slot.reservation.take() else { continue };
-            match self.space.map(id, reservation) {
+            match self.space.map(id, 0, reservation) {
                 Ok(pending) => slot.pending = Some(pending),
                 Err((error, reservation)) => {
                     slot.reservation = Some(reservation);
@@ -125,8 +125,8 @@ impl SlotDevice<'_, '_> {
     ) -> Result<()> {
         let unfenced = |i: usize| {
             let slot = &*slots.add(i);
-            slot.pending.as_ref().is_some_and(Pending::unfenced)
-                || slot.retiring.as_ref().is_some_and(Unmapping::unfenced)
+            slot.pending.as_ref().is_some_and(|p| p.mapping.unfenced())
+                || slot.retiring.as_ref().and_then(|r| r.pending.as_ref()).is_some_and(|p| p.unfenced())
         };
         if !indices.clone().any(unfenced) {
             return Ok(());
@@ -137,9 +137,9 @@ impl SlotDevice<'_, '_> {
             }
             for slot in indices.map(|i| &mut *slots.add(i)) {
                 if let Some(pending) = slot.pending.as_mut() {
-                    pending.adopt(fence);
+                    pending.mapping.adopt(fence);
                 }
-                if let Some(retiring) = slot.retiring.as_mut() {
+                if let Some(retiring) = slot.retiring.as_mut().and_then(|r| r.pending.as_mut()) {
                     retiring.adopt(fence);
                 }
             }

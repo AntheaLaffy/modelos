@@ -19,9 +19,9 @@ charged exact metadata/TX/RX/copy frame survive partial/unknown failure. No
 Drop releases a claim, resets, frees or grants completion. Immutable Program
 and tokenizer payloads never become writable bootstrap RAM ports.
 
-`Restore::take_mmu` hands off one persistent MMU sequence only after exact
-Booted completion. It shares retained RefCell register ports with GSP instead
-of inventing a mutable BAR slice. Original arenas resolve RAM table words;
+`Space` takes one persistent MMU sequence from the retained `Booted` owner
+only after its initial schedule replies complete. It shares retained RefCell
+register ports with GSP instead of inventing a mutable BAR slice. Original arenas resolve RAM table words;
 immutable payloads never do. MMU port/coherence uncertainty retains ownership
 and refuses ticket completion until actual reset.
 
@@ -44,7 +44,8 @@ empty ticket or channel keeps the Mover and lease with their owner.
 
 ## Public interface
 
-`Restore::{new, take_mmu, take_channels}` and `Claim::for_program`.
+`Restore::new`, `channels::Channels::new`, `space::Space::new` and
+`Claim::for_program`.
 
 ## Depends on
 
@@ -61,7 +62,7 @@ Actual `gpu-bootstrap-r1` on source5de4b628 reached the full original
 bootstrap Step and private MMU Space in a GPU guest, with a real HTTP200.
 It did not activate/serve a model. The launcher reported BAR P2P unsupported;
 no peer-DMA qualification follows. Native channel handoff is now wired through
-`Restore::take_channels` and its charged one-time registry; physical handoff
+`Channels::new` and its charged one-time registry; physical handoff
 passed in the actual `native-channels-r1` GPU guest. Fresh model mappings and
 tensor copies are a separate changed-source first-use boundary. Its README describes the exact
 ownership seam and touched CPU checks.

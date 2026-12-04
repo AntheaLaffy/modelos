@@ -45,7 +45,8 @@ impl<'a> Channels<'a> {
     pub unsafe fn new<S: BlockQueue>(
         restore: &Restore<'a, S>,
     ) -> core::result::Result<Self, (gpu::Error, Option<Self>)> {
-        let count = restore.booted().unwrap().contexts().len();
+        let booted = restore.booted().unwrap();
+        let count = booted.contexts().len();
         let bytes = count
             .checked_mul(size_of::<Slot>())
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
@@ -64,11 +65,8 @@ impl<'a> Channels<'a> {
         }
         let mut owner = Self {
             metadata,
-            compute: restore.booted().and_then(|b| b.compute().ok()),
-            runlists: restore
-                .booted()
-                .ok_or((gpu::Error::Missing, None))?
-                .runlists(),
+            compute: booted.compute().ok(),
+            runlists: booted.runlists(),
             slots,
             count,
             views: Vec::new(),
@@ -81,14 +79,9 @@ impl<'a> Channels<'a> {
     unsafe fn prepare<S: BlockQueue>(&mut self, restore: &Restore<'a, S>) -> gpu::Result<()> {
         for at in 0..self.count {
             let context = &restore.booted().unwrap().contexts()[at];
-            let entries = context
-                .fifo_entries()
-                .checked_sub(1)
-                .ok_or(gpu::Error::Invalid)?;
-            let bytes = entries
-                .checked_mul(size_of::<Pending>())
-                .filter(|n| *n > 0 && *n <= isize::MAX as usize)
-                .ok_or(gpu::Error::Bounds)?;
+            // Context parsing already checked the hardware FIFO geometry.
+            let entries = context.fifo_entries() - 1;
+            let bytes = entries * size_of::<Pending>();
             let held = MemoryRegion::allocate(crate::memory::Kind::Program, bytes as u64, align_of::<Pending>() as u64)
                 .map_err(|_| gpu::Error::Bounds)?;
             let cpu = held.pointer().cast::<Pending>();
@@ -194,10 +187,7 @@ impl<'a> Channels<'a> {
             .ok_or(gpu::Error::Bounds)?;
         let aliases = ptr::read(ptr::addr_of!((*record).aliases)).ok_or(gpu::Error::Missing)?;
         let entries = aliases.entries as usize - 1;
-        let bytes = entries
-            .checked_mul(size_of::<Pending>())
-            .filter(|n| *n > 0)
-            .ok_or(gpu::Error::Bounds)?;
+        let bytes = entries * size_of::<Pending>();
         let held = MemoryRegion::allocate(crate::memory::Kind::Program, bytes as u64, align_of::<Pending>() as u64)
             .map_err(|_| gpu::Error::Bounds)?;
         let cpu = held.pointer().cast::<Pending>();

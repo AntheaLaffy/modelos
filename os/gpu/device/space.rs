@@ -696,7 +696,10 @@ impl<'a> Space<'a> {
         restore: &mut Restore<'a, S>,
     ) -> memory::Result<()> {
         let s = &mut *self.state;
-        s.mmu = Some(restore.take_mmu().map_err(|_| memory::Error::Busy)?);
+        if !restore.ready() {
+            return Err(memory::Error::Busy);
+        }
+        s.mmu = Some(restore.booted.as_mut().unwrap().take_mmu().map_err(|_| memory::Error::Busy)?);
         let root = s.domain.root();
         let root = Location {
             tier: if root.1 == 0 { Tier::Ram } else { Tier::Vram },
@@ -1146,7 +1149,8 @@ impl<'a> Space<'a> {
             })
         }
     }
-    /// Post original PTE writes/invalidation for this fresh reservation. The
+    /// Map the reservation's bytes from the Object at `offset`, posting PTE
+    /// writes/invalidation. The
     /// pending value retains the same physical Object pin and VA ownership.
     /// # Safety
     /// No accepted work may use this affected VA until its MMU fence. A fresh
@@ -1156,17 +1160,6 @@ impl<'a> Space<'a> {
     /// remain retained and unchanged. Allocation/nonempty pointers alone are
     /// never a proof that an already used range has drained.
     pub unsafe fn map(
-        &mut self,
-        id: ObjectId,
-        reservation: Reservation,
-    ) -> core::result::Result<Pending, (memory::Error, Reservation)> {
-        self.map_part(id, 0, reservation)
-    }
-    /// Map part of an Object: the reservation's bytes, starting `offset`
-    /// bytes into the Object (`PageTables::map_part`).
-    /// # Safety
-    /// As for `map`.
-    pub unsafe fn map_part(
         &mut self,
         id: ObjectId,
         offset: u64,
@@ -1212,16 +1205,10 @@ impl Reservation {
 /// Original pending MMU fence and its original VA owner.
 #[must_use = "A pending MMU update grants no device-visible Mapping"]
 pub struct Pending {
-    mapping: PendingMap<u64>,
+    pub(super) mapping: PendingMap<u64>,
     reservation: Reservation,
 }
 impl Pending {
-    pub fn unfenced(&self) -> bool {
-        self.mapping.unfenced()
-    }
-    pub fn adopt(&mut self, fence: u64) {
-        self.mapping.adopt(fence)
-    }
     /// Finish only this exact Space/root's original MMU ticket. Busy/unknown
     /// returns the same pending resources and never releases their pins.
     pub fn finish(
@@ -1308,18 +1295,10 @@ impl Mapped {
 /// A mapping whose PTEs are cleared, held with its VA until the MMU fence.
 #[must_use = "Keep the pin and VA until the MMU fence completes"]
 pub struct Unmapping {
-    pending: Option<PendingMap<u64>>,
+    pub(super) pending: Option<PendingMap<u64>>,
     reservation: Option<Reservation>,
 }
 impl Unmapping {
-    pub fn unfenced(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| p.unfenced())
-    }
-    pub fn adopt(&mut self, fence: u64) {
-        if let Some(pending) = self.pending.as_mut() {
-            pending.adopt(fence)
-        }
-    }
     /// `Ok(true)` once the MMU fence completed, the pin dropped and the VA
     /// went back to its address owner. An error keeps what is still held.
     pub fn poll(&mut self, space: &mut Space<'_>) -> memory::Result<bool> {
@@ -1365,18 +1344,10 @@ impl Space<'_> {
         &mut self,
         reservation: Reservation,
     ) -> core::result::Result<(), (memory::Error, Reservation)> {
-        let result = (|| unsafe {
-            (*self.state)
-                .addresses
-                .as_mut()
-                .unwrap()
-                .release(reservation.lease.ticket)
-        })();
+        let result = unsafe {
+            (*self.state).addresses.as_mut().unwrap().release(reservation.lease.ticket)
+        };
         result.map_err(|e| (e, reservation))
-    }
-    /// Free only the original unpinned backing after its users/MMU fenced.
-    pub fn free(&mut self, id: ObjectId) -> memory::Result<()> {
-        unsafe { objects::with_memory(|m| m.free(id)) }
     }
 }
 

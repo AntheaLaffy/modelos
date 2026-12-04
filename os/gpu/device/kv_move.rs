@@ -89,7 +89,7 @@ impl BlockMove {
                     self.command.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);
                 }
                 if self.command.mapped.is_none() {
-                    match space.map(self.command.id.unwrap(), self.command.reservation.take().unwrap()) {
+                    match space.map(self.command.id.unwrap(), 0, self.command.reservation.take().unwrap()) {
                         Ok(pending) => self.command.pending = Some(pending),
                         Err((_, reservation)) => {
                             self.command.reservation = Some(reservation);

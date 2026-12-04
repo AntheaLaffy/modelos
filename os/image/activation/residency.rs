@@ -82,7 +82,7 @@ impl Banks {
             .chain(core::iter::once(&mut self.programs))
         {
             if let Some(object) = *slot {
-                space.free(object).map_err(|_| Error::Engine)?;
+                crate::platform::objects::with_memory(|memory| memory.free(object)).map_err(|_| Error::Engine)?;
                 *slot = None;
             }
         }
@@ -236,7 +236,7 @@ impl Residency {
                 Ok(r) => r,
                 Err(_) => return Err(self.fail()),
             };
-            match unsafe { space.map_part(part.object, part.offset, reservation) } {
+            match unsafe { space.map(part.object, part.offset, reservation) } {
                 Ok(p) => slot.pending = Some(p),
                 Err((_, r)) => {
                     slot.reservation = Some(r);

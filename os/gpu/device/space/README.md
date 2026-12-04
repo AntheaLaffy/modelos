@@ -29,7 +29,9 @@ requested separately from this software binding.
 
 `reserve`, `allocate`, `map` and Pending::finish use the same broker, Memory,
 PageTables and invalidation sequence. Failed/pending mappings retain original
-VA tickets and Object pins; Mapped borrows the original Mapping. Allocation
+VA tickets and Object pins; Mapped borrows the original Mapping. `map` takes
+the Object offset directly for both whole Objects and bank aliases. Backing
+retirement calls the same ObjectMemory directly. Allocation
 and a PTE fence do not initialize bytes or publish model Ready.
 
 Depends on actual Booted/System/Claim/MMU ownership and canonical Memory.

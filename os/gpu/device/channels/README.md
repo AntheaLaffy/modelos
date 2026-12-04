@@ -1,11 +1,12 @@
 # Native channel ownership
 
-`Restore::take_channels` hands off the original context set once after its
+`Channels::new` retains the original context set after its
 actual whole bootstrap Step. `Channels::take` transfers an owner-assigned queue
 ID and its exact compute/copy Channel once; `take_compute_for` checks the actual compute
 runlist. Every pending table is sized from that FIFO's capacity and pinned in the
 same canonical ObjectMemory. Shared views derive pending depth from the
-retained FIFO aliases, without a second capacity field. Failed construction
+retained FIFO aliases. Their depth uses the geometry checked when the
+bootstrap Context was parsed. Failed construction
 retains all partial owners.
 
 Context::inherit takes the original pending pin and initialized slice directly,

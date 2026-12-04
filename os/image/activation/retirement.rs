@@ -101,7 +101,7 @@ impl Allocation {
                 } else {
                     None
                 };
-            self.release_backing(object, |id| space.free(id))
+            self.release_backing(object, |id| objects::with_memory(|memory| memory.free(id)))
                 .map_err(|_| crate::Error::Engine)?;
             #[cfg(all(feature = "kernel", target_os = "none"))]
             if let Some(instance) = released_ram {
