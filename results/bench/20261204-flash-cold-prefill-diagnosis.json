@@ -1,0 +1,569 @@
+{
+  "date_utc": "2026-12-04",
+  "source_baseline_commit": "d90b9aa0c0bcc8f7966b46b40dd4f692d16c1fa0",
+  "recorded_receipt": "results/bench/20261204T110008Z-1024d9fe4-modelos-g485.json",
+  "recording_commit": "f276a083e212807e153a6e9fc6e2d679762baa9e",
+  "cold_prefix_points": [
+    {
+      "point": "w2-flash-1x-rate-0.125",
+      "scene": "agentx-flash-strata-sample20",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "metrics": {
+        "ttft_ms": {
+          "median": 1742.396066,
+          "p50": 1742.396066,
+          "p99": 1742.396066,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "tpot_ms": {
+          "median": 14.530245474103586,
+          "p50": 14.530245474103586,
+          "p99": 14.530245474103586,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        },
+        "cached_input_tokens": {
+          "median": 0.0,
+          "p50": 0,
+          "p99": 0,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-1.json"
+        }
+      }
+    },
+    {
+      "point": "w2-flash-in2x-rate-0.125",
+      "scene": "agentx-flash-strata-sample20",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-in2x-rate-0.125.jsonl",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "metrics": {
+        "ttft_ms": {
+          "median": 1100.020282,
+          "p50": 1100.020282,
+          "p99": 1100.020282,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "tpot_ms": {
+          "median": 6.238422725099602,
+          "p50": 6.238422725099602,
+          "p99": 6.238422725099602,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        },
+        "cached_input_tokens": {
+          "median": 0.0,
+          "p50": 0,
+          "p99": 0,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-7.json"
+        }
+      }
+    },
+    {
+      "point": "w2-flash-out2x-rate-0.125",
+      "scene": "agentx-flash-strata-sample20",
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/perf-done.json",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47321110471-1/eval/bench/corpora/w2-flash-out2x-rate-0.125.jsonl",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "metrics": {
+        "ttft_ms": {
+          "median": 1189.986263,
+          "p50": 1189.986263,
+          "p99": 1189.986263,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "tpot_ms": {
+          "median": 6.266533264413519,
+          "p50": 6.266533264413519,
+          "p99": 6.266533264413519,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        },
+        "cached_input_tokens": {
+          "median": 0.0,
+          "p50": 0,
+          "p99": 0,
+          "n": 1,
+          "unit": "tokens",
+          "boundary": "Server-reported prefix cache hits per request; absent is unreported",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235/window-13.json"
+        }
+      }
+    }
+  ],
+  "receipt_scope": [
+    "The three cold-prefix W2 records name scene agentx-flash-strata-sample20 and its bench-agentx-flash-strata-sample20 job.",
+    "Their commit is the benchmark harness revision 1024d9fe4; their TTFT values describe that named Strata scene.",
+    "The same batch lists a Strata Flash job and a native ModelOS 27B job. It has no native ModelOS Flash job or native Flash per-stage timing.",
+    "The raw Strata job and Flash parts/capture fixture are not present in this lab pod. The repository receipt retains the metric values, conditions, job and commit."
+  ],
+  "source_review": [
+    {
+      "path": "models/src/flash/runtime/prompt.rs",
+      "observation": "A missing shape records through the common Sequence and retains it in Preparation; later bindings reuse that template. This receipt supplies no native first-recording duration."
+    },
+    {
+      "path": "models/src/flash/runtime/prompt_body.rs",
+      "observation": "The prompt worker publishes its first CPU source batch before waiting for the retained COPY device. Its GPU-ready publication follows the actual COPY fence; helpers can compute landed CPU sources during that transfer."
+    },
+    {
+      "path": "models/src/flash/walk.rs",
+      "observation": "Fills::take scans the current source entries while disk parts are pending. The prior predicate rereads the same failed atomic for every unready entry on every helper turn, up to 512 entries per scan."
+    },
+    {
+      "path": "models/src/flash/walk.rs",
+      "observation": "The source-ready acquire, board fence/credit and per-entry compare-exchange claim retain each source. A nonfailed scan selects only ready==3; a failed scan skips arithmetic. Dispatch checks source failure again after every reader and writer drains."
+    },
+    {
+      "path": "os/model/experts/source.rs",
+      "observation": "The serialized owner retains expert assignments and accepted disk writers until completion. PLE and Expert service use that same reader; workers observe its publication words."
+    }
+  ],
+  "change": "Read source failure once for candidate selection and arithmetic in each claim attempt. A nonfailed snapshot selects only complete sources, so a later failure cannot expose partial input to arithmetic. A failed snapshot drains incomplete entries without arithmetic. A failure arriving mid-scan is observed by the next scan or by the existing dispatch check after source drainage.",
+  "preserved": [
+    "Original kernels and entry ABIs",
+    "Existing source, COPY and worker fences",
+    "Design section 5 hardware mechanisms",
+    "Frozen benchmark scenes",
+    "native_ple and experts_catalogue files"
+  ],
+  "device_measurement_after_change": null,
+  "device_followup": "Next existing scheduled native Flash cold-prefill/prompt and CPU/PCIe Join coverage only; collect native request and stage timings under the existing frozen scene. No additional GPU dispatch or Strata replay.",
+  "host_scan_measurement": {
+    "boundary": "Host CPU-only Fills::take with all ready words pending, failure zero, the real production Source/Fills types and no disk/GPU. One timed run per variant; no native TTFT is measured.",
+    "profile": "cargo test --release, opt-level=2",
+    "cpu_affinity": "20-23",
+    "test_code": "Source-wait benchmark retained with the logs in the evidence directory; temporary tests are removed from the final source tree.",
+    "trials": {
+      "original": [
+        {
+          "entries": 8,
+          "iterations": 200000,
+          "elapsed_ns": 771334
+        },
+        {
+          "entries": 64,
+          "iterations": 200000,
+          "elapsed_ns": 5478443
+        },
+        {
+          "entries": 512,
+          "iterations": 200000,
+          "elapsed_ns": 43641023
+        }
+      ],
+      "cached_boolean": [
+        {
+          "entries": 8,
+          "iterations": 200000,
+          "elapsed_ns": 779928
+        },
+        {
+          "entries": 64,
+          "iterations": 200000,
+          "elapsed_ns": 6770334
+        },
+        {
+          "entries": 512,
+          "iterations": 200000,
+          "elapsed_ns": 45836612
+        }
+      ],
+      "readiness_mask": [
+        {
+          "entries": 8,
+          "iterations": 200000,
+          "elapsed_ns": 632360
+        },
+        {
+          "entries": 64,
+          "iterations": 200000,
+          "elapsed_ns": 5271165
+        },
+        {
+          "entries": 512,
+          "iterations": 200000,
+          "elapsed_ns": 32384849
+        }
+      ]
+    },
+    "final_variant": "readiness_mask",
+    "failure_injection": "One complete out-of-order source computes, then failure is published; the remaining two partial entries drain without arithmetic. All three credits complete and the board reports failure.",
+    "focused_checks_before_integration": {
+      "original": 15,
+      "readiness_mask_with_temporary_checks": 17
+    },
+    "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-1119-lab-perf-flash-prefill-cold-ttft/evidence"
+  },
+  "integration_base_commit": "f81dce4c8662253c2717f0abdf4c3816565bfa26",
+  "host_verification": {
+    "time_utc": "2026-12-04T11:45:11.629019+00:00",
+    "results": [
+      {
+        "name": "compile-os-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 79.704
+      },
+      {
+        "name": "compile-os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 23.688
+      },
+      {
+        "name": "compile-models-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 18.104
+      },
+      {
+        "name": "compile-models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 33.571
+      },
+      {
+        "name": "walk-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.075
+      },
+      {
+        "name": "cpu-rows-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::cpu_layer",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.058
+      },
+      {
+        "name": "walk-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.057
+      },
+      {
+        "name": "cpu-rows-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "flash::cpu_layer",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.056
+      },
+      {
+        "name": "expert-source",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "model::experts::source",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.05
+      },
+      {
+        "name": "kernel-role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "returncode": 0,
+        "elapsed_s": 34.571
+      }
+    ],
+    "production_line_delta": 0,
+    "test_line_delta": 0
+  },
+  "integration_verification": {
+    "time_utc": "2026-12-04T11:48:06.683763+00:00",
+    "results": [
+      {
+        "name": "compile-os-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 11.09
+      },
+      {
+        "name": "compile-os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 10.628
+      },
+      {
+        "name": "compile-models-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 18.841
+      },
+      {
+        "name": "compile-models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "elapsed_s": 19.747
+      },
+      {
+        "name": "walk-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.072
+      },
+      {
+        "name": "cpu-rows-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::cpu_layer",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.053
+      },
+      {
+        "name": "walk-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.054
+      },
+      {
+        "name": "cpu-rows-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "flash::cpu_layer",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.054
+      },
+      {
+        "name": "expert-source",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "model::experts::source",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "elapsed_s": 0.046
+      },
+      {
+        "name": "kernel-role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "returncode": 0,
+        "elapsed_s": 13.796
+      }
+    ],
+    "base_commit": "f81dce4c8662253c2717f0abdf4c3816565bfa26",
+    "focused_passes": {
+      "walk-plain": 15,
+      "walk-kernel": 12,
+      "cpu-rows-plain": 1,
+      "cpu-rows-kernel": 1,
+      "expert-source": 1
+    },
+    "test_line_delta": 0,
+    "production_line_delta": 0
+  }
+}

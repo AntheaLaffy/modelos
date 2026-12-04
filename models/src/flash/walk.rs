@@ -144,10 +144,10 @@ impl Fills {
             let count = (cursor >> 16) as usize & 0xffff;
             let claimed = cursor as usize & 0xffff;
             if claimed >= count { return; }
+            let mask = if self.source.failed.load(Ordering::Acquire) == 0 { u32::MAX } else { READING };
             let Some((entry, value)) = (claimed..count).chain(0..claimed).find_map(|entry| {
                 let value = self.source.ready[entry].load(Ordering::Acquire);
-                (value & READING == 0 && (value == 3 || self.source.failed.load(Ordering::Acquire) != 0))
-                    .then_some((entry, value))
+                (value & mask == 3 & mask).then_some((entry, value))
             }) else { return; };
             // Reserve fence credit before touching a claim bit: a late helper
             // cannot claim from a new batch through the previous row view.
@@ -162,7 +162,7 @@ impl Fills {
             let rows = unsafe { (*self.board_rows.get()).assume_init() };
             if unsafe { rows.counts.add(expert as usize).read() } != 0 {
                 let slot = self.source.slots[entry].load(Ordering::Relaxed) as usize;
-                if self.source.failed.load(Ordering::Acquire) != 0 || compute(step, slot, expert, rows).is_err() {
+                if mask == READING || compute(step, slot, expert, rows).is_err() {
                     self.board_error.store(1, Ordering::Release);
                 }
             }

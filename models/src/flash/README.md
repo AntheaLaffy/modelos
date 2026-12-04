@@ -363,6 +363,9 @@ worker, COPY and compute drainage. Reset and layer lists use the same
 
 Miss assignment and release load only the published `count` prefix; the
 request and completion release/acquire protocol still orders its cells.
+Helpers read failure once per source scan: that snapshot either permits only
+fully landed sources or drains failed entries without arithmetic. Ready-word
+acquires, exclusive claims and the final source failure/drain fence stay intact.
 
 Source owners publish residency on slot replacement and kept GPU eligibility
 on keep, mapping and return. Placement and Join copy these current facts;
