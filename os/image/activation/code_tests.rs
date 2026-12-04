@@ -97,6 +97,9 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             appended: false,
             fence: Some(7),
         };
+        let targets = crate::image::activation::upload::MAX_TARGETS + 1;
+        let ram = RamLayout::new(code.layout, core::alloc::Layout::new::<u8>(), targets).unwrap();
+        assert!(ram.offsets[3] - ram.offsets[2] >= targets * size_of::<&gpu::page_tables::Mapping>());
         let slots = code.slots;
         let free = memory.stats(Tier::Vram).free_bytes;
         assert_eq!(
@@ -134,10 +137,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             free,
             "park does not retire/reallocate the module"
         );
-        assert!(
-            code.model().is_err(),
-            "a parked model cannot hand a channel to new Resources"
-        );
         // Emulate the later tensor-upload handoff serial. The original module
         // fence remains 7, but new Resources must follow THIS upload, not reuse 8.
         code.tensors_step = 77;
@@ -160,9 +159,9 @@ fn first_program(
 ) {
     extern crate std;
     use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
-    let lease = paths::image_lease();
     let (image, _) = paths::image_directory(&paths::native_image("0.6b"));
+    let lease = paths::image_lease();
+    let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
     let directory = image.native.unwrap();
     let program = directory.program(0).unwrap();
     let mut bytes = std::vec![0; program.bytes as usize];

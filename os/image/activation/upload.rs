@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Original immutable tensor payloads -> real VRAM through the SAME private
+//! Original immutable tensors -> fenced GPU mappings through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
 use crate::memory::{CoherentRam, MemoryRegion};
 use super::body::{LoadedPart, Body};
@@ -44,10 +44,13 @@ fn target_moves<const O: usize, const R: usize>(
         let start = destination.max(base);
         let stop = end.min(target_end);
         if start < stop {
-            moves.push((unsafe { memory.copy_range(
+            let movement = unsafe { memory.copy_range(
                 &source.slice(start - destination, stop - start),
                 &mut target.slice_mut(start - base, stop - start),
-            ) }, CopyOperands::chunks(source.address() + start - destination, target.address() + start - base, stop - start, u32::MAX as u64)));
+            ) };
+            if movement.object().location != movement.destination() {
+                moves.push((movement, CopyOperands::chunks(source.address() + start - destination, target.address() + start - base, stop - start, u32::MAX as u64)));
+            }
         }
         base = target_end;
     }
@@ -116,7 +119,7 @@ pub struct Upload<'c> {
     sources: *mut LoadedPart,
     source_count: usize,
     weights_count: usize,
-    target_counts: [usize; 2],
+    pub(super) target_counts: [usize; 2],
     source_appended: usize,
     copied: usize,
     map_count: usize,
@@ -152,36 +155,33 @@ pub struct Upload<'c> {
     fence: Option<u64>,
 }
 impl<'c> Upload<'c> {
-    /// The two aligned native target parts; each may span physical extents. The owner
-    /// uses their existing alignment/extent to ask idle Images for room before
-    /// taking a channel or leaving a partly admitted upload on refusal.
+    /// A zero target ask borrows Body's fenced RAM pieces. Other targets
+    /// need their aligned extents allocated before taking a channel;
+    /// admission and allocation use these same asks.
     pub(crate) fn room_asks(body: &Body) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = [
             super::large(body.source(0).bytes)?,
             super::large(body.source(1).bytes)?,
         ];
-        let tiers = Self::part_tiers(bytes, Self::share(body));
-        Ok(core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE))))
-    }
-    /// The Instance's VRAM share (`registry::vram_share`, design.md 6, quote
-    /// 186); 0, no cap, when the registry names none.
-    fn share(body: &Body) -> u64 {
-        unsafe { crate::engine::owner::registry::vram_share(body.instance) }.unwrap_or(0)
+        let share = unsafe { crate::engine::owner::registry::vram_share(body.instance) }.unwrap_or(0);
+        Ok(Self::part_targets(bytes, share,
+            core::array::from_fn(|i| body.source(i as u32).offset % 512 == 0)))
     }
     /// Where each device part, the weights and then the rotary table, goes
     /// under the Instance's VRAM `share`: VRAM while the part fits in what the
     /// share leaves after the parts before it (`memory::tier::share_room`, the
     /// rule native KV and graph residency read), else RAM, which the GPU
     /// reads through the same mapping. No share (0): VRAM, as before.
-    fn part_tiers(bytes: [u64; 2], share: u64) -> [Tier; 2] {
+    fn part_targets(bytes: [u64; 2], share: u64, aligned: [bool; 2]) -> [(Tier, memory::Ask); 2] {
         let mut held = 0u64;
-        bytes.map(|part| {
-            if part > crate::memory::tier::share_room(share, held) {
+        core::array::from_fn(|i| {
+            let tier = if bytes[i] > crate::memory::tier::share_room(share, held) {
                 Tier::Ram
             } else {
-                held = held.saturating_add(part);
+                held = held.saturating_add(bytes[i]);
                 Tier::Vram
-            }
+            };
+            (tier, memory::Ask::kv(if tier == Tier::Ram && aligned[i] { 0 } else { bytes[i] }, LARGE))
         })
     }
     /// Reserve target resources while Body reads. Source mappings and CE work
@@ -243,9 +243,14 @@ impl<'c> Upload<'c> {
                     }),
                 )
             } else {
-                let weights = body.piece_count(0);
-                let rotary = body.piece_count(1);
-                let sources = weights + rotary;
+                let asks = match Self::room_asks(body) {
+                    Ok(asks) => asks,
+                    Err(error) => return Err((error, None, Some(taken))),
+                };
+                let pieces = [body.piece_count(0), body.piece_count(1)];
+                let copies = core::array::from_fn::<_, 2, _>(|i| if asks[i].1.bytes == 0 { 0 } else { pieces[i] });
+                let weights = copies[0];
+                let sources = copies.iter().sum::<usize>();
                 (
                     [
                         body.source(0),
@@ -253,7 +258,7 @@ impl<'c> Upload<'c> {
                     ],
                     sources,
                     weights,
-                    sources + MAX_TARGETS + 1,
+                    sources + MAX_TARGETS.max(pieces.iter().sum()) + 1,
                     sources + MAX_TARGETS,
                     None,
                 )
@@ -374,43 +379,37 @@ impl<'c> Upload<'c> {
         }
         self.command =
             Some(MemoryRegion::allocate(crate::memory::Kind::Program, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
-        // Distinct original RAM Objects and newly charged device Objects.
-        // Never fabricate a Mapping or infer a GPU alias from a physical/CPU
-        // pointer. A part beyond the Instance's VRAM share is charged in RAM
-        // (`part_tiers`) and the GPU reads it there.
+        // RAM tensors borrow the original fenced disk staging; only VRAM
+        // tensors need a distinct target and a COPY.
         let mut at = 0;
         if self.cache.is_none() {
             for (i, (tier, ask)) in Self::room_asks(body)?.into_iter().enumerate() {
-                if tier == Tier::Ram {
-                    crate::log::note(
-                        b"ROLE_NATIVE_UPLOAD_RAM instance=",
-                        &[
-                            (b"", body.instance),
-                            (b" part=", i as u64),
-                            (b" bytes=", ask.bytes),
-                            (b" share=", Self::share(body)),
-                        ],
-                    );
-                }
-                let (ids, count) =
-                    objects::with_memory(|memory| {
+                let mut found = alloc::vec::Vec::new();
+                found.try_reserve_exact(body.piece_count(i as u32).max(memory::state::kv::KV_EXTENTS))
+                    .map_err(|_| Error::Capacity)?;
+                if ask.bytes == 0 {
+                    for piece in 0..body.piece_count(i as u32) {
+                        found.push(body.fenced_part(i as u32, piece)?.ok_or(Error::State)?.object());
+                    }
+                } else {
+                    let (ids, count) = objects::with_memory(|memory| {
                         memory::state::kv::reserve_extents(memory, tier, Kind::Tensor, ask.bytes, LARGE)
                     }).map_err(|_| Error::Capacity)?;
-                self.target_counts[i] = count;
-                let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
-                for (j, id) in ids.into_iter().take(count).enumerate() {
-                    found[j] = id.ok_or(Error::State)?;
-                    (*self.slots.add(at + j)).adopt(found[j]);
+                    found.extend(ids.into_iter().take(count).map(Option::unwrap));
                 }
-                let mut reservations =
-                    core::array::from_fn::<_, { memory::state::kv::KV_EXTENTS }, _>(|_| None);
-                space
-                    .reserve_run(&found[..count], LARGE, &mut reservations)
-                    .map_err(|_| Error::Capacity)?;
-                for (j, reservation) in reservations.into_iter().take(count).enumerate() {
+                self.target_counts[i] = found.len();
+                for (j, &id) in found.iter().enumerate() {
+                    let slot = &mut *self.slots.add(at + j);
+                    if ask.bytes == 0 { slot.id = Some(id); } else { slot.adopt(id); }
+                }
+                let mut reservations = alloc::vec::Vec::new();
+                reservations.try_reserve_exact(found.len()).map_err(|_| Error::Capacity)?;
+                reservations.resize_with(found.len(), || None);
+                space.reserve_run(&found, LARGE, &mut reservations).map_err(|_| Error::Capacity)?;
+                for (j, reservation) in reservations.into_iter().enumerate() {
                     (*self.slots.add(at + j)).reservation = reservation;
                 }
-                at += count;
+                at += found.len();
             }
         }
         for (i, mapping) in external.iter().enumerate() {
@@ -441,7 +440,7 @@ impl<'c> Upload<'c> {
         let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
         Ok(unsafe { core::slice::from_raw_parts(self.refs, count) })
     }
-    /// Exact initialized VRAM payload mappings only after every piece CE Step.
+    /// Initialized tensor mappings after the original disk/MMU/COPY fences.
     /// Code/modules/KV/inputs/Instance Binding are still separate activation work.
     pub fn tensor_parts(&self) -> Result<[MappedPart<'static>; 2]> {
         unsafe {

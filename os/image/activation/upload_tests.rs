@@ -59,11 +59,6 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     memory.free(first).unwrap();
     let stats = memory.stats(Tier::Vram);
     assert_eq!((stats.free_bytes, stats.largest_free), (free, largest));
-    assert_eq!(
-        memory.stats(Tier::Vram),
-        stats,
-        "the query grants no target or VA"
-    );
     let metadata = memory
         .allocate(Kind::Program, Tier::Ram, 4096, 4096)
         .unwrap();
@@ -169,6 +164,13 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let source_va = addresses.reserve(12288, 4096).unwrap();
     let source_map = tables.map(&mut memory, &mut hw, source, source_va.range.address, &quiet)
         .unwrap().finish(&mut tables, &mut hw).ok().unwrap();
+    let alias_va = addresses.reserve(12288, 4096).unwrap();
+    let alias = tables.map(&mut memory, &mut hw, source, alias_va.range.address, &quiet)
+        .unwrap().finish(&mut tables, &mut hw).ok().unwrap();
+    assert!(target_moves(&memory, &MemoryRegion::mapped(&source_map, 4096, 8192),
+        &mut [MemoryRegion::mapped(&alias, 0, alias.bytes())], 4096).unwrap().is_empty());
+    tables.unmap(&mut memory, &mut hw, alias, &quiet).ok().unwrap()
+        .finish(&mut tables, &mut hw).ok().unwrap().release(&mut memory);
     let mut targets = maps[..ids.len()].iter().map(|m| MemoryRegion::mapped(m, 0, m.bytes())).collect::<alloc::vec::Vec<_>>();
     let mut moves = target_moves(&memory, &MemoryRegion::mapped(&source_map, 4096, 8192), &mut targets, largest - 4096).unwrap();
     assert_eq!(moves.len(), 2);
@@ -216,13 +218,10 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
 #[test]
 fn parts_go_to_vram_while_the_share_leaves_room_and_to_ram_after() {
     let (a, b) = (4 * LARGE, 2 * LARGE);
-    // No share: no cap.
-    assert_eq!(Upload::part_tiers([a, b], 0), [Tier::Vram, Tier::Vram]);
-    // The share holds both, exactly.
-    assert_eq!(Upload::part_tiers([a, b], a + b), [Tier::Vram, Tier::Vram]);
-    // The second part no longer fits in what the first leaves.
-    assert_eq!(Upload::part_tiers([a, b], a + b - 1), [Tier::Vram, Tier::Ram]);
-    // A part too big for the share goes to RAM and holds none of it, so a smaller one after it still fits.
-    assert_eq!(Upload::part_tiers([a, b], b), [Tier::Ram, Tier::Vram]);
-    assert_eq!(Upload::part_tiers([a, b], b - 1), [Tier::Ram, Tier::Ram]);
+    for (share, targets) in [(0, [(Tier::Vram, a), (Tier::Vram, b)]),
+        (a+b, [(Tier::Vram, a), (Tier::Vram, b)]), (a+b-1, [(Tier::Vram, a), (Tier::Ram, 0)]),
+        (b, [(Tier::Ram, 0), (Tier::Vram, b)]), (b-1, [(Tier::Ram, 0), (Tier::Ram, 0)])] {
+        assert_eq!(Upload::part_targets([a, b], share, [true; 2]).map(|(tier, ask)| (tier, ask.bytes)), targets);
+    }
+    assert_eq!(Upload::part_targets([a, b], b, [false, true])[0], (Tier::Ram, memory::Ask::kv(a, LARGE)));
 }

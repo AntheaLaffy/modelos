@@ -1003,13 +1003,18 @@ impl Owner {
                     .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok())) {
                     return;
                 }
-                if body.is_native() && wait_room(
-                    self.retained_activations.as_mut(), &mut self.pending_room,
-                    Stage::UploadStarted, 2,
-                    image::activation::upload::Upload::room_asks(body).map(|asks| asks.into_iter()),
-                    body.instance,
-                ) {
-                    return;
+                if body.is_native() {
+                    let asks = image::activation::upload::Upload::room_asks(body);
+                    if !self.stages.has(Stage::Body) && asks.as_ref()
+                        .is_ok_and(|asks| asks.iter().any(|(_, ask)| ask.bytes == 0)) {
+                        return;
+                    }
+                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                        Stage::UploadStarted, 2,
+                        asks.map(|asks| asks.into_iter().filter(|(_, ask)| ask.bytes != 0)),
+                        body.instance) {
+                        return;
+                    }
                 }
                 self.stages.set(Stage::UploadStarted);
                 let channel = match self.restore_channel.take() {

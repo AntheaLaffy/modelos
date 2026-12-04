@@ -78,11 +78,11 @@ struct RamLayout {
     asks: [(u64, u64); 2],
 }
 impl RamLayout {
-    fn new(layout: Layout, model_layout: core::alloc::Layout) -> Result<Self> {
+    fn new(layout: Layout, model_layout: core::alloc::Layout, tensors: usize) -> Result<Self> {
         let regions = [
             (1, model_layout.size(), model_layout.align()),
             (2, size_of::<MappedPart>(), align_of::<MappedPart>()),
-            (super::upload::MAX_TARGETS, size_of::<&gpu::page_tables::Mapping>(), align_of::<&gpu::page_tables::Mapping>()),
+            (tensors, size_of::<&gpu::page_tables::Mapping>(), align_of::<&gpu::page_tables::Mapping>()),
             (layout.modules, size_of::<Allocation>(), align_of::<Allocation>()),
             (layout.modules, size_of::<&gpu::page_tables::Mapping>(), align_of::<&gpu::page_tables::Mapping>()),
             (1, size_of::<Option<Uploaded>>(), align_of::<Option<Uploaded>>()),
@@ -166,7 +166,7 @@ impl<'c> Code<'c> {
             factory.native_layout(&directory).map(|layout| (directory, layout))
         }).transpose().map_err(|e| (e, None))?;
         let model_layout = native.map_or(core::alloc::Layout::new::<u8>(), |(_, layout)| layout);
-        let ram = RamLayout::new(layout, model_layout).map_err(|e| (e, None))?;
+        let ram = RamLayout::new(layout, model_layout, tensors.target_counts.iter().sum()).map_err(|e| (e, None))?;
         let mut asks = alloc::vec::Vec::new();
         asks.try_reserve_exact(layout.modules + 2).map_err(|_| (Error::Capacity, None))?;
         asks.extend(ram.asks.into_iter().map(|ask| (Tier::Ram, memory::Ask::from(ask))));
@@ -451,9 +451,6 @@ impl<'c> Code<'c> {
                 more: p.more,
             });
             for mapping in core::iter::once(p.mapping).chain(p.more.iter().copied()) {
-                if count == super::upload::MAX_TARGETS {
-                    return Err(Error::Capacity);
-                }
                 refs.add(count).write(mapping);
                 count += 1;
             }

@@ -76,8 +76,12 @@ list or per-read source-plan walk remains. Graph placement precedes its reads;
 retained arenas keep their largest-first order, and disposable VRAM
 sources use two bounded RAM pieces through disk, Copy and unmap fences.
 
-Native activation asks for room using the upload's actual aligned weight and
-rotary extents before consuming its channel. On RAM refusal or insufficient
+Native activation uses the Instance's share and the existing fenced reclaim
+path for weight and rotary targets. Sector-aligned RAM payloads reuse their
+original fenced staging Objects as contiguous GPU mappings, without a second
+RAM target or RAM-to-RAM COPY. Code sizes its tensor table from those actual
+mappings. Unaligned payloads retain their copy into aligned targets.
+Only new target allocations ask for room before consuming the channel. On RAM refusal or insufficient
 VRAM, the same retained table can pressure-park an idle native Instance. It
 excludes live Requests, prefix transfers, existing placement and growth. That
 park retires Code and Resources instead of allocating a retained-state RAM

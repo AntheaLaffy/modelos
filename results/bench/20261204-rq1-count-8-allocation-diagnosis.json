@@ -1,0 +1,162 @@
+{
+  "source_run": "https://github.com/yunwei37/modelos/actions/runs/47243991410",
+  "source_commit": "33948531b",
+  "job": "bench-rq1-count-8-modelos-1796347809295168749",
+  "artifact": "device-bench-modelos-lab-47243991410-1",
+  "windows": [
+    {
+      "window": 0,
+      "scene": "rq1-count-8-modelos",
+      "requests": 49,
+      "complete": 27,
+      "without_first_token": 22,
+      "failed_by_model": {
+        "rq1-m01": 18,
+        "rq1-m05": 4
+      },
+      "failed_errors": {
+        "TimeoutError('timed out')": 22
+      },
+      "ttft_p50_ms": 80.112549,
+      "ttft_p99_ms": null,
+      "rank_p50": 25,
+      "rank_p99": 49,
+      "finite_first_token_ranks": 27
+    },
+    {
+      "window": 1,
+      "scene": "rq1-count-8-fixed-modelos",
+      "requests": 49,
+      "complete": 27,
+      "without_first_token": 22,
+      "failed_by_model": {
+        "rq1-m01": 18,
+        "rq1-m05": 4
+      },
+      "failed_errors": {
+        "TimeoutError('timed out')": 22
+      },
+      "ttft_p50_ms": 79.611707,
+      "ttft_p99_ms": null,
+      "rank_p50": 25,
+      "rank_p99": 49,
+      "finite_first_token_ranks": 27
+    }
+  ],
+  "guest_records": [
+    {
+      "line": 19,
+      "text": "ROLE_MEMORY before_models vram_total=00000007dc000000 vram_free=00000007dc000000 ram_total=00000007fe15f000 ram_free=000000074bcae238"
+    },
+    {
+      "line": 50,
+      "text": "ROLE_NATIVE_UPLOAD dma_complete instance=0000000000000002 bytes=00000003d1ada000 first_post_ns=000000015cf3b9fe last_fenced_ns=000000028c380a9a elapsed_ns=000000012f44509c disk_outstanding_at_posts=0000000000000001"
+    },
+    {
+      "line": 52,
+      "text": "ROLE_NATIVE_BODY disk_io_complete instance=0000000000000002 logical_transfer_bytes=00000003dbb1bc00 first_accepted_ns=0000000151a18d6a last_fenced_ns=000000028f4cf83e elapsed_ns=000000013dab6ad4 read_steps_ns=000000013a1acbfa"
+    },
+    {
+      "line": 288,
+      "text": "ROLE_NATIVE_BODY disk_io_complete instance=0000000000000002 logical_transfer_bytes=00000003dbb1bc00 first_accepted_ns=0000000500bc8e85 last_fenced_ns=0000000631ae0158 elapsed_ns=0000000130f172d3 read_steps_ns=0000000130d2549c"
+    },
+    {
+      "line": 294,
+      "text": "ROLE_RAM_REFUSED wake instance=0000000000000004 need=00000003dba06840 free=00000001621a8d48 held=0000000000000000"
+    },
+    {
+      "line": 408,
+      "text": "ROLE_NATIVE_UPLOAD dma_complete instance=0000000000000002 bytes=00000003d1ada000 first_post_ns=000000235264360b last_fenced_ns=00000023872bc216 elapsed_ns=0000000034c78c0b disk_outstanding_at_posts=0000000000000000"
+    },
+    {
+      "line": 552,
+      "text": "ROLE_RAM_REFUSED wake instance=0000000000000002 need=00000003dbe06840 free=00000000193d5f28 held=0000000000000000"
+    }
+  ],
+  "exitcode_source": "eval/perf.py: window pass requires complete == requests; 27 != 49 in both windows, so return 1",
+  "summary_source": "eval/loadgen/client.py: quantile ranks all offers, missing first tokens are infinite and serialize as null",
+  "allocation_root": "Both original windows have pre-first-token runtime waits. Under the fixed VRAM cap, Native Upload admission requested a separate full RAM weight target although Body already retained the complete weight staging. Main 4a16da4c3 separately restores demand-based reclamation of idle dynamic shares for the uncapped window.",
+  "changes": "Sector-aligned RAM tensor targets reuse completed Body staging Objects, without a second RAM target, duplicate source mapping or RAM-to-RAM COPY. Unaligned payloads retain aligned targets. Uncapped VRAM targets keep the existing fenced demand-based reclamation policy. Code and VA frames use actual mapping counts.",
+  "preserved": "Original raw observations, failure verdicts, benchmark configuration, corpus, timeouts and percentile/completion rules retained.",
+  "device_validation": "Not run by this task; request only through the existing device rotation.",
+  "raw_data": [
+    "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749",
+    "/workspaces/modelos/evidence/ci-device/47243991410-1-modelos-lab/suite/bench-rq1-count-8-modelos-1796347809295168749.log"
+  ],
+  "fix_prepared_against": "c0a1ec7372497889bf1d91b941eb5944d3ddd29e",
+  "verification": {
+    "summary_recalculation": "Original 49 offered, 27 complete and 22 missing first tokens in each window; nearest rank 25 is finite and rank 49 is unavailable, matching the saved p50 and null p99. No summary or verdict rule changed.",
+    "baseline": "At f270fa150, both host configurations ran 78 focused tests: 74 passed and four fixtures read the captured-input header from an Image published through Directory. Those fixtures now use the existing Directory reader.",
+    "working_line_change": {
+      "parent": "c0a1ec7372497889bf1d91b941eb5944d3ddd29e",
+      "files": [
+        {
+          "path": "os/engine/image_activation/owner/mod.rs",
+          "production": 5,
+          "tests": 0
+        },
+        {
+          "path": "os/gpu/device/space.rs",
+          "production": -7,
+          "tests": 0
+        },
+        {
+          "path": "os/image/activation/body_tests.rs",
+          "production": 0,
+          "tests": -3
+        },
+        {
+          "path": "os/image/activation/code.rs",
+          "production": -3,
+          "tests": 0
+        },
+        {
+          "path": "os/image/activation/code_tests.rs",
+          "production": 0,
+          "tests": -1
+        },
+        {
+          "path": "os/image/activation/upload.rs",
+          "production": -1,
+          "tests": 0
+        },
+        {
+          "path": "os/image/activation/upload_tests.rs",
+          "production": 0,
+          "tests": -1
+        }
+      ],
+      "production": -6,
+      "tests": -5
+    },
+    "required_builds": "Four os/models lib/tests compilation configurations, arch release and true x86_64-unknown-none role passed.",
+    "focused_tests": {
+      "host": 78,
+      "kernel": 78,
+      "loadgen_summary": 8,
+      "new_failures": 0
+    },
+    "build_interruption": "One policy/core compilation was terminated by SIGKILL; the unchanged command succeeded on retry. Original failure and retry logs retained.",
+    "shared_fixture_update": "The shared Directory-reader cleanup is also present in main 995bdde3b; final task counts exclude that inherited deletion. The RAM reuse and frame-size assertions remain in the existing tests.",
+    "checked_source_parent": "c0a1ec7372497889bf1d91b941eb5944d3ddd29e"
+  },
+  "ram_allocation_geometry": {
+    "manifest": "/local-nvme/assets/qwen3-8b-native-image-recipe-r3/image.json",
+    "source_run": "47243991410",
+    "fixed_vram_share_bytes": 4219469824,
+    "weight_offset": 4096,
+    "weight_payload_bytes": 16381747200,
+    "sector_leading_bytes": 0,
+    "source_piece_span_bytes": 536870912,
+    "weight_source_pieces": 31,
+    "weight_source_staging_bytes": 16382951424,
+    "old_additional_ram_target_bytes": 16382951424,
+    "old_staging_plus_ram_target_bytes": 32765902848,
+    "guest_before_models_free_ram_bytes": 31336358456,
+    "excess_over_initial_free_ram_bytes": 1429544392,
+    "new_additional_ram_weight_target_bytes": 0,
+    "reused_weight_mapping_count": 31,
+    "scope": "Allocation geometry only; original performance values and workload parameters retained. No new device measurement."
+  },
+  "upstream_demand_reclaim": "4a16da4c3"
+}

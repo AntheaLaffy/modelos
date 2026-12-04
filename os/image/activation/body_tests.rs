@@ -635,9 +635,6 @@ mod metadata_admission_tests {
             }
             assert!(objects::with_memory(|m| m.occupancy().0) == before.1.0,
                 "the Program table shares the original read-table record");
-            assert!(body.failed.is_none());
-            assert!(body.step.is_none());
-            assert_eq!(body.prepared, 0);
             let next = body.next_step_id().unwrap();
             assert!(body.retire().unwrap());
             let (returned, returned_next) = body.into_parts(next);

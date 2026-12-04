@@ -1062,24 +1062,17 @@ impl<'a> Space<'a> {
         alignment: u64,
         out: &mut [Option<Reservation>],
     ) -> memory::Result<()> {
-        use crate::memory::state::kv::KV_EXTENTS;
+        let mut leases = alloc::vec::Vec::new();
+        leases.try_reserve_exact(ids.len()).map_err(|_| memory::Error::Capacity)?;
+        leases.resize_with(ids.len(), || None);
+        let mut found = alloc::vec::Vec::new();
+        found.try_reserve_exact(ids.len()).map_err(|_| memory::Error::Capacity)?;
         let s = unsafe { &mut *self.state };
-        let mut leases = [None; KV_EXTENTS];
         unsafe {
             objects::with_memory(|memory| {
-                let mut found = [memory.get(ids[0])?; KV_EXTENTS];
-                for (slot, &id) in found.iter_mut().zip(ids) {
-                    *slot = memory.get(id)?;
-                }
-                reserve_run(
-                    s.addresses.as_mut().unwrap(),
-                    s.tables.as_mut().unwrap(),
-                    memory,
-                    s.mmu.as_mut().unwrap(),
-                    &found[..ids.len()],
-                    alignment,
-                    &mut leases,
-                )
+                for &id in ids { found.push(memory.get(id)?); }
+                reserve_run(s.addresses.as_mut().unwrap(), s.tables.as_mut().unwrap(), memory,
+                    s.mmu.as_mut().unwrap(), &found, alignment, &mut leases)
             })
         }?;
         for (slot, lease) in out.iter_mut().zip(leases).take(ids.len()) {
