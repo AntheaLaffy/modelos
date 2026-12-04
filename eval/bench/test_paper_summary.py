@@ -68,7 +68,7 @@ class PaperSummaryTests(unittest.TestCase):
             self.assertNotIn('rq1-count-2-sleep1', row)
             self.assertEqual((recorded, complete), (1, 1))
             self.assertGreater(total, recorded)
-            self.assertIn('| RQ1 count | 1 | 12 |', document)
+            self.assertIn('| RQ1 count | 1 | 1 | 12 | 1 |', document)
 
     def test_m1_copied_stage_has_original_commit_and_components_stay_separate(self):
         with tempfile.TemporaryDirectory() as directory:

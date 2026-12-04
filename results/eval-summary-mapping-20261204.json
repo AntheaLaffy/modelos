@@ -1,0 +1,243 @@
+{
+ "recording_commit": "43acba26569f56499dbfa052be9071e210fb8157",
+ "gpu_started": false,
+ "command": "CPU-only receipt mapping audit; python3 eval/bench/paper_summary.py",
+ "w2": {
+  "source_report": "results/bench/20261204T110008Z-1024d9fe4-modelos-g485.json",
+  "source_report_commit": "f276a083e",
+  "measurement_commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+  "baseline_scenes": [
+   "agentx-flash-strata-sample20"
+  ],
+  "recorded_baseline_points": 18,
+  "recorded_baseline_coordinates": 90,
+  "recorded_modelos_coordinates": 0,
+  "reason": "The 18 Flash W2 windows are Linux Strata observations. Recorded counts ModelOS coordinates; baseline availability is reported separately. No baseline is relabelled as ModelOS."
+ },
+ "M2": {
+  "source_statistics": [
+   {
+    "trace": "eval/traces/azure-code.jsonl",
+    "requests": 256,
+    "source_span_s": 204.80740094184875,
+    "fields": [
+     "arrival_ns",
+     "case_id",
+     "content_source",
+     "input_tokens",
+     "model_id",
+     "output_tokens",
+     "references",
+     "shape",
+     "source",
+     "source_arrival_s",
+     "source_row",
+     "text"
+    ],
+    "original_model_labels": [],
+    "replay_models": [
+     "qwen3-0.6b"
+    ],
+    "gap_p50_s": 0.07502102851867676,
+    "gap_max_s": 143.73427391052246,
+    "missing": "No request end time or service duration in the frozen input. Arrival gaps and token lengths do not determine in-flight idle time."
+   },
+   {
+    "trace": "eval/traces/azure-conv.jsonl",
+    "requests": 256,
+    "source_span_s": 73.1889910697937,
+    "fields": [
+     "arrival_ns",
+     "case_id",
+     "content_source",
+     "input_tokens",
+     "model_id",
+     "output_tokens",
+     "references",
+     "shape",
+     "source",
+     "source_arrival_s",
+     "source_row",
+     "text"
+    ],
+    "original_model_labels": [],
+    "replay_models": [
+     "qwen3-0.6b"
+    ],
+    "gap_p50_s": 0.1794118881225586,
+    "gap_max_s": 4.314579010009766,
+    "missing": "No request end time or service duration in the frozen input. Arrival gaps and token lengths do not determine in-flight idle time."
+   },
+   {
+    "trace": "eval/traces/burst.jsonl",
+    "requests": 256,
+    "source_span_s": 35082.0,
+    "fields": [
+     "arrival_ns",
+     "case_id",
+     "content_source",
+     "input_tokens",
+     "log_type",
+     "model_id",
+     "original_model",
+     "output_tokens",
+     "references",
+     "shape",
+     "source",
+     "source_arrival_s",
+     "source_row",
+     "text"
+    ],
+    "original_model_labels": [
+     "ChatGPT",
+     "GPT-4"
+    ],
+    "replay_models": [
+     "qwen3-0.6b"
+    ],
+    "gap_p50_s": 33.0,
+    "gap_max_s": 6651.0,
+    "missing": "No request end time or service duration in the frozen input. Arrival gaps and token lengths do not determine in-flight idle time."
+   }
+  ],
+  "resident_footprints": [],
+  "replay_windows": [
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-0-observed.jsonl",
+    "commit": "6847a2e246eeb2a38dc377e8814f7246e52d6f1f",
+    "requests": 25,
+    "complete": 22,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-1-observed.jsonl",
+    "commit": "6847a2e246eeb2a38dc377e8814f7246e52d6f1f",
+    "requests": 33,
+    "complete": 33,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844/window-2-observed.jsonl",
+    "commit": "6847a2e246eeb2a38dc377e8814f7246e52d6f1f",
+    "requests": 42,
+    "complete": 20,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0-observed.jsonl",
+    "commit": "cd2c3dcf88eb834d1a67df137f683ddbef47d5d2",
+    "requests": 49,
+    "complete": 27,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1-observed.jsonl",
+    "commit": "cd2c3dcf88eb834d1a67df137f683ddbef47d5d2",
+    "requests": 49,
+    "complete": 27,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749/window-0-observed.jsonl",
+    "commit": "33948531bd0cb0b21f9c42680a73ee5947bce3dd",
+    "requests": 49,
+    "complete": 27,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749/window-1-observed.jsonl",
+    "commit": "33948531bd0cb0b21f9c42680a73ee5947bce3dd",
+    "requests": 49,
+    "complete": 27,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+    "commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+    "requests": 31,
+    "complete": 14,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0-observed.jsonl",
+    "commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+    "requests": 31,
+    "complete": 18,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796380210378350253/window-0-observed.jsonl",
+    "commit": "525dac5521ca2fce0a0f779cdec2ae24a8dbd062",
+    "requests": 31,
+    "complete": 15,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796380689047470113/window-0-observed.jsonl",
+    "commit": "525dac5521ca2fce0a0f779cdec2ae24a8dbd062",
+    "requests": 31,
+    "complete": 19,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796387410260327075/window-0-observed.jsonl",
+    "commit": "4cd8733ae142aa5426ab920d69027ada4c62f05f",
+    "requests": 31,
+    "complete": 17,
+    "resident_source": null
+   },
+   {
+    "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_25-fixed-modelos-1796387915709209580/window-0-observed.jsonl",
+    "commit": "4cd8733ae142aa5426ab920d69027ada4c62f05f",
+    "requests": 53,
+    "complete": 46,
+    "resident_source": null
+   }
+  ],
+  "recorded_coordinates": 0,
+  "reason": "Frozen Azure/BurstGPT arrivals contain no request end time or measured service duration. The available replay windows retain their replay clocks and request assignments; they do not provide original-source service times. No lifecycle/resident-resources.json footprint was found for these local replay jobs. These inputs cannot fill original-source idle fractions or the RQ1-count resident VRAM coordinates."
+ },
+ "RQ5": {
+  "source_report": "results/bench/20261204T120009Z-997b47eb0-modelos-g485.json",
+  "previous_native_scenes": [
+   [
+    "agentx-flash-modelos-sample20"
+   ],
+   [
+    "agentx-27b-modelos-sample20"
+   ]
+  ],
+  "linux_attempts": [
+   {
+    "points": [
+     "rq5-flash-linux-image-sample20"
+    ],
+    "job": "/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796387041031638601",
+    "exitcode": 1,
+    "censored": true,
+    "error": "Point time limit reached",
+    "elapsed_s": 170.209
+   }
+  ],
+  "recorded_modelos_coordinates": 2,
+  "reason": "RQ5-M1 previously selected agentx-* native scenes, which append W2 and sessions20 windows. Censored jobs did not publish final execution counters. The same slot now selects the existing rq5-*-modelos-sample20 scenes, retaining the same AgentX sample and job caps, without the RQ4 windows. The Flash Linux Image attempt hit its existing cap without a done receipt. No new GPU slot or baseline retry was started.",
+  "remaining": "Complete native CPU-cycle/thread/interrupt receipts and Linux same-Image receipts are still required; this CPU-only task creates no serving values."
+ },
+ "validation": {
+  "python_tests_before": 45,
+  "python_tests_after": 45,
+  "new_tests": 0,
+  "frozen_files_changed": false,
+  "new_gpu_slots": 0,
+  "python_test_line_delta": 0,
+  "production_line_delta": 0,
+  "host_test_compilation": [
+   "os",
+   "os --features kernel",
+   "models",
+   "models --features kernel"
+  ],
+  "kernel_role_build": "x86_64-unknown-none release build passed",
+  "rq5_lab_dry_run": "Native rq5-27b-modelos-sample20 and rq5-27b-linux-image-sample20 resolved; no GPU started"
+ }
+}

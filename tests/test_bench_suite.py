@@ -137,11 +137,11 @@ class HourlySuite(unittest.TestCase):
 
     def test_rq5_routes_27b_controls_to_lab_and_preserves_flash_on_g485(self):
         for runner, model in (('modelos-lab', '27b'), ('modelos-g485', 'flash')):
-            with self.subTest(runner=runner), patch.dict(os.environ, RUNNER_NAME=runner), \
+            with self.subTest(runner=runner), tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, RUNNER_NAME=runner), \
                  patch.object(suite, 'timing', return_value=dict(setup_s=None)):
                 jobs, _ = suite.plan({})
                 selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {})
-                self.assertFalse(selected[0]['vendor'])
+                self.assertEqual([w['label'] for w in suite.prepare(selected[0], Path(directory), real_traffic=True)['scene']['windows']], selected[0]['names'])
                 self.assertIn('linux-image', selected[-1]['names'][0])
             controls = [j for j in jobs['RQ5-M1'] if j['vendor']]
             if runner == 'modelos-lab':

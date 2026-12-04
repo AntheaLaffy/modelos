@@ -163,8 +163,8 @@ def plan(history):
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
     add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)], 660, window=None)
     for model in ("27b", "flash"):
-        for part in ("RQ4", "RQ5-M1"):
-            add(part, f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
+        add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
+        add("RQ5-M1", f"rq5-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
         add("RQ2", f"activation-modelos-{model}", 300, window=None)
     add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
