@@ -216,7 +216,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             Flight::copy_ports(&geometry, batch.len())) };
         let uploads: Vec<_> = copies.iter().filter(|c| c.source >= areas.rows.address() && c.source - areas.rows.address() < areas.rows.bytes()).collect();
         assert!(uploads.iter().map(|c| u64::from(c.bytes)).sum::<u64>() < metadata_layout.bytes());
-        std::println!("target_rows={target_rows} metadata_before={} metadata_after={} copies={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>(), uploads.len());
         let index_source = input_map.virtual_address() + (input_layout.ids + request_slot * model.schema().facts().sequence as usize * 4) as u64;
         let pages = copies.iter().find(|c| c.source == index_source).unwrap();
         assert_eq!(pages.bytes, native.inputs.reservation(work).capacity() * 4);
@@ -321,6 +320,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
         native.prepare_hybrid_program(rounds, Phase::Prefill, batch, intent, &mut slot).unwrap();
+        assert!(slot.program.as_ref().unwrap().1.iter().all(|c| c.source != c.destination));
         let mut step = native.seal_hybrid_program(modelos_core::step::Step::open(next_id(9001).unwrap(), batch), slot).unwrap();
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         assert!(!flight.round.sampled);

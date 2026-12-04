@@ -152,11 +152,11 @@ impl<'a> MtpRound<'a> {
         for i in 0..self.count {
             dimensions[i] = u64::from(if self.pass(i, true) { prime_rows[i] } else { 0 })
                 | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 32)
-                | (u64::from(self.pass(i, false)) << 33);
+                | (u64::from(self.pass(i, false)) << 33)
+                | (u64::from(self.pass(i, true) && !self.verify && self.work[i].position + self.work[i].count >= self.prompt[i]) << 34);
         }
         dimensions[ROWS + 2] = attention_blocks.into();
         // Counts control original scalar/grid ABIs and COPY command counts.
-        // Fresh slot identities and the prompt boundary are only patch data.
         dimensions[ROWS] = self.count as u64
             | (u64::from(self.work[..self.count].iter().map(|w| w.count).sum::<u32>()) << 8)
             | ((self.work[..self.count].iter().filter(|w| w.position == 0).count() as u64) << 40)
@@ -501,13 +501,11 @@ impl<'a> Binding<'a> {
                         copy_cpu.add(count).write(CopyOperands { source: target_hidden.unwrap().address() + first * row_bytes,
                             destination: hidden.address(), bytes: (u64::from(input.count) * row_bytes) as u32 });
                     }
-                    let handoffs = usize::from(prime) * (1 + usize::from(!round.verify));
-                    if prime && !round.verify {
+                    let handoffs = usize::from(prime) * (1 + usize::from(!round.verify && round.work[i].position + round.work[i].count >= round.prompt[i]));
+                    if handoffs == 2 {
                         let destination = ids.address() + u64::from(input.count - 1) * 4;
                         copy_cpu.add(count + 1).write(CopyOperands {
-                            source: if round.work[i].position + round.work[i].count >= round.prompt[i] {
-                                readback.address() + i as u64 * 8
-                            } else { destination }, destination, bytes: 4,
+                            source: readback.address() + i as u64 * 8, destination, bytes: 4,
                         });
                     }
                     let draft_ports = draft.copy_ports(round.prime_sample(i),
@@ -594,7 +592,8 @@ impl<'a> Binding<'a> {
                             "accept" | "columns" => mtp && round.verify,
                             "next" => round.verify,
                             "indices" => indices_ports[i].is_some(),
-                            "prime_metadata" | "prime_hidden" | "prime_ids" | "prime" => round.pass(i, true),
+                            "prime_metadata" | "prime_hidden" | "prime" => round.pass(i, true),
+                            "prime_ids" => round.pass(i, true) && (round.verify || round.work[i].position + round.work[i].count >= round.prompt[i]),
                             "prime_state" => round.pass(i, true) && round.verify,
                             "second_metadata" | "second_hidden" | "second_ids" | "second" => round.pass(i, false),
                             _ => return Err(Error::Invalid),
@@ -677,7 +676,7 @@ impl<'a> Binding<'a> {
                                     "second_hidden" => gather(&mut sequence, [1,(row_bytes/2) as u32,round.work[i].count,1,(row_bytes/2) as u32],
                                         column, previous_hidden.unwrap(), hidden, &[], &[(664,length)]).map_err(Into::into),
                                     "prime" | "second" => {
-                                        let start = *port + usize::from(prime) * (1 + usize::from(!round.verify));
+                                        let start = *port + usize::from(prime) * (1 + usize::from(!round.verify && round.work[i].position + round.work[i].count >= round.prompt[i]));
                                         let draft_ports = draft_ports.take().unwrap();
                                         append(&mut sequence, draft, round.prime_sample(i), start, draft_ports, ports).map_err(Into::into)
                                     }
@@ -885,7 +884,7 @@ mod tests {
         r.sampled = true;
         let sampled = r.template_key(&[16; ROWS], 1);
         r.prompt[0] = 128;
-        assert_eq!(r.template_key(&[16; ROWS], 1), sampled);
+        assert_ne!(r.template_key(&[16; ROWS], 1), sampled);
         r.prompt[0] = 129; r.sampled = false; r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.pass(0, false));
