@@ -1,0 +1,695 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-kvcached",
+      "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/done.json"
+      ],
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "pass_": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep1",
+      "receipt": "bench-rq1-count-2-sleep1-1795867547222721558",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/done.json"
+      ],
+      "commit": "9025f0e3e6a10d57f12e8689f9767d86f9bfecc0",
+      "pass_": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep2",
+      "receipt": "bench-rq1-count-2-sleep2-1796303467775251731",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-sleep2-1796303467775251731.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sllm-native",
+      "receipt": "bench-rq1-count-2-sllm-native-1796303551880188477",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-sllm-native-1796303551880188477.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-mps",
+      "receipt": "bench-rq1-count-2-mps-1796303635734029075",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-mps-1796303635734029075.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-resident-timeslice",
+      "receipt": "bench-rq1-count-2-resident-timeslice-1796303719945583564",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-resident-timeslice-1796303719945583564.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-aegaeon",
+      "receipt": "bench-rq1-count-2-aegaeon-1796303804550111276",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-aegaeon-1796303804550111276.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    }
+  ],
+  "parts": {
+    "RQ1": {
+      "budget_s": 1200,
+      "jobs": [
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "rq1-count-8-modelos",
+            "rq1-count-8-fixed-modelos"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264",
+          "censored": false,
+          "exitcode": 1,
+          "missing_outputs": [
+            "rq1-count-8-modelos.ttft_p99_ms",
+            "rq1-count-8-fixed-modelos.ttft_p99_ms"
+          ],
+          "elapsed_s": 345.046,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264",
+            "/workspaces/modelos/evidence/ci-device/47236663374-1-modelos-lab/suite/bench-rq1-count-8-modelos-1796344214402354264.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq1-count-8-modelos",
+            "rq1-count-8-fixed-modelos"
+          ],
+          "limit_s": 1140,
+          "window_s": 7.6,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844",
+            "setup_s": 52.555,
+            "before_job_start_s": 39.318,
+            "job_start_to_ready_s": 13.238,
+            "traffic_and_teardown_s": 542.504,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "rotating_points": [
+            [
+              "rq1-count-2-modelos",
+              "rq1-count-4-modelos",
+              "rq1-count-6-modelos",
+              "rq1-count-8-modelos",
+              "rq1-rate-0_125-modelos",
+              "rq1-rate-0_25-modelos",
+              "rq1-rate-1-modelos",
+              "rq1-rate-2-modelos",
+              "rq1-rate-4-modelos",
+              "rq1-slo-0_5-modelos",
+              "rq1-slo-0_3-modelos",
+              "rq1-count-12-modelos",
+              "rq1-count-16-modelos"
+            ],
+            [
+              "rq1-count-2-fixed-modelos",
+              "rq1-count-4-fixed-modelos",
+              "rq1-count-6-fixed-modelos",
+              "rq1-count-8-fixed-modelos",
+              "rq1-rate-0_125-fixed-modelos",
+              "rq1-rate-0_25-fixed-modelos",
+              "rq1-rate-1-fixed-modelos",
+              "rq1-rate-2-fixed-modelos",
+              "rq1-rate-4-fixed-modelos",
+              "rq1-slo-0_5-fixed-modelos",
+              "rq1-slo-0_3-fixed-modelos",
+              "rq1-count-12-fixed-modelos",
+              "rq1-count-16-fixed-modelos"
+            ]
+          ]
+        }
+      ],
+      "deferred_jobs": [],
+      "sum_job_caps_s": 1140,
+      "hard_bound_s": 1200,
+      "unverified_timing": [],
+      "setup_exceeds_cap": []
+    }
+  },
+  "missing_outputs": [
+    "rq1-count-2-kvcached: /workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json'",
+    "rq1-count-2-kvcached: /workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/requests.json'",
+    "rq1-count-2-kvcached: requests.requests",
+    "rq1-count-2-kvcached: requests.complete",
+    "rq1-count-2-kvcached: requests.ttft_p50_ms",
+    "rq1-count-2-kvcached: requests.ttft_p99_ms",
+    "rq1-count-2-kvcached: requests.tpot_p50_ms",
+    "rq1-count-2-kvcached: requests.tpot_p99_ms",
+    "rq1-count-2-kvcached: requests: full planned request accounting",
+    "rq1-count-2-kvcached: /workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/observed.jsonl'",
+    "rq1-count-2-kvcached: requests: every planned request observation",
+    "rq1-count-2-kvcached: requests.scaled_slo.attainment",
+    "rq1-count-2-kvcached: requests.scaled_slo.requests",
+    "rq1-count-2-sleep1: /workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/perf-done.json'",
+    "rq1-count-2-sleep1: /workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/requests.json'",
+    "rq1-count-2-sleep1: requests.requests",
+    "rq1-count-2-sleep1: requests.complete",
+    "rq1-count-2-sleep1: requests.ttft_p50_ms",
+    "rq1-count-2-sleep1: requests.ttft_p99_ms",
+    "rq1-count-2-sleep1: requests.tpot_p50_ms",
+    "rq1-count-2-sleep1: requests.tpot_p99_ms",
+    "rq1-count-2-sleep1: requests: full planned request accounting",
+    "rq1-count-2-sleep1: /workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/observed.jsonl'",
+    "rq1-count-2-sleep1: requests: every planned request observation",
+    "rq1-count-2-sleep1: requests.scaled_slo.attainment",
+    "rq1-count-2-sleep1: requests.scaled_slo.requests",
+    "rq1-count-2-sleep2: /workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json'",
+    "rq1-count-2-sleep2: requests.requests",
+    "rq1-count-2-sleep2: requests.complete",
+    "rq1-count-2-sleep2: requests.ttft_p50_ms",
+    "rq1-count-2-sleep2: requests.ttft_p99_ms",
+    "rq1-count-2-sleep2: requests.tpot_p50_ms",
+    "rq1-count-2-sleep2: requests.tpot_p99_ms",
+    "rq1-count-2-sleep2: requests: full planned request accounting",
+    "rq1-count-2-sleep2: /workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl'",
+    "rq1-count-2-sleep2: requests: every planned request observation",
+    "rq1-count-2-sleep2: requests.scaled_slo.attainment",
+    "rq1-count-2-sleep2: requests.scaled_slo.requests",
+    "rq1-count-2-sllm-native: /workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json'",
+    "rq1-count-2-sllm-native: requests.requests",
+    "rq1-count-2-sllm-native: requests.complete",
+    "rq1-count-2-sllm-native: requests.ttft_p50_ms",
+    "rq1-count-2-sllm-native: requests.ttft_p99_ms",
+    "rq1-count-2-sllm-native: requests.tpot_p50_ms",
+    "rq1-count-2-sllm-native: requests.tpot_p99_ms",
+    "rq1-count-2-sllm-native: requests: full planned request accounting",
+    "rq1-count-2-sllm-native: /workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl'",
+    "rq1-count-2-sllm-native: requests: every planned request observation",
+    "rq1-count-2-sllm-native: requests.scaled_slo.attainment",
+    "rq1-count-2-sllm-native: requests.scaled_slo.requests",
+    "rq1-count-2-mps: /workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json'",
+    "rq1-count-2-mps: requests.requests",
+    "rq1-count-2-mps: requests.complete",
+    "rq1-count-2-mps: requests.ttft_p50_ms",
+    "rq1-count-2-mps: requests.ttft_p99_ms",
+    "rq1-count-2-mps: requests.tpot_p50_ms",
+    "rq1-count-2-mps: requests.tpot_p99_ms",
+    "rq1-count-2-mps: requests: full planned request accounting",
+    "rq1-count-2-mps: /workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl'",
+    "rq1-count-2-mps: requests: every planned request observation",
+    "rq1-count-2-mps: requests.scaled_slo.attainment",
+    "rq1-count-2-mps: requests.scaled_slo.requests",
+    "rq1-count-2-resident-timeslice: /workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json'",
+    "rq1-count-2-resident-timeslice: requests.requests",
+    "rq1-count-2-resident-timeslice: requests.complete",
+    "rq1-count-2-resident-timeslice: requests.ttft_p50_ms",
+    "rq1-count-2-resident-timeslice: requests.ttft_p99_ms",
+    "rq1-count-2-resident-timeslice: requests.tpot_p50_ms",
+    "rq1-count-2-resident-timeslice: requests.tpot_p99_ms",
+    "rq1-count-2-resident-timeslice: requests: full planned request accounting",
+    "rq1-count-2-resident-timeslice: /workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl'",
+    "rq1-count-2-resident-timeslice: requests: every planned request observation",
+    "rq1-count-2-resident-timeslice: requests.scaled_slo.attainment",
+    "rq1-count-2-resident-timeslice: requests.scaled_slo.requests",
+    "rq1-count-2-aegaeon: /workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json'",
+    "rq1-count-2-aegaeon: /workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json'",
+    "rq1-count-2-aegaeon: requests.requests",
+    "rq1-count-2-aegaeon: requests.complete",
+    "rq1-count-2-aegaeon: requests.ttft_p50_ms",
+    "rq1-count-2-aegaeon: requests.ttft_p99_ms",
+    "rq1-count-2-aegaeon: requests.tpot_p50_ms",
+    "rq1-count-2-aegaeon: requests.tpot_p99_ms",
+    "rq1-count-2-aegaeon: requests: full planned request accounting",
+    "rq1-count-2-aegaeon: /workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl'",
+    "rq1-count-2-aegaeon: requests: every planned request observation",
+    "rq1-count-2-aegaeon: requests.scaled_slo.attainment",
+    "rq1-count-2-aegaeon: requests.scaled_slo.requests"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ1-small",
+  "commit": "cd2c3dcf88eb834d1a67df137f683ddbef47d5d2",
+  "runner": "modelos-lab",
+  "time": "2026-12-04T00:30:14.322632+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47236663374",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47236663374-1-modelos-lab/suite",
+  "unavailable": [],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796344559.7350106,
+  "total_hard_bound_s": 1200,
+  "figure_numbers": [
+    {
+      "part": "RQ1",
+      "point": "rq1-count-8-modelos",
+      "scene": "rq1-count-8-modelos",
+      "model": "mixed",
+      "commit": "cd2c3dcf88eb834d1a67df137f683ddbef47d5d2",
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264",
+      "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/perf-done.json",
+      "boundary": "Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed",
+      "corpus": "bench/corpora/rq1-count-8.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47236663374-1-modelos-lab/suite/RQ1/rq1-count-8-modelos.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": null,
+          "p50": 468.821978,
+          "p99": null,
+          "n": 49,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 6.306620634920635,
+          "p99": 20.51992568292683,
+          "n": 49,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 3287.581276,
+          "p99": 121191.78861,
+          "n": 49,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0.json"
+        },
+        "slo_attainment": {
+          "value": 0.5510204081632653,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 49,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0.json"
+        },
+        "slo_models": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 49,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 6,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 49,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-0.json"
+        },
+        "threads": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "threads",
+          "boundary": "Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/perf-done.json"
+        },
+        "interrupts": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "interrupts",
+          "boundary": "All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 49,
+        "complete": 27
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+          "models": {
+            "rq1-m00": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m01": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m02": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m03": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m04": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m05": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m06": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m07": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "exitcode": 1,
+      "censored": false,
+      "missing_outputs": [
+        "rq1-count-8-modelos.ttft_p99_ms",
+        "rq1-count-8-fixed-modelos.ttft_p99_ms"
+      ],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline."
+    },
+    {
+      "part": "RQ1",
+      "point": "rq1-count-8-fixed-modelos",
+      "scene": "rq1-count-8-fixed-modelos",
+      "model": "mixed",
+      "commit": "cd2c3dcf88eb834d1a67df137f683ddbef47d5d2",
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264",
+      "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/perf-done.json",
+      "boundary": "Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed",
+      "corpus": "bench/corpora/rq1-count-8.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47236663374-1-modelos-lab/suite/RQ1/rq1-count-8-fixed-modelos.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": null,
+          "p50": 74.480728,
+          "p99": null,
+          "n": 49,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 5.967848647191012,
+          "p99": 11.582837666666668,
+          "n": 49,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 3175.616138,
+          "p99": 120557.335241,
+          "n": 49,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1.json"
+        },
+        "slo_attainment": {
+          "value": 0.5510204081632653,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 49,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1.json"
+        },
+        "slo_models": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 49,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 6,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 49,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/window-1.json"
+        },
+        "threads": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "threads",
+          "boundary": "Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/perf-done.json"
+        },
+        "interrupts": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "interrupts",
+          "boundary": "All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796344214402354264/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 49,
+        "complete": 27
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+          "models": {
+            "rq1-m00": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m01": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m02": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m03": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m04": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m05": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m06": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m07": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "exitcode": 1,
+      "censored": false,
+      "missing_outputs": [
+        "rq1-count-8-modelos.ttft_p99_ms",
+        "rq1-count-8-fixed-modelos.ttft_p99_ms"
+      ],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline."
+    }
+  ],
+  "elapsed_s": 345.389,
+  "batch_complete": false
+}
