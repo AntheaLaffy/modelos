@@ -182,9 +182,9 @@ pub struct Live {
 impl Live {
     /// Bootstrap the sole serving tables. In the role, all allocations use
     /// the existing allocator backed by original ObjectMemory/pinned regions.
-    pub fn new() -> Self {
+    pub fn new(activation: Option<crate::engine::owner_loop::ActivationTurn>) -> Self {
         Self {
-            engine: crate::engine::Live::new(),
+            engine: crate::engine::Live::new(activation),
             connections: (0..MIN_CONNECTIONS).map(|_| Connection::EMPTY).collect(),
             words: vec![0; crate::server::http::BODY_BYTES / 4],
             output: vec![0; OUTPUT_BYTES],

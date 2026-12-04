@@ -5,7 +5,7 @@ mod specialization;
 #[path = "../tools/native_input.rs"]
 pub mod source_input;
 use self::source_input::InputHeader;
-use modelos_core::gpu::program::Step;
+use modelos_core::gpu::program::{CopyOperands, Step};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::Error,
@@ -540,16 +540,8 @@ fn exercise(record: bool, whole: bool) {
         }
         let mut gathered = Vec::new();
         prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..requests).map(|i| (i + 1) * tokens / requests - 1), &mut |c| {
-            if let Step::Copy {
-                source,
-                destination,
-                bytes,
-            } = c
-            {
-                gathered.push((source, destination, bytes));
-            } else {
-                panic!("head gather emits only original CE copies");
-            }
+            let CopyOperands { source, destination, bytes } = c;
+            gathered.push((source, destination, bytes));
             Ok(())
         })
         .unwrap();
@@ -673,14 +665,7 @@ fn exercise(record: bool, whole: bool) {
     assert_eq!(head_rows, 16);
     let mut copies = Vec::new();
     prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], [64, 65, 192].into_iter(), &mut |c| {
-        let Step::Copy {
-            source,
-            destination,
-            bytes,
-        } = c
-        else {
-            unreachable!()
-        };
+        let CopyOperands { source, destination, bytes } = c;
         copies.push((source, destination, bytes));
         Ok(())
     })

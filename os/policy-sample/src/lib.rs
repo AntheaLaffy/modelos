@@ -46,7 +46,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
             row.target = 0; // This policy keeps movable KV in RAM.
         }
     }
-    // Publish one row for a nonempty queue, using the supplied work budget.
+    // Reverse the ready queue for the batch hook.
     if context.hooks & HOOK_PLAN != 0 {
         if let Some(batch) = unsafe { context.batch.as_mut() } {
             let ready = unsafe { core::slice::from_raw_parts_mut(batch.ready, context.queue.waiting as usize) };
@@ -54,15 +54,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
             batch.len = ready.len() as u32;
             if let Some(first) = ready.first() { batch.first = first.work.handle.slot; }
         }
-        context.plan = if context.queue.waiting == 0 || context.queue.rows == 0 {
-            modelos_policy_abi::Plan::default()
-        } else {
-            modelos_policy_abi::Plan {
-                rows: 1,
-                chunk: context.budget.max(1).min(context.request.work.max(1)),
-                tokens: 0,
-            }
-        };
+        context.plan = modelos_policy_abi::Plan::default();
     }
     // The route hook: the cheapest measured tier, and the mechanism's own
     // choice when nothing is measured. A zero latency is unknown, not free.

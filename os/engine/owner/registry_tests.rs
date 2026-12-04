@@ -136,7 +136,6 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         // original Instance tests; registration itself must never imply Ready.
         get(id).unwrap().complete_activation();
         let turns = Rc::new(RefCell::new(Vec::new()));
-        let mut live = crate::engine::Live::new();
         let mut turn = activation(id, turns.clone());
         let budgets = Rc::new(RefCell::new(Vec::new()));
         let published = budgets.clone();
@@ -148,23 +147,14 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
             .into_iter(),
         )
         .with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
-        assert!(live
-            .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule, _, budgets_only| {
-                if budgets_only { published.borrow_mut().push(now); return false; }
-                assert_eq!(schedule.priority, now == 10 && !cfg!(feature = "no-runlist-priority"));
-                assert_eq!(schedule.preemption, now == 10 && !cfg!(feature = "no-compute-preemption"));
-                assert_eq!(copy.independent, now == 10 && !cfg!(feature = "no-copy-engines"));
-                *runlists = actual;
-                turn(now)
-            }))
-            .is_ok());
-        // A replacement cannot discard the owner of an accepted activation.
-        let mut replacement = activation(id, turns.clone());
-        let rejected = live
-            .install_activation_with_scheduling(Box::new(move |now, _, _, _, _, _| replacement(now)))
-            .err()
-            .unwrap();
-        drop(rejected);
+        let mut live = crate::engine::Live::new(Some(Box::new(move |now, runlists, copy, schedule, _, budgets_only| {
+            if budgets_only { published.borrow_mut().push(now); return false; }
+            assert_eq!(schedule.priority, now == 10 && !cfg!(feature = "no-runlist-priority"));
+            assert_eq!(schedule.preemption, now == 10 && !cfg!(feature = "no-compute-preemption"));
+            assert_eq!(copy.independent, now == 10 && !cfg!(feature = "no-copy-engines"));
+            *runlists = actual;
+            turn(now)
+        })));
         let first = crate::engine::pass_once(&mut live, 10).unwrap();
         assert!(first.activation && first.active());
         assert_eq!(
@@ -453,7 +443,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             -1,
             "declaring a class cannot manufacture a bound channel"
         );
-        let mut live = crate::engine::Live::new();
+        let mut live = crate::engine::Live::new(None);
         live.runlists = crate::gpu::runlist::Runlists::empty();
         crate::engine::pass_once(&mut live, 10).unwrap();
         assert_eq!(
@@ -569,7 +559,7 @@ fn vram_share_belongs_to_the_logical_instance() {
         assert_eq!(vram_share(id), Ok(0), "no share until a policy writes one");
         crate::engine::owner::registry::set_vram_share(id, 3 << 30).unwrap();
         assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(3 << 30));
-        let mut live = crate::engine::Live::new();
+        let mut live = crate::engine::Live::new(None);
         live.runlists = crate::gpu::runlist::Runlists::empty();
         crate::engine::pass_once(&mut live, 10).unwrap();
         assert_eq!(vram_share(id), Ok(3 << 30), "an owner pass keeps the table");
@@ -737,7 +727,7 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
             session: 1, sharing_scope: 1, request: 1, output: 2,
             first_deadline: 10, token_interval: 5,
         }, &[3, 4]).unwrap();
-        let mut live = crate::engine::Live::new();
+        let mut live = crate::engine::Live::new(None);
         let failed = registered();
         let p = find(failed).unwrap();
         core::ptr::drop_in_place((*p).instance.as_mut_ptr());

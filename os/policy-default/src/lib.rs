@@ -14,7 +14,7 @@
 //! - route: the cheapest measured tier.
 //!
 //! - Join: publish the dictionary split before each Step; workers only read it.
-//! - plan: fill the queue within the request work and the supplied budget.
+//! - plan: order ready rows for each Step.
 //!
 //! What it learns lives in this object's own `.bss`. The loader maps one copy
 //! per Instance and maps it again when a new model binds, so every Instance
@@ -103,16 +103,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
                 order.budget.decode_batch = order.budget.decode_batch.min(if mixing { order.max_batch.saturating_sub(1) } else { order.max_batch });
             }
         }
-        let queue = context.queue;
-        context.plan = if queue.waiting == 0 || queue.rows == 0 {
-            Plan::default()
-        } else {
-            let per_request = (queue.rows + u64::from(queue.waiting) - 1) / u64::from(queue.waiting);
-            let waiting = u64::from(queue.waiting).min((queue.capacity.max(1) / per_request).max(1));
-            let work = if context.request.work == 0 { waiting * per_request } else { context.request.work };
-            let chunk = context.budget.max(1).min(work);
-            Plan { rows: (chunk as u32).min(waiting as u32), chunk, tokens: 0 }
-        };
+        context.plan = Plan::default();
     }
     if context.hooks & HOOK_PLACEMENT != 0 {
         if context.block_len != 0 {

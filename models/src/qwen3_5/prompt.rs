@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Prompt tables and ordered head gathers for the common native recorder.
 //! No allocation, scheduling, state ownership, upload or execution loop.
-use modelos_core::gpu::program::{zero_copies, CopyOperands, Step};
+use modelos_core::gpu::program::{zero_copies, CopyOperands};
 use crate::qwen::binding::Model;
 use super::{
     image::Schema,
@@ -27,26 +27,26 @@ pub fn gather_head(
     scratch: &Scratch<'_>,
     [source, target]: [MappedRange<'_>; 2],
     tails: impl ExactSizeIterator<Item = u32>,
-    sink: &mut impl FnMut(Step<'_>) -> Result<()>,
+    sink: &mut impl FnMut(CopyOperands) -> Result<()>,
 ) -> Result<()> {
     let layout = &scratch.layout;
     let sequences = tails.len() as u64;
     let row = (model.schema().facts().hidden as u64) * 2;
     for (i, tail) in tails.enumerate() {
-        sink(Step::Copy {
+        sink(CopyOperands {
             source: source.address() + u64::from(tail) * row,
             destination: target.address() + i as u64 * row,
             bytes: row as u32,
         })?;
     }
     let zeros = scratch.get(B::Zeros);
-    for CopyOperands { source, destination, bytes } in zero_copies(
+    for copy in zero_copies(
         zeros.address(),
         target.address() + sequences * row,
         (u64::from(layout.sample_rows()) - sequences) * row,
         zeros.bytes(),
     ) {
-        sink(Step::Copy { source, destination, bytes })?;
+        sink(copy)?;
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid state geometry over the one Memory KV Object and Request Version.
 //! No allocation, row-slot assignment, transfer, publication or runtime loop.
-use modelos_core::gpu::program::{zero_copies, CopyOperands, Step};
+use modelos_core::gpu::program::{zero_copies, CopyOperands};
 use crate::qwen::binding::Model;
 use super::image::{Layer, Schema};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -41,7 +41,7 @@ impl Layout {
         prefill: bool,
         state: MappedRange<'_>,
         zeros: MappedRange<'_>,
-        mut emit: impl FnMut(modelos_core::gpu::program::Step<'_>) -> Result<()>,
+        mut emit: impl FnMut(CopyOperands) -> Result<()>,
     ) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
@@ -54,8 +54,8 @@ impl Layout {
                 for (i, &row) in rows.iter().enumerate() {
                     let destination = bank.address() + u64::from(self.canonical_slot(row)) * cell;
                     let source = if i == 0 { zeros } else { first };
-                    for CopyOperands { source, destination, bytes } in zero_copies(source.address(), destination, cell, source.bytes()) {
-                        emit(Step::Copy { source, destination, bytes })?;
+                    for copy in zero_copies(source.address(), destination, cell, source.bytes()) {
+                        emit(copy)?;
                     }
                 }
             }

@@ -3,7 +3,7 @@
 #[path = "../tools/native_input.rs"]
 pub mod source_input;
 use self::source_input::InputHeader;
-use modelos_core::gpu::program::Step;
+use modelos_core::gpu::program::{CopyOperands, Step};
 use modelos_models::qwen::binding::Model;
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
@@ -123,14 +123,11 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
         let mut copies = 0;
         layout
             .initialize_rows(&rows, prefill, state, zeros, |command| {
-                let Step::Copy {
+                let CopyOperands {
                     source,
                     destination,
                     bytes: n,
-                } = command
-                else {
-                    panic!("Only existing CE copies initialize state")
-                };
+                } = command;
                 assert!(
                     known
                         .iter()
@@ -272,14 +269,11 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let mut bytes = 0;
     small
         .initialize_rows(&[0, 15], false, range, zeros, |c| {
-            let Step::Copy {
+            let CopyOperands {
                 source,
                 destination,
                 bytes: n,
-            } = c
-            else {
-                panic!("existing copy protocol only")
-            };
+            } = c;
             assert!(canonical
                 .iter()
                 .any(|&(a, b)| a <= destination && destination + n as u64 <= b));

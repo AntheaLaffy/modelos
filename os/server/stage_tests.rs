@@ -21,7 +21,7 @@ fn waiting(instance: u64, deadline: u64) -> Connection {
 
 #[test]
 fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
-    let mut live = Live::new();
+    let mut live = Live::new(None);
     live.connections[3] = waiting(17, 123);
     live.connections[3].session = 55;
     live.connections[3].have = 7;

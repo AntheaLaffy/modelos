@@ -335,7 +335,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let zeros = metadata.zeros;
         let mut cleared = 0;
         geometry.initialize_rows(&slots, true, whole(&state), zeros, |command| {
-            let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
+            let gpu::program::CopyOperands { source, destination, bytes } = command;
             assert!(push.windows(6).any(|w| w[..4] == [(source >> 32) as u32, source as u32,
                 (destination >> 32) as u32, destination as u32] && w[5] == bytes),
                 "missing fresh clear {source:x} -> {destination:x} ({bytes})");

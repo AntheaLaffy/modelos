@@ -120,33 +120,26 @@ pub unsafe fn start_kernel(
     crate::server::text_binding::reserve_heap(0).expect("role allocator RAM");
     // The original ObjectMemory-backed allocator owns serving storage;
     // the same stage grows it as registered Image envelopes become known.
-    let mut stage = crate::server::stage::Live::new();
     let mut activation = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr(), models);
     // Move the owner into its one stable heap allocation before its first
     // poll can create internal borrows. This is a serving-loop callback;
     // only a real fenced Step implements the activation completion proof.
-    if stage
-        .engine
-        .install_activation_with_scheduling(alloc::boxed::Box::new(
-            move |_now, runlists, copy, schedule, plan, budgets_only| {
-                activation.images.schedule_table = *schedule;
-                activation.images.copies.pool.set_table(*copy);
-                // Consume the preceding policy publication before polling
-                // can change the acknowledged hardware state.
-                if let Some(plan) = plan {
-                    activation.post_schedule(&plan);
-                }
-                let moved = activation.poll(budgets_only);
-                if let Some(actual) = activation.runlists() {
-                    *runlists = actual;
-                }
-                moved
-            },
-        ))
-        .is_err()
-    {
-        unreachable!("one activation owner at startup");
-    }
+    let mut stage = crate::server::stage::Live::new(Some(alloc::boxed::Box::new(
+        move |_now, runlists, copy, schedule, plan, budgets_only| {
+            activation.images.schedule_table = *schedule;
+            activation.images.copies.pool.set_table(*copy);
+            // Consume the preceding policy publication before polling
+            // can change the acknowledged hardware state.
+            if let Some(plan) = plan {
+                activation.post_schedule(&plan);
+            }
+            let moved = activation.poll(budgets_only);
+            if let Some(actual) = activation.runlists() {
+                *runlists = actual;
+            }
+            moved
+        },
+    )));
     loop {
         // Admission, activation, model Steps and output drainage all
         // advance through this one owner pass.

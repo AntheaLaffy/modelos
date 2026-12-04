@@ -103,9 +103,8 @@ impl Wave<'_, '_> {
     /// the retained COPY slots and never walks a graph or evaluates a recipe.
     pub fn copy_ports<'p>(&self, sample: bool, storage: &'p mut [MaybeUninit<CopyOperands>]) -> Result<CopyPorts<'p>> {
         let mut count = 0;
-        let mut write = |command: Step<'_>| -> Result<()> {
-            let Step::Copy { source, destination, bytes } = command else { unreachable!() };
-            storage[count].write(CopyOperands { source, destination, bytes });
+        let mut write = |copy: CopyOperands| -> Result<()> {
+            storage[count].write(copy);
             count += 1;
             Ok(())
         };
@@ -138,23 +137,22 @@ impl Wave<'_, '_> {
             }
         }
         let histories = initialize.end..count;
-        let mut write = |command: Step<'_>| -> Result<()> {
-            let Step::Copy { source, destination, bytes } = command else { unreachable!() };
-            storage[count].write(CopyOperands { source, destination, bytes });
+        let mut write = |copy: CopyOperands| -> Result<()> {
+            storage[count].write(copy);
             count += 1;
             Ok(())
         };
         if self.state_layout.has_mtp() && !matches!(self.round, Round::Draft { .. }) {
             let target = self.scratch.get(B::MtpTarget);
             let bytes = self.state_layout.hidden_row_bytes();
-            write(Step::Copy { source: self.scratch.get(B::Hidden).address(), destination: target.address(),
+            write(CopyOperands { source: self.scratch.get(B::Hidden).address(), destination: target.address(),
                 bytes: (u64::from(self.inputs.summary.rows) * bytes) as u32 })?;
             let mut row = 0;
             for q in self.inputs.requests {
                 let verifying = self.inputs.verification.is_some();
                 let index = row + if verifying { 0 } else { q.tokens - 1 };
                 let hidden = self.state_layout.mtp_hidden(self.state, q.slot - 1, 0);
-                write(Step::Copy { source: target.address() + u64::from(index) * bytes,
+                write(CopyOperands { source: target.address() + u64::from(index) * bytes,
                     destination: hidden.address(), bytes: (u64::from(if verifying { q.tokens } else { 1 }) * bytes) as u32 })?;
                 row += q.tokens;
             }
@@ -169,9 +167,8 @@ impl Wave<'_, '_> {
                     row += prompt.requests[i as usize].tokens;
                     row - 1
                 }),
-                &mut |command| {
-                    let Step::Copy { source, destination, bytes } = command else { unreachable!() };
-                    storage[count].write(CopyOperands { source, destination, bytes }); count += 1; Ok(())
+                &mut |copy| {
+                    storage[count].write(copy); count += 1; Ok(())
                 })?;
         }
         let head = hidden.end..count;

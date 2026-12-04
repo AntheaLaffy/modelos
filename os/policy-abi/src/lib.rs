@@ -14,7 +14,7 @@ const _: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -148,13 +148,10 @@ pub struct Request {
     pub work: u64,
 }
 
-/// The `plan` half's answer: Step rows and chunk work; nonzero `tokens`
-/// caps the Request's output budget.
+/// The admission plan: nonzero `tokens` caps the Request's output budget.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
-    pub rows: u32,
-    pub chunk: u64,
     pub tokens: u32,
 }
 

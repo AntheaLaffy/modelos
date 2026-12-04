@@ -323,28 +323,17 @@ pub struct Live {
 
 impl Live {
     /// Bootstrap storage; the serving owner grows it from Image demand.
-    pub fn new() -> Self {
+    pub fn new(activation: Option<ActivationTurn>) -> Self {
         Self {
             events: vec![None; EVENTS],
             runlists: crate::gpu::runlist::Runlists::empty(),
             copy_table: crate::gpu::copy::Table::configured(),
             schedule_table: crate::engine::policy::schedule::Table::configured(),
-            activation: None,
+            activation,
             candidates: Vec::new(),
             post_cursor: 0,
             schedule: None,
         }
-    }
-    /// The same activation owner consumes class/preemption policy before any binding.
-    pub fn install_activation_with_scheduling(
-        &mut self,
-        turn: ActivationTurn,
-    ) -> core::result::Result<(), ActivationTurn> {
-        if self.activation.is_some() {
-            return Err(turn);
-        }
-        self.activation = Some(turn);
-        Ok(())
     }
     /// Run activation, or publish budgets at an admission/Step boundary.
     pub(crate) fn activation_turn(&mut self, now: u64, budgets_only: bool) -> bool {
