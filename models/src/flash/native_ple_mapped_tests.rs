@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash;
+use crate::flash::{self, native_mmvf};
 use modelos_core::image::{BankBinding, Part};
 const COPY_KEY: u32 = crate::flash::native_qsa::SNAPSHOT_KEY;
 // The retained reader labels this loaded vector-copy head as scalar copy.
@@ -158,29 +158,18 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                         ]) {
                             assert!(name(v).ends_with(crate::flash::runtime::tests::kernel_name(key)));
                         }
-                        let norm0 = unsafe { modelos_core::image::record::<Norm>(&c[0].bytes, 0) }.unwrap();
-                        let norm1 = unsafe { modelos_core::image::record::<Norm>(&c[1].bytes, 0) }.unwrap();
-                        let norm2 = unsafe { modelos_core::image::record::<Norm>(&c[4].bytes, 0) }.unwrap();
-                        assert_eq!(norm0.input, p.key.address() + row as u64 * 4 * 2560 * 4);
-                        assert_eq!(
-                            norm1.input,
-                            p.residual.address() + row as u64 * 4 * 2560 * 4
-                        );
-                        assert_eq!(norm1.output, norm2.output);
-                        assert_eq!(norm2.input, p.gated.address());
-                        let conv = unsafe { modelos_core::image::record::<ConvResidual>(&c[5].bytes, 0) }.unwrap();
-                        let advance = unsafe { modelos_core::image::record::<Advance>(&c[6].bytes, 0) }.unwrap();
-                        let copy = |at: usize| u64::from_le_bytes(c[7].bytes[at..at + 8].try_into().unwrap());
-                        assert_eq!(conv.history, history);
-                        assert_eq!(conv.hidden, conv.result);
-                        assert_eq!(advance.history, history);
-                        assert_eq!(advance.normalized, conv.normalized);
-                        assert_eq!(copy(8), history);
-                        assert_eq!(copy(16), 9 * 4 * 2560 / 4);
-                        assert_eq!(
-                            copy(0),
-                            p.snapshots.address() + row as u64 * copy(16) * 16
-                        );
+                        let arg = |call: usize, at: usize| u64::from_le_bytes(c[call].bytes[at..at + 8].try_into().unwrap());
+                        assert_eq!(arg(0, 0), p.key.address() + row as u64 * 4 * 2560 * 4);
+                        assert_eq!(arg(1, 0), p.residual.address() + row as u64 * 4 * 2560 * 4);
+                        assert_eq!(arg(1, 16), arg(4, 16));
+                        assert_eq!(arg(4, 0), p.gated.address());
+                        assert_eq!(arg(5, 0), history);
+                        assert_eq!(arg(5, 24), arg(5, 48));
+                        assert_eq!(arg(6, 0), history);
+                        assert_eq!(arg(6, 8), arg(5, 8));
+                        assert_eq!(arg(7, 8), history);
+                        assert_eq!(arg(7, 16), 9 * 4 * 2560 / 4);
+                        assert_eq!(arg(7, 0), p.snapshots.address() + row as u64 * arg(7, 16) * 16);
                     }
                     if let Some(window) = source
                         .as_array()

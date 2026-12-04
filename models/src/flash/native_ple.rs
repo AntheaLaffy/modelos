@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Original native PLE parameter data. Source I/O, layer-0 residual writes,
-//! per-row history snapshots and state Commit remain with the round owner.
+//! Native PLE bank and row bindings for the Image launch recipe. Source I/O,
+//! layer-0 residual writes, history snapshots and state Commit remain with the owner.
 //! The per-row history chain runs over caller-retained mapped operands.
 
 pub const NORM_KEY: u32 = 293;
@@ -8,94 +8,12 @@ pub const GATE_KEY: u32 = 294;
 pub const BROADCAST_KEY: u32 = 295;
 pub const CONV_KEY: u32 = 296;
 pub const ADVANCE_KEY: u32 = 297;
-use modelos_core::gpu::program::{Launch, Recipe};
-use crate::flash::{
-    linear::WeightId,
-    native_mmvf,
-    program::Command,
-    Model,
-};
+use modelos_core::gpu::program::Step;
+use crate::flash::{program::Command, Model};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
-        memory::state::transfer::MappedRange,
+    memory::state::transfer::MappedRange,
 };
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Norm {
-    pub input: u64,
-    pub gamma: u64,
-    pub output: u64,
-    pub columns: u32,
-    pub epsilon: u32,
-}
-impl Norm {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.input), (8, self.gamma), (8, self.output), (4, (self.columns) as u64),
-            (4, (self.epsilon) as u64),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Gate {
-    pub key: u64,
-    pub query: u64,
-    pub output: u64,
-    pub scale: u32,
-}
-impl Gate {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.key), (8, self.query), (8, self.output), (4, (self.scale) as u64)])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Broadcast {
-    pub value: u64,
-    pub gate: u64,
-    pub output: u64,
-}
-impl Broadcast {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.value), (8, self.gate), (8, self.output)])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ConvResidual {
-    pub history: u64,
-    pub normalized: u64,
-    pub weights: u64,
-    pub hidden: u64,
-    pub gated: u64,
-    pub conv: u64,
-    pub result: u64,
-}
-impl ConvResidual {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([
-            (8, self.history), (8, self.normalized), (8, self.weights), (8, self.hidden), (8, self.gated),
-            (8, self.conv), (8, self.result),
-        ])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Advance {
-    pub history: u64,
-    pub normalized: u64,
-}
-impl Advance {
-    pub fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.history), (8, self.normalized)])
-    }
-}
 
 #[derive(Clone, Copy)]
 pub struct Buffers<'a> {
@@ -141,96 +59,37 @@ impl<'image> Model<'image> {
             d * 4 * 2,
         )?;
         let (canonical, history_bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
-        let role = |key| {
-            self.entry(registry, key)
-        };
-        let roles = [
-            role(NORM_KEY)?,
-            role(GATE_KEY)?,
-            role(BROADCAST_KEY)?,
-            role(CONV_KEY)?,
-            role(ADVANCE_KEY)?,
-            role(crate::flash::native_qsa::SNAPSHOT_KEY)?,
-        ];
-        for (weight, output) in [(32, p.key), (33, p.value)] {
-            self.native_mmvf_calls(registry,
-                &native_mmvf::Read {
-                    weight: WeightId::Layer {
-                        layer: 1,
-                        role: weight,
-                    },
-                    rows: p.rows,
-                    input: p.input,
-                    output,
-                },
-                operands,
-                sink,
-            )?;
-        }
-        let emit_norm =
-            |input: u64, gamma: u64, output: u64, sink: &mut dyn FnMut(Command<'_>) -> Result<()>| {
-                let a = Norm {
-                    input,
-                    gamma,
-                    output,
-                    columns: g.n,
-                    epsilon: g.eps.to_bits(),
-                }
-                .parameters();
-                sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: a.bytes(), grid: [g.hc, 1, 1], block: [1024, 1, 1], shared: 0 })
-            };
+        let projections = [32, 33].map(|role| {
+            let t = w.tensor(1, role).map_err(|_| Error::Invalid)?;
+            modelos_core::image::retained_range(operands, t.data,
+                u64::from(t.ne0) * u64::from(t.ne1.max(1)) * 2)
+        });
+        let projection_weights = [projections[0]?, projections[1]?];
         for row in 0..rows {
             let bank = groups.row(row as u32).bank;
             let history = bank.range(canonical, history_bytes).map_err(|_| Error::Invalid)?;
-            let hidden = p.residual.address() + row * d * 4;
-            emit_norm(
-                p.key.address() + row * d * 4,
-                norms[0].address(),
-                p.key_norm.address(),
-                sink,
-            )?;
-            emit_norm(hidden, norms[1].address(), p.normalized.address(), sink)?;
-            let a = Gate {
-                key: p.key_norm.address(),
-                query: p.normalized.address(),
-                output: p.gate.address(),
-                scale: g.ple_scale,
-            }
-            .parameters();
-            sink(Command::Kernel { role: (roles[1], None, &[], &[]), parameters: a.bytes(), grid: [g.hc, 1, 1], block: [512, 1, 1], shared: 0 })?;
-            let a = Broadcast {
-                value: p.value.address() + row * n * 4,
-                gate: p.gate.address(),
-                output: p.gated.address(),
-            }
-            .parameters();
-            sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
-            emit_norm(
-                p.gated.address(),
-                norms[2].address(),
-                p.normalized.address(),
-                sink,
-            )?;
-            let a = ConvResidual {
-                history: history.address(),
-                normalized: p.normalized.address(),
-                weights: conv_weight.address(),
-                hidden,
-                gated: p.gated.address(),
-                conv: p.conv.address(),
-                result: hidden,
-            }
-            .parameters();
-            sink(Command::Kernel { role: (roles[3], None, &[(bank, row as u32, 0, &[0])], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
-            let a = Advance {
-                history: history.address(),
-                normalized: p.normalized.address(),
-            }
-            .parameters();
-            sink(Command::Kernel { role: (roles[4], None, &[(bank, row as u32, 0, &[0])], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
-            let a = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_snapshot")?,
-                &[(history_bytes / 16) as i64], &[p.snapshots.address() + row * history_bytes, history.address()])?;
-            sink(Command::Kernel { role: (roles[5], None, &[(bank, row as u32, 0, &[8])], &[]), parameters: a.bytes(), grid: a.grid, block: a.block, shared: a.shared })?;
+            self.recipe.stage(b"native_ple", 0, |name| Ok(match name {
+                b"rows" => i64::from(p.rows), b"row" => row as i64,
+                _ => return Err(Error::Missing),
+            }), &[
+                p.key.address() + row * d * 4, p.residual.address() + row * d * 4,
+                p.value.address() + row * n * 4, p.key_norm.address(),
+                p.normalized.address(), p.gate.address(), p.gated.address(), p.conv.address(),
+                p.snapshots.address() + row * history_bytes,
+                norms[0].address(), norms[1].address(), norms[2].address(),
+                conv_weight.address(), history.address(), p.input.address(),
+                projection_weights[0].address(), projection_weights[1].address(),
+                p.key.address(), p.value.address(),
+            ], &mut |step, _| {
+                let Step::Kernel { role, parameters, grid, block, shared } = step
+                    else { return Err(Error::Invalid) };
+                let index = u32::from_le_bytes(role[..4].try_into().unwrap());
+                let state = u32::from_le_bytes(role[4..].try_into().unwrap());
+                let offset = [state.wrapping_sub(1) as usize];
+                let bindings = [(bank, row as u32, 0, &offset[..])];
+                sink(Command::Kernel { role: (self.entry(registry, index)?, None,
+                    &bindings[..usize::from(state != 0)], &[]), parameters, grid, block, shared })
+            })?;
         }
         Ok(())
     }

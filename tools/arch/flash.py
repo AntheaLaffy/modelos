@@ -783,6 +783,31 @@ def launch_recipe(g, chunk, scale):
     ordinary('native_hc', ('rows','previous','eps','injected'), 12,
              [(index, ['rows','previous',*[o(i) for i in range(12)],'eps','injected'], [], when)
               for index, _, _, when in calls])
+    # Native PLE projects the batch once, then consumes each banked row in order.
+    calls = []
+    for rows in range(1, 8):
+        single = rows == 1
+        role = 256 + rows if rows < 7 else 57
+        fields = [(24, 4, n)] if single else [(8, 8, n), (32, 8, 'columns'), (40, 4, n), (44, 4, 'rows')]
+        pointers = [(0, 0), (1, 8), (2, 16)] if single else [(0, 0), (1, 16), (2, 24)]
+        index = frame(role, 28 if single else 48, fields, pointers,
+                      ['columns', 1, 1], args=('rows', 'columns'))
+        when = ('mul', ('eq', 'row', 0), ('eq', 'rows', rows) if rows < 7 else ('lt', 6, 'rows'))
+        for columns, weight, output in [(d, 15, 17), (n, 16, 18)]:
+            calls.append((index, ['rows', columns], [o(14), o(weight), o(output)], when))
+    norm = frame(293, 32, [(24, 4, n), (28, 4, g['eps'])],
+                 [(0, 0), (1, 8), (2, 16)], [hc, 1, 1], 1024, args=())
+    gate = frame(294, 28, [(24, 4, scale)], [(0, 0), (1, 8), (2, 16)], [hc, 1, 1], 512, args=())
+    broadcast = frame(295, 24, [], [(0, 0), (1, 8), (2, 16)], [d//256, 1, 1], args=())
+    conv = frame(296, 56, [], [(i, i*8) for i in range(7)], [d//256, 1, 1], state=1, args=())
+    advance = frame(297, 16, [], [(0, 0), (1, 8)], [d//256, 1, 1], state=1, args=())
+    snapshot = frame(256, 24, [(16, 8, d*9//4)], [(0, 0), (1, 8)],
+                     [min((d*9//4+255)//256, 64), 1, 1], state=9, args=())
+    calls += [(index, [], [o(i) for i in ports], 1) for index, ports in [
+        (norm, [0, 9, 3]), (norm, [1, 10, 4]), (gate, [3, 4, 5]),
+        (broadcast, [2, 5, 6]), (norm, [6, 11, 4]),
+        (conv, [13, 4, 12, 1, 6, 7, 1]), (advance, [13, 4]), (snapshot, [8, 13])]]
+    ordinary('native_ple', ('rows', 'row'), 19, calls)
     # QSA frames retain state relocations and the TopK cluster at their call sites.
     frame(256, 24, [(16, 8, 'vectors')], [(0, 0), (1, 8)],
           [('min', ('ceil', 'vectors', 256), 64), 1, 1], args=('vectors',), name='qsa_snapshot')

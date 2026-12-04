@@ -256,14 +256,14 @@ pub(super) fn exercise(
             let bank = group.bank.range(canonical, bytes).unwrap();
             for row in 0..group.rows as usize {
                 let at = 2 + (group.first as usize + row) * 8;
-                let conv = args::<ple::ConvResidual>(&calls[at + 5]);
-                let advance = args::<ple::Advance>(&calls[at + 6]);
+                let conv: [u64; 7] = args(&calls[at + 5]);
+                let advance: [u64; 2] = args(&calls[at + 6]);
                 let snapshot = |offset: usize| u64::from_le_bytes(calls[at + 7][offset..offset + 8].try_into().unwrap());
-                assert_eq!(conv.history, bank.address());
-                assert_eq!(advance.history, bank.address());
+                assert_eq!(conv[0], bank.address());
+                assert_eq!(advance[0], bank.address());
                 assert_eq!(snapshot(8), bank.address());
                 assert_eq!(
-                    conv.hidden,
+                    conv[3],
                     window.inputs().residual().unwrap().address()
                         + (u64::from(group.first) + row as u64) * d
                 );

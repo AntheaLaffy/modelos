@@ -58,7 +58,8 @@ Prompt PLE's 128-row tiles, conversion, four BF16 projection launches,
 normalizations, gate, broadcast, convolution and history advance are declared
 here with their original ABI frames. Flash resolves retained operands and
 the declared state-pointer offsets; OS Recipe evaluates these frames for the common recorder.
-The native window producer and its PLE kernel vocabulary remain unchanged.
+Native window PLE declares its batch projections and eight ordered row launches
+in the same recipe; Rust binds retained weights, row addresses and bank relocations.
 Other Flash ABI layouts supply scalar widths and values to shared Recipe
 parameter frames, including by-value row tables and their original padding.
 Join and Expert grouping keep their existing vocabulary and host callbacks.
