@@ -25,11 +25,8 @@ fn take(at: &mut u64, count: u64, width: u64) -> u64 {
 }
 impl WorkspaceLayout {
     /// Size the admitted Image envelope, without reserving any Request or KV.
-    pub fn for_model(model: &Model<'_>) -> Result<Self> {
+    pub fn for_model(model: &Model<'_>) -> Self {
         let f = model.binding.directory().metadata();
-        if f.rows == 0 || f.batch == 0 {
-            return Err(Error::Invalid);
-        }
         let (r, b, h) = (u64::from(f.rows), u64::from(f.batch), u64::from(f.hidden));
         let query = (u64::from(f.query_heads) * u64::from(f.head_dim));
         let kv = (u64::from(f.kv_heads) * u64::from(f.head_dim));
@@ -50,7 +47,7 @@ impl WorkspaceLayout {
             (partial_rows.max(down_partials).max(partial_outputs), 4),
             (b, h * 2), (b, vocab * 2), (b, vocab * 4), (b, 8),
         ]) { *offset = take(&mut at, count, width); }
-        Ok(Self { bytes: at.next_multiple_of(256), offsets })
+        Self { bytes: at.next_multiple_of(256), offsets }
     }
 
     /// Bind the invariant forward arguments to the activation's actual Mapping.

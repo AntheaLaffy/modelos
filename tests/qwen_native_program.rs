@@ -802,7 +802,7 @@ fn actual_image_projection(
         let arguments = arguments.unwrap();
         let rounds = qwen3::execution::NativeRounds {
             model: &selected,
-            config: qwen3::native::workspace::WorkspaceLayout::for_model(&selected).unwrap()
+            config: qwen3::native::workspace::WorkspaceLayout::for_model(&selected)
                 .bind(&selected, work_map.virtual_address(), kv_slots as u32, simulated_compute_units,
                     qwen3::native::workspace::norm_abi(registry).unwrap()).unwrap(),
             layers: arguments.layers,

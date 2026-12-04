@@ -836,7 +836,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     let slot = a.runtime;
                     // Mapping fences have completed; weights, KV and private
                     // argument records stay retained through reader drainage.
-                    let layout = WorkspaceLayout::for_model(m).map_err(|_| Error::Invalid)?;
+                    let layout = WorkspaceLayout::for_model(m);
                     let rounds = qwen::NativeRounds {
                         model: m,
                         config: layout.bind(m, scratch.address(), kv_slots, compute_units,

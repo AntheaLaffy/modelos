@@ -53,9 +53,7 @@ impl ExecutionLayout {
     /// Read only the actual Image facts and Code's largest constant bank.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.binding.directory().metadata();
-        let workspace_bytes = WorkspaceLayout::for_model(model)
-            .map_err(|_| Error::Invalid)?
-            .bytes;
+        let workspace_bytes = WorkspaceLayout::for_model(model).bytes;
         let (frame, runtime) = Layout::array::<Layer>(f.layers as usize)
             .and_then(|layers| layers.extend(Layout::new::<Option<super::Binding>>()))
             .map_err(|_| Error::Capacity)?;

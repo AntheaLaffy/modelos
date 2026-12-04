@@ -2,8 +2,8 @@
 
 `model::Forward` composes the current round from the selected Image's model
 geometry, original entry table and live operands. `workspace::WorkspaceLayout`
-sizes scratch and binds fixed forward arguments once at activation. Scratch
-offsets are its only stored geometry; Image row and output capacities remain
+sizes scratch directly from parsed Image facts and binds fixed forward arguments
+once at activation. Offsets are its only stored geometry; Image capacities remain
 in the model metadata. The activation frame uses Rust allocation layouts for
 its layer table and runtime slot. Each round
 updates rows, output selection and causal metadata; `metadata` serializes its reserved KV rows.
