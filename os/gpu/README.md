@@ -31,8 +31,9 @@ one Op names one prepared linked Program, one native post, and one final SYS
 release. Channel holds each original Step ticket beside its release in the sole
 pending table's occupied prefix; collection returns that ticket without a native-ticket mapping.
 The prefix length supplies FIFO credit and busy state, and polling reads only
-those tickets. Collecting a release compacts the prefix without changing the
-remaining tickets' order; unused FIFO capacity is never scanned for completion.
+those tickets. Collecting a release fills its slot with the last pending entry and shrinks
+the prefix. Simultaneously ready tickets may return in any order; unused FIFO
+capacity is never scanned for completion.
 Cancellation keeps accepted work draining. Multiple Ops mean multiple posts even in one call to Step::post_ready.
 Serving Steps use the original `GpuDevice` directly. `copy::Pool` lends
 exclusive channels to transfer and control owners through `Lease`; worker

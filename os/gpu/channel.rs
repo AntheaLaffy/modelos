@@ -232,13 +232,12 @@ impl<'a> Channel<'a> {
             if unsafe { read_volatile(pending.release) } != pending.value { continue; }
             // The GPU's SYS release makes outputs visible before collection.
             fence(Ordering::Acquire);
-            let ticket = pending.ticket;
-            self.pending.copy_within(at + 1..self.pending_len, at);
             self.pending_len -= 1;
+            self.pending[at] = self.pending[self.pending_len];
             if !self.share.is_null() {
                 unsafe { (*self.share).outstanding = (*self.share).outstanding.saturating_sub(1) };
             }
-            return Some(ticket);
+            return Some(pending.ticket);
         }
         None
     }
@@ -465,9 +464,9 @@ mod overlap_tests {
             assert_eq!(channel.poll(), None);
             for parity in [1, 0] {
                 for at in (parity..DEPTH).step_by(2) { releases[at] = 1; }
-                for at in (parity..DEPTH).step_by(2) {
-                    assert_eq!(channel.poll(), Some(Ticket { step: cycle + 1, op: at as u16 }));
-                }
+                let mut completed: std::vec::Vec<_> = (parity..DEPTH).step_by(2).map(|_| channel.poll().unwrap()).collect();
+                completed.sort_unstable_by_key(|ticket| ticket.op);
+                assert!(completed.into_iter().eq((parity..DEPTH).step_by(2).map(|at| Ticket { step: cycle + 1, op: at as u16 })));
                 assert_eq!(channel.count(), if parity == 1 { DEPTH / 2 + 1 } else { 0 });
                 assert_eq!(channel.poll(), None);
             }
