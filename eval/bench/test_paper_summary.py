@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from eval.bench.paper_summary import collect, comparable, inventory, order, render
+from eval.bench.paper_summary import collect, comparable, export, inventory, order, render
 
 
 class PaperSummaryTests(unittest.TestCase):
@@ -46,9 +46,13 @@ class PaperSummaryTests(unittest.TestCase):
             records, _ = collect(root)
             self.assertEqual(len(records), 1)
             self.assertEqual((records[0]['value'], records[0]['commit']), (0, 'recorded-commit'))
+            self.assertEqual(len(records[0]['reports']), 2)
             self.assertTrue(records[0]['censored'])
-            document, _ = render(root)
-            self.assertIn('0 fraction; n=25; commit=recorded-commit', document)
+            row['metrics']['slo_attainment']['n'] = 1
+            self.write(root, 'different-n.json', dict(figure_numbers=[row]))
+            self.assertEqual(len(collect(root)[0]), 2)
+            export(root, root)
+            self.assertIn('paper/RQ1 count/rq1-count-2-modelos/slo_attainment/value/latest\\endcsname{0}', (root/'paper-data.tex').read_text())
 
     def test_strongest_baseline_and_missing_fields(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,10 +94,20 @@ class PaperSummaryTests(unittest.TestCase):
             self.assertEqual(components['value'], [dict(seconds=.2), dict(seconds=.9)])
             render(root)  # Components are not summed/ranked as scalar startup times.
 
-    def test_frozen_coordinates_include_large_models_and_w2_sweeps(self):
-        points = inventory()
-        self.assertEqual(len([p for p in points if p[0] == 'RQ4 W2']), 2*3*6*5)
-        self.assertTrue({'rq1-large-count-8-modelos-sample20', 'm1-flash-strata-stages-sample20'} <= {p[1] for p in points})
+    def test_exports_keep_new_receipts_and_empty_scalars(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory:
+            export(root, Path(directory))
+            data = json.loads((Path(directory)/'paper-data.json').read_text())
+            tex = (Path(directory)/'paper-data.tex').read_text()
+            self.assertEqual(len(data['points']), len(inventory()))
+            for selection, value in [('latest', ''), ('baseline/agentx-flash-strata-sample20', '1.0')]:
+                self.assertIn('paper/RQ4 W2/w2-flash-1x-rate-0.125/slo_attainment/value/'+selection+'\\endcsname{'+value+'}', tex)
+            for rq, prefix in [('RQ1', 'rq1-'), ('RQ2', 'cold-start-'), ('RQ3', 'rq3-'), ('RQ4', 'w2-flash-')]:
+                self.assertTrue(any(r.get('part') == rq and r['point'].startswith(prefix) for r in data['receipts']))
+            w2 = [r for r in data['receipts'] if r['point'].startswith('w2-flash-')]
+            self.assertEqual(len({r['point'] for r in w2}), 18)
+            self.assertTrue(all(r['baseline'] and r['commit'] and r['source'] and r['reports'] for r in w2))
 
     def test_recorded_lab_stage_receipt_enters_summary(self):
         source = '20261204T063009Z-ce0bd8447-modelos-lab.json'

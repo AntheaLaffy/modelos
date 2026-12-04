@@ -26,6 +26,31 @@ available coordinate/metric pairs; unknown values, commits and sample counts
 stay missing. Run its selection tests with
 `python3 -m unittest eval.bench.test_paper_summary`.
 
+For derived paper data and the RQ1 control figure, use an output directory outside
+the frozen paper sources:
+
+```sh
+python3 eval/bench/paper_summary.py --export-dir /path/to/derived-figures
+python3 -m eval.bench.rq1_plot --output /path/to/derived-figures
+```
+
+The plot requires Matplotlib and reads the same committed receipts as the summary,
+ordered by original job time. `--root` selects a receipt tree for either command.
+The Markdown summary is refreshed from receipts; it is not parsed back as data.
+`paper-data.json` includes every required figure coordinate, its latest/best/matched
+baseline selections and all extracted receipts, including W2 baseline windows.
+Each receipt keeps its original commit, job, source, conditions and all referring
+reports. Missing selections are JSON `null`; recorded zeroes remain numeric zeroes.
+`paper-data.tex` defines scalar macros read as
+`\csname paper/RQ1 count/rq1-count-2-modelos/slo_attainment/value/latest\endcsname`.
+The final component is `latest`, `best`, `strongest_baseline` or `baseline/<scene>`.
+The last exports an available baseline even when the ModelOS point is missing;
+it does not assert matching cohorts. Missing scalars expand to an empty string;
+component lists remain in JSON. Values keep their
+recorded precision. `rq1-budget.json` carries the plot's selected observations and
+receipt history beside its SVG, PDF and PNG. These commands do not edit the paper
+or launch experiments.
+
 | Path | What it holds |
 |---|---|
 | `bench.py` | The runner and the manifest reader |

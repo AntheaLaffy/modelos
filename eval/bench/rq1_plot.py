@@ -2,14 +2,14 @@
 
 Run with a Python environment that already has Matplotlib:
     python -m eval.bench.rq1_plot --output /path/to/derived-figures
-The JSON export keeps the source jobs and per-model attainment counts.
+The JSON export keeps the original commits, jobs, reports and SLO counts.
 """
 import argparse
 import json
 import math
 from pathlib import Path
 
-from eval.bench import bench
+from eval.bench import paper_summary as paper
 
 
 SYSTEMS = {"modelos": "Budget policy", "fixed-modelos": "Equal fixed shares"}
@@ -22,58 +22,24 @@ SWEEPS = {
 # Rate 0.5 and scale 1.0 are the original count-eight point, not extra runs.
 
 
-def measurements(row):
-    """Use the same numeric receipt lookup as the existing bench reports."""
-    fields = {
-        "attainment": "scaled_slo.attainment",
-        "models_at_90pct": "scaled_slo.models_at_90pct",
-        "models": "scaled_slo.models", "requests": "requests", "complete": "complete",
-    }
-    values = {key: bench.value_any(row, [path]) for key, path in fields.items()}
-    return values if all(value is not None for value in values.values()) else None
-
-
-def collect(rows):
-    """Newest measured receipt per scene, including measured failed runs.
-
-    Append order can include recovered old jobs. Startup failures without
-    scaled-SLO fields are attempts, not a zero-attainment measurement.
-    """
-    cases = {f"rq1-{point}-{system}" for sweep in SWEEPS.values()
-             for _, point in sweep for system in SYSTEMS}
-    latest, measured = {}, {}
-    for row in sorted(rows, key=lambda value: str(value.get("date") or "")):
-        names = [row.get("case"), (row.get("bench") or {}).get("experiment")]
-        names += [name.removeprefix("bench-") for name in names if isinstance(name, str)]
-        for case in set(name for name in names if name in cases):
-            latest[case] = row
-            values = measurements(row)
-            if values is not None:
-                measured[case] = (row, values)
+def collect(records):
+    """Use committed figure receipts and the summary's original-job ordering."""
     result = {"boundary": (
-        "Latest indexed measured receipts, including historical or failed runs. "
+        "Latest committed measured receipts, including historical or failed runs. "
         "SLO attainment counts all offered requests against their model's scaled targets. "
-        "Missing measurements are gaps, not zeroes. No capacity or current-build qualification "
-        "is inferred: capacity requires all participating models at 90%. "
+        "Missing measurements are gaps, not zeroes. No capacity estimate is inferred. "
         "This renders the ModelOS policy/fixed-share controls, not the other RQ1 baselines."),
-        "sweeps": {}}
+        "receipts": [r for r in records if r.get("part") == "RQ1"], "sweeps": {}}
     for sweep, points in SWEEPS.items():
         result["sweeps"][sweep] = {}
         for system in SYSTEMS:
             series = []
             for x, point in points:
                 case = f"rq1-{point}-{system}"
-                attempt = latest.get(case)
-                record = {"x": x, "case": case, "measurement": None,
-                          "latest_attempt": None if attempt is None else {
-                              "date": attempt.get("date"), "raw_data": attempt.get("raw_data", []),
-                              "pass_": attempt.get("pass_")}}
-                if case in measured:
-                    row, values = measured[case]
-                    record["measurement"] = dict(values, date=row.get("date"),
-                        raw_data=row.get("raw_data", []), pass_=row.get("pass_"),
-                        newer_attempt_without_measurement=attempt is not row)
-                series.append(record)
+                candidates = paper.choose(records, case, "slo_attainment", "value",
+                                          "ours" if system == "modelos" else "baseline")
+                series.append({"x": x, "case": case,
+                    "measurement": max(candidates, key=paper.order) if candidates else None})
             result["sweeps"][sweep][system] = series
     return result
 
@@ -94,7 +60,7 @@ def render(document, output):
         for (system, points), marker in zip(series.items(), ("o", "s")):
             x = [point["x"] for point in points]
             y = [math.nan if point["measurement"] is None else
-                 point["measurement"]["attainment"] * 100 for point in points]
+                 point["measurement"]["value"] * 100 for point in points]
             missing += sum(math.isnan(value) for value in y)
             ax.plot(x, y, marker=marker, label=SYSTEMS[system])
         ax.set(xlabel=labels[sweep], ylim=(0, 100))
@@ -121,11 +87,11 @@ def render(document, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--index", type=Path, default=bench.ROOT / "results/index.jsonl")
+    parser.add_argument("--root", type=Path, default=paper.ROOT)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    rows = [json.loads(line) for line in args.index.read_text().split("\n") if line.strip()]
-    render(collect(rows), args.output)
+    records, _ = paper.collect(args.root)
+    render(collect(records), args.output)
 
 
 if __name__ == "__main__":

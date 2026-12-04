@@ -194,8 +194,13 @@ def collect(root):
     unique = {}
     for r in records:
         identity = (r.get('scene'), r.get('point'), r['metric'], r['statistic'], r.get('commit'),
-                    r.get('job'), r.get('source'), json.dumps(r['value'], sort_keys=True))
-        unique.setdefault(identity, r)
+                    r.get('job'), r.get('source'), json.dumps({k: r.get(k) for k in
+                        ('value', 'n', 'unit', 'boundary', 'corpus', 'requests', 'slo', 'partial', 'censored', 'exitcode', 'baseline')}, sort_keys=True))
+        retained = unique.setdefault(identity, {k: v for k, v in r.items()
+            if k not in ('metrics', 'strongest_baseline', 'baseline_selection')})
+        reports = retained.setdefault('reports', [])
+        if r['report'] not in reports:
+            reports.append(r['report'])
     return list(unique.values()), documents
 
 
@@ -335,9 +340,8 @@ def table(lines, headers, rows):
     lines.append('')
 
 
-def render(root):
-    records, documents = collect(root)
-    rows, counts = [], Counter()
+def figure_points(records, documents):
+    """One selection for Markdown, plots and machine-readable paper data."""
     for figure, point, metric, statistic, side in inventory():
         candidates = choose(records, point, metric, statistic, side)
         latest = max(candidates, key=order) if candidates else None
@@ -363,11 +367,31 @@ def render(root):
                 missing.append(f"fresh-guest samples: {latest['n']}/5 required by frozen plan")
         if side == 'ours' and figure != 'RQ5 generality' and strongest is None:
             missing.append('same-cohort strongest_baseline')
+        model = next((m for m in ('27b', 'flash') if m in point), None)
+        available = [r for r in records if r.get('baseline') and family(r['point']) == family(point)
+                     and (model is None or r.get('model') == model)
+                     and r['metric'] == metric and r['statistic'] == statistic] if side == 'ours' else []
+        yield dict(figure=figure, point=point, metric=metric, statistic=statistic, side=side,
+                   latest=latest, best=best, strongest_baseline=strongest, missing=missing,
+                   baselines={scene: max((r for r in available if r['scene'] == scene), key=order)
+                              for scene in sorted({r['scene'] for r in available})})
+
+
+def render(root):
+    records, documents = collect(root)
+    rows, counts, baseline_rows, baseline_counts = [], Counter(), [], Counter()
+    for p in figure_points(records, documents):
+        figure = p['figure']
         counts[(figure, 'total')] += 1
-        counts[(figure, 'recorded')] += latest is not None
-        counts[(figure, 'complete')] += not missing
-        rows.append((figure, point, metric+':'+statistic, cell(latest), cell(best),
-                     cell(strongest) if side == 'ours' else 'baseline-only motivation', ', '.join(missing) or 'none'))
+        counts[(figure, 'recorded')] += p['latest'] is not None
+        counts[(figure, 'complete')] += not p['missing']
+        rows.append((figure, p['point'], p['metric']+':'+p['statistic'], cell(p['latest']), cell(p['best']),
+                     cell(p['strongest_baseline']) if p['side'] == 'ours' else 'baseline-only motivation', ', '.join(p['missing']) or 'none'))
+        if p['side'] == 'ours':
+            baseline_counts[figure, 'total'] += 1
+            baseline_counts[figure, 'recorded'] += bool(p['baselines'])
+            baseline_rows.extend((figure, p['point'], p['metric']+':'+p['statistic'], scene, cell(row))
+                                 for scene, row in p['baselines'].items())
     total = sum(v for (f, k), v in counts.items() if k == 'total')
     recorded = sum(v for (f, k), v in counts.items() if k == 'recorded')
     complete = sum(v for (f, k), v in counts.items() if k == 'complete')
@@ -404,21 +428,8 @@ def render(root):
         'M4 values below come from the committed host-readiness receipt, whose raw job is on g485.', '']
     table(lines, ('Part', 'Point', 'Metric:statistic', 'Value and provenance', 'Cohort / observation conditions'),
         [(r.get('part'), r.get('point'), r['metric']+':'+r['statistic'], cell(r),
-          json.dumps({k: r.get(k) for k in ('model', 'corpus', 'requests', 'slo', 'partial', 'censored', 'exitcode', 'boundary')}, sort_keys=True))
+          json.dumps({k: r.get(k) for k in ('scene', 'job', 'model', 'corpus', 'requests', 'slo', 'partial', 'censored', 'exitcode', 'boundary', 'reports')}, sort_keys=True))
          for r in sorted(records, key=lambda r: (str(r.get('part')), str(r.get('point')), r['metric'], r['statistic'], order(r)))])
-    baseline_rows, baseline_counts = [], Counter()
-    for figure, point, metric, statistic, side in inventory():
-        if side != 'ours':
-            continue
-        model = next((m for m in ('27b', 'flash') if m in point), None)
-        candidates = [r for r in records if r.get('baseline') and family(r['point']) == family(point)
-                      and (model is None or r.get('model') == model)
-                      and r['metric'] == metric and r['statistic'] == statistic]
-        baseline_counts[figure, 'total'] += 1
-        baseline_counts[figure, 'recorded'] += bool(candidates)
-        for scene in sorted({r['scene'] for r in candidates}):
-            latest = max((r for r in candidates if r['scene'] == scene), key=order)
-            baseline_rows.append((figure, point, metric+':'+statistic, scene, cell(latest)))
     lines += ['## Recorded baseline coordinates', '',
         'Availability within each point family, including baselines whose ModelOS point is missing. '
         'These counts do not fill ModelOS measurements or assert matching cohorts; '
@@ -453,14 +464,37 @@ def render(root):
     return '\n'.join(lines).rstrip(), (recorded, complete, total)
 
 
+def export(root, output):
+    """Export values without rounding; JSON carries every receipt and condition."""
+    records, documents = collect(root)
+    points = list(figure_points(records, documents))
+    output.mkdir(parents=True, exist_ok=True)
+    (output/'paper-data.json').write_text(json.dumps(dict(points=points, receipts=records,
+        reports=[name for name, _ in documents]), indent=2, allow_nan=False)+'\n')
+    lines = ['% Generated by eval/bench/paper_summary.py; provenance: paper-data.json.',
+             '% Read with \\csname paper/<figure>/<point>/<metric>/<statistic>/<selection>\\endcsname.',
+             '% Missing scalars expand to an empty string; recorded zeroes remain zeroes.']
+    for p in points:
+        key = '/'.join(p[k] for k in ('figure', 'point', 'metric', 'statistic'))
+        selections = {k: p[k] for k in ('latest', 'best', 'strongest_baseline')}
+        selections.update({'baseline/'+scene: row for scene, row in p['baselines'].items()})
+        for selection, row in selections.items():
+            value = json.dumps(row['value']) if row and numeric(row['value']) else ''
+            lines.append(r'\expandafter\def\csname paper/'+key+'/'+selection+r'\endcsname{'+value+'}')
+    (output/'paper-data.tex').write_text('\n'.join(lines)+'\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--export-dir', type=Path, help='write paper-data.json and paper-data.tex beside figures')
     args = parser.parse_args()
     output = args.output or args.root/'results/paper-summary-20261204.md'
     document, (recorded, complete, total) = render(args.root)
     output.write_text(document+'\n')
+    if args.export_dir:
+        export(args.root, args.export_dir)
     print(f'{output}: recorded {recorded}/{total}; provenance and comparison {complete}/{total}')
 
 
