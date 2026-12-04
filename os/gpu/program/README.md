@@ -60,9 +60,10 @@ is initialized. Encoding address windows returns their command words directly.
 
 Each charged slot records CPU relocation and successful device upload for
 its materialized source. With an independent RAM descriptor source, rebinding
-compares argument bytes there and uploads only changed argument spans and worker
-patches. Unchanged arguments need no descriptor COPY or its acquire. Device
-descriptors are never read for this comparison. Selecting another source copies
+compares argument bytes there and uploads only changed argument spans. Worker
+publications relocate once per slot materialization; prelude acquires and COPY
+operands still rebind each Step. Unchanged arguments need no descriptor COPY or
+its acquire. Device descriptors are never read for this comparison. Selecting another source copies
 its commands once. With no descriptor patches, replay submits past the initial
 COPY/acquire; input copies,
 worker dependencies, timing and final release remain in the submitted suffix.

@@ -228,7 +228,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// The preceding Step and all its worker flag readers have drained. The
     /// charged frame remains pinned through recording, binding and retirement.
     /// Ports before `start` and below `end` were bound by activation in
-    /// declaration order, including earlier captures. Only the prelude changes.
+    /// declaration order, including earlier captures. Only the prelude acquire changes.
     pub(super) unsafe fn program_workers(
         &self, start: usize, flags: impl IntoIterator<Item = gpu::Result<gpu::program::CoherentFlag<'a>>>,
         end: usize,

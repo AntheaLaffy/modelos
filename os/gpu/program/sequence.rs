@@ -513,7 +513,7 @@ impl<'a> Sequence<'a> {
     /// Publish a CPU-visible H flag from the current compute run's real SYS
     /// completion. The run is closed so later kernels cannot move this release
     /// past its intended producer. Only finish_template() can release the Step ticket.
-    /// Retain this flag and all data writers/readers through actual drainage.
+    /// Retain this fixed publication port and all data readers/writers through drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
             if let Some(stream) = sequence.stream.as_mut() {
@@ -1126,18 +1126,19 @@ struct Invocation {
             fresh.descriptors
         );
         assert_eq!(&target.push_words[..rebound.words], fresh.push_words);
-        // A later bind of the same Program into the slot an earlier accepted
-        // Step left it in writes only the per-Step sites, uploads only the
-        // descriptor bytes they changed and still equals a fresh bind.
         let mut device = [0u8; 8192];
         device[..rebound.bytes].copy_from_slice(&target.descriptor_bytes[..rebound.bytes]);
         let skip = if upload { CopySlot::WORDS } else { 0 };
         let mut uploaded = 0;
         let mut again = rebound;
-        for (copies, workers, base) in [(&old_copies, &old_workers[..], old_readback.address()),
+        for (copies, dependencies, base) in [(&old_copies, &old_workers[..], old_readback.address()),
             (&new_copies, &workers[..], new_readback.address())] {
+            let workers = core::array::from_fn::<_, 3, _>(|port| {
+                let flag = if port == 0 { &workers[0] } else { &dependencies[port] };
+                unsafe { CoherentFlag::after_prepare(flag.range(), flag.value()) }
+            });
             again = template
-                .prepare(&mut target, (copies, &|port| [base][port]), true, true, workers, moved_readback)
+                .prepare(&mut target, (copies, &|port| [base][port]), true, true, &workers, moved_readback)
                 .unwrap();
             if upload {
                 // The Step's own COPY moves the changed bytes into the device image.
@@ -1156,9 +1157,8 @@ struct Invocation {
         assert_eq!(&target.push_words[skip..again.words], &fresh.push_words[skip..]);
         assert_eq!(&target.descriptor_bytes[..again.bytes], fresh.descriptors);
         assert!(!upload || (0 < uploaded && uploaded < rebound.bytes));
-
-        // An ordinary port and a worker port may be patched together, in
-        // declared order independent of the worker event's recording order.
+        let unchanged = template.prepare(&mut target, (&new_copies, &|port| [new_readback.address()][port]), true, true, &workers, moved_readback).unwrap();
+        assert_eq!((unchanged.start, unchanged.copies), (skip, rebound.copies - u32::from(upload)));
         let mut worker_descriptors = [0; 8192];
         let mut worker_commands = [0; 256];
         let mut worker_sites = [RelocationSlot::EMPTY; 22];

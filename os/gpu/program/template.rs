@@ -40,11 +40,11 @@ impl<'a> ProgramTemplate<'a> {
         push_words.copy_from_slice(recorded.push_words);
         let relocations = &mut storage.relocations[..recorded.relocations.len()];
         relocations.copy_from_slice(recorded.relocations);
-        // Dynamic sites precede static relocation; the upload follows every descriptor patch.
+        // Dynamic sites precede the upload; static sites run only on materialization.
         let mut patch_end = 0;
         for index in 0..relocations.len() {
             if matches!(relocations[index].0.unwrap(),
-                RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. }
+                RelocationSite::WorkerAcquire { .. }
                 | RelocationSite::Copy { worker: Some(_), .. }
                 | RelocationSite::Copy { patch: Some(_), .. } | RelocationSite::Copy { arguments: Some(_), .. })
                 || matches!(relocations[index].0, Some(RelocationSite::Argument { port, .. }) if port != 0) {
@@ -92,8 +92,6 @@ impl<'a> ProgramTemplate<'a> {
                     let words = storage.descriptor_bytes[qmd..qmd + 384].as_chunks_mut::<4>().0;
                     let release = dma::secondary_release_words(flag.range().address(), flag.value());
                     words[24..28].copy_from_slice(&release);
-                    first = first.min(qmd + 96);
-                    end = end.max(qmd + 112);
                 }
                 RelocationSite::Copy { slot, worker, patch, arguments: ports } => {
                     let mut operands = patch.map_or(slot.operands, |port| copies[port]);

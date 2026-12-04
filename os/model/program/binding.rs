@@ -126,8 +126,8 @@ impl Drop for SlotLease<'_, '_> {
 /// Patches contain COPY operands and the additional kernel address bases in
 /// declared port order. The address lookup borrows the current projection and
 /// receives the recorded port minus one. Port zero uses this slot's readback.
-/// Worker flags are supplied in the recorder's declared order; their actual
-/// producers, consumers and Mapping owners stay live through Step drainage.
+/// Worker flags follow declaration order, with publication ports fixed after
+/// materialization; producers, consumers and Mappings stay live through drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
     record: &'s ProgramTemplate<'_>,
     slot: SlotLease<'s, 'a>,
