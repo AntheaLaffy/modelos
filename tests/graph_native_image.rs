@@ -43,7 +43,7 @@ fn bind() {
     let directory = Directory::from_suffix(&bytes, total).unwrap();
     assert_eq!(directory.initializer_bytes(), total);
     assert!(directory.data(directory.tensors.extent(0).unwrap().offset, 1).is_err());
-    let payload = directory.program_payload().unwrap();
+    let payload = directory.program_payload();
     println!("initializer_bytes={total} directory_bytes={} retained_bytes={} retained_offset={}",
         range.bytes, retained.bytes, retained.offset);
     let native = directory.native().unwrap().expect("native directory in the Live part");
@@ -74,7 +74,7 @@ fn bind() {
     assert_eq!(model.kernel_bindings(Some(&mut listed)).unwrap(), count);
     for (got, want) in listed.iter().zip(native.programs()) {
         assert_eq!(*got, want.unwrap());
-        let module = payload.module(*got).unwrap();
+        let module = payload.module(*got);
         assert_eq!(&module[..4], b"\x7fELF");
         modelos_core::gpu::Cubin::parse(module).unwrap();
     }

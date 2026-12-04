@@ -131,7 +131,7 @@ pub fn register<'a, 'image: 'a>(
         templates,
         frame,
         windows,
-        model.payload().unwrap(),
+        model.payload(),
     )
 }
 /// The same original ELF admission over a materialized cold catalogue in
@@ -174,7 +174,7 @@ pub fn with_all(model: &flash::Model<'_>, check: impl FnOnce(flash::program::Reg
     }
     let payload = modelos_core::image::ProgramPayload::new(modelos_core::image::FileRange {
         offset: model.image().prompt_offset(), bytes: data.len() as u64,
-    }, &data).unwrap();
+    }, &data);
     let entries = register_payload(model, &indices, &modules, &code, &mut templates, 0x4000000000,
         &DriverWindows { shared: 0x5000000000, local: 0x5800000000 }, payload);
     check(flash::program::Registry { entries: &entries });

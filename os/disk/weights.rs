@@ -194,10 +194,7 @@ impl SourceDisk {
             *device = None;
         }
         if let Some(pin) = self._pin.take() {
-            if let Err((_, pin)) = objects::with_memory(|m| m.try_unpin(pin)) {
-                self._pin = Some(pin);
-                return Err(Error::State);
-            }
+            objects::with_memory(|m| m.unpin(pin));
         }
         MemoryRegion::retire_slot(&mut self._extents)?;
         Ok(true)

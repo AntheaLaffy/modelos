@@ -1848,7 +1848,7 @@ mod cold_tests {
                 drop(other);
                 drop(other_channel);
                 drop(entries);
-                crate::platform::objects::with_memory(|memory| memory.unpin(*Box::from_raw(source))).unwrap();
+                crate::platform::objects::with_memory(|memory| memory.unpin(*Box::from_raw(source)));
             }
         }
     }

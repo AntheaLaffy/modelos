@@ -51,13 +51,13 @@ fn streamed_reads_bound_ram_and_keep_backing_until_its_mapping_pin_leaves() {
         assert_eq!(body.release_read(0), Err(Error::Engine));
         assert_eq!(reads[0].buffer.as_ref().unwrap().object(), id);
         assert!(!body.prepare_streamed_read(2).unwrap());
-        objects::with_memory(|m| m.unpin(mapping_pin)).unwrap(); // Emulated MMU retirement.
+        objects::with_memory(|m| m.unpin(mapping_pin)); // Emulated MMU retirement.
         body.release_read(0).unwrap();
         assert!(objects::with_memory(|m| m.get(id)).is_err());
         assert!(body.prepare_streamed_read(2).unwrap());
         for index in 0..3 { body.release_read(index).unwrap(); }
         drop(body);
-        objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
+        objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease)));
         source.retire().ok().unwrap();
     }
 }
@@ -81,7 +81,7 @@ fn retiring_a_graph_body_releases_unuploaded_read_buffers() {
         assert!(read.buffer.is_none());
         assert!(objects::with_memory(|m| m.get(id)).is_err());
         assert!(body.retire().unwrap());
-        objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
+        objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease)));
         source.retire().ok().unwrap();
     }
 }
@@ -200,12 +200,12 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             let slot = if owned { &mut read.buffer } else { &mut body.arenas[0].buffer };
             assert!(MemoryRegion::retire_slot(slot).is_err());
             assert_eq!(slot.as_ref().unwrap().object(), id);
-            objects::with_memory(|m| m.unpin(extra)).unwrap();
+            objects::with_memory(|m| m.unpin(extra));
             MemoryRegion::retire_slot(slot).unwrap();
             assert!(slot.is_none());
             if let Some(disk) = body.weight_disk.as_mut() { disk.retire().unwrap(); }
             drop(body);
-            objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
+            objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease)));
             assert!(source.retire().is_ok());
         }
       }
@@ -655,7 +655,7 @@ mod metadata_admission_tests {
                 objects::with_memory(|m| m.free(peer)).unwrap();
             }
             let source = *alloc::boxed::Box::from_raw(source);
-            objects::with_memory(|m| m.unpin(source)).unwrap();
+            objects::with_memory(|m| m.unpin(source));
             objects::with_memory(|m| m.free(source_id)).unwrap();
             assert_eq!(objects::with_memory(|m| m.occupancy().0), 0);
         }

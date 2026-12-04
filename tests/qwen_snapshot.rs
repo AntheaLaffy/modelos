@@ -105,7 +105,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
         Err(memory::Error::Busy)
     );
     let (snapshot, lease) = save;
-    owner.memory.unpin(lease).unwrap();
+    owner.memory.unpin(lease);
     let target_view = Checkpoint::dense(
         range,
         &layers,
@@ -146,7 +146,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
     let done = unsafe { copy.retirement() }.unwrap();
     unsafe { target.restore_after_fence(&done, &saved) };
     let (snapshot, lease) = copy.retire().ok().unwrap();
-    owner.memory.unpin(lease).unwrap();
+    owner.memory.unpin(lease);
     assert_eq!(target.version().position, 128);
     assert_eq!(target.version().history, [7, 7]);
     assert_eq!(snapshot.version(), saved);
@@ -233,7 +233,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     }
     .unwrap();
     let (snapshot, lease) = save;
-    owner.memory.unpin(lease).unwrap();
+    owner.memory.unpin(lease);
     assert_eq!(snapshot.version().position, 127);
     owner.memory.free(snapshot.object()).unwrap();
     drop(view);

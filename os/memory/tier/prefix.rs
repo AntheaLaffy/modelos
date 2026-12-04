@@ -844,7 +844,7 @@ impl Store {
         if op.kind == Kind::Restore || succeeded {
             f.snapshot = Some(snapshot);
         }
-        objects::with_memory(|m| m.unpin(lease))?;
+        objects::with_memory(|m| m.unpin(lease));
         if op.kind == Kind::Restore {
             return op.finish_restore(f, adoption);
         }
@@ -1153,7 +1153,7 @@ mod tests {
             let mut prefix = [0; 32];
             let (snapshot, lease) = Snapshot::prepare_save(memory, object, version, &schema, frame, &mut prefix)
                 .unwrap();
-            memory.unpin(lease).unwrap();
+            memory.unpin(lease);
             let mut f = Box::new(Frame {
                 scope,
                 key: key.to_vec(),
@@ -1271,7 +1271,7 @@ mod tests {
             let ticket = p.step.take().unwrap();
             assert_eq!(ticket.retirement().unwrap().status(), Status::Cancelled);
             let (snapshot, lease) = ticket.retire().ok().unwrap();
-            m.unpin(lease).unwrap();
+            m.unpin(lease);
             gpu.prefix.frames[slot].snapshot = Some(snapshot);
             p.finish_restore(&mut gpu.prefix.frames[slot], Ok(())).unwrap();
             assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Miss));

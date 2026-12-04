@@ -276,7 +276,7 @@ pub unsafe fn run(
         return Err(Error::Capacity);
     }
     let payload_bytes = read(&mut file, header.programs())?;
-    let payload = ProgramPayload::new(header.programs(), &payload_bytes)?;
+    let payload = ProgramPayload::new(header.programs(), &payload_bytes);
     let mut modules = directory.programs().enumerate().map(|(index, source)|
         source.map(|source| modelos_core::image::modules::upload::ModuleInfo::new(source, index)))
         .collect::<core::result::Result<Vec<_>, _>>()?;
@@ -405,7 +405,7 @@ unsafe fn load_modules<'a>(driver: &Driver, modules: &[modelos_core::image::modu
     for (index, info) in modules.iter().enumerate() {
         let source = info.source;
         if source.function_only { continue; }
-        let module = payload.module(source)?;
+        let module = payload.module(source);
         status((driver.load)(index as u32, module.as_ptr(), module.len(), source.entry.as_ptr(), source.entry.len()))?;
         entries.push(modelos_core::image::modules::Entry::after_vendor_load(info, index as u32));
     }

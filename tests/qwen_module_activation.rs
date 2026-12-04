@@ -39,7 +39,7 @@ fn actual() {
             .tensor_named(b"modelos.qwen3_5")
             .is_err()
             .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
-        let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
+        let payload = ProgramPayload::new(h.programs(), &payload_bytes);
         let sources: Vec<_> = directory.programs().map(Result::unwrap).collect();
         let programs: &[modelos_core::image::Program<'_>] = &sources;
         let (layout, modules) = model_modules::metadata(programs, payload);
@@ -82,7 +82,7 @@ fn actual() {
             let m = ready.module(i).unwrap();
             if m.source.function_only {
                 let name = std::str::from_utf8(m.source.entry).unwrap();
-                let cubin = modelos_core::gpu::Cubin::parse(payload.module(m.source).unwrap()).unwrap();
+                let cubin = modelos_core::gpu::Cubin::parse(payload.module(m.source)).unwrap();
                 assert_eq!(ready.resolve(name), Some(refs[i].virtual_address() + cubin.function_offset(name).unwrap() as u64));
                 assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
             } else {

@@ -407,7 +407,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
 
     drop(h);
     drop(rams);
-    memory.unpin(lease).unwrap();
+    memory.unpin(lease);
     memory.free(id).unwrap(); // Simulated firmware quiescence at test end.
 }
 

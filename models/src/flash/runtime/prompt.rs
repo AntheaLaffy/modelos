@@ -240,7 +240,7 @@ impl<'a> FlashSlot<'a> {
                 tail.generated += 1;
             }
         }
-        let mut r = PromptRound {
+        let r = PromptRound {
             groups: plan.groups, captured, device_plan,
             operands,
             inputs,
@@ -257,11 +257,29 @@ impl<'a> FlashSlot<'a> {
         } else { ple.ple_output };
         unsafe { filler.start_prompt_inputs(ple.ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let prepared = self.prepare_prompt_program(&mut r, slot, key)
+        let prepared = self.prepare_prompt_program(&r, slot, key)
             .and_then(|bound| {
                 let appended = self.prompt_program(step, r.window.is_some(), checkout).and_then(|(layers, seq, flag)| {
-                    if r.window.is_some() { self.native_body(&mut r, step, layers, seq, flag) }
-                    else { self.prompt_body(r.inputs.rows(), step, layers, flag, checkout) }
+                    if r.window.is_some() {
+                        // The walk waits for layer 0 and releases the last layer;
+                        // it raises each intermediate layer's flag itself.
+                        let rows = modelos_core::resources::Rows { first: 0, count: r.inputs.rows() };
+                        let producer = if r.device_plan { Producer::NONE } else {
+                            unsafe { Producer::after_prepare(seq, 1) }
+                        };
+                        let release = unsafe {
+                            Release::after_prepare(flag, if r.device_plan { 1 } else { layers as u32 })
+                        };
+                        self.walk_round = self.walk_round.wrapping_add(1);
+                        let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };
+                        step.append(Node {
+                            device: 1,
+                            op: Op::Cpu { kernel: crate::flash::walk::ROUND, args, rows, producer, release },
+                            after: 0,
+                        })?;
+                        if !r.device_plan { self.assist(step, args)?; }
+                        Ok(())
+                    } else { self.prompt_body(r.inputs.rows(), step, layers, flag, checkout) }
                 });
                 match appended {
                     Ok(()) => Ok(bound),

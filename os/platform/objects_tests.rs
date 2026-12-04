@@ -25,7 +25,7 @@ fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
         assert_eq!(e, Error::Busy);
         assert!(buffer.pointer().is_null());
         assert_eq!(with_memory(|memory| memory.free(id)), Err(Error::Busy));
-        with_memory(|m| m.unpin(extra)).unwrap();
+        with_memory(|m| m.unpin(extra));
         buffer.retire().ok().unwrap();
         assert!(ram_cpu_address(id, 1).is_null());
         assert!(MemoryRegion::from_object(id).is_err());

@@ -121,7 +121,7 @@ unsafe impl Backend for Root {
         let old = std::mem::take(&mut self.pages);
         for (_, p) in old {
             assert!(!p.published);
-            self.memory.unpin(p.lease)?;
+            self.memory.unpin(p.lease);
             self.memory.free(p.id)?;
         }
         Ok(())

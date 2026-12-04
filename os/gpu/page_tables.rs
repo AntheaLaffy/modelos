@@ -425,7 +425,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             }
             Err(e) => {
                 if matches!(e, Error::Capacity | Error::NoSpace) {
-                    memory.unpin(lease)?;
+                    memory.unpin(lease);
                 }
                 Err(e)
             }
@@ -475,7 +475,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     if !before[i] {
                         if let Some(lease) = self.tables[i].take() {
                             let id = lease.object();
-                            memory.unpin(lease)?;
+                            memory.unpin(lease);
                             memory.free(id)?;
                         }
                     }
@@ -637,7 +637,7 @@ impl Mapping {
     pub fn release<const O: usize, const R: usize>(self, memory: &mut ObjectMemory<O, R>) {
         memory.note_unmapped(self.id, self.offset, self.va);
         // This lease is the one acquired by map(); no caller can fabricate it.
-        assert!(memory.unpin(self.lease).is_ok(), "mapped lease invariant");
+        memory.unpin(self.lease);
     }
 }
 #[must_use = "Poll the MMU fence before allowing any device to use this VA"]
@@ -809,7 +809,7 @@ mod tests {
         // The Mapping pin survives relocation of its large body and small tail.
         let user = m.pin(id).unwrap();
         assert_eq!(unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.err(), Some(Error::Busy));
-        m.unpin(user).unwrap();
+        m.unpin(user);
         for reset in [true, false] {
             let plan = unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.unwrap();
             let alias = va + (128 << 20);

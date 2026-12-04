@@ -187,10 +187,10 @@ fn exercise(record: bool, whole: bool) {
     };
     let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let mut va = 0x8000000000;
-    let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap()).1 } else { Vec::new() };
+    let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload)).1 } else { Vec::new() };
     for (i, source) in sources.iter().enumerate() {
-        let p = modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap();
-        let c = modelos_core::gpu::Cubin::parse(p.module(*source).unwrap()).unwrap();
+        let p = modelos_core::image::ProgramPayload::new(h.programs(), &payload);
+        let c = modelos_core::gpu::Cubin::parse(p.module(*source)).unwrap();
         let bank = if source.function_only {
             0
         } else {
@@ -214,7 +214,7 @@ fn exercise(record: bool, whole: bool) {
         Some(model_modules::upload(
             &mut owner,
             programs,
-                modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap(),
+                modelos_core::image::ProgramPayload::new(h.programs(), &payload),
                 &refs,
         ))
     } else {

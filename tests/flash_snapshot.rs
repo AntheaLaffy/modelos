@@ -123,7 +123,7 @@ fn completed(m: &mut ObjectMemory<8, 8>, resources: (Snapshot, Lease), ticket: T
     unsafe { copy.poll(&mut [&mut CopyDevice(result, None)]) }.unwrap();
     assert_eq!(unsafe { copy.retirement() }.unwrap().succeeded(), result.is_ok());
     let (snapshot, lease) = copy.retire().ok().unwrap();
-    m.unpin(lease).unwrap();
+    m.unpin(lease);
     snapshot
 }
 #[test]

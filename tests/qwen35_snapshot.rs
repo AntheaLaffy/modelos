@@ -234,7 +234,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             saved[at..at + r.bytes as usize].copy_from_slice(&source_bytes[&r.address]);
         }
         let (snapshot, lease) = save;
-        owner.memory.unpin(lease).unwrap();
+        owner.memory.unpin(lease);
         saved[..prefix.len()].copy_from_slice(&prefix);
         let (snapshot, frame_map, saved) = if disk {
             snapshot_disk::roundtrip(&mut owner, snapshot, frame_map, saved)
@@ -267,7 +267,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         let done = unsafe { copy.retirement() }.unwrap();
         unsafe { target.restore_after_fence(&done, &saved_version) };
         let (snapshot, lease) = copy.retire().ok().unwrap();
-        owner.memory.unpin(lease).unwrap();
+        owner.memory.unpin(lease);
         assert_eq!(target.version(), version);
         assert_eq!(snapshot.object(), frame_map.object());
         owner.retire(frame_map);

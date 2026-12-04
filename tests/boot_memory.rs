@@ -175,7 +175,7 @@ fn partial_collision_returns_only_its_own_pins_and_preserves_foreign_object() {
     m.free(foreign).unwrap();
 }
 #[test]
-fn wrong_table_or_last_external_reader_keeps_exact_remaining_owner() {
+fn last_external_reader_keeps_exact_remaining_owner() {
     let (b, capacity) = catalogue(1);
     let c = BootCatalogue::parse(&b, capacity).unwrap();
     let mut m = ObjectMemory::<16, 32>::new(13);
@@ -184,14 +184,12 @@ fn wrong_table_or_last_external_reader_keeps_exact_remaining_owner() {
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
     let id = scope.object(&m, 2).unwrap().id;
     let extra = m.pin(id).unwrap();
-    let mut foreign = ObjectMemory::<16, 32>::new(99);
-    let (_, scope) = scope.retire(&mut foreign).err().unwrap();
     assert_eq!(m.free(id), Err(memory::Error::Busy));
     let (e, scope) = scope.retire(&mut m).err().unwrap();
     assert_eq!(e, memory::Error::Busy);
     assert_eq!(scope.len(), 3);
     assert_eq!(m.free(id), Err(memory::Error::Busy));
-    m.unpin(extra).unwrap();
+    m.unpin(extra);
     scope.retire(&mut m).ok().unwrap();
     assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
     assert!(m.get(id).is_err());
@@ -470,7 +468,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     drop(second);
     drop(device);
     scope.retire(&mut m).ok().unwrap();
-    m.unpin(pin).unwrap();
+    m.unpin(pin);
     m.free(source).unwrap();
     assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
     assert_eq!(m.stats(Tier::Disk).allocated_bytes, 0);

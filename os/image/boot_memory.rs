@@ -114,10 +114,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
             let i = self.imported - 1;
             let slot = &mut self.slots[i];
             if let Some(lease) = slot.lease.take() {
-                if let Err((e, lease)) = memory.try_unpin(lease) {
-                    slot.lease = Some(lease);
-                    return Err((e, self));
-                }
+                memory.unpin(lease);
             }
             if let Some(object) = slot.object {
                 if let Err(e) = memory.free(object) {

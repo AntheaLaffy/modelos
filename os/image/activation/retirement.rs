@@ -475,7 +475,7 @@ mod backing_tests {
         assert_eq!(memory.get(guard).unwrap().bytes, guard_mib * MIB);
         memory.free(staging_a).unwrap();
         memory.free(staging_b).unwrap();
-        memory.unpin(neighbour_pin).unwrap();
+        memory.unpin(neighbour_pin);
         memory.free(neighbour).unwrap();
         memory.free(guard).unwrap();
     }
@@ -507,7 +507,7 @@ mod backing_tests {
                 );
                 assert_eq!(owned.id, Some(target));
                 assert!(owned.owns_object);
-                memory.unpin(pin).unwrap();
+                memory.unpin(pin);
                 owned.release_backing(object, |id| memory.free(id)).unwrap();
                 let replacement = memory
                     .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, ALIGN)

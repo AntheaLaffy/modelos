@@ -377,9 +377,9 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     drop(copy);
     drop(model.into_channel().ok().unwrap());
     drop(ram);
-    owner.memory.unpin(arena_lease).unwrap();
-    owner.memory.unpin(error_lease).unwrap();
-    owner.memory.unpin(pending_lease).unwrap();
+    owner.memory.unpin(arena_lease);
+    owner.memory.unpin(error_lease);
+    owner.memory.unpin(pending_lease);
     owner.unmap(arena_map);
     owner.memory.free(arena).unwrap();
     owner.memory.free(error).unwrap();

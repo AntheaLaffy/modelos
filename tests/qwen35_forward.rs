@@ -68,11 +68,11 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         Vec::new()
     };
     let mut va = 0x8000000000;
-    let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes).unwrap()).1 } else { Vec::new() };
+    let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes)).1 } else { Vec::new() };
     for (i, source) in sources.iter().enumerate() {
         let payload =
-            modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
-        let c = modelos_core::gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
+            modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes);
+        let c = modelos_core::gpu::Cubin::parse(payload.module(*source)).unwrap();
         let bank = if source.function_only {
             0
         } else {
@@ -95,7 +95,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     let code_refs: Vec<_> = slots.iter().map(|&i| &code[i]).collect();
     let uploaded = if record {
         let payload =
-            modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
+            modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes);
         Some(model_modules::upload(
             &mut owner,
             programs, payload, &code_refs,

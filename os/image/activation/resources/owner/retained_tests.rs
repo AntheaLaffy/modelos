@@ -63,7 +63,7 @@ fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object(
         assert!(MemoryRegion::retire_slot(&mut victim).is_err());
         assert!(victim.is_some());
         assert!(!plan.admit_backup(&mut backup).unwrap());
-        assert!(objects::with_memory(|m| m.try_unpin(lease)).is_ok());
+        objects::with_memory(|m| m.unpin(lease));
         MemoryRegion::retire_slot(&mut victim).unwrap();
         assert!(plan.admit_backup(&mut backup).unwrap());
         let id = backup.as_ref().unwrap().object();
@@ -244,8 +244,8 @@ fn a_kv_in_extents_parks_and_restores_one_move_an_extent() {
         tables.unmap(&mut memory, &mut hw, map, &quiet).ok().unwrap()
             .finish(&mut tables, &mut hw).ok().unwrap().release(&mut memory);
     }
-    for pin in pins { memory.unpin(pin).unwrap(); }
-    memory.unpin(backup_pin).unwrap();
+    for pin in pins { memory.unpin(pin); }
+    memory.unpin(backup_pin);
     memory.free(backup).unwrap();
     memory.free(local).unwrap();
     kv.retire(&mut memory).ok().unwrap();

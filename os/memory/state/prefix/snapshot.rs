@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(snapshot.version().position, 9);
         assert_eq!(snapshot.payload_bytes(), 77);
         assert_eq!(memory.free(object), Err(Error::Busy));
-        memory.unpin(lease).unwrap();
+        memory.unpin(lease);
         memory.free(object).unwrap();
     }
     #[test]
@@ -108,7 +108,7 @@ mod tests {
                 let (mut memory, object) = memory();
                 let mut resources = save(&mut memory, object, &mut [0u8; 4]);
                 if restore {
-                    memory.unpin(resources.1).unwrap();
+                    memory.unpin(resources.1);
                     resources.1 = memory.pin(resources.0.object()).unwrap();
                 }
                 let step = Step::new(1, &[Node { device: 0, op: Op::Gpu, after: 0 }], &[]).unwrap();
@@ -128,7 +128,7 @@ mod tests {
                 let (snapshot, lease) = ticket.retire().ok().unwrap();
                 assert_eq!(snapshot.object(), object);
                 assert_eq!(snapshot.payload_bytes(), 77);
-                memory.unpin(lease).unwrap();
+                memory.unpin(lease);
                 memory.free(object).unwrap();
             }
         }
@@ -137,7 +137,7 @@ mod tests {
     fn a_freed_snapshot_cannot_be_pinned_for_restore() {
         let (mut memory, object) = memory();
         let (snapshot, lease) = save(&mut memory, object, &mut [0u8; 4]);
-        memory.unpin(lease).unwrap();
+        memory.unpin(lease);
         memory.free(object).unwrap();
         assert_eq!(memory.pin(snapshot.object()).err(), Some(Error::Missing));
         assert_eq!(snapshot.object(), object);

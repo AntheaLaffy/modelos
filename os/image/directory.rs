@@ -212,7 +212,7 @@ impl<'a> Directory<'a> {
         self.input.get(usize::try_from(start).map_err(|_| Error::Invalid)?..
             usize::try_from(end).map_err(|_| Error::Invalid)?).ok_or(Error::Invalid)
     }
-    pub fn program_payload(&self) -> Result<super::ProgramPayload<'a>> {
+    pub fn program_payload(&self) -> super::ProgramPayload<'a> {
         super::ProgramPayload::new(FileRange {
             offset: self.bytes - self.input.len() as u64, bytes: self.input.len() as u64,
         }, self.input)

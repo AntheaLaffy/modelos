@@ -175,8 +175,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
                     bytes: input.len() as u64,
                 },
                 &input,
-            )
-            .unwrap();
+            );
             let mut modules: Vec<_> = programs.iter().enumerate().map(|(i, &p)| modelos_core::image::modules::upload::ModuleInfo::new(p, i)).collect();
             let code = modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)
                 .expect("Body placement previews original ELF modules before bank reads");

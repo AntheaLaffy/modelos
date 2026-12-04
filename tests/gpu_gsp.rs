@@ -159,6 +159,6 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
 
     assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
     drop(q);
-    memory.unpin(lease).unwrap();
+    memory.unpin(lease);
     memory.free(id).unwrap();
 }

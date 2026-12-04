@@ -189,28 +189,23 @@ impl Pins {
                 Ok(lease) => pins.leases[k] = Some(lease),
                 Err(error) => {
                     // This call's own pins only; no user saw them.
-                    let _ = pins.release(memory);
+                    pins.release(memory);
                     return Err(error);
                 }
             }
         }
         Ok(pins)
     }
-    /// Unpin from the last extent back; a refusal keeps that pin and those
-    /// before it.
+    /// Consume the reservation's original pins, last extent first.
     fn release<const O: usize, const A: usize>(
         &mut self,
         memory: &mut ObjectMemory<O, A>,
-    ) -> Result<()> {
+    ) {
         for slot in self.leases.iter_mut().rev() {
             if let Some(lease) = slot.take() {
-                if let Err((error, lease)) = memory.try_unpin(lease) {
-                    *slot = Some(lease);
-                    return Err(error);
-                }
+                memory.unpin(lease);
             }
         }
-        Ok(())
     }
 }
 
@@ -464,9 +459,7 @@ impl<const R: usize> KvPool<R> {
         memory: &mut ObjectMemory<O, A>,
         mut reservation: KvReservation,
     ) -> core::result::Result<(), (Error, KvReservation)> {
-        if let Err(error) = reservation.pins.release(memory) {
-            return Err((error, reservation));
-        }
+        reservation.pins.release(memory);
         self.ranges
             .release(reservation.span.ticket)
             .expect("validated private KV span must remain owned");
@@ -781,7 +774,7 @@ mod extent_tests {
         assert_eq!(error, Error::Busy);
         assert_eq!(sizes(pool.extents()), shape);
         assert_eq!(memory.stats(Tier::Vram), before);
-        memory.unpin(pin).unwrap();
+        memory.unpin(pin);
         pool.retire(&mut memory).ok().unwrap();
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 * MIB);
         // A parked KV comes back in its own split, each extent first-fit.

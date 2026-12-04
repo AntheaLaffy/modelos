@@ -248,7 +248,7 @@ fn actual_image_projection(
     .unwrap();
     let model = &selected;
     let facts = model.binding.directory().metadata();
-    let payload = ProgramPayload::new(h.programs(), &data).unwrap();
+    let payload = ProgramPayload::new(h.programs(), &data);
     let sources: Vec<_> = model.binding.directory().programs().map(Result::unwrap).collect();
     let mut code = Vec::new();
     let mut templates = Vec::new();
@@ -258,9 +258,9 @@ fn actual_image_projection(
     // program (the cached owner); the others name that same mapping.
     let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
     let mut slot = Vec::new();
-    let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(h.programs(), &data).unwrap());
+    let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(h.programs(), &data));
     for (i, s) in sources.iter().enumerate() {
-        let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
+        let module = gpu::Cubin::parse(payload.module(*s)).unwrap();
         let bytes = if s.function_only {
             module
                 .function_offset(std::str::from_utf8(s.entry).unwrap())

@@ -58,7 +58,7 @@ impl Layout {
         for info in modules.iter_mut() {
             let source = info.source;
             if range != Some((source.offset, source.bytes)) {
-                let cubin = Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
+                let cubin = Cubin::parse(payload.module(source))?;
                 image_bytes = cubin.image_bytes()?;
                 current = Some(cubin);
                 range = Some((source.offset, source.bytes));
@@ -199,7 +199,7 @@ mod tests {
         data.extend_from_slice(bytes);
         data.push(0);
         let n = bytes.len() as u64;
-        let payload = ProgramPayload::new(FileRange { offset: 0, bytes: data.len() as u64 }, &data).unwrap();
+        let payload = ProgramPayload::new(FileRange { offset: 0, bytes: data.len() as u64 }, &data);
         let mut modules = [program(n, n), program(0, n), program(n, n), program(n, n + 1), program(0, n)]
             .map(|p| ModuleInfo::new(p, 0));
         for (i, m) in modules.iter_mut().enumerate() { m.index = i; }
@@ -216,13 +216,9 @@ mod tests {
                 bytes: 64,
             },
             &data,
-        )
-        .unwrap();
+        );
         assert!(Layout::for_image(&mut [], payload).is_err());
         let mut junk = [ModuleInfo::new(program(0, 64), 0)];
         assert!(Layout::for_image(&mut junk, payload).is_err());
-        // A program outside the payload view is refused before any parsing.
-        let mut outside = [ModuleInfo::new(program(64, 64), 0)];
-        assert!(Layout::for_image(&mut outside, payload).is_err());
     }
 }

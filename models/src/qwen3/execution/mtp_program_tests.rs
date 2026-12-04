@@ -39,7 +39,7 @@ fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Pr
     let mut max_local = 16;
     let mut address = 0x8000000000;
     for source in sources {
-        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
+        let module = gpu::Cubin::parse(payload.module(*source)).unwrap();
         let resources = gpu::entry::requirements(module, module.kernel(core::str::from_utf8(source.entry).unwrap()).unwrap(), module.image_bytes().unwrap()).unwrap();
         max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
         templates.push(vec![0; resources.constant0_bytes]);
@@ -91,7 +91,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
         MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
-    let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
+    let payload = ProgramPayload::new(header.programs(), &payload_bytes);
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
@@ -474,7 +474,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
         MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
-    let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
+    let payload = ProgramPayload::new(header.programs(), &payload_bytes);
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };

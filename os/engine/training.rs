@@ -34,7 +34,7 @@ impl<'a> Job<'a> {
     }
     pub(crate) fn release<const O: usize, const R: usize>(&mut self, memory: &mut ObjectMemory<O, R>) -> Result<()> {
         for lease in &mut self.leases {
-            if let Some(pin) = lease.take() { memory.unpin(pin)?; }
+            if let Some(pin) = lease.take() { memory.unpin(pin); }
         }
         Ok(())
     }

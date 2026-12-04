@@ -337,7 +337,7 @@ mod tests {
                 store.poll_restore(81),
                 Ok(PrefixRestore::Restored(_))
             ));
-            memory.unpin(other_pin.take().unwrap()).unwrap();
+            memory.unpin(other_pin.take().unwrap());
             store.invalidate().unwrap();
             memory.free(object).unwrap();
             memory.free(other_owner).unwrap();

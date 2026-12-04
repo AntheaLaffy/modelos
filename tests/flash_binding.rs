@@ -421,7 +421,7 @@ fn actual() {
         }
         for lease in leases {
             let id = lease.object();
-            owner.memory.unpin(lease).unwrap();
+            owner.memory.unpin(lease);
             owner.memory.free(id).unwrap();
         }
         println!("actual Flash slot {slot}/{slots}: {} ranges, retained identities/main+mirror/late-error/rebound-alias refusal; CPU only",schema.ranges());

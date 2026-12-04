@@ -355,11 +355,11 @@ impl Body {
     }
     /// The original program container for either Image format.
     pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
-        if self.is_native() {
+        Ok(if self.is_native() {
             ProgramPayload::new(self.source(NativePart::Programs), self.fenced_part(NativePart::Programs, 0)?.ok_or(Error::State)?.bytes())
         } else {
             self.directory().program_payload()
-        }.map_err(|_| Error::Invalid)
+        })
     }
     pub(crate) fn programs(&self) -> Result<&'static [crate::image::Program<'static>]> {
         Ok(self.programs.as_ref().ok_or(Error::State)?.list)

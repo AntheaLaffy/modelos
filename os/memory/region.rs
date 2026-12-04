@@ -181,10 +181,7 @@ impl MemoryRegion<CoherentRam> {
     /// Every accepted hardware user has completed or been stopped by reset.
     pub unsafe fn retire(mut self) -> core::result::Result<(), (Error, Self)> {
         if let Some(pin) = self.backing.lease.take() {
-            if let Err((error, pin)) = objects::with_memory(|m| m.try_unpin(pin)) {
-                self.backing.lease = Some(pin);
-                return Err((error, self));
-            }
+            objects::with_memory(|m| m.unpin(pin));
         }
         objects::with_memory(|memory| memory.free(self.object.unwrap())).map_err(|error| (error, self))
     }

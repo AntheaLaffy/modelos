@@ -123,7 +123,7 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
     let model = crate::flash::Model::parse(&data).unwrap();
     let expected = model.kernel_binding(GATE_KEY).unwrap().unwrap();
     let mut info = [modelos_core::image::modules::upload::ModuleInfo::new(expected, 0)];
-    modelos_core::image::modules::upload::Layout::for_image(&mut info, model.payload().unwrap()).unwrap();
+    modelos_core::image::modules::upload::Layout::for_image(&mut info, model.payload()).unwrap();
     let exact = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 1) };
     info[0].source.offset += 8; // Same original symbol, another module extent.
     let other = unsafe { crate::flash::program::Entry::after_vendor_load(&info[0], 0) };

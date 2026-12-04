@@ -179,8 +179,7 @@ fn first_program(
             bytes: program.bytes,
         },
         &bytes,
-    )
-    .unwrap();
+    );
     f(&[program, program], payload, &bytes);
 }
 

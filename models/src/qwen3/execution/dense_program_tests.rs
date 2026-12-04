@@ -30,14 +30,14 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let parts = [MappedPart { more:&[],source:header.weights(),mapping:&weights },
         MappedPart { more:&[],source:header.rotary(),mapping:&rotary }];
     let model = Model::bind_dense(NativeBinding::new(directory,&parts)).unwrap();
-    let payload = ProgramPayload::new(header.programs(),&payload).unwrap();
+    let payload = ProgramPayload::new(header.programs(),&payload);
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap).filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared:0x5000000000,local:0x5800000000 };
     let (mut code, mut templates) = (Vec::new(), Vec::new());
     let mut max_local = 16;
     let mut address = 0x2000000000;
     for source in &sources {
-        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
+        let module = gpu::Cubin::parse(payload.module(*source)).unwrap();
         let r = gpu::entry::requirements(module, module.kernel(core::str::from_utf8(source.entry).unwrap()).unwrap(), module.image_bytes().unwrap()).unwrap();
         max_local = max_local.max(r.local_bytes.div_ceil(16)*16);
         templates.push(vec![0;r.constant0_bytes]);

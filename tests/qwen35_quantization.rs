@@ -411,7 +411,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             };
             let payload = modelos_core::image::ProgramPayload::new(
                 modelos_core::image::FileRange { offset: 0, bytes: source.bytes }, &blobs[i],
-            ).unwrap();
+            );
             modelos_core::image::modules::Entry::after_module_upload(&support::module_info(source, payload), &code[i], &mut bank, constants.virtual_address() + i as u64 * 4096, &windows)
         }
         .unwrap();

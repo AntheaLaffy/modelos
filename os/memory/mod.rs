@@ -736,20 +736,9 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         Ok(Lease { id })
     }
 
-    /// Failure returns the exact still-owned lease; an uncertain operation
-    /// cannot lose its pin by consuming an error-only result.
-    pub fn try_unpin(&mut self, lease: Lease) -> core::result::Result<(), (Error, Lease)> {
-        match self.index(lease.id) {
-            Ok(at) if self.entries[at].pins != 0 => {
-                self.entries[at].pins -= 1;
-                Ok(())
-            }
-            Ok(_) => Err((Error::Missing, lease)),
-            Err(error) => Err((error, lease)),
-        }
-    }
-    pub fn unpin(&mut self, lease: Lease) -> Result<()> {
-        self.try_unpin(lease).map_err(|(e, _)| e)
+    /// Consume the original pin after its users have drained.
+    pub fn unpin(&mut self, lease: Lease) {
+        self.entries[lease.id.slot as usize].pins -= 1;
     }
     fn releasable(&mut self, id: ObjectId) -> Result<usize> {
         let at = self.index(id)?;
@@ -1029,8 +1018,8 @@ mod tests {
         assert_eq!(m.stats(Tier::Ram).free_bytes, free);
         assert_eq!(m.free(target), Err(Error::Busy));
         assert_eq!(m.begin_move(target, Tier::Ram, 1).unwrap_err(), Error::Busy);
-        m.unpin(a).unwrap();
-        m.unpin(b).unwrap();
+        m.unpin(a);
+        m.unpin(b);
         assert_eq!(m.get(target).unwrap().location.address, 32768);
         m.free(source).unwrap();
         m.free(target).unwrap();
@@ -1042,7 +1031,7 @@ mod tests {
         let original = m.get(id).unwrap();
         let lease = m.pin(id).unwrap();
         assert_eq!(m.begin_move(id, Tier::Vram, 16).err(), Some(Error::Busy));
-        m.unpin(lease).unwrap();
+        m.unpin(lease);
         let plan = m.begin_move(id, Tier::Vram, 16).unwrap();
         assert_eq!(m.get(id).unwrap(), original);
         assert_eq!(m.pin(id).err(), Some(Error::Busy));
@@ -1067,7 +1056,7 @@ mod tests {
         assert_eq!(error, Error::Busy);
         assert_eq!(m.get(id).unwrap(), original);
         assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
-        m.unpin(user).unwrap();
+        m.unpin(user);
         // Failed destination admission leaves a usable mapping lease, rather
         // than leaking a pin or leaving an unguarded source interval.
         let (error, mapping) = m
@@ -1091,7 +1080,7 @@ mod tests {
         assert_eq!(published.location.tier, Tier::Ram);
         assert_eq!(m.stats(Tier::Vram).allocated_bytes, 0);
         let mapping = m.pin(id).unwrap();
-        m.unpin(mapping).unwrap();
+        m.unpin(mapping);
         m.free(id).unwrap();
     }
     #[test]

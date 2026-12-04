@@ -365,7 +365,7 @@ fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim() 
     let (error, backing) = backing.retire(&mut m).err().unwrap();
     assert_eq!(error, Error::Busy);
     assert_eq!(backing.object(), id);
-    m.try_unpin(pin).ok().unwrap();
+    m.unpin(pin);
     let pool = KvPool::<8>::from_backing(backing).ok().unwrap();
     assert_eq!(pool.object(), id);
     pool.retire(&mut m).ok().unwrap();
