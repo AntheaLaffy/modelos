@@ -358,7 +358,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         let mut r = round(maps, planned, &lease, window);
         if mode == 0 {
             r.window = None;
-            r.inputs = unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap();
+            r.inputs = unsafe { composition.prompt_inputs(&[11, 12, 13, 14], 0, 2) }.unwrap();
         } else {
             r.native_tail = Some(super::window::NativeTail {
                 parts: [const { None }; MAX_WINDOW],

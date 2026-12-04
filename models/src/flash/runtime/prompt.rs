@@ -144,7 +144,7 @@ impl<'a> FlashSlot<'a> {
             }?;
             (*window.inputs(), Some(window))
         } else {
-            (unsafe { c.prompt_inputs(self.model, &retained.prompt[..retained.count], work.position, work.count) }?, None)
+            (unsafe { c.prompt_inputs(&retained.prompt[..retained.count], work.position, work.count) }?, None)
         };
         let rows = inputs.rows();
         let (ple_rows, ple_output) = unsafe { inputs.prepare_ple_with((0..rows).map(|row| if prompt {
@@ -348,8 +348,11 @@ impl<'a> FlashSlot<'a> {
         ) };
         let mut copy_count = 0;
         if let Some(draft) = &round.draft {
+            let tokens = &self.requests[round.groups[0].unwrap().work.handle.slot as usize].as_ref().unwrap().prompt;
             for batch in draft.batches.clone() {
-                copies[copy_count..copy_count + 2].copy_from_slice(&unsafe { draft.prepare(batch) });
+                copies[copy_count..copy_count + 2].copy_from_slice(&unsafe {
+                    draft.prepare(batch, &tokens[batch.position as usize + 1..=(batch.position + batch.rows) as usize])
+                });
                 copy_count += 2;
             }
         }

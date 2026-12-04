@@ -43,7 +43,6 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
             unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
-            assert_eq!(layout.host(HostBuffer::MtpRecords).bytes, u64::from(layout.capacity) * 4);
             let allocation =
                 Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
                     .unwrap();
@@ -91,7 +90,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     token: 17,
                     count: 260,
                 };
-                unsafe { c.prompt_inputs(&model, &sequence, original.position, original.count) }
+                unsafe { c.prompt_inputs(&sequence, original.position, original.count) }
                     .unwrap();
                 let g = model.prompt().weights().geometry();
                 let mut offset = 0;
@@ -130,7 +129,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // The real Image tensor records resolve against retained
                     // mappings; the fixture executes no tensor arithmetic.
                     // Rebinding row data needs no tensor discovery on replay.
-                    let copies = unsafe { draft.prepare(batch) };
+                    let copies = unsafe { draft.prepare(batch, &sequence[batch.position as usize + 1..=(batch.position + batch.rows) as usize]) };
                     let prepared = draft.record(batch, &model, &mappings);
                     assert_eq!(prepared.rows, rows);
                     let slot = layout.host(HostBuffer::MtpBatch);
@@ -149,7 +148,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     let (tokens, bytes) = prepared.live(0, vocabulary::MTP_NEXT_TOKENS).unwrap();
                     assert_eq!(
                         tokens,
-                        c.host(HostBuffer::MtpRecords).address() + u64::from(first) * 4
+                        c.host(HostBuffer::MtpRows).address() + u64::from(first - 1) * u64::from(g.kv_heads + 5) * 4
                     );
                     assert_eq!(bytes, u64::from(rows) * 4);
                     let heads = model.prompt().weights().geometry().kv_heads as usize;
@@ -210,7 +209,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         core::ptr::write_bytes(c.host_pointer(HostBuffer::MtpRows).add(record_offset), 0x7f, expected.len() * 4);
                         core::ptr::write_bytes(cpu.add(bounds_at), 0x7f, 16);
                     }
-                    assert_eq!(unsafe { draft.prepare(batch) }, copies);
+                    assert_eq!(unsafe { draft.prepare(batch, &sequence[batch.position as usize + 1..=(batch.position + batch.rows) as usize]) }, copies);
                     assert_eq!(unsafe { core::slice::from_raw_parts(
                         c.host_pointer(HostBuffer::MtpRows).add(record_offset).cast::<i32>(), expected.len(),
                     ) }, expected);
@@ -230,23 +229,22 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     ) };
                     assert_eq!(bounds, [0, rows as i32, 0, rows as i32 * 4]);
                 }
-                // Shift both ends of the source interval without changing its
-                // exact E-9 shape. Only the two declared source operands move.
+                // Shift the source interval: records stay put; residuals move.
                 let shifted_work = Work { count: original.count + 1, ..original };
-                unsafe { c.prompt_inputs(&model, &sequence, shifted_work.position, shifted_work.count) }.unwrap();
+                unsafe { c.prompt_inputs(&sequence, shifted_work.position, shifted_work.count) }.unwrap();
                 let shifted = unsafe { c.draft_round(&model, shifted_work, 19) }.unwrap().unwrap();
                 assert_eq!((shifted.capacity, shifted.rows), (draft.capacity, draft.rows));
                 assert_eq!(facts, arch::draft_facts(&model, shifted.capacity, layout.units).unwrap());
                 let front = arch::draft_graph(&model, options, false, &facts).unwrap();
                 for ((before, before_copies), batch) in retained.iter().zip(shifted.batches.clone()) {
-                    let after_copies = unsafe { shifted.prepare(batch) };
+                    let after_copies = unsafe { shifted.prepare(batch, &sequence[batch.position as usize + 1..=(batch.position + batch.rows) as usize]) };
                     let after = shifted.record(batch, &model, &mappings);
                     assert_eq!(before.rows, after.rows);
                     if after.rows == 3 || batch.first == 2 {
                         bound_e9_matches_fresh(&mut owner, &model, &mappings, &front,
                             (before, before_copies), (&after, &after_copies));
                     }
-                    for (i, stride) in [4, 40960].into_iter().enumerate() {
+                    for (i, stride) in [0, 40960].into_iter().enumerate() {
                         assert_eq!(before_copies[i].source + stride, after_copies[i].source);
                         assert_eq!((before_copies[i].destination, before_copies[i].bytes),
                             (after_copies[i].destination, after_copies[i].bytes));
@@ -255,7 +253,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 drop(retained);
                 drop(draft);
                 for rows in [1, 7, 63, 64, 65, 127, 128] {
-                    unsafe { c.prompt_inputs(&model, &sequence, original.position, rows) }.unwrap();
+                    unsafe { c.prompt_inputs(&sequence, original.position, rows) }.unwrap();
                     let mut tail = unsafe {
                         c.draft_round(
                             &model,

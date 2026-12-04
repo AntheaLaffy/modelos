@@ -226,15 +226,16 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             previous = Some(installed);
         }
         let sequence: std::vec::Vec<_> = (0..400).collect();
+        slot.reserve(work, &sequence, 128).unwrap();
         let mut prompt_installed = None;
         for position in [17, 33] {
             let rows = 260;
-            let inputs = unsafe { composition.prompt_inputs(&model, &sequence, position, rows) }.unwrap();
+            let inputs = unsafe { composition.prompt_inputs(&sequence, position, rows) }.unwrap();
             let work = Work { position, count: rows, token: sequence[position as usize],
                 handle: modelos_core::Handle { slot: 0 }, request: 1 };
             let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1)) }.unwrap().unwrap();
             let expected: std::vec::Vec<_> = draft.batches.clone()
-                .flat_map(|batch| unsafe { draft.prepare(batch) }).collect();
+                .flat_map(|batch| unsafe { draft.prepare(batch, &sequence[batch.position as usize + 1..=(batch.position + batch.rows) as usize]) }).collect();
             unsafe { core::slice::from_raw_parts_mut(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
                 composition.layout().capacity.div_ceil(64) as usize * 2)
@@ -260,6 +261,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
+        slot.release(work).unwrap();
         #[cfg(not(feature = "kernel"))]
         {
         let mut rings = [const { None }; 1 + crate::flash::walk::MAX_HELPERS];

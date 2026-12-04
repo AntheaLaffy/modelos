@@ -41,7 +41,6 @@ pub enum HostBuffer {
     GroupCounts,
     Input,
     Routed,
-    MtpRecords,
     Source,
     Counts,
     Offsets,
@@ -56,7 +55,7 @@ pub enum HostBuffer {
     CopyCommands,
     /// The round's prelude COPY: operand list, done flag and declared Move.
     Prelude,
-    /// Reusable E-9 step and KV-position rows, independent of the prompt slice.
+    /// Reusable E-9 token, step and KV-position rows.
     MtpRows,
     MtpCopies,
     /// Immutable E-9 COPY destinations for every supported scratch capacity.
@@ -76,7 +75,7 @@ pub struct CompositionLayout<'a> {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 3],
-    host: [Span; 24],
+    host: [Span; 23],
     pub(crate) inputs: NativeInputLayout<'a>,
     pub(crate) input_host: Span,
     input_device: Span,
@@ -141,7 +140,7 @@ impl<'a> CompositionLayout<'a> {
             *slot = append(&mut device_layout, array::<u8>(size)?)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 24];
+        let mut host = [Span::default(); 23];
         // Every selected bank's reset and the draft counter share one COPY fence.
         let reset_copies = model.reset_count * model.live().slots.count as usize;
         let copies = super::MAX_COPIES.max(reset_copies + 1);
@@ -159,7 +158,6 @@ impl<'a> CompositionLayout<'a> {
             4,
             bytes(&[row, u64::from(g.n), 4]),
             bytes(&[pairs, u64::from(g.n), 4]),
-            row * 4,
             pairs * 4,
             u64::from(g.experts) * 4,
             (u64::from(g.experts) + 1) * 4,
@@ -380,29 +378,20 @@ impl<'a> Composition<'a> {
     pub fn operand_mappings(&self) -> &'a [&'a Mapping] {
         self.operands.get()
     }
-    /// Stage the common input rows and prefill's MTP next-token IDs.
-    /// The sequence includes one known token after the selected cells.
+    /// Stage the common input rows.
     ///
     /// # Safety
     /// Exclusive owner after all prior readers drain. Keep this frame pinned
     /// and these metadata buffers unchanged through the next Step's drainage,
     /// including failure/cancel. The Instance admitted the sequence and the
-    /// Planner selected these rows, including their known next token.
+    /// Planner selected these rows.
     pub(super) unsafe fn prompt_inputs(
         &self,
-        model: &Model<'_>,
         sequence: &[u32],
         position: u32,
         rows: u32,
     ) -> Result<NativeInputFrame<'a>> {
         let end = (position + rows) as usize;
-        if model.composed_draft_declared() {
-            let mtp = core::slice::from_raw_parts_mut(
-                self.host_pointer(HostBuffer::MtpRecords).cast::<u32>(),
-                rows as usize,
-            );
-            mtp.copy_from_slice(&sequence[position as usize + 1..=end]);
-        }
         self.inputs.stage(&sequence[position as usize..end], self.layout().capacity, position..position + rows)
     }
     /// # Safety

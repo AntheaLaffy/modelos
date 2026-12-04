@@ -17,8 +17,6 @@ pub struct DraftRound<'a> {
     pub capacity: u32,
     pub rows: u32,
     row_bytes: u64,
-    tokens: MappedRange<'a>,
-    token_cpu: *const i32,
     residual: MappedRange<'a>,
     bounds: MappedRange<'a>,
     bounds_cpu: *mut i32,
@@ -66,8 +64,8 @@ impl<'a> Composition<'a> {
     ///
     /// # Safety
     /// Retain the Composition and mappings. This only plans views; earlier
-    /// readers drain and prompt_inputs stages next-token records before
-    /// DraftRound::prepare. The same Program orders Expert work before E-9's
+    /// readers drain before DraftRound::prepare writes the records. The
+    /// same Program orders Expert work before E-9's
     /// StreamRing/Fixup reuse and retains its rows through drainage or errors.
     pub unsafe fn draft_round(
         &self,
@@ -106,8 +104,6 @@ impl<'a> Composition<'a> {
             destinations: destinations.map(|offset| region.address() + offset),
             capacity,
             row_bytes,
-            tokens: self.host(HostBuffer::MtpRecords).sub(0, u64::from(original.count) * 4),
-            token_cpu: self.host_pointer(HostBuffer::MtpRecords).cast(),
             // Residual is buffer zero, so its offset is always zero.
             residual: self.arena.sub(0, self.graph.buffer_bytes(arch::buffer::RESIDUAL, original.count)?),
             bounds: self.host(HostBuffer::MtpBatch).sub(bounds_offset, self.host(HostBuffer::MtpBatch).bytes() - bounds_offset),
@@ -126,14 +122,14 @@ impl<'a> DraftRound<'a> {
     /// reused; a three-row tail never copies or appends the stale fourth row.
     ///
     /// # Safety
-    /// batch came from this iterator. Its bounds/records are disjoint
+    /// batch came from this iterator; tokens are its known next-token slice.
+    /// Its bounds/records are disjoint
     /// from every other batch in this chunk. Previous Step readers drained;
     /// the model, mappings and row data stay retained through the whole Step.
     /// The Program orders consecutive batches' shared GPU scratch use.
-    pub unsafe fn prepare(&self, batch: mtp::Batch) -> [CopyOperands; 2] {
+    pub unsafe fn prepare(&self, batch: mtp::Batch, tokens: &[u32]) -> [CopyOperands; 2] {
         let rows = batch.rows as i32;
         let streams = (batch.rows * self.hc) as i32;
-        let tokens = core::slice::from_raw_parts(self.token_cpu.add(batch.first as usize).cast::<u32>(), batch.rows as usize);
         let record_offset = u64::from(batch.first - self.first) * (u64::from(self.heads) + 5) * 4;
         vocabulary::write_mtp_records(
             core::slice::from_raw_parts_mut(self.records_cpu.cast::<u8>().add(record_offset as usize).cast(), batch.rows as usize * (self.heads as usize + 5)),
@@ -143,7 +139,7 @@ impl<'a> DraftRound<'a> {
         let bounds_cpu = self.bounds_cpu.add(index * 4);
         core::slice::from_raw_parts_mut(bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         let sources = [
-            (self.tokens.address() + u64::from(batch.first) * 4, u64::from(batch.rows) * 4),
+            (self.records.address() + record_offset, u64::from(batch.rows) * 4),
             (self.residual.address() + u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes),
         ];
         core::array::from_fn(|i| CopyOperands {
@@ -163,7 +159,7 @@ impl<'a> DraftRound<'a> {
             model,
             operands,
             ports: [
-                self.tokens.sub(u64::from(batch.first) * 4, u64::from(batch.rows) * 4),
+                records.sub(0, u64::from(batch.rows) * 4),
                 self.residual.sub(u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes),
                 self.bounds.sub(index * 16, 16),
                 self.fixup,
