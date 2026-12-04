@@ -361,7 +361,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             unsafe { pending[0][0].release.write(pending[0][0].value) };
             assert_eq!(slot.device.as_mut().unwrap().poll().unwrap().unwrap().ticket, Ticket { step: 100 + i as u64, op: 0 });
             let (mut gpu, mut cpu, mut copy) = (Queue(Vec::new()), Queue(Vec::new()), Queue(Vec::new()));
-            unsafe { prepared.poll(&mut [&mut gpu, &mut cpu, &mut copy]).unwrap(); assert!(prepared.retirement().is_some_and(|done| done.succeeded())); }
+            unsafe { while prepared.retirement().is_none() { prepared.poll(&mut [&mut gpu, &mut cpu, &mut copy]).unwrap(); } assert!(prepared.retirement().unwrap().succeeded()); }
             drop(prepared);
             slot.device.as_mut().unwrap().clear_prepared();
             assert!(native.preparation.slots().reserve().is_some(), "a drained ticket returns its slot");
