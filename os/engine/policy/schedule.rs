@@ -65,9 +65,10 @@ impl Table {
     pub fn choose<I>(self, candidates: &mut [Candidate<I>], held: &Runlists, now: u64) -> Option<Runlists> {
         for at in 0..candidates.len() {
             let mine = &candidates[at];
-            let held_back = mine.step_ns != 0
-                && candidates.iter().any(|other| {
-                    other.step_ns != 0
+            let held_back = candidates.iter().any(|other| {
+                    (other.id != mine.id && other.in_flight > 0
+                        && (mine.channel < 0 || other.channel < 0 || mine.channel == other.channel))
+                    || (mine.step_ns != 0 && other.step_ns != 0
                         && other.step_ns < mine.step_ns
                         && !(self.priority && self.preemption
                             && held.get(other.channel as usize).zip(held.get(mine.channel as usize))
@@ -76,7 +77,7 @@ impl Table {
                             .deadlines
                             .1
                             .is_some_and(|due| due < now.saturating_add(mine.step_ns))
-                            || (mine.deadlines.1.is_none() && other.deadlines.1.is_some()))
+                            || (mine.deadlines.1.is_none() && other.deadlines.1.is_some())))
                 });
             candidates[at].dispatch = !held_back;
         }
@@ -188,7 +189,7 @@ mod tests {
         let long = Candidate { step_ns: 500, deadlines: (None, Some(now)),
             ..contender(2, Class::Batch, 1, None) };
         let dispatch = |table: Table, pair: [Candidate; 2], held: &Runlists| {
-            let mut rows: [Candidate; 98] = core::array::from_fn(|i| Candidate { id: i as u64 + 1, ..pair[i % 2] });
+            let mut rows: [Candidate; 98] = core::array::from_fn(|i| Candidate { id: i as u64 + 1, in_flight: 0, ..pair[i % 2] });
             table.choose(&mut rows, held, now); [rows[96].dispatch, rows[97].dispatch]
         };
         let pick = |short, long| dispatch(Table::DEFAULT, [short, long], &held);

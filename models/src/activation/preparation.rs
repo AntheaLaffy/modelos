@@ -3,7 +3,7 @@
 //!
 //! Each leased slot holds its device ranges and CPU aliases into C7-owned RAM.
 extern crate alloc;
-use alloc::vec::Vec;
+use alloc::{collections::btree_map::Entry, vec::Vec};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     image::activation::resources::ProgramImage,
@@ -114,21 +114,20 @@ impl<'a> Preparation<'a> {
         _wait: Option<&CoherentFlag<'_>>, _copies: &[CopyOperands],
     ) -> Result<(Option<&ProgramTemplate<'a>>, Option<(&mut Vec<CopySlot>, bool)>)> {
         let cache = &mut *self.template.cache.get();
-        let at = match cache.iter().position(|(shape, _)| shape == key) {
-            Some(at) => at,
+        #[cfg(target_os = "linux")]
+        let id = cache.len() as u64 + 1;
+        let image = match cache.entry(*key) {
+            Entry::Occupied(entry) => entry.into_mut(),
             #[cfg(target_os = "linux")]
-            None if vendor.is_some() => {
-                cache.push((*key, ProgramImage::Vendor(Vec::new())));
-                cache.len() - 1
-            }
-            None => return Ok((None, None)),
+            Entry::Vacant(entry) if vendor.is_some() => entry.insert(ProgramImage::Vendor(id, Vec::new())),
+            _ => return Ok((None, None)),
         };
-        Ok(match &mut cache[at].1 {
+        Ok(match image {
             ProgramImage::Native(program) => (Some(program), None),
             #[cfg(target_os = "linux")]
-            ProgramImage::Vendor(ports) if vendor.is_some() => {
+            ProgramImage::Vendor(id, ports) if vendor.is_some() => {
                 let vendor = vendor.unwrap();
-                let ready = vendor.select(at as u64 + 1, _wait)?;
+                let ready = vendor.select(*id, _wait)?;
                 if ready {
                     for (port, copy) in ports.iter().zip(_copies) { vendor.patch(port.stream_index(), *copy)?; }
                 }
@@ -204,8 +203,7 @@ impl<'a> Preparation<'a> {
         let cache = &mut *self.template.cache.get();
         let storage = self.template.allocate((recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len()))?;
         let installed = ProgramTemplate::retain(recorded, storage);
-        cache.push((key, ProgramImage::Native(alloc::boxed::Box::new(installed))));
-        let ProgramImage::Native(program) = &cache.last().unwrap().1 else { unreachable!() };
+        let ProgramImage::Native(program) = cache.entry(key).or_insert(ProgramImage::Native(alloc::boxed::Box::new(installed))) else { unreachable!() };
         Ok(program)
     }
 }

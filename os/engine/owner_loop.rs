@@ -175,20 +175,6 @@ pub struct Candidate<I = ()> {
 /// The state codes that may post a Step.
 pub const POSTABLE: [u8; 2] = [1, 2];
 
-impl<I> Candidate<I> {
-    /// The *other* Steps in flight on a channel this Instance's Step would
-    /// collide with. This Instance's own in-flight Step does not block it; its
-    /// engine refuses the post, because one Step per Step is its rule.
-    pub fn blockers<'a>(&'a self, all: &'a [Self]) -> impl Iterator<Item = &'a Self> {
-        all.iter().filter(move |other| {
-            other.id != self.id
-                && other.in_flight > 0
-                // Either side on -1 reaches every path, so they collide.
-                && (self.channel < 0 || other.channel < 0 || self.channel == other.channel)
-        })
-    }
-}
-
 /// Post in priority order: every Instance whose channel is on a higher
 /// runlist goes before one on a lower list, and within a runlist the rotation
 /// still applies.
@@ -225,14 +211,18 @@ pub fn post_ranked<I>(
             {
                 continue;
             }
-            // One FIFO is exclusive; preemption runs across compute runlists.
-            if all[index].blockers(all).next().is_some() {
-                continue;
-            }
             let count = post_one(index, &mut all[index])?;
             if count > 0 {
                 *cursor = all[index].id;
                 posted += count as usize;
+                if all[index].in_flight > 0 {
+                    let channel = all[index].channel;
+                    for other in all.iter_mut() {
+                        if other.id != *cursor && (channel < 0 || other.channel < 0 || channel == other.channel) {
+                            other.dispatch = false;
+                        }
+                    }
+                }
             }
         }
     }

@@ -16,26 +16,26 @@ use crate::{
     Error, Result,
 };
 use core::{cell::UnsafeCell, mem, ptr};
-use alloc::{rc::Rc, vec::Vec};
+use alloc::{collections::BTreeMap, rc::Rc, vec::Vec};
 
 type Regions = Rc<UnsafeCell<Vec<Option<MemoryRegion<CoherentRam>>>>>;
 
 /// The retained command image and its backend's binding ports.
 pub enum ProgramImage<'a> {
     Native(alloc::boxed::Box<ProgramTemplate<'a>>),
-    Vendor(Vec<CopySlot>),
+    Vendor(u64, Vec<CopySlot>),
 }
 
 /// Image-local CPU template sources owned and charged by C7, independent of device slots.
 /// Only the serialized preparation owner allocates; retirement follows drainage.
 pub struct TemplateSources<'a> {
     free: core::cell::UnsafeCell<TemplateStorage<'a>>,
-    pub cache: UnsafeCell<Vec<(crate::model::graph::TemplateKey, ProgramImage<'a>)>>,
+    pub cache: UnsafeCell<BTreeMap<crate::model::graph::TemplateKey, ProgramImage<'a>>>,
     ram: Regions,
 }
 impl<'a> TemplateSources<'a> {
     pub fn new(initial: TemplateStorage<'a>) -> Self {
-        Self { free: core::cell::UnsafeCell::new(initial), cache: UnsafeCell::new(Vec::new()),
+        Self { free: core::cell::UnsafeCell::new(initial), cache: UnsafeCell::new(BTreeMap::new()),
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())) }
     }
     /// Retain a disjoint source range before its first binding. The existing
@@ -176,7 +176,7 @@ impl PrepareBackings {
             });
         }
         if self.sources.is_none() {
-            self.sources = Some(Rc::new(TemplateSources { cache: UnsafeCell::new(Vec::new()), free: UnsafeCell::new(TemplateStorage {
+            self.sources = Some(Rc::new(TemplateSources { cache: UnsafeCell::new(BTreeMap::new()), free: UnsafeCell::new(TemplateStorage {
                 descriptors: alias(requirements.template_descriptors, &mut *self.ram.get())?,
                 push_words: alias(requirements.template_push, &mut *self.ram.get())?,
                 relocations: alias(requirements.template_relocations, &mut *self.ram.get())?,

@@ -220,17 +220,16 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
 #[test]
 fn an_instance_is_blocked_only_by_another_in_flight_step_on_its_channel() {
     let mine = candidate(1, 0, 1);
-    // Its own in-flight Step does not block it.
-    assert!(mine.blockers(&[mine]).next().is_none());
-    // Another Instance's in-flight Step on the same channel does.
-    assert!(mine.blockers(&[mine, candidate(2, 0, 1)]).next().is_some());
-    // Another channel, or nothing in flight, does not.
-    assert!(mine.blockers(&[mine, candidate(2, 1, 1)]).next().is_none());
-    assert!(mine.blockers(&[mine, candidate(2, 0, 0)]).next().is_none());
-    // The captured path (-1) reaches every channel, from either side.
-    assert!(mine.blockers(&[mine, candidate(2, -1, 1)]).next().is_some());
-    let captured = candidate(3, -1, 0);
-    assert!(captured.blockers(&[captured, candidate(2, 5, 1)]).next().is_some());
+    let dispatch = |mine, other| {
+        let mut all = [mine, other];
+        crate::engine::policy::schedule::Table::DEFAULT.choose(&mut all, &Runlists::empty(), 0);
+        all[0].dispatch
+    };
+    for (other, allowed) in [(mine, true), (candidate(2, 0, 1), false),
+        (candidate(2, 1, 1), true), (candidate(2, 0, 0), true), (candidate(2, -1, 1), false)] {
+        assert_eq!(dispatch(mine, other), allowed);
+    }
+    assert!(!dispatch(candidate(3, -1, 0), candidate(2, 5, 1)));
 }
 
 fn event(request: u32, sequence: u32) -> Option<Event> {
@@ -281,10 +280,10 @@ fn admit_takes_a_request_through_the_plan_and_rejects_what_the_instance_would() 
     assert_eq!(idle.request_counts().0, 2);
 }
 
-/// Run `post_ranked` over `all` with channel-as-runlist ranks (channel -1 has
-/// none), High for channel 0 and Low otherwise, each post counts
-/// one Step. Returns the posting order and the posted total.
+/// Run `post_ranked` with channel-as-runlist ranks (-1 has none), High on
+/// channel 0 and Low otherwise. Return the order and total, one Step per post.
 fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>, usize) {
+    crate::engine::policy::schedule::Table::DEFAULT.choose(all, &Runlists::empty(), 0);
     let mut order = std::vec::Vec::new();
     let posted = post_ranked(
         all,
@@ -311,19 +310,15 @@ fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_firs
         assert_eq!(posted, expected.len());
         assert_eq!(order, expected);
     }
-    // Distinct channels never block each other, so every ready one posts.
-    // High beats Low; different Low runlists keep their rotation.
     let mut all = [candidate(1, 2, 0), candidate(2, 0, 0), candidate(3, 1, 0)];
     let mut cursor = 0;
     let (order, posted) = ranked_order(&mut all, &mut cursor);
     assert_eq!((order, posted), (std::vec![2, 1, 3], 3));
     assert_eq!(cursor, 3);
 
-    // Equal ranks keep the rotation: the cursor is 2, so 3 is offered first.
     let mut all = [candidate(1, 0, 0), candidate(2, 0, 0), candidate(3, 0, 0)];
     let mut cursor = 2;
     let (order, _) = ranked_order(&mut all, &mut cursor);
-    // The first post takes the channel; the others are blocked by it.
     assert_eq!(order, std::vec![3]);
     assert_eq!(cursor, 3);
 }
@@ -366,8 +361,6 @@ fn ranked_posting_skips_unpostable_states_and_blocked_channels() {
     all[2].state = 3;
     let mut cursor = 0;
     let (order, posted) = ranked_order(&mut all, &mut cursor);
-    // 1 has a Step in flight on channel 0 and blocks 2; 3 is not postable.
-    // 1 itself is not blocked by its own Step, so it is offered a post.
     assert_eq!((order, posted), (std::vec![1], 1));
     assert!(ranked_order(&mut [], &mut 0) == (std::vec::Vec::new(), 0));
 }
@@ -388,6 +381,13 @@ fn ranked_posting_keeps_a_shared_fifo_exclusive_and_errors_propagate() {
         |_, _| Err(Error::Invalid),
     );
     assert!(refused.is_err());
+    for (count, in_flight, expected) in [(0, 0, std::vec![1, 2]), (1, 0, std::vec![1, 2]), (1, 1, std::vec![1])] {
+        let mut all = [candidate(1, -1, 0), candidate(2, 0, 0)];
+        let mut seen = std::vec::Vec::new();
+        post_ranked(&mut all, &mut 0, |_| None, |_| Priority::Low,
+            |_, c| { seen.push(c.id); c.in_flight = in_flight; Ok(count) }).unwrap();
+        assert_eq!(seen, expected, "only accepted, pending Steps hold the shared channel");
+    }
 }
 
 #[test]

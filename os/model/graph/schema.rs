@@ -216,7 +216,7 @@ fn record_bytes<T: Copy>(records: &[T]) -> &[u8] {
 }
 
 /// Selects a shape declared by this Image's graph producer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ShapeClassId(pub u32);
 
 /// The geometry recorded for one pass. Useful tokens and speculative row
@@ -253,7 +253,7 @@ impl ShapeClass<'_> {
 }
 
 /// Command shape within one Image-owned cache, before any Instance binding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TemplateKey {
     pub shape: ShapeClassId,
     /// The segments of the graph the recording visits.

@@ -124,7 +124,9 @@ not gate a new execution shape. The physical allocator still supplies or refuses
 the backing. Only the selected
 source is copied into the fixed binding slot. Existing sources survive capacity
 refusals. C7 owns the Image-local shape index as well as the immutable bytes; its keys
-carry only command shape and dimensions. Park/wake reissues the binding slots
+carry only command shape and dimensions. Its ordered map compares the complete
+TemplateKey; vendor Program IDs follow insertion order and stay fixed as it grows.
+Park/wake reissues the binding slots
 and keeps those sources and their allocator position for dense, hybrid and
 Flash Images. Binding relocates slot descriptors, signals, timing, context roots,
 worker flags, COPY operands and declared row/state arguments; fixed operands
