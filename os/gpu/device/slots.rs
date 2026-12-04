@@ -152,6 +152,7 @@ impl SlotDevice<'_, '_> {
 #[derive(Default)]
 pub(crate) struct SlotStep(Option<(Step<'static>, Inflight)>);
 impl SlotStep {
+    pub(crate) const EMPTY: Self = Self(None);
     /// Map the batch. `Ok(true)` once every map is fenced; the Step is gone
     /// and the next call opens another. A refused map post is `Capacity` and
     /// a later call retries it.

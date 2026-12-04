@@ -27,10 +27,13 @@ layers. Only complete requests set KEPT, within the current keep budget; stopped
 requests retain their slot ownership until accepted I/O drains, leaving complete
 blobs readable and returning partial blobs empty.
 
-The Engine prefix hooks retain one pending SAVE or RESTORE and drive it from
-the existing Image owner, using the same GPU Space, model Device and Step.
-Its StepTicket owns the Snapshot and copy pin until the original work drains;
-one CompletedStep supplies the SAVE/RESTORE outcome. The public contract is
+The Engine retains a Flight's SAVE frames together, or one RESTORE, and drives
+them from the existing Image owner using the same GPU Space, model Device and Step.
+Contiguous mapping slots share map and unmap fences. The first frame's charged
+staging holds the combined COPY list and one final SYS release. Its StepTicket
+owns each original Snapshot and copy pin until that work drains; radix publication
+and cancellation remain per frame. One CompletedStep supplies the outcome.
+The public contract is
 `Engine`'s prefix methods; this module adds no owner loop, kernel, allocator
 namespace, cache index or runtime test export.
 

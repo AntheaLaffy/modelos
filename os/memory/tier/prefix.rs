@@ -52,9 +52,6 @@ struct Frame {
     layout: CheckpointLayout,
     frame: crate::memory::state::abi::FrameLayout,
     buffer: Option<MemoryRegion<CoherentRam>>,
-    mapping: Allocation,
-    /// The Step mapping the buffer, with the MMU device's hold on its Op.
-    map: SlotStep,
     regions: Vec<crate::memory::Region>,
     copy: memory::Move,
     schema: Vec<u8>,
@@ -64,7 +61,7 @@ struct Frame {
 }
 impl Frame {
     fn charge(&self) -> u64 {
-        size_of::<Self>() as u64 + self.borrowed.as_ref().map_or(0, |p| p.bytes())
+        (size_of::<Self>() + size_of::<Allocation>()) as u64 + self.borrowed.as_ref().map_or(0, |p| p.bytes())
             + (self.key.capacity() * 4
                 + self.schema.capacity()
                 + self.regions.capacity() * size_of::<crate::memory::Region>()) as u64
@@ -108,16 +105,6 @@ impl Frame {
         self.regions.clear();
         Ok(())
     }
-    /// Copy users and native prepared borrows have already drained. Retire
-    /// only this temporary GPU view; keep the Snapshot and its RAM pin.
-    unsafe fn retire_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        // Cancellation can precede the first copy but follow a map post.
-        // Join that exact MMU ticket before attempting its unmap.
-        if self.mapping.pending.is_some() && !self.mapped(space)? {
-            return Ok(false);
-        }
-        self.mapping.retire(space)
-    }
     // Admission may fail before PageTables publishes any hardware reference.
     /// The frame's RAM backing, allocated once.
     unsafe fn backed(&mut self) -> Result<()> {
@@ -144,31 +131,18 @@ impl Frame {
         }
         Ok(())
     }
-    unsafe fn mapped(&mut self, space: &mut Space<'_>) -> Result<bool> {
+    unsafe fn reserve(&mut self, mapping: &mut Allocation, space: &mut Space<'_>) -> Result<()> {
         self.backed()?;
-        let buffer = self.buffer.as_ref().ok_or(Error::State)?;
-        let object = buffer.object();
-        if self.mapping.mapped.is_some() {
-            return Ok(true);
+        if mapping.id.is_none() {
+            let buffer = self.buffer.as_ref().unwrap();
+            let alignment = if self.frame.bytes >= 2 << 20
+                && buffer.physical().address & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
+            mapping.reservation = Some(space.reserve_object(buffer.object(), alignment)?);
+            mapping.id = Some(buffer.object());
         }
-        if self.mapping.pending.is_none() {
-            if self.mapping.reservation.is_none() {
-                let alignment = if self.frame.bytes >= 2 << 20
-                    && buffer.physical().address & ((2 << 20) - 1) == 0
-                {
-                    2 << 20
-                } else {
-                    4096
-                };
-                self.mapping.reservation = Some(
-                    space
-                        .reserve_object(object, alignment)?,
-                );
-                self.mapping.id = Some(object);
-            }
-        }
-        self.map.map(SlotBatch::new(&mut self.mapping, 0, 1), space)
+        Ok(())
     }
+
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -186,7 +160,6 @@ struct Pending {
     published: bool,
     source: Tier,
     lease: Option<index::PrefixLease>,
-    step: Option<StepTicket<'static, (Snapshot, memory::Lease)>>,
 }
 impl Pending {
     fn new(kind: Kind, slot: usize, work: Work, ticket: u64) -> Self {
@@ -201,14 +174,6 @@ impl Pending {
             published: false,
             source: Tier::Ram,
             lease: None,
-            step: None,
-        }
-    }
-
-    fn cancel(&mut self) {
-        self.cancelled = true;
-        if let Some(step) = self.step.as_mut() {
-            step.cancel();
         }
     }
 
@@ -245,7 +210,12 @@ pub(crate) struct Store {
     scopes: Vec<Box<index::Cache>>,
     // Stable slots and node arenas; drained frames are reused within their scope.
     frames: Vec<Box<Frame>>,
-    pending: Option<Pending>,
+    pending: Vec<Pending>,
+    // One contiguous slot batch shares the map/unmap fence; frames retain
+    // their original backing and radix entries at the same indices.
+    mappings: Vec<Allocation>,
+    map: SlotStep,
+    step: Option<StepTicket<'static, Vec<(usize, Snapshot, memory::Lease)>>>,
     moving: Option<movement::Moving>,
     cache: Option<Medium<crate::disk::virtio_blk::ModelDisk<'static>>>,
     detaching: Option<usize>,
@@ -263,7 +233,10 @@ impl Store {
             share: u64::MAX,
             scopes: Vec::new(),
             frames: Vec::new(),
-            pending: None,
+            pending: Vec::new(),
+            mappings: Vec::new(),
+            map: SlotStep::EMPTY,
+            step: None,
             moving: None,
             cache: None,
             detaching: None,
@@ -279,7 +252,7 @@ impl Store {
     /// No accepted prefix transfer, disk move or reader handoff owns this
     /// Instance. Pressure must not detach its model while these still drain.
     pub(crate) fn is_idle(&self) -> bool {
-        self.pending.is_none() && !self.disk_busy()
+        self.pending.is_empty() && !self.disk_busy()
     }
     /// Bind the logical owner and its Image key after the owner installs it.
     /// The owner invalidates saved prefixes before replacing its Image.
@@ -340,8 +313,8 @@ impl Store {
                 && f.buffer.is_some()
                 && f.entry.readers == 0
                 && f.entry.backing.tier == Tier::Ram as u32
-                && !f.mapping.has_ownership()
-                && self.pending.as_ref().is_none_or(|p| p.slot != slot)).then_some(slot)
+                && !self.mappings[slot].has_ownership()
+                && self.pending.iter().all(|p| p.slot != slot)).then_some(slot)
         }).collect();
         slots.sort_unstable_by_key(|&slot| (self.frames[slot].entry.last_used, slot));
         for slot in slots {
@@ -379,7 +352,7 @@ impl Store {
         scope: u64,
         ticket: u64,
     ) -> Result<PrefixPublish> {
-        if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
+        if !self.enabled() || scope == 0 || self.pending.first().is_some_and(|p| p.kind != Kind::Save || p.ticket != ticket) || self.disk_busy() {
             return Ok(PrefixPublish::Skipped);
         }
         let dense = native.committed_kv(work);
@@ -418,9 +391,30 @@ impl Store {
             };
             let borrowed = dense.map(|kv| kv.prefix(n, sequence));
             if let Some(prefix) = &borrowed { layout.version = prefix.version; }
-            let mut frame = crate::memory::state::transfer::frame_layout(layout.space)?;
-            if dense.is_some() { frame.bytes = 0; }
-            let estimate = frame.bytes + borrowed.as_ref().map_or(0, |p| p.bytes()) + if let Some(slot) = reuse {
+            let frame = if dense.is_some() {
+                crate::memory::state::abi::FrameLayout {
+                    maps: 0, copies: 0, commands: 0, release: 0, payload: 0, bytes: 0,
+                    copy_capacity: 0, command_capacity: 0,
+                }
+            } else { crate::memory::state::transfer::frame_layout(layout.space)? };
+            // Extend only the first frame's unposted staging. Every operand in
+            // this Flight then fits one COPY list and one final SYS release.
+            let mut staging = self.pending.first().map(|p| self.frames[p.slot].frame);
+            let extra = if dense.is_none() {
+                if let Some(first) = staging.as_mut() {
+                    first.copy_capacity += frame.copy_capacity;
+                    first.commands = first.copies + u64::from(first.copy_capacity) * size_of::<CopyOperands>() as u64;
+                    first.command_capacity = match crate::gpu::dma::batch_words(first.copy_capacity as usize) {
+                        Ok(words) => words as u32,
+                        Err(_) => return Ok(PrefixPublish::Skipped),
+                    };
+                    first.release = first.commands + u64::from(first.command_capacity) * 4;
+                    first.payload = (first.release + 4).next_multiple_of(4096);
+                    first.bytes = (first.payload + self.frames[self.pending[0].slot].layout.space.payload_bytes).next_multiple_of(4096);
+                    first.bytes - self.frames[self.pending[0].slot].frame.bytes
+                } else { 0 }
+            } else { 0 };
+            let estimate = extra + frame.bytes + borrowed.as_ref().map_or(0, |p| p.bytes()) + if let Some(slot) = reuse {
                 let f = &self.frames[slot];
                 metadata(
                     (n as usize).saturating_sub(f.key.capacity()),
@@ -428,13 +422,14 @@ impl Store {
                     layout.schema_bytes.saturating_sub(f.schema.capacity()),
                 )
             } else {
-                size_of::<Frame>() as u64 + size_of::<index::Cache>() as u64
+                (size_of::<Frame>() + size_of::<Allocation>()) as u64 + size_of::<index::Cache>() as u64
                     + metadata(n as usize, layout.space.region_capacity as usize, layout.schema_bytes)
             };
             if room.is_some_and(|room| estimate <= room) {
                 let prefix = sequence.get(..n as usize).ok_or(Error::State)?;
                 let scope = self.scope(scope)?;
-                if unsafe { index::contains(&self.scopes[scope], prefix) } {
+                if unsafe { index::contains(&self.scopes[scope], prefix) }
+                    || self.pending.iter().any(|p| self.frames[p.slot].scope == scope && self.frames[p.slot].key == prefix) {
                     return Ok(PrefixPublish::Skipped);
                 }
                 // Retired or unposted frames have empty keys. Keep the Box
@@ -443,6 +438,7 @@ impl Store {
                     Some(slot) => slot,
                     None => {
                         self.frames.try_reserve(1)?;
+                        self.mappings.try_reserve(1)?;
                         self.frames.push(Box::new(Frame {
                             scope,
                             key: Vec::new(),
@@ -452,8 +448,6 @@ impl Store {
                             layout,
                             frame,
                             buffer: None,
-                            mapping: Allocation::default(),
-                            map: SlotStep::default(),
                             regions: Vec::new(),
                             copy: memory::Move::EMPTY,
                             schema: Vec::new(),
@@ -461,9 +455,11 @@ impl Store {
                             borrowed: None,
                             planned: false,
                         }));
+                        self.mappings.push(Allocation::default());
                         self.frames.len() - 1
                     }
                 };
+                self.pending.try_reserve(1)?;
                 let f = &mut self.frames[slot];
                 f.key.try_reserve_exact(prefix.len())?;
                 f.regions.try_reserve_exact(layout.space.region_capacity as usize)?;
@@ -474,9 +470,11 @@ impl Store {
                 f.layout = layout;
                 f.borrowed = borrowed;
                 f.frame = frame;
-                f.map = SlotStep::default();
                 f.planned = true;
-                self.pending = Some(Pending::new(Kind::Save, slot, work, ticket));
+                if dense.is_none() {
+                    if let Some(first) = staging { self.frames[self.pending[0].slot].frame = first; }
+                }
+                self.pending.push(Pending::new(Kind::Save, slot, work, ticket));
                 return Ok(PrefixPublish::Pending(ticket));
             }
             n /= 2; // Capacity selection, independent of model outputs or timing.
@@ -491,12 +489,13 @@ impl Store {
         scope: u64,
         ticket: u64,
     ) -> Result<PrefixRestore> {
-        if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
+        if !self.enabled() || scope == 0 || !self.pending.is_empty() || self.disk_busy() {
             return Ok(PrefixRestore::Miss);
         }
         let Some(cache) = self.scopes.iter_mut().find(|cache| cache.scope == scope) else {
             return Ok(PrefixRestore::Miss);
         };
+        self.pending.try_reserve(1)?;
         let Some(lease) =
             (unsafe { index::acquire_prefix(&mut **cache, prompt) })
                 ?
@@ -510,7 +509,7 @@ impl Store {
             n if n == Tier::Vram as u32 => Tier::Vram,
             _ => Tier::Ram,
         };
-        self.pending = Some(Pending {
+        self.pending.push(Pending {
             source,
             lease: Some(lease),
             ..Pending::new(Kind::Restore, slot, work, ticket)
@@ -518,43 +517,36 @@ impl Store {
         Ok(PrefixRestore::Pending(ticket))
     }
     /// Request cancellation without retiring accepted copy/mapping readers.
-    pub fn cancel(&mut self, ticket: u64) -> Result<()> {
-        let op = self.pending.as_mut().filter(|op| op.ticket == ticket)
-            .ok_or(Error::State)?;
-        op.cancel();
-        if op.kind == Kind::Save {
-            let f = &mut self.frames[op.slot];
-            op.published = false;
-            unsafe { f.invalidate_entry() };
+    pub fn cancel(&mut self, ticket: u64, work: Option<Work>) {
+        for op in self.pending.iter_mut().filter(|p| p.ticket == ticket
+            && work.is_none_or(|w| w.handle == p.work.handle && w.request == p.work.request)) {
+            op.cancelled = true;
+            if op.kind == Kind::Save {
+                op.published = false;
+                unsafe { self.frames[op.slot].invalidate_entry() };
+            }
         }
-        Ok(())
+        if self.pending.iter().all(|p| p.cancelled) {
+            if let Some(step) = self.step.as_mut() { step.cancel(); }
+        }
     }
-    /// SAVE answers after its actual copy and temporary mapping retire.
-    pub fn poll_save(&mut self, ticket: u64) -> Result<PrefixPublish> {
-        let op = self
-            .pending
-            .as_ref()
-            .filter(|p| p.ticket == ticket && p.kind == Kind::Save)
-            .ok_or(Error::State)?;
-        if !op.done || self.frames[op.slot].mapping.has_ownership() {
-            return Ok(PrefixPublish::Pending(ticket));
+    /// All SAVE frames answer together after their COPY and shared unmap fence.
+    pub fn poll_save(&mut self, ticket: u64) -> PrefixPublish {
+        if self.pending.iter().any(|p| !p.done || self.mappings[p.slot].has_ownership()) {
+            return PrefixPublish::Pending(ticket);
         }
-        let result = if op.published {
-            PrefixPublish::Published
-        } else {
-            PrefixPublish::Skipped
-        };
-        self.pending = None;
-        Ok(result)
+        let published = self.pending.iter().any(|p| p.published);
+        self.pending.clear();
+        if published { PrefixPublish::Published } else { PrefixPublish::Skipped }
     }
     /// A hit requires the copied bytes and canonical private Version.
     pub fn poll_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
         let op = self
             .pending
-            .as_ref()
+            .first()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Restore)
             .ok_or(Error::State)?;
-        if !op.done || self.frames[op.slot].mapping.has_ownership() {
+        if !op.done || self.mappings[op.slot].has_ownership() {
             return Ok(PrefixRestore::Pending(ticket));
         }
         let result = if let Some(error) = op.restore_error {
@@ -567,16 +559,14 @@ impl Store {
                 source: op.source,
             }))
         };
-        self.pending = None;
+        self.pending.clear();
         result
     }
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self) -> Result<()> {
         { self.detaching = None; }
-        if let Some(p) = self.pending.as_mut() {
-            p.cancel();
-            p.published = false;
-        }
+        for p in &mut self.pending { p.cancelled = true; p.published = false; }
+        if let Some(step) = self.step.as_mut() { step.cancel(); }
         for f in &mut self.frames {
             unsafe { f.invalidate_entry() };
         }
@@ -618,31 +608,26 @@ impl Store {
         if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
         }
-        if let Some(mut op) = self.pending.take() {
-            let held = self.frames[op.slot].charge();
-            let result = if op.done {
-                let frame = &mut self.frames[op.slot];
-                if frame.mapping.has_ownership() {
-                    frame.retire_mapping(space).map(|_| true)
-                } else {
-                    Ok(false)
+        if !self.pending.is_empty() {
+            let held: u64 = self.pending.iter().map(|p| self.frames[p.slot].charge()).sum();
+            let (start, end) = self.pending.iter().fold((usize::MAX, 0),
+                |(start, end), p| (start.min(p.slot), end.max(p.slot + 1)));
+            let batch = SlotBatch::new(self.mappings.as_mut_ptr(), start, end);
+            let result = if self.pending.iter().all(|p| p.done) {
+                if self.mappings.iter().any(|m| m.pending.is_some())
+                    && !self.map.map(batch, space)? {
+                    return Ok(false);
                 }
+                self.map.unmap(batch, space)
             } else if let Some(native) = native {
-                self.advance(&mut op, space, native, back_restore)
-            } else {
-                Ok(false)
-            };
-            *charged = *charged - held + self.frames[op.slot].charge();
-            self.pending = Some(op);
+                self.advance(space, native, back_restore)
+            } else { Ok(false) };
+            *charged = *charged - held + self.pending.iter().map(|p| self.frames[p.slot].charge()).sum::<u64>();
             return result.map(|progress| progress || disk.progress);
         }
-        for f in &mut self.frames {
-            if !f.entry.cache.is_null() {
-                continue;
-            }
-            if f.mapping.has_ownership() && !f.retire_mapping(space)? {
-                return Ok(false);
-            }
+        for (f, mapping) in self.frames.iter_mut().zip(&mut self.mappings) {
+            if !f.entry.cache.is_null() { continue; }
+            if mapping.has_ownership() && !mapping.retire(space)? { return Ok(false); }
             let held = f.charge();
             f.retire_backing()?;
             *charged = *charged - held + f.charge();
@@ -650,206 +635,181 @@ impl Store {
         if retired {
             self.scopes.clear();
             self.frames.clear();
+            self.mappings.clear();
             *charged = 0;
             self.image = 0;
         }
         Ok(disk.progress)
     }
-    /// A declined optional snapshot grants no published SAVE or restored state.
-    /// Only an unposted mapping can use the ordinary cache Skipped/Miss path;
-    /// a pending map/copy remains retained for the existing failure handling.
-    fn mapping_admission(f: &mut Frame, op: &mut Pending, result: Result<bool>) -> Result<bool> {
-        match result {
-            Err(Error::Capacity)
-                if f.mapping.pending.is_none()
-                    && f.mapping.mapped.is_none()
-                    && op.step.is_none() =>
-            {
-                f.planned = false;
-                f.map = SlotStep::default();
-                if op.kind == Kind::Restore {
-                    op.cancelled = true;
-                    unsafe { op.finish_restore(f, Ok(())) }?;
-                } else {
-                    op.done = true;
-                }
-                Ok(false)
-            }
-            other => other,
-        }
-    }
     unsafe fn advance<'a>(
         &mut self,
-        op: &mut Pending,
         space: &mut Space<'_>,
         native: &mut (dyn Runtime<'a> + 'a),
         back_restore: &mut dyn FnMut(&mut Space<'_>, &[Region]) -> Result<bool>,
     ) -> Result<bool> {
-        let f = &mut *self.frames[op.slot];
-        if op.step.is_none() {
-            if !native.is_idle() {
-                return Ok(false);
-            }
-            if op.cancelled {
-                f.planned = false;
-                if op.kind == Kind::Restore {
-                    return op.finish_restore(f, Ok(()));
-                }
-                op.done = true;
-                return Ok(true);
-            }
-            if let Some(prefix) = &f.borrowed {
-                let tier = objects::with_memory(|m| m.get(native.committed_kv(op.work).unwrap().object()))?.location.tier;
-                let result = if op.kind == Kind::Save {
-                    f.begin_save(&mut self.scopes[f.scope], op.slot,
-                        index::Backing { bytes: 0, tier: tier as u32 })?;
-                    index::finish_save(f.entry(), true);
+        let first = self.pending[0].slot;
+        if self.step.is_none() {
+            if !native.is_idle() { return Ok(false); }
+            for op in &mut self.pending {
+                if op.done { continue; }
+                let f = &mut *self.frames[op.slot];
+                if op.cancelled {
                     f.planned = false;
-                    op.published = true;
-                    op.done = true;
-                    Ok(true)
-                } else {
-                    native.borrow_prefix(op.work, prefix.clone());
-                    op.finish_restore(f, Ok(()))
-                };
-                Self::record(if op.kind == Kind::Save { b"saved" } else { b"restored" },
-                    op.work, f.layout.version.position, 0, tier as u32);
-                return result;
-            }
-            // A model may decline the copy (Capacity), as a mapping may.
-            let copy = match op.kind {
-                Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
-                Kind::Restore => {
-                    StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
+                    if op.kind == Kind::Restore { op.finish_restore(f, Ok(()))?; }
+                    else { op.done = true; }
+                    continue;
                 }
-            };
-            // The first map reserves id after encoding. Its MMU polls keep
-            // these same frozen schema/Regions until the copy can be posted.
-            let encoded = if f.mapping.id.is_none() {
-                native.checkpoint(op.work, copy, f.layout, &mut f.schema, &mut f.regions)
-            } else { Ok(()) }.and_then(|_| f.mapped(space));
-            if !Self::mapping_admission(f, op, encoded)? {
-                return Ok(op.done);
+                if let Some(prefix) = &f.borrowed {
+                    let kv = native.committed_kv(op.work).unwrap();
+                    let tier = objects::with_memory(|m| m.get(kv.object()))?.location.tier;
+                    if op.kind == Kind::Save {
+                        f.begin_save(&mut self.scopes[f.scope], op.slot, index::Backing { bytes: 0, tier: tier as u32 })?;
+                        index::finish_save(f.entry(), true);
+                        f.planned = false;
+                        op.published = true;
+                        op.done = true;
+                    } else {
+                        native.borrow_prefix(op.work, prefix.clone());
+                        op.finish_restore(f, Ok(()))?;
+                    }
+                    Self::record(if op.kind == Kind::Save { b"saved" } else { b"restored" },
+                        op.work, f.layout.version.position, 0, tier as u32);
+                    continue;
+                }
+                let mapping = &mut self.mappings[op.slot];
+                if mapping.id.is_none() {
+                    let copy = if op.kind == Kind::Save { StateCopy::SavePrefix(f.layout.version.position as u32) }
+                        else { StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version()) };
+                    let encoded = native.checkpoint(op.work, copy, f.layout, &mut f.schema, &mut f.regions)
+                        .and_then(|()| f.reserve(mapping, space));
+                    match encoded {
+                        Err(Error::Capacity) => {
+                            f.planned = false;
+                            op.cancelled = true;
+                            if op.kind == Kind::Restore { op.finish_restore(f, Ok(()))?; }
+                            else { op.done = true; }
+                        }
+                        other => other?,
+                    }
+                }
             }
-            if op.kind == Kind::Restore && !back_restore(space, &f.regions)? {
-                return Ok(false);
+            if self.pending.iter().all(|p| p.done) { return Ok(true); }
+            // The first frame owns staging even when its own publication was
+            // cancelled; the other frames still need that same batch fence.
+            let (start, end) = self.pending.iter().fold((usize::MAX, 0),
+                |(start, end), p| (start.min(p.slot), end.max(p.slot + 1)));
+            let mapped = self.frames[first].reserve(&mut self.mappings[first], space).and_then(|()|
+                self.map.map(SlotBatch::new(self.mappings.as_mut_ptr(), start, end), space));
+            match mapped {
+                Err(Error::Capacity) => {
+                    for op in &mut self.pending {
+                        let mapping = &mut self.mappings[op.slot];
+                        if mapping.pending.is_none() && mapping.mapped.is_none() { mapping.retire(space)?; }
+                        if op.done { continue; }
+                        op.cancelled = true;
+                        self.frames[op.slot].planned = false;
+                        if op.kind == Kind::Restore { op.finish_restore(&mut self.frames[op.slot], Ok(()))?; }
+                        else { op.done = true; }
+                    }
+                    return Ok(true);
+                }
+                Ok(false) => return Ok(false),
+                other => { other?; }
             }
-            let prepared = (|| {
-                let map: Option<&'static Mapping> = f
-                    .mapping
-                    .mapped
-                    .as_ref()
-                    .map(|m| &*(m.mapping() as *const Mapping));
-                let object = f.buffer.as_ref().unwrap().object();
-                let cpu = f.buffer.as_ref().unwrap().pointer();
-                let cmd_map = map.ok_or(Error::State)?;
-                let (cmd_cpu, copies_at) = (cpu, f.frame.copies);
-                let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes);
-                let copies = slice::from_raw_parts_mut(
-                    cmd_cpu.add(copies_at as usize).cast::<CopyOperands>(),
-                    f.frame.copy_capacity as usize,
-                );
-                let mut count = 0;
+            let staging = &self.frames[first];
+            let cpu = staging.buffer.as_ref().unwrap().pointer();
+            let copies = slice::from_raw_parts_mut(cpu.add(staging.frame.copies as usize).cast::<CopyOperands>(), staging.frame.copy_capacity as usize);
+            let mut count = 0;
+            let mut transfers = Vec::new();
+            transfers.try_reserve_exact(self.pending.len())?;
+            for op in self.pending.iter().filter(|p| !p.done) {
+                let f = &self.frames[op.slot];
+                if op.kind == Kind::Restore && !back_restore(space, &f.regions)? { return Ok(false); }
+                let payload = self.mappings[op.slot].mapped.as_ref().unwrap().mapping().virtual_address() + f.frame.payload;
                 for r in &f.regions {
-                    let frame = payload.address() + r.offset;
-                    let (source, destination) = if op.kind == Kind::Save {
-                        (r.address, frame)
-                    } else { (frame, r.address) };
+                    let frame = payload + r.offset;
+                    let (source, destination) = if op.kind == Kind::Save { (r.address, frame) } else { (frame, r.address) };
                     for copy in CopyOperands::chunks(source, destination, r.bytes, COPY_CHUNK_BYTES) {
                         copies[count] = copy;
                         count += 1;
                         if op.kind == Kind::Restore && r.mirror != 0 {
-                            copies[count] = CopyOperands {
-                                destination: r.mirror + (copy.destination - r.address), ..copy
-                            };
+                            copies[count] = CopyOperands { destination: r.mirror + (copy.destination - r.address), ..copy };
                             count += 1;
                         }
                     }
                 }
-                f.copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
-                let step = Step::new(
-                    op.ticket,
-                    &[Node {
-                        device: 0,
-                        op: Op::Move { plan: &*ptr::addr_of!(f.copy) },
-                        after: 0,
-                    }],
-                    &[],
-                )?;
-                native.device_mut().clear_prepared();
-
-                // The complete copy and its Step are ready to post. Only now
-                // register the SAVE key or take the Snapshot's transfer pin.
-                let prefix = slice::from_raw_parts_mut(cpu, f.layout.schema_bytes);
+            }
+            self.frames[first].copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
+            let step = Step::new(self.pending[0].ticket,
+                &[Node { device: 0, op: Op::Move { plan: &*ptr::addr_of!(self.frames[first].copy) }, after: 0 }], &[])?;
+            native.device_mut().clear_prepared();
+            for op in self.pending.iter().filter(|p| !p.done && p.kind == Kind::Save) {
+                let f = &mut *self.frames[op.slot];
+                f.begin_save(&mut self.scopes[f.scope], op.slot, index::Backing {
+                    bytes: f.buffer.as_ref().unwrap().physical().bytes, tier: Tier::Ram as u32 })?;
+            }
+            // Every original Snapshot and pin is owned by this one Step until
+            // its final COPY release. Radix publication remains per frame.
+            for op in self.pending.iter().filter(|p| !p.done) {
+                let f = &mut *self.frames[op.slot];
                 let transfer = if op.kind == Kind::Save {
-                    f.begin_save(&mut self.scopes[f.scope], op.slot, index::Backing {
-                        bytes: f.buffer.as_ref().unwrap().physical().bytes,
-                        tier: Tier::Ram as u32,
-                    })?;
-                    let save = match objects::with_memory(|m| {
-                        Snapshot::prepare_save(m, object, f.layout.version, &f.schema, prefix)
-                    }) {
-                        Ok(save) => save,
-                        Err(_) => {
-                            index::finish_save(f.entry(), false);
-                            return Err(Error::Engine);
-                        }
-                    };
-                    save
+                    let buffer = f.buffer.as_ref().unwrap();
+                    objects::with_memory(|m| Snapshot::prepare_save(m, buffer.object(), f.layout.version, &f.schema,
+                        slice::from_raw_parts_mut(buffer.pointer(), f.layout.schema_bytes)))
                 } else {
-                    let lease = objects::with_memory(|m| {
-                        m.pin(f.snapshot.as_ref().unwrap().object())
-                    }).map_err(|_| Error::State)?;
-                    (f.snapshot.take().unwrap(), lease)
+                    objects::with_memory(|m| m.pin(f.snapshot.as_ref().unwrap().object()))
+                        .map(|lease| (f.snapshot.take().unwrap(), lease))
                 };
-                Ok(StepTicket::new(step, transfer, None))
-            })();
-            op.step = Some(prepared?);
+                match transfer {
+                    Ok((snapshot, lease)) => transfers.push((op.slot, snapshot, lease)),
+                    Err(_) => {
+                        if op.kind == Kind::Save { index::finish_save(f.entry(), false); }
+                        for (slot, snapshot, lease) in transfers {
+                            objects::with_memory(|m| m.unpin(lease));
+                            self.frames[slot].snapshot = Some(snapshot);
+                        }
+                        return Err(Error::Engine);
+                    }
+                }
+            }
+            self.step = Some(StepTicket::new(step, transfers, None));
         }
-        let step = op.step.as_mut().unwrap();
-        let cmd_map = &*(f.mapping.mapped.as_ref().unwrap().mapping() as *const Mapping);
+        let f = &self.frames[first];
+        let cmd_map = &*(self.mappings[first].mapped.as_ref().unwrap().mapping() as *const Mapping);
         let cpu = f.buffer.as_ref().unwrap().pointer();
-        let mut device = Mover::with_device(
-            native.device_mut(),
+        let mut device = Mover::with_device(native.device_mut(),
             (MappedRange::new(cmd_map, f.frame.commands, u64::from(f.frame.command_capacity) * 4),
              slice::from_raw_parts_mut(cpu.add(f.frame.commands as usize).cast(), f.frame.command_capacity as usize)),
-            (MappedRange::new(cmd_map, f.frame.release, 4),
-             &*cpu.add(f.frame.release as usize).cast::<UnsafeCell<u32>>()),
-        );
+            (MappedRange::new(cmd_map, f.frame.release, 4), &*cpu.add(f.frame.release as usize).cast::<UnsafeCell<u32>>()));
+        let step = self.step.as_mut().unwrap();
         step.poll(&mut [&mut device])?;
-        let Some(done) = step.retirement() else {
-            return Ok(false);
-        };
+        let Some(done) = step.retirement() else { return Ok(false); };
         let succeeded = done.succeeded();
-        let adoption = match done.status() {
-            Status::Failed(_) => Err(Error::Engine),
-            Status::Complete if op.kind == Kind::Restore && !op.cancelled => {
-                native.restore(op.work, &f.layout.version, &done).map(|()| {
-                    Self::record(b"restored", op.work, f.layout.version.position, f.layout.space.payload_bytes, Tier::Ram as u32);
-                })
+        let failed = matches!(done.status(), Status::Failed(_));
+        for op in self.pending.iter_mut().filter(|p| !p.done) {
+            let f = &mut *self.frames[op.slot];
+            if op.kind == Kind::Restore {
+                let adoption = if matches!(done.status(), Status::Failed(_)) { Err(Error::Engine) }
+                    else if succeeded && !op.cancelled { native.restore(op.work, &f.layout.version, &done) }
+                    else { Ok(()) };
+                op.finish_restore(f, adoption)?;
+            } else {
+                op.published = succeeded && !op.cancelled;
+                index::finish_save(f.entry(), op.published);
+                f.planned = false;
+                op.done = true;
             }
-            _ => Ok(()),
-        };
-        let (snapshot, lease) = op.step.take().unwrap().retire().ok().unwrap();
-        if op.kind == Kind::Restore || succeeded {
-            f.snapshot = Some(snapshot);
+            if op.kind == Kind::Save || (succeeded && !op.cancelled && op.restore_error.is_none()) {
+                Self::record(if op.kind == Kind::Restore { b"restored" } else if op.published { b"saved" } else { b"save_cancelled" },
+                    op.work, f.layout.version.position, f.layout.space.payload_bytes, Tier::Ram as u32);
+            }
         }
-        objects::with_memory(|m| m.unpin(lease));
-        if op.kind == Kind::Restore {
-            return op.finish_restore(f, adoption);
+        for (slot, snapshot, lease) in self.step.take().unwrap().retire().ok().unwrap() {
+            if self.pending[0].kind == Kind::Restore || succeeded { self.frames[slot].snapshot = Some(snapshot); }
+            objects::with_memory(|m| m.unpin(lease));
         }
-        let published = succeeded && !op.cancelled;
-        index::finish_save(f.entry(), published);
-        f.planned = false;
-        op.published = published;
-        Self::record(
-            if published { b"saved" } else { b"save_cancelled" },
-            op.work,
-            f.layout.version.position,
-            f.layout.space.payload_bytes, Tier::Ram as u32,
-        );
-        op.done = true;
-        adoption.map(|()| true)
+        if failed && self.pending[0].kind == Kind::Save { return Err(Error::Engine); }
+        Ok(true)
     }
     fn record(what: &[u8], work: Work, tokens: u64, bytes: u64, tier: u32) {
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -894,12 +854,11 @@ mod tests {
         /// The Instance's host tests stand in for the owner and its copy engine
         /// with this one call.
         pub(crate) unsafe fn settle_pending(&mut self, published: bool) -> Result<()> {
-            let op = self.pending.as_mut().filter(|op| !op.done).ok_or(Error::State)?;
-            if op.kind == Kind::Restore {
-                op.release_prefix()?;
+            for op in self.pending.iter_mut().filter(|op| !op.done) {
+                if op.kind == Kind::Restore { op.release_prefix()?; }
+                op.published = published && !op.cancelled;
+                op.done = true;
             }
-            op.published = published && !op.cancelled;
-            op.done = true;
             Ok(())
         }
         /// Give this Store, as Instance `instance`'s, one saved prefix under the
@@ -962,8 +921,6 @@ mod tests {
                 },
                 frame,
                 buffer: Some(buffer),
-                mapping: Allocation::default(),
-                map: SlotStep::default(),
                 regions: Vec::new(),
                 copy: memory::Move::EMPTY,
                 schema: alloc::vec![5; 32],
@@ -987,6 +944,7 @@ mod tests {
             f.entry.slot = self.frames.len();
             index::finish_save(f.entry(), true);
             self.frames.push(f);
+            self.mappings.push(Allocation::default());
             Ok(bytes)
         }
     }
@@ -1148,8 +1106,6 @@ mod tests {
                 layout,
                 frame,
                 buffer: None,
-                mapping: Allocation::default(),
-                map: SlotStep::default(),
                 regions: Vec::new(),
                 copy: memory::Move::EMPTY,
                 schema,
@@ -1174,6 +1130,7 @@ mod tests {
             let slot = store.frames.len();
             f.entry.slot = slot;
             store.frames.push(f);
+            store.mappings.push(Allocation::default());
             slot
         }
     }
@@ -1245,20 +1202,18 @@ mod tests {
                 &[],
             ).unwrap();
             assert_eq!(step.post_ready(&mut [&mut BusyCopy]), Ok(0));
-            let p = gpu.prefix.pending.as_mut().unwrap();
-            p.step = Some(StepTicket::new(step, transfer, None));
+            gpu.prefix.step = Some(StepTicket::new(step, alloc::vec![(slot, transfer.0, transfer.1)], None));
             assert_eq!(m.free(object), Err(memory::Error::Busy));
-            gpu.prefix.cancel(21).unwrap();
+            gpu.prefix.cancel(21, None);
             assert_eq!((*entry).readers, 1);
             assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Pending(21)));
             assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
-            let p = gpu.prefix.pending.as_mut().unwrap();
-            let ticket = p.step.take().unwrap();
+            let ticket = gpu.prefix.step.take().unwrap();
             assert_eq!(ticket.retirement().unwrap().status(), Status::Cancelled);
-            let (snapshot, lease) = ticket.retire().ok().unwrap();
+            let (_, snapshot, lease) = ticket.retire().ok().unwrap().pop().unwrap();
             m.unpin(lease);
             gpu.prefix.frames[slot].snapshot = Some(snapshot);
-            p.finish_restore(&mut gpu.prefix.frames[slot], Ok(())).unwrap();
+            gpu.prefix.pending.first_mut().unwrap().finish_restore(&mut gpu.prefix.frames[slot], Ok(())).unwrap();
             assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
             assert!(
@@ -1330,9 +1285,9 @@ mod tests {
             );
             s.invalidate().unwrap();
             assert_eq!((*entry).readers, 1);
-            assert!(s.pending.as_ref().unwrap().cancelled);
+            assert!(s.pending.first().unwrap().cancelled);
             assert!(s.frames[slot].snapshot.is_some());
-            let p = s.pending.as_mut().unwrap();
+            let p = s.pending.first_mut().unwrap();
             p.release_prefix().unwrap();
             p.done = true;
             assert_eq!(
@@ -1365,18 +1320,18 @@ mod mapping_lifetime_tests {
                 let version = store.frames[slot].snapshot.as_ref().unwrap().version();
                 // The same recorded Object remains owned through mapping retirement.
                 // Copy/MMU completion is EMULATED here; no Mapping/fence is fabricated.
-                store.frames[slot].mapping.id = Some(object);
+                store.mappings[slot].id = Some(object);
                 if restore {
                     assert_eq!(
                         store.start_restore(super::tests::work(), &[9, 10, 11], 7, 41),
                         Ok(PrefixRestore::Pending(41))
                     );
-                    let op = store.pending.as_mut().unwrap();
+                    let op = store.pending.first_mut().unwrap();
                     op.release_prefix().unwrap();
                     op.done = true;
                     assert_eq!(store.poll_restore(41), Ok(PrefixRestore::Pending(41)));
                 } else {
-                    store.pending = Some(Pending {
+                    store.pending.push(Pending {
                         kind: Kind::Save,
                         slot,
                         work: super::tests::work(),
@@ -1387,11 +1342,10 @@ mod mapping_lifetime_tests {
                         published: true,
                         source: Tier::Ram,
                         lease: None,
-                        step: None,
                     });
-                    assert_eq!(store.poll_save(41), Ok(PrefixPublish::Pending(41)));
+                    assert_eq!(store.poll_save(41), PrefixPublish::Pending(41));
                 }
-                assert!(store.frames[slot].mapping.has_ownership());
+                assert!(store.mappings[slot].has_ownership());
                 assert_eq!(
                     store.start_restore(super::tests::work(), &[9, 10, 11], 7, 42),
                     Ok(PrefixRestore::Miss),
@@ -1404,7 +1358,7 @@ mod mapping_lifetime_tests {
                 assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
                 // Emulate the SAME original retirement owner returning its last
                 // capability. Cached Snapshot bytes/Entry/identity never move.
-                store.frames[slot].mapping.id = None;
+                store.mappings[slot].id = None;
                 if restore {
                     assert_eq!(
                         store.poll_restore(41),
@@ -1414,34 +1368,34 @@ mod mapping_lifetime_tests {
                         }))
                     );
                 } else {
-                    assert_eq!(store.poll_save(41), Ok(PrefixPublish::Published));
+                    assert_eq!(store.poll_save(41), PrefixPublish::Published);
                 }
                 assert_eq!(
                     store.start_restore(super::tests::work(), &[9, 10, 11], 7, 43),
                     Ok(PrefixRestore::Pending(43))
                 );
                 assert_eq!(store.frames[slot].entry.readers, 1);
-                let op = store.pending.as_mut().unwrap();
+                let op = store.pending.first_mut().unwrap();
                 op.release_prefix().unwrap();
                 op.done = true;
                 op.cancelled = true;
                 assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));
                 // An owner change also revokes a fenced copy whose temporary
                 // Mapping still prevents delivery of its publication receipt.
-                store.frames[slot].mapping.id = Some(object);
-                store.pending = Some(Pending {
+                store.mappings[slot].id = Some(object);
+                store.pending.push(Pending {
                     done: true,
                     published: !restore,
                     ..Pending::new(if restore { Kind::Restore } else { Kind::Save }, slot,
                         super::tests::work(), 44)
                 });
                 store.invalidate().unwrap();
-                assert!(store.pending.as_ref().unwrap().cancelled);
-                store.frames[slot].mapping.id = None;
+                assert!(store.pending.first().unwrap().cancelled);
+                store.mappings[slot].id = None;
                 if restore {
                     assert_eq!(store.poll_restore(44), Ok(PrefixRestore::Miss));
                 } else {
-                    assert_eq!(store.poll_save(44), Ok(PrefixPublish::Skipped));
+                    assert_eq!(store.poll_save(44), PrefixPublish::Skipped);
                 }
                 memory.free(object).unwrap();
                 memory.free(store.owner).unwrap();

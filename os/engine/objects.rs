@@ -562,7 +562,7 @@ impl<'a> Instance<'a> {
             if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
                 r.state = RequestState::Cancelling;
                 if let Some(ticket) = r.restoring.take() {
-                    let _ = self.engine.prefix.cancel(ticket);
+                    self.engine.prefix.cancel(ticket, None);
                 }
             }
         }
@@ -1296,11 +1296,7 @@ impl<'a> Instance<'a> {
             self.engine.planned_slot = None;
             self.requests[slot].as_mut().unwrap().state = RequestState::Cancelling;
             if let Some(ticket) = self.requests[slot].unwrap().restoring {
-                if self.engine.prefix.cancel(ticket).is_err() {
-                    return Err(self.reset(
-                        b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=", Error::Engine,
-                    ));
-                }
+                self.engine.prefix.cancel(ticket, None);
             }
         }
         Ok(())
@@ -1514,44 +1510,32 @@ impl<'a> Instance<'a> {
     }
     fn poll_prefix_publications(&mut self) -> Result<bool> {
         let mut flight = self.flight.ok_or(Error::State)?;
+        let ticket = flight.publish_ticket.unwrap_or(self.engine.serial + 1);
+        self.engine.prefix.set_capacity(crate::memory::Tier::Ram, self.host_limit()
+            .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)));
         while flight.publish_cursor < flight.count {
-            let w = self.engine.posted_rows()[flight.publish_cursor];
-            let r = self.requests[w.handle.slot as usize].unwrap();
-            if flight.publish_ticket.is_none() && !self.prefix_publication_due(&flight, flight.publish_cursor) {
-                flight.publish_cursor += 1;
-                continue;
-            }
-            if r.state == RequestState::Cancelling {
-                if let Some(ticket) = flight.publish_ticket {
-                    self.engine.prefix.cancel(ticket)?;
-                }
-            }
-            let result = match flight.publish_ticket {
-                Some(ticket) => self.engine.prefix.poll_save(ticket),
-                None => {
-                    self.engine.prefix.set_capacity(crate::memory::Tier::Ram,
-                        self.host_limit()
-                            .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)),
-                    );
-                    let result = self.engine.start_prefix_publish(w, r.admission.sharing_scope);
-                    self.refresh_prefix_charge();
-                    result
-                }
-            };
+            let row = flight.publish_cursor;
+            flight.publish_cursor += 1;
+            if !self.prefix_publication_due(&flight, row) { continue; }
+            let w = self.engine.posted_rows()[row];
+            let scope = self.requests[w.handle.slot as usize].unwrap().admission.sharing_scope;
+            let result = self.engine.prefix.start_save(&**self.engine.native.as_ref().ok_or(Error::State)?, w, scope, ticket);
+            self.refresh_prefix_charge();
             match result {
-                Ok(PrefixPublish::Pending(ticket)) => {
-                    flight.publish_ticket = Some(ticket);
-                    self.flight = Some(flight);
-                    return Ok(false);
-                }
-                Ok(PrefixPublish::Published | PrefixPublish::Skipped) => {}
+                Ok(PrefixPublish::Pending(_)) => { flight.publish_ticket = Some(ticket); self.engine.serial = ticket; }
+                Ok(_) | Err(Error::Capacity) => {}
                 Err(_) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_publish image_layout=", Error::Engine)),
             }
-            flight.publish_cursor += 1;
-            flight.publish_ticket = None;
         }
         self.flight = Some(flight);
-        Ok(true)
+        let Some(ticket) = flight.publish_ticket else { return Ok(true); };
+        for row in 0..flight.count {
+            let w = self.engine.posted_rows()[row];
+            if self.requests[w.handle.slot as usize].unwrap().state == RequestState::Cancelling {
+                self.engine.prefix.cancel(ticket, Some(w));
+            }
+        }
+        Ok(!matches!(self.engine.prefix.poll_save(ticket), PrefixPublish::Pending(_)))
     }
     /// Poll once, returning None while compute or snapshot copies own this Step.
     /// Only the returned event prefix is written; the remaining slots are untouched.

@@ -42,11 +42,12 @@ fn settle(c: &mut TestInstance, published: bool) {
 fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
     let mut c = publishing();
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
+    let second = c.admit(admission(2, 1), &[5, 6, 7, 8]).unwrap();
     assert!(c.submit_step(0).unwrap());
     let mut events = [None; TEST_ROWS];
-    // The answer goes out at the compute fence; the save is still copying.
-    assert_eq!(c.poll_step(&mut events, 30), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 30), Ok(Some(2)));
     assert_eq!(events[0].unwrap().handle, h);
+    assert_eq!(events[1].unwrap().handle, second);
     assert!(!events[0].unwrap().terminal);
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 4);
     c.acknowledge(1, h, 0).unwrap();
@@ -56,12 +57,11 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
         assert_eq!(c.poll_step(&mut events, 90), Ok(None));
         assert_eq!(events[0].unwrap().handle, previous.handle);
         assert_eq!(events[0].unwrap().sequence, previous.sequence);
-        // The next Step waits for the copy, which reads this Step's state.
         assert!(c.step_in_flight());
         assert_eq!(c.submit_step(0), Err(Error::State));
         assert_eq!((c.knobs.steps.borrow().len(), c.step_ns()), (steps, 30));
         assert_eq!(c.prefix_charged, c.engine.prefix.bytes());
-        assert_eq!(c.accounting().host, c.image.bounds.weights_host + c.image.bounds.request_host + c.prefix_charged);
+        assert_eq!(c.accounting().host, c.image.bounds.weights_host + 2 * c.image.bounds.request_host + c.prefix_charged);
         assert!(!c.engine.prefix.is_idle());
     }
     settle(&mut c, true);
@@ -75,17 +75,21 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
 fn cancellation_drains_the_save_before_the_terminal_event_and_the_release() {
     let mut c = publishing();
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
+    let other = c.admit(Admission { output: 1, ..admission(2, 1) }, &[5, 6, 7, 8]).unwrap();
     c.submit_step(0).unwrap();
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
+    assert_eq!(c.poll_step(&mut events, 0), Ok(Some(2)));
     assert!(!events[0].unwrap().cancelled);
+    c.acknowledge(1, other, 0).unwrap();
+    c.acknowledge(1, other, 0).unwrap();
+    assert_eq!(c.poll_step(&mut events, 0), Ok(None));
     c.cancel(1, h).unwrap();
     c.quiesce().unwrap();
     assert_eq!(c.park(), Err(Error::State));
     assert_eq!(c.retire(), Err(Error::State));
     assert_eq!(c.poll_step(&mut events, 0), Ok(None));
-    // The copy fences skipped: only now does the cancellation answer.
-    settle(&mut c, false);
+    // The other frame publishes; cancellation still drains the shared fence.
+    settle(&mut c, true);
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     assert_eq!(c.accounting().live, 1);

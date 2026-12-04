@@ -292,9 +292,9 @@ mod tests {
                 !medium.can_lend(&store),
                 "the exact pending disk reader owns readback"
             );
-            let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry;
+            let entry = store.pending.first().unwrap().lease.as_ref().unwrap().entry;
             medium.readback(&mut store, &mut memory, None, 82).unwrap();
-            assert!(store.pending.as_ref().unwrap().lease.is_none());
+            assert!(store.pending.first().unwrap().lease.is_none());
             assert!(
                 store.frames[slot].planned,
                 "accepted readback destination is charged before its fence"
@@ -320,11 +320,11 @@ mod tests {
                 store.frames[slot].snapshot.as_ref().unwrap().version(),
                 version
             );
-            let op = store.pending.as_mut().unwrap();
+            let op = store.pending.first_mut().unwrap();
             assert_eq!(op.lease.as_ref().unwrap().entry, entry);
             assert_eq!(op.source, Tier::Disk);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
-            let op = store.pending.as_mut().unwrap();
+            let op = store.pending.first_mut().unwrap();
             op.release_prefix().unwrap();
             op.done = true;
             assert!(matches!(
@@ -409,7 +409,7 @@ mod tests {
                     "same original pinned transport throughout"
                 );
                 assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
-                let pending = store.pending.as_mut().unwrap();
+                let pending = store.pending.first_mut().unwrap();
                 pending.release_prefix().unwrap();
                 pending.done = true;
                 let PrefixRestore::Restored(receipt) = store.poll_restore(81).unwrap() else {
@@ -514,7 +514,7 @@ impl Store {
     ) -> Result<Pass> {
         let mut pass = Pass::default();
         if medium.active.is_some() {
-            if retired || self.pending.as_ref().is_some_and(|p| p.cancelled) {
+            if retired || self.pending.first().is_some_and(|p| p.cancelled) {
                 // Cancellation requests drainage; the binding stays with this
                 // Store and the reader is held until the terminal data fence.
                 medium.io.as_mut().cancel();
@@ -549,7 +549,7 @@ impl Store {
                 Err(Error::Capacity) => {
                     // An unposted miss keeps its exact reader until the same
                     // model restore path releases it and admits normal prefill.
-                    self.pending.as_mut().ok_or(Error::State)?.cancelled = true;
+                    self.pending.first_mut().ok_or(Error::State)?.cancelled = true;
                     return Ok(pass);
                 }
                 Err(error) => return Err(error),
@@ -559,14 +559,14 @@ impl Store {
         // its original MMU retirement spans owner passes.
         let slot = match self.detaching {
             Some(slot) => slot,
-            None if self.pending.is_none() && self.bytes() > self.ram_capacity() => {
+            None if self.pending.is_empty() && self.bytes() > self.ram_capacity() => {
                 let Ok(slot) = self.select_spill() else { return Ok(pass) };
                 slot
             }
             None => return Ok(pass),
         };
         let frame = &mut self.frames[slot];
-        if !frame.retire_mapping(space)? {
+        if !self.mappings[slot].retire(space)? {
             pass.progress = true;
             pass.blocked = true;
             return Ok(pass);
@@ -635,7 +635,7 @@ mod detach_tests {
             store.start_restore(work, &[9, 10, 11], 7, 81),
             Ok(crate::memory::state::prefix::PrefixRestore::Miss)
         );
-        assert!(store.pending.is_none());
+        assert!(store.pending.is_empty());
         store.invalidate().unwrap();
         assert!(store.detaching.is_none());
         assert!(store.frames[slot].entry.cache.is_null());

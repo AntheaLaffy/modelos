@@ -16,7 +16,7 @@ pub(super) struct Moving {
 impl Store {
     /// Slot of an unleased RAM Snapshot eligible for the owner's placement decision.
     pub(super) fn spill_candidate(&self) -> Option<usize> {
-        if self.pending.is_some() || self.disk_busy() {
+        if !self.pending.is_empty() || self.disk_busy() {
             return None;
         }
         self.frames
@@ -45,7 +45,7 @@ impl Store {
     ) -> Result<()> {
         let f = &mut self.frames[slot];
         let snapshot = f.snapshot.as_ref().unwrap();
-        if f.buffer.is_some() || f.mapping.has_ownership() {
+        if f.buffer.is_some() || self.mappings[slot].has_ownership() {
             return Err(Error::State);
         }
         f.planned = true; // The detached original pin still consumes RAM.
@@ -69,8 +69,8 @@ impl Store {
     }
     /// Current backing decides whether the pending restore needs readback.
     pub(super) fn readback_slot(&self) -> Option<usize> {
-        let op = self.pending.as_ref()?;
-        if op.kind != Kind::Restore || op.done || op.cancelled || op.step.is_some() {
+        let op = self.pending.first()?;
+        if op.kind != Kind::Restore || op.done || op.cancelled || self.step.is_some() {
             return None;
         }
         let frame = &self.frames[op.slot];
@@ -89,7 +89,7 @@ impl Store {
         step: u64,
     ) -> Result<()> {
         let slot = self.readback_slot().ok_or(Error::State)?;
-        let op = self.pending.as_mut().unwrap();
+        let op = self.pending.first_mut().unwrap();
         let f = &mut self.frames[slot];
         let snapshot = f.snapshot.as_ref().unwrap();
         let entry = op.lease.as_ref().ok_or(Error::State)?.entry;
@@ -135,7 +135,7 @@ impl Store {
         // even before the original RAM region owner is reconstructed.
         f.planned = current.location.tier == Tier::Ram;
         if moving.readback {
-            let op = self.pending.as_mut().ok_or(Error::State)?;
+            let op = self.pending.first_mut().ok_or(Error::State)?;
             op.lease = Some(io.as_mut().take_reader()?.ok_or(Error::State)?);
             if status != MoveStatus::Committed {
                 op.cancelled = true;
@@ -272,10 +272,10 @@ mod tests {
             store
                 .begin_readback(io.as_mut(), &mut memory, None, 82)
                 .unwrap();
-            assert!(store.pending.as_ref().unwrap().lease.is_none());
+            assert!(store.pending.first().unwrap().lease.is_none());
             store.invalidate().unwrap();
             assert_eq!(store.frames[slot].entry.phase & index::INVALIDATED, index::INVALIDATED);
-            assert!(store.pending.as_ref().unwrap().cancelled);
+            assert!(store.pending.first().unwrap().cancelled);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             loop {
                 if store.poll_migration(io.as_mut(), &mut memory).unwrap() == MoveStatus::Committed
@@ -286,7 +286,7 @@ mod tests {
             let current = memory.get(object).unwrap();
             assert_eq!(current.location.tier, Tier::Ram);
             assert_ne!(current.location.address, original.location.address);
-            let op = store.pending.as_mut().unwrap();
+            let op = store.pending.first_mut().unwrap();
             assert_eq!(op.lease.as_ref().unwrap().entry, entry);
             assert_eq!((*entry).readers, 1);
             assert_eq!(op.source, Tier::Disk);
@@ -297,7 +297,7 @@ mod tests {
             // Only emulate the later model RESTORE's own completion. Disk drainage
             // above must not publish a Request Version or complete this operation.
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
-            let op = store.pending.as_mut().unwrap();
+            let op = store.pending.first_mut().unwrap();
             op.release_prefix().unwrap();
             op.done = true;
             assert_eq!(
@@ -348,7 +348,7 @@ mod tests {
                 token: 0,
             };
             store.start_restore(work, &[9, 10, 11], 7, 81).unwrap();
-            let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry;
+            let entry = store.pending.first().unwrap().lease.as_ref().unwrap().entry;
             assert_eq!(
                 store.begin_readback(
                     io.as_mut(),
@@ -362,10 +362,10 @@ mod tests {
                 Err(Error::Capacity)
             );
             assert!(store.moving.is_none());
-            assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry, entry);
+            assert_eq!(store.pending.first().unwrap().lease.as_ref().unwrap().entry, entry);
             assert_eq!((*entry).readers, 1);
-            store.cancel(81).unwrap();
-            let op = store.pending.as_mut().unwrap();
+            store.cancel(81, None);
+            let op = store.pending.first_mut().unwrap();
             op.release_prefix().unwrap();
             op.done = true;
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Miss));

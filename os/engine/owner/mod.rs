@@ -45,19 +45,6 @@ impl<'a> Gpu<'a> {
             .as_ref()
             .map_or(-1, |native| native.queue_id() as i32)
     }
-    pub fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
-        let ticket = self.serial + 1;
-        let native = self.native.as_ref().ok_or(Error::State)?;
-        let result = match self.prefix.start_save(&**native, w, scope, ticket) {
-            Ok(result) => result,
-            Err(Error::Capacity) => PrefixPublish::Skipped,
-            Err(error) => return Err(error),
-        };
-        if matches!(result, PrefixPublish::Pending(_)) {
-            self.serial = ticket;
-        }
-        Ok(result)
-    }
     pub fn start_prefix_restore(
         &mut self,
         w: Work,
