@@ -333,9 +333,6 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn ple_arena(&self) -> MappedRange<'a> {
         self.ple_arena
     }
-    pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        Ok(self.ple_arena.sub(self.ple_offsets[index as usize], self.ple().buffer_bytes(index, self.inputs.rows())?))
-    }
     pub fn head(&self) -> &Graph<'a> {
         &self.layout.graphs[1]
     }
@@ -405,8 +402,10 @@ impl NativeWindowFrame<'_> {
                 if role == V::NATIVE_COMMIT_HOST { window.commit_host.head(bytes) }
                 else { window.commit_device.head(bytes) }
             }
-            (Stage::Commit { .. }, V::NATIVE_COMMIT_PLE) =>
-                window.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)?,
+            (Stage::Commit { .. }, V::NATIVE_COMMIT_PLE) => {
+                let index = native_ple::decode_ple_buffer::SNAPSHOTS;
+                window.ple_arena.sub(window.ple_offsets[index as usize], window.ple().buffer_bytes(index, window.inputs.rows())?)
+            }
             (Stage::Commit { .. }, V::NATIVE_COMMIT_QKV | V::NATIVE_COMMIT_CONVOLVED
                 | V::NATIVE_COMMIT_GATE | V::NATIVE_COMMIT_BETA
                 | V::NATIVE_COMMIT_INDEX | V::NATIVE_COMMIT_SNAPSHOT) => {

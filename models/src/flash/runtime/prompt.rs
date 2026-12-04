@@ -514,7 +514,7 @@ impl<'a> FlashSlot<'a> {
                                 "acceptance" => (None, (0, &[][..]), Stage::Head),
                                 "commit" if !window.self_commits() => {
                                     let banked = round.native_tail.is_none();
-                                    if banked { selected_banks = banks.for_commit(window.layout().capacity); }
+                                    if banked { selected_banks.commit_stride = Some(window.layout().capacity + 2); }
                                     (Some(*window.commit()), (window.inputs().arena().address(), &[][..]), Stage::Commit { banked })
                                 }
                                 "commit" => return Ok(None),

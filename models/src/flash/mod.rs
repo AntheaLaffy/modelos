@@ -87,9 +87,13 @@ pub struct Model<'a> {
     // Image declarations and the charged activation record share StateFrame.
     // The erased pointer keeps the immutable Image borrow covariant; activation
     // retains its mapped record until every reader drains.
-    native_state: core::cell::Cell<*const ()>,
+    // Bind exclusively before readers; clear only after all consumers drain.
+    // Retain the original Objects through retirement; binding grants no Version.
+    pub(crate) native_state: core::cell::Cell<*const ()>,
     // The effective ports record lives in the activation's argument Object.
-    native_live: core::cell::Cell<*const Live>,
+    // Publish exclusively before readers; retain its Object/mapping until
+    // the walk and cancelled Steps drain.
+    pub(crate) native_live: core::cell::Cell<*const Live>,
 }
 impl<'a> Model<'a> {
     /// Bind an Image port to its retained RAM backing during activation.
@@ -359,17 +363,6 @@ impl<'a> Model<'a> {
     pub fn live(&self) -> &Live {
         unsafe { self.native_live.get().as_ref() }.unwrap_or(&self.live)
     }
-    /// # Safety
-    /// Exclusive activation before any port reader. `live` is the stable
-    /// charged argument record; retain its Object/mapping through retirement.
-    pub(crate) unsafe fn bind_native_live(&self, live: &Live) {
-        self.native_live.set(live);
-    }
-    /// # Safety
-    /// All consumers, including the walk and cancelled Steps, drained.
-    pub(crate) unsafe fn release_native_live(&self) {
-        self.native_live.set(core::ptr::null());
-    }
     pub(crate) fn composed_draft_declared(&self) -> bool {
         self.prompt.weights().draft_options().is_some() && self.draft_input.is_some()
     }
@@ -415,17 +408,6 @@ impl<'a> Model<'a> {
                 .cast::<state::allocation::StateFrame<'a>>()
                 .as_ref()
         }
-    }
-    /// # Safety
-    /// Exclusive activation before any state/Program reader. Retain all of
-    /// frame's original Objects through retirement; binding grants no Version.
-    pub unsafe fn bind_native_state(&self, frame: state::allocation::StateFrame<'a>) {
-        self.native_state.set(frame.record);
-    }
-    /// # Safety
-    /// Every old reader, including cancelled Steps and state transfers, drained.
-    pub unsafe fn release_native_state(&self) {
-        self.native_state.set(core::ptr::null());
     }
 
 }

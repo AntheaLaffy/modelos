@@ -32,7 +32,7 @@ pub(crate) fn record_graph<'a, 'p, 'image: 'p>(
         let places = PlanPlaces { plans, ..fragment.places };
         let mut banks = fragment.context;
         if let Some((window, super::super::runtime::Stage::Commit { banked: true })) = places.window {
-            banks = banks.for_commit(window.layout().capacity);
+            banks.commit_stride = Some(window.layout().capacity + 2);
         }
         sequence.append(|sequence| compose(fragment.graph.as_ref().unwrap(), &places,
             layers.clone(), *segments, fragment.rows, fragment.arena, gpu::Error::from,

@@ -194,7 +194,7 @@ with patch.object(flash_image,'directory',configured):
         let state=unsafe { state_layout.bind_with_rotary(
             &model, full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
             full(&state_device),full(&state_kv), model.prompt().weights().rotary_table().unwrap_or(&[])) }.unwrap();
-        unsafe { model.bind_native_state(state) };
+        model.native_state.set(state.record);
         // Both banks reset only their running/index state. Their descriptors
         // and one final release fit in the actual charged COPY storage.
         let resets: Vec<_> = (0..2).flat_map(|bank| state.reset(bank)).collect::<Result<_>>().unwrap();
@@ -212,7 +212,7 @@ with patch.object(flash_image,'directory',configured):
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,&composition,cpu,full(&host),&filler);
         unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };
-        drop(banks);unsafe { model.release_native_state(); }
+        drop(banks);model.native_state.set(core::ptr::null());
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }
         owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }

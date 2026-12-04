@@ -89,8 +89,8 @@ pub(crate) struct Fills {
     pub(crate) pcie_image: AtomicU32,
     /// The CPU source/compute wall time and the Experts with rows, since
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
-    pool_ns: AtomicU64,
-    pool_jobs: AtomicU64,
+    pub(super) pool_ns: AtomicU64,
+    pub(super) pool_jobs: AtomicU64,
     /// The adaptive tier (Strata's, `os/policy-default`): whether this round is
     /// a decode round (its routings count), the walk's residency table and
     /// cache geometry, the shared pending records and their publication handshake,
@@ -389,13 +389,6 @@ impl Filler {
             f.windows.fetch_add(1, Ordering::Relaxed);
         }
         landed
-    }
-    /// The CPU pool's wall time and missed Experts since the Instance started.
-    pub(crate) fn pool_counters(&self) -> (u64, u64) {
-        (
-            self.fills.pool_ns.load(Ordering::Relaxed),
-            self.fills.pool_jobs.load(Ordering::Relaxed),
-        )
     }
     /// Decode windows since the Instance started.
     pub(crate) fn decode_windows(&self) -> u64 {

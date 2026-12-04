@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory() as d:
         let state = unsafe { state_layout.bind_with_rotary(&model,full(&state_source),
             core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
             full(&state_destination),full(&workspace),&[]) }.unwrap();
-        unsafe { model.bind_native_state(state) };
+        model.native_state.set(state.record);
         let mut arguments = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         arguments.host = Some(full(&host));
@@ -245,7 +245,7 @@ with tempfile.TemporaryDirectory() as d:
         drop(mappings);
         for mapping in aliases.into_iter().chain(staging) { owner.retire(mapping); }
         for mapping in modules.code { owner.retire(mapping); }
-        unsafe { model.release_native_state() };
+        model.native_state.set(core::ptr::null());
         owner.retire(state_destination); owner.retire(state_source); owner.retire(workspace); owner.retire(host);
         unsafe { dealloc(state_cpu, state_layout.metadata); dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();

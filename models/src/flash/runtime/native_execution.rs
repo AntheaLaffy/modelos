@@ -302,7 +302,7 @@ impl<'a> NativeExecutionFrame<'a> {
             record.write(*model.live());
             &*record
         };
-        model.bind_native_live(live);
+        model.native_live.set(live);
         let roles = model.live().roles;
         let residency = model.live().residency;
         let mut hosts = [core::ptr::null_mut(); 7];

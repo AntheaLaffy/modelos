@@ -424,13 +424,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let kv = kv
             .head(layout.device.size() as u64);
         *self.state_range.get() = Some(kv);
-        self.model.bind_native_state(layout.bind_with_rotary(
+        self.model.native_state.set(layout.bind_with_rotary(
             &self.model, source,
             cpu,
             destination,
             kv,
             self.model.prompt().weights().rotary_table().unwrap_or(&[]),
-        )?);
+        )?.record);
         Ok(())
     }
     unsafe fn initialize_arguments(
@@ -484,11 +484,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             *self.walks[i].get() = None;
             *self.queues[i].get() = modelos_core::engine::CpuQueue::new();
         }
-        self.model.release_native_live();
+        self.model.native_live.set(core::ptr::null());
         self.model.prompt().weights().release();
         *self.composition_frame.get() = None;
         self.pool_mappings.set(&[]);
-        self.model.release_native_state();
+        self.model.native_state.set(core::ptr::null());
     }
     /// The graph device is the one the activation already took: same channel,
     /// same queue and pending table. Flash's programs are the Image's own.

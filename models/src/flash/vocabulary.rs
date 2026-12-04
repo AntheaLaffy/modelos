@@ -234,7 +234,7 @@ pub struct BankGroups<'plan, 'a> {
     groups: &'plan [BankGroup<'a>],
     rows: u32,
     // Source CB=2+max_t, supplied by the charged window at Commit preparation.
-    commit_stride: Option<u32>,
+    pub(super) commit_stride: Option<u32>,
 }
 impl<'plan, 'a> BankGroups<'plan, 'a> {
     /// Each slot owns exactly one contiguous group; together they cover the
@@ -288,10 +288,6 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
     }
     pub fn rows(&self) -> u32 {
         self.rows
-    }
-    pub(in crate::flash) fn for_commit(mut self, capacity: u32) -> Self {
-        self.commit_stride = Some(capacity + 2);
-        self
     }
     pub(in crate::flash) fn commit_record<'m>(
         self,

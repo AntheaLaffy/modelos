@@ -103,12 +103,12 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let mut offsets = [0; MAX_BUFFERS];
                         graph.layout(rows, &mut offsets).unwrap();
                         for index in 0..graph.buffers() {
-                            assert_eq!(span(window.ple_buffer(index).unwrap()), (
+                            assert_eq!(span(window.ple_arena().sub(window.ple_offsets()[index as usize], window.ple().buffer_bytes(index, window.inputs().rows()).unwrap())), (
                                 window.ple_arena().address() + offsets[index as usize],
                                 graph.buffer_bytes(index, rows).unwrap(),
                             ));
                         }
-                        assert!(matches!(window.ple_buffer(graph.buffers()), Err(Error::Invalid)));
+                        assert!(matches!(graph.buffer_bytes(graph.buffers(), rows), Err(Error::Invalid)));
                         let residual = window.inputs().residual().unwrap();
                         let mut prior_end = device.virtual_address();
                         let mut prior_host_end = host.virtual_address()
@@ -164,7 +164,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             window.head_arena().address()
                                 >= window.ple_arena().address() + window.ple_arena().bytes()
                         );
-                        let snapshots = window.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS).unwrap();
+                        let snapshots = window.ple_arena().sub(window.ple_offsets()[native_ple::decode_ple_buffer::SNAPSHOTS as usize], window.ple().buffer_bytes(native_ple::decode_ple_buffer::SNAPSHOTS, window.inputs().rows()).unwrap());
                         assert_eq!(snapshots.bytes(), u64::from(rows) * 9 * 4 * 2560 * 4);
                         assert!(snapshots.address() >= window.ple_arena().address());
                         assert!(

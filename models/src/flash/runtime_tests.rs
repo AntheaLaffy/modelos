@@ -103,7 +103,7 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
         let model = Model::parse(&data).unwrap();
         let mut live = *model.live();
         live.slots.count = 2;
-        unsafe { model.bind_native_live(&live) };
+        model.native_live.set(&live);
         with_committed_slot(&model, |slot| {
             let prompt = [5u32, 6, 7];
             let w = work(1, 2);
@@ -132,7 +132,7 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
             assert_eq!(slot.prompt(reused).unwrap(), &[42]);
             slot.release(reused).unwrap();
         });
-        unsafe { model.release_native_live() };
+        model.native_live.set(core::ptr::null());
 
     }).unwrap().join().unwrap();
 }

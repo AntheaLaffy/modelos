@@ -497,12 +497,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
         let filler = self.filler;
-        let (pool_ns, pool_jobs) = filler.pool_counters();
         Some(modelos_core::engine::policy::Counters {
             alone_windows: self.alone_windows,
             decode_windows: filler.decode_windows(),
-            pool_ns,
-            pool_jobs,
+            pool_ns: filler.fills.pool_ns.load(core::sync::atomic::Ordering::Relaxed),
+            pool_jobs: filler.fills.pool_jobs.load(core::sync::atomic::Ordering::Relaxed),
             blob_bytes: filler.fills.source.tier.slot_bytes(0),
             pcie_image: filler.fills.pcie_image.load(core::sync::atomic::Ordering::Relaxed),
         })
