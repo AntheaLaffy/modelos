@@ -46,7 +46,7 @@ fn original_mtp_head_tail_arguments_and_registered_layouts() {
         flash::runtime::tests::with_entries(&model, |registry| {
             let (_weights, maps) = flash::runtime::tests::mapped_weights(&model);
             let maps: Vec<_> = maps.iter().collect();
-            unsafe { model.prompt().weights().bind(&maps) }.unwrap();
+            unsafe { model.prompt().weights().bind(&maps) };
             let mut owner = support::Owner::new();
             let arena = owner.map(0xb800000000, 16 << 20);
             let r = |i: u64| MappedRange::new(&arena, i << 20, 1 << 20);
@@ -77,7 +77,7 @@ fn original_mtp_head_tail_arguments_and_registered_layouts() {
                 actual.sort();
                 assert_eq!(actual, *layout);
             }
-            let vocabulary = model.prompt().weights().head_tensor(flash::native_head::Tensor::Vocabulary).unwrap().data;
+            let vocabulary = model.prompt().weights().global(6 + flash::mtp::tensor::FRONT_COUNT).unwrap().data;
             let mut counts = [0; 3];
             for group in source().as_array().unwrap() {
                 let group = group.as_array().unwrap();

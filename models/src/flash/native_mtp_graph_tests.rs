@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use super::{arch::*, mtp::tensor as W, native_head::Tensor, native_qsa, vocabulary as V};
+use super::{arch::*, mtp::tensor as W, native_qsa, vocabulary as V};
 use crate::flash::{self, program::Registry, state};
 use core::cell::UnsafeCell;
 use modelos_core::image::Part;
@@ -69,8 +69,8 @@ fn assets(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mappi
     let r = w.state().unwrap().rotary;
     let first = w.draft_tensor(W::EMBEDDING).unwrap().native;
     let last = w.draft_tensor(W::HIDDEN_NORM).unwrap().data + u64::from(g.n) * u64::from(g.hc) * 4;
-    let head = w.head_tensor(Tensor::Draft).unwrap();
-    let map = w.head_tensor(Tensor::Vocabulary).unwrap();
+    let head = w.global(5 + W::FRONT_COUNT).unwrap();
+    let map = w.global(6 + W::FRONT_COUNT).unwrap();
     let embedding = w.global(0).unwrap();
     let embedding_block = (0..w.blocks())
         .map(|i| w.block(i).unwrap())

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
-use super::Tensor;
 use std::vec::Vec;
 
 fn encoded(draft: bool) -> (Vec<u8>, Vec<u8>) {
@@ -53,8 +52,8 @@ fn optional_head_suffix_preserves_base_and_e9_roles() {
         let new = crate::flash::weights::parse(&extended).unwrap();
         let (_weight_owner, maps) = crate::flash::runtime::tests::mapped_aliases([(0x10000, 1 << 24)]);
         let refs: Vec<_> = maps.iter().collect();
-        unsafe { new.bind(&refs) }.unwrap();
-        unsafe { old.bind(&refs) }.unwrap();
+        unsafe { new.bind(&refs) };
+        unsafe { old.bind(&refs) };
         assert_eq!(old.globals(), if draft { 14 } else { 4 });
         assert_eq!(new.globals(), old.globals() + 3);
         for role in 0..old.globals() {
@@ -65,14 +64,9 @@ fn optional_head_suffix_preserves_base_and_e9_roles() {
                 (b.data, b.native, b.ne0, b.ne1, b.kind)
             );
         }
-        for role in [Tensor::Full, Tensor::Draft, Tensor::Vocabulary] {
-            assert!(old.head_global(role).is_err());
-            assert!(old.head_tensor(role).is_err());
-            assert_eq!(new.head_global(role).unwrap(), old.globals() + role as u32);
-        }
-        let full = new.head_tensor(Tensor::Full).unwrap();
-        let subset = new.head_tensor(Tensor::Draft).unwrap();
-        let ids = new.head_tensor(Tensor::Vocabulary).unwrap();
+        let full = new.global(old.globals()).unwrap();
+        let subset = new.global(old.globals() + 1).unwrap();
+        let ids = new.global(old.globals() + 2).unwrap();
         assert_eq!(
             (full.native, full.ne0, full.ne1, full.kind),
             (0x700000, 256, 512, 14)
@@ -102,15 +96,14 @@ fn optional_head_suffix_preserves_base_and_e9_roles() {
 #[test]
 fn head_views_read_selected_records_without_cross_tensor_validation() {
     let (_, data) = encoded(true);
-    let original = crate::flash::weights::parse(&data).unwrap();
     let at = |role| {
-        let index = original.head_global(role).unwrap();
+        let index = 4 + crate::flash::mtp::tensor::FRONT_COUNT + role;
         let start = unsafe { modelos_core::image::record::<u32>(&data, 56) }.unwrap();
         start as usize + index as usize * 32
     };
-    let full = at(Tensor::Full);
-    let draft = at(Tensor::Draft);
-    let map = at(Tensor::Vocabulary);
+    let full = at(0);
+    let draft = at(1);
+    let map = at(2);
     for (offset, bytes) in [
         (full + 16, 128u32.to_le_bytes().to_vec()),
         (full + 20, 511u32.to_le_bytes().to_vec()),
@@ -125,8 +118,6 @@ fn head_views_read_selected_records_without_cross_tensor_validation() {
         for role in 0..10 {
             w.draft_tensor(role).unwrap();
         }
-        assert!([Tensor::Full, Tensor::Draft, Tensor::Vocabulary]
-            .iter()
-            .all(|&r| w.head_tensor(r).is_ok()));
+        assert!((14..17).all(|r| w.global(r).is_ok()));
     }
 }

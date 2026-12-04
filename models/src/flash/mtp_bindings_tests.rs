@@ -57,11 +57,11 @@ fn complete_mtp_suffix_preserves_front_and_head_slots() {
     let full = crate::flash::weights::parse(&rows[2]).unwrap();
     let (_weight_owner, maps) = crate::flash::runtime::tests::mapped_aliases([(0x10000, 1 << 24)]);
     let refs: Vec<_> = maps.iter().collect();
-    unsafe { full.bind(&refs) }.unwrap();
+    unsafe { full.bind(&refs) };
     assert_eq!(full.globals(), 37);
     for data in &rows[..2] {
         let old = crate::flash::weights::parse(data).unwrap();
-        unsafe { old.bind(&refs) }.unwrap();
+        unsafe { old.bind(&refs) };
         for i in 0..old.globals() {
             let a = old.global(i).unwrap();
             let b = full.global(i).unwrap();
@@ -89,11 +89,9 @@ fn complete_mtp_suffix_preserves_front_and_head_slots() {
         (0xa00000, 0, 707788800, 1, 24)
     );
     let no_head = crate::flash::weights::parse(&rows[3]).unwrap();
-    unsafe { no_head.bind(&refs) }.unwrap();
+    unsafe { no_head.bind(&refs) };
     assert_eq!(no_head.globals(), 37);
-    assert!(no_head
-        .head_tensor(crate::flash::native_head::Tensor::Full)
-        .is_err());
+    assert_eq!(no_head.global(4 + FRONT_COUNT).unwrap().ne0, 0);
     for role in FRONT_COUNT..COUNT {
         no_head.draft_tensor(role).unwrap();
     }
@@ -118,9 +116,7 @@ fn optional_mtp_views_do_not_cross_check_records() {
         changed[at..at + 4].copy_from_slice(&value.to_le_bytes());
         let old_reader = crate::flash::weights::parse(&changed).unwrap();
         assert!(old_reader.draft_tensor(role).is_ok());
-        old_reader
-            .head_tensor(crate::flash::native_head::Tensor::Full)
-            .unwrap();
+        old_reader.global(4 + FRONT_COUNT).unwrap();
     }
     for (field, value) in [(28, 0u32), (28, 0x10001), (16, 0), (20, 512), (24, 42)] {
         let mut changed = data.clone();
@@ -173,7 +169,7 @@ print(json.dumps(dict(weights=list(w),dense=[index[name] for name in DRAFT+DRAFT
     let aliases: Vec<(u64, u64)> = serde_json::from_value(value["aliases"].clone()).unwrap();
     let (_weight_owner, maps) = crate::flash::runtime::tests::mapped_aliases(aliases);
     let refs: Vec<_> = maps.iter().collect();
-    unsafe { w.bind(&refs) }.unwrap();
+    unsafe { w.bind(&refs) };
     for role in 0..COUNT {
         let t = w.draft_tensor(role).unwrap();
         let e = &value["dense"][role as usize];

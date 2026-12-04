@@ -160,13 +160,9 @@ fn drafter_options_and_the_rotary_table_follow_the_flags() {
 }
 
 #[test]
-fn the_head_globals_sit_after_the_four_main_ones_or_after_the_drafter_block() {
-    use crate::flash::native_head::Tensor;
+fn drafter_globals_stop_at_the_declared_count() {
     let plain = part(6, 0);
-    // Five globals cannot hold the three head views after four main ones.
-    assert!(matches!(parse(&plain).unwrap().head_global(Tensor::Full), Err(Error::Invalid)));
     let drafter = part(6, 4);
-    assert!(matches!(parse(&drafter).unwrap().head_global(Tensor::Full), Err(Error::Invalid)));
     // Only the first drafter global fits among five.
     assert_eq!(parse(&drafter).unwrap().draft_global(0).unwrap(), 4);
     assert!(matches!(parse(&drafter).unwrap().draft_global(1), Err(Error::Invalid)));

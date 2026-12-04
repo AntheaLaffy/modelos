@@ -60,7 +60,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
             crate::flash::runtime::tests::with_entries(&model, |registry| {
                 let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
                 let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-                unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+                unsafe { model.prompt().weights().bind(&weight_refs) };
                 let mut owner = Owner::new();
                 let g = model.prompt().weights().geometry();
                 let weight = model.prompt().weights().global(0).unwrap();

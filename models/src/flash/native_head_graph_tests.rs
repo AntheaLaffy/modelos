@@ -131,7 +131,7 @@ fn weights(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
         let n = u64::from(t.ne0) * u64::from(t.ne1.max(1)) * if t.kind == 0 { 4 } else { 2 };
         spans.push((t.data & !4095, (t.data + n).next_multiple_of(4096)));
     }
-    let h = w.head_tensor(Tensor::Full).unwrap();
+    let h = w.global(4 + flash::mtp::tensor::FRONT_COUNT * u32::from(w.draft_options().is_some())).unwrap();
     let b = (0..w.blocks())
         .map(|i| w.block(i).unwrap())
         .find(|b| b.kind == h.kind)
@@ -165,7 +165,7 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
             crate::flash::runtime::tests::with_entries(&model, |registry| {
                 let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
                 let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-                unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+                unsafe { model.prompt().weights().bind(&weight_refs) };
                 let mut owner = Owner::new();
                 let weights = weights(&model, &mut owner);
                 let residual = owner.map(0xb800000000, 8 * 10240 * 4);

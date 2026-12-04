@@ -222,7 +222,7 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
         crate::flash::runtime::tests::with_entries(&model, |registry| {
             let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
             let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+            unsafe { model.prompt().weights().bind(&weight_refs) };
             let mut owner=Owner::new();let weights=assets(&model,&mut owner);
             let mixed=owner.map(0xb800000000,2560*4);
             let graph=Graph::parse(model.architecture(9 + 2 * model.prompt().weights().geometry().layers).unwrap()).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();

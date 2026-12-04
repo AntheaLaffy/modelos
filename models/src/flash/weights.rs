@@ -136,19 +136,6 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     })
 }
 impl Weights<'_> {
-    /// Preserve the four globals and, when present, ten E-9 roles.
-    pub fn head_global(&self, tensor: super::native_head::Tensor) -> Result<u32> {
-        let first = 4 + super::mtp::tensor::FRONT_COUNT * u32::from(self.draft_options().is_some());
-        (self.globals() >= first + 3).then_some(first + tensor as u32).ok_or(Error::Invalid)
-    }
-
-    /// The native full/subset matrices and original int32 subset-to-token
-    /// map. Kernel support and actual mapping admission remain with callers.
-    pub fn head_tensor(&self, tensor: super::native_head::Tensor) -> Result<Weight> {
-        let w = self.global(self.head_global(tensor)?)?;
-        (w.ne0 != 0 && w.ne1 != 0).then_some(w).ok_or(Error::Invalid)
-    }
-
     /// Deployment facts recorded in the Image.
     pub fn draft_options(&self) -> Option<super::mtp::Options> {
         (self.header.flags & 4 != 0)
@@ -257,12 +244,8 @@ impl Weights<'_> {
     /// # Safety
     /// Retain the reference slice and mappings through every accepted reader;
     /// serialize binding, and release only after Steps drain before unmapping.
-    pub unsafe fn bind(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping]) -> Result<()> {
-        if !self.mappings.get().0.is_null() {
-            return Err(Error::State);
-        }
+    pub unsafe fn bind(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping]) {
         self.mappings.set((mappings.as_ptr().cast(), mappings.len()));
-        Ok(())
     }
     /// # Safety
     /// All users drained; clear before the source Mapping owners retire.

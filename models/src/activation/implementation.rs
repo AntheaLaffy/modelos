@@ -214,7 +214,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.model.facts()
     }
     unsafe fn bind_tensors(&self, binding: modelos_core::image::TensorBinding<'a>) -> Result<()> {
-        self.model.prompt().weights().bind(binding.mappings())
+        self.model.prompt().weights().bind(binding.mappings());
+        Ok(())
     }
     /// The windows the graph was captured with: every captured constant bank
     /// 0 holds them (0x2f0 shared, 0x2f8 local; checked on the shipped Image,

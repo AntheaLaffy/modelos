@@ -27,7 +27,7 @@ fn single_and_multi_row_calls_use_original_arguments_and_reject_unsupported_rows
         crate::flash::runtime::tests::with_entries(&model, |registry| {
             let (_owner, weights) = crate::flash::runtime::tests::mapped_weights(&model);
             let maps: std::vec::Vec<_> = weights.iter().collect();
-            unsafe { model.prompt().weights().bind(&maps) }.unwrap();
+            unsafe { model.prompt().weights().bind(&maps) };
             let w = model.prompt().weights().tensor(1, 32).unwrap();
             let outputs = w.ne1.max(1);
             let mut owner = support::Owner::new();

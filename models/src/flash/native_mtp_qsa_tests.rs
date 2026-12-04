@@ -152,7 +152,7 @@ fn mtp_attention_keeps_original_dense_source_operands() {
             crate::flash::runtime::tests::with_entries(&model, |registry| {
                 let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
                 let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
-                unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+                unsafe { model.prompt().weights().bind(&weight_refs) };
                 let mut owner = Owner::new();
                 let states = state_maps(&model, &mut owner);
                 let state_refs: Vec<_> = states.iter().collect();

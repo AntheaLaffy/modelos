@@ -76,17 +76,6 @@ pub struct Qsa<'a> {
     pub positions: PositionRows<'a>,
     pub buffers: Buffers<'a>,
 }
-pub(super) fn rms(model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
-    sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
-    input: u64,
-    weight: u64,
-    rows: u32,
-    cols: u32,
-    eps: u32,
-) -> Result<()> {
-    model.ordinary_calls(registry, "rms", 0, rows,
-        &[input, weight, u64::from(cols), u64::from(eps)], &[], sink)
-}
 impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
         &self,
