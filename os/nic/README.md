@@ -17,8 +17,10 @@ direct map reaches at `DIRECT + address`.
 ## Public interface
 
 `init` (claim the function, map its BARs, bring the queues
-up), `poll`, `flush`, `tx_ready`, `tx_acquire`, `tx_commit` and `receive` —
-one call each, for `os/net` to drive. Nothing here decides a packet's fate.
+up), `poll`, `tx_ready`, `tx_acquire`, `tx_commit`, `receive` and `rx_release`
+for `os/net` to drive. `receive` lends a completed descriptor's DMA frame
+until the stack drops its Receive token and calls `rx_release` to rearm the
+same descriptor. Length and virtio header checks precede that borrow.
 
 ## Depends on
 

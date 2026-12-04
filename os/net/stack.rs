@@ -23,7 +23,6 @@ use smoltcp::{
 };
 const RX: usize = 16384;
 const TX: usize = 32768;
-const FRAME: usize = 1536;
 const INVALID: i32 = -22;
 /// The device, as the stack calls it.
 ///
@@ -34,39 +33,26 @@ const INVALID: i32 = -22;
 mod device {
     // Re-exports, not wrappers: a wrapper body is one more place to write the
     // wrong path, and a self-call there is legal Rust with no warning.
-    pub use crate::nic::{poll, receive, tx_acquire, tx_commit, tx_ready};
+    pub use crate::nic::{poll, receive, rx_release, tx_acquire, tx_commit, tx_ready};
 }
 #[cfg(not(all(feature = "kernel", not(test))))]
 mod device {
     extern "C" {
-        pub fn mos_nic_poll();
-        pub fn mos_nic_flush();
-        pub fn mos_nic_tx_ready() -> i32;
-        pub fn mos_nic_tx_acquire(bytes: usize) -> *mut u8;
-        pub fn mos_nic_tx_commit(bytes: usize) -> i32;
-        pub fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32;
-    }
-    pub unsafe fn poll() {
-        mos_nic_poll()
-    }
-    pub unsafe fn flush() {
-        mos_nic_flush()
-    }
-    pub unsafe fn tx_ready() -> i32 {
-        mos_nic_tx_ready()
-    }
-    pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {
-        mos_nic_tx_acquire(bytes)
-    }
-    pub unsafe fn tx_commit(bytes: usize) -> i32 {
-        mos_nic_tx_commit(bytes)
-    }
-    pub unsafe fn receive(out: &mut [u8]) -> i32 {
-        mos_nic_receive(out.as_mut_ptr(), out.len())
+        #[link_name = "mos_nic_poll"]
+        pub fn poll();
+        #[link_name = "mos_nic_tx_ready"]
+        pub fn tx_ready() -> i32;
+        #[link_name = "mos_nic_tx_acquire"]
+        pub fn tx_acquire(bytes: usize) -> *mut u8;
+        #[link_name = "mos_nic_tx_commit"]
+        pub fn tx_commit(bytes: usize) -> i32;
+        #[link_name = "mos_nic_receive"]
+        pub fn receive(length: *mut usize) -> *mut u8;
+        #[link_name = "mos_nic_rx_release"]
+        pub fn rx_release();
     }
 }
 struct Nic {
-    frame: [u8; FRAME],
     // The service still listens when its fixed connection storage is full.
     // Defer passive opens instead of letting an absent Socket send a RST.
     blocked_port: Option<u16>,
@@ -92,7 +78,12 @@ fn deferred_open(frame: &[u8], port: u16) -> bool {
     };
     tcp.dst_port() == port && tcp.syn() && !tcp.ack()
 }
-struct Receive<'a>(&'a mut [u8]);
+struct Receive<'a>(&'a [u8]);
+impl Drop for Receive<'_> {
+    fn drop(&mut self) {
+        unsafe { device::rx_release() };
+    }
+}
 struct Transmit;
 impl RxToken for Receive<'_> {
     fn consume<R, F>(self, f: F) -> R
@@ -123,20 +114,20 @@ impl Device for Nic {
         if unsafe { device::tx_ready() } <= 0 {
             return None;
         }
-        let n = unsafe { device::receive(&mut self.frame) };
-        if n <= 0 || n as usize > FRAME {
-            None
-        } else if self
-            .blocked_port
-            .is_some_and(|port| deferred_open(&self.frame[..n as usize], port))
-        {
+        let mut length = 0;
+        let buffer = unsafe { device::receive(&mut length) };
+        if buffer.is_null() {
+            return None;
+        }
+        let frame = Receive(unsafe { core::slice::from_raw_parts(buffer, length) });
+        if self.blocked_port.is_some_and(|port| deferred_open(frame.0, port)) {
             // A full accept queue normally drops SYNs for TCP retransmission.
             // Existing data, ACKs and FINs still progress and release storage.
             self.deferred_syns += 1;
             self.snapshot_due = true;
             None
         } else {
-            Some((Receive(&mut self.frame[..n as usize]), Transmit))
+            Some((frame, Transmit))
         }
     }
     fn transmit(&mut self, _: Instant) -> Option<Transmit> {
@@ -253,7 +244,6 @@ unsafe fn init(c: &NetConfig, now: u64) -> i32 {
         return -12;
     };
     let mut nic = Nic {
-        frame: [0; FRAME],
         blocked_port: None,
         deferred_syns: 0,
         snapshot_due: false,

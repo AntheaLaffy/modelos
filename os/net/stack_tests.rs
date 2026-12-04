@@ -7,19 +7,17 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 static POLLS: AtomicUsize = AtomicUsize::new(0);
 static SERVER_RX: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
 static CLIENT_RX: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
-static mut SERVER_TX: [u8; FRAME] = [0; FRAME];
+static mut SERVER_TX: [u8; 1536] = [0; 1536];
 #[no_mangle]
 extern "C" fn mos_nic_poll() {
     POLLS.fetch_add(1, Ordering::Relaxed);
 }
 #[no_mangle]
-unsafe extern "C" fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32 {
-    let Some(frame) = SERVER_RX.lock().unwrap().pop_front() else {
-        return 0;
-    };
-    assert!(frame.len() <= capacity);
-    core::ptr::copy_nonoverlapping(frame.as_ptr(), out, frame.len());
-    frame.len() as i32
+unsafe extern "C" fn mos_nic_receive(length: *mut usize) -> *mut u8 {
+    let mut frames = SERVER_RX.lock().unwrap();
+    let Some(frame) = frames.front_mut() else { return core::ptr::null_mut() };
+    length.write(frame.len());
+    frame.as_mut_ptr()
 }
 #[no_mangle]
 extern "C" fn mos_nic_tx_ready() -> i32 {
@@ -27,7 +25,7 @@ extern "C" fn mos_nic_tx_ready() -> i32 {
 }
 #[no_mangle]
 extern "C" fn mos_nic_tx_acquire(bytes: usize) -> *mut u8 {
-    assert!(bytes <= FRAME);
+    assert!(bytes <= 1536);
     addr_of_mut!(SERVER_TX).cast::<u8>()
 }
 #[no_mangle]
@@ -39,7 +37,9 @@ unsafe extern "C" fn mos_nic_tx_commit(bytes: usize) -> i32 {
     0
 }
 #[no_mangle]
-extern "C" fn mos_nic_flush() {}
+extern "C" fn mos_nic_rx_release() {
+    SERVER_RX.lock().unwrap().pop_front().unwrap().fill(0);
+}
 struct ClientNic;
 struct ClientRx(Vec<u8>);
 struct ClientTx;

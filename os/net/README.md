@@ -4,6 +4,8 @@
 
 The network stack the serving stage runs on, and nothing more.
 `stack.rs` owns smoltcp and the sockets; `nic` owns the device under them.
+Receive tokens borrow completed DMA frames and return their descriptors after
+consumption or discard, without an intermediate frame buffer.
 `bring_up` (kernel build) maps both over the one object pool and translates
 their result codes onto the `Result` the serving stage already handles. A
 build without `nic` has no device: a test defines the `mos_nic_*` calls.

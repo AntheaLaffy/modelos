@@ -294,53 +294,51 @@ pub unsafe fn tx_commit(bytes: usize) -> i32 {
     0
 }
 
-/// Copy one received frame out, or report none.
-///
-/// The buffer goes straight back to the device after the copy, because the
-/// caller owns the bytes it was given and the ring owns the buffer.
-pub unsafe fn receive(out: &mut [u8]) -> i32 {
-    let device = device();
-    if !device.transport.ready {
-        return -19;
+/// Borrow a completed frame until `rx_release`; only the stack's token owns it.
+/// `length` receives the Ethernet length when a non-null buffer is returned.
+pub unsafe fn receive(length: *mut usize) -> *mut u8 {
+    if !device().transport.ready {
+        return core::ptr::null_mut();
     }
-    let queue = &mut device.queues[0];
     let mut budget = QUEUE_MAX;
-    while budget > 0 && queue.queue.fresh() != 0 {
+    while budget > 0 {
+        let queue = &mut device().queues[0];
+        if queue.queue.fresh() == 0 {
+            break;
+        }
         budget -= 1;
-        let (id, length) = queue.queue.consume();
-        let (id, length) = (id as usize, length as usize);
+        let (id, bytes) = queue.queue.consume();
+        let (id, bytes) = (id as usize, bytes as usize);
         if id >= queue.queue.num as usize || !queue.pending[id] {
             crate::platform::envelope::mos_net_panic();
         }
-        queue.pending[id as usize] = false;
-        let buffer = queue.buffers.add(id as usize * BUFFER_BYTES);
-        let mut copied = 0i32;
-        // A frame is accept-listed only when it is a whole Ethernet frame of a
-        // non-GSO, checksum-neutral packet: anything else would need work the
-        // stack did not negotiate.
-        if length >= HDR_BYTES + 14
-            && length <= BUFFER_BYTES
-            && length - HDR_BYTES <= out.len()
+        queue.pending[id] = false;
+        queue.reserved = id as i32;
+        let buffer = queue.buffers.add(id * BUFFER_BYTES);
+        // Accept only whole Ethernet frames with the non-GSO, checksum-neutral
+        // header negotiated at bring-up. Hold valid buffers out of the ring.
+        if bytes >= HDR_BYTES + 14
+            && bytes <= HDR_BYTES + FRAME_BYTES
             && buffer.read_volatile() == 0
             && buffer.add(1).read_volatile() == 0
         {
-            copied = (length - HDR_BYTES) as i32;
-            core::ptr::copy_nonoverlapping(
-                buffer.add(HDR_BYTES),
-                out.as_mut_ptr(),
-                copied as usize,
-            );
+            length.write(bytes - HDR_BYTES);
+            return buffer.add(HDR_BYTES);
         }
-        // Hand the same buffer back, which is what re-arms the queue.
-        let address = queue.buffers_bus + (id * BUFFER_BYTES) as u64;
-        queue.queue.submit(
-            id as u16,
-            &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
-        );
-        queue.pending[id] = true;
-        if copied > 0 {
-            return copied;
-        }
+        rx_release();
     }
-    0
+    core::ptr::null_mut()
+}
+
+/// Return the token's descriptor after its last read, or discard a bad frame.
+pub unsafe fn rx_release() {
+    let queue = &mut device().queues[0];
+    let id = queue.reserved as usize;
+    queue.reserved = -1;
+    let address = queue.buffers_bus + (id * BUFFER_BYTES) as u64;
+    queue.queue.submit(
+        id as u16,
+        &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
+    );
+    queue.pending[id] = true;
 }
