@@ -13,7 +13,9 @@ import copy
 import fcntl
 from contextlib import ExitStack
 import json
+import os
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,7 @@ from pathlib import Path
 from kernels.capture.image import native_descriptor, native_image
 from kernels.capture.image.metadata import producer_commit
 from tools.paths import paths
+from tools.arch.encoder import compiler
 
 
 def publish(source, output, records):
@@ -85,12 +88,13 @@ def publish(source, output, records):
 def records(pairs, env=None):
     """Produce each selected Image's records with one host compiler invocation."""
     pairs = [(Path(source), Path(output)) for source, output in pairs]
-    root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ if env is None else env, CARGO_TARGET_DIR=str(paths["build"] / "cargo"))
+    executable = compiler(env)
+    runner = shlex.split(env.get('CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER', ''))
     with tempfile.TemporaryDirectory() as temporary:
         targets = [Path(temporary) / str(i) for i in range(len(pairs))]
         subprocess.run(
-            ["cargo", "run", "--release", "-q", "--target-dir", str(paths["build"] / "cargo"),
-             "--manifest-path", str(root / "tools/arch/Cargo.toml"), "--", "records",
+            [*runner, executable, "records",
              *(str(path) for (source, _), target in zip(pairs, targets)
                for path in (source / "image.bin", target))], env=env, check=True)
         for (source, output), target in zip(pairs, targets):

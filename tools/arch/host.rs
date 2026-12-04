@@ -6,12 +6,13 @@ use self::source_input::InputHeader;
 use modelos_models::qwen;
 use modelos_core::{
     image::{MappedPart, NativeBinding},
-    model::graph::Graph,
+    model::graph::{Graph, Operand, PassShape, ShapeClassId, Term, Writer},
+    gpu::program::StagingLayout,
 };
 use serde_json::{json, Value};
 use std::{
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
 #[allow(dead_code)]
@@ -115,6 +116,32 @@ fn dump(kind: &str, output: &Path, rows: u32) {
 fn main() {
     let a: Vec<_> = std::env::args().collect();
     match a.get(1).map(String::as_str) {
+        Some("encode") => {
+            let (facts, buffers, stages, names, shapes): (
+                Vec<u32>, Vec<(String, u32, [[u32; 2]; 3])>,
+                Vec<(String, u32, u32, u32, u32, u32, Vec<[u32; 2]>)>,
+                Option<Vec<(String, usize)>>, Vec<(u32, u32, u32, [usize; 2], Vec<[u32; 3]>)>,
+            ) = serde_json::from_reader(std::io::stdin()).unwrap();
+            let mut w = Writer::new(facts);
+            let names = names.unwrap_or_else(|| (0..buffers.len()).map(|i| ("buffer".into(), i))
+                .chain((0..stages.len()).map(|i| ("stage".into(), i))).collect());
+            for (kind, i) in names {
+                if kind == "buffer" {
+                    let (name, element, dims) = &buffers[i];
+                    w.buffer(name, *element, dims.map(|[kind, value]| Term { kind, value }));
+                } else {
+                    let (op, first, last, every, residues, segment, operands) = &stages[i];
+                    let operands: Vec<_> = operands.iter().map(|&[kind, index]| Operand { kind, index }).collect();
+                    w.stage(op, *first, *last, *every, *residues, *segment, &operands);
+                }
+            }
+            for (id, slots, candidates, [kernels, copies], passes) in shapes {
+                let passes: Vec<_> = passes.into_iter().map(|[id, rows, segments]| PassShape { id: id as u16, rows, segments }).collect();
+                w.shape(ShapeClassId(id), slots, candidates,
+                    StagingLayout::for_launches(0, kernels, kernels, copies).unwrap(), &passes);
+            }
+            std::io::stdout().write_all(&w.finish()).unwrap();
+        },
         Some("dump") => dump(
             &a[2],
             Path::new(&a[3]),

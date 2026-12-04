@@ -590,13 +590,12 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let mut tail_maps = maps.clone();
             tail_maps.extend([&window_host, &window_device]);
             let maps = &tail_maps;
-            let mut raw_head = [0; 1024];
-            let mut writer = modelos_core::model::graph::Writer::<0, 0, 1, 64>::new([]);
+            let mut writer = modelos_core::model::graph::Writer::new([]);
             let live = |index| modelos_core::model::graph::Operand { kind: modelos_core::model::graph::Operand::LIVE, index };
             writer.stage("mapped_i32", 0, 0, 0, 0, segment::HEAD,
-                &[live(V::NATIVE_WINDOW_TOKENS), live(V::NATIVE_TARGET_IDS)]).unwrap();
-            let used = writer.finish(&mut raw_head).unwrap();
-            let head = Graph::parse(&raw_head[..used]).unwrap();
+                &[live(V::NATIVE_WINDOW_TOKENS), live(V::NATIVE_TARGET_IDS)]);
+            let raw_head = writer.finish();
+            let head = Graph::parse(&raw_head).unwrap();
             for rows in [1, 3, 8] {
                 let mut original = None;
                 for position in [7, 30] {

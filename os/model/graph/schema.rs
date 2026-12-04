@@ -12,6 +12,7 @@
 //!   a zero-byte bank and pass count, then (id, rows, segments) u32 records.
 use crate::{gpu::program::StagingLayout, Error, Result};
 use core::mem::{size_of, size_of_val};
+use alloc::vec::Vec;
 
 pub(super) const MAGIC: [u8; 8] = *b"MOSARC01";
 /// The most operands one stage names.
@@ -134,149 +135,78 @@ impl Default for StageSpec {
     }
 }
 
-/// Bounded graph-data writer, shared by architecture catalogues. This only
-/// serializes the format above; `compose` remains the sole graph walker.
-pub struct Writer<const F: usize, const B: usize, const S: usize, const N: usize> {
-    facts: [u32; F],
-    buffers: [BufferSpec; B],
-    buffer_count: usize,
-    stages: [StageSpec; S],
-    stage_count: usize,
-    names: [u8; N],
-    name_bytes: usize,
-    shapes: [u32; 128],
-    shape_words: usize,
+/// Graph declarations and the shared MOSARC01 encoder. `compose` remains
+/// the sole graph walker; architecture producers supply data only.
+pub struct Writer {
+    facts: Vec<u32>,
+    buffers: Vec<BufferSpec>,
+    stages: Vec<StageSpec>,
+    names: Vec<u8>,
+    shapes: Vec<u32>,
 }
 
-impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B, S, N> {
-    pub fn new(facts: [u32; F]) -> Self {
-        Self {
-            facts,
-            buffers: [BufferSpec::default(); B],
-            buffer_count: 0,
-            stages: [StageSpec::default(); S],
-            stage_count: 0,
-            names: [0; N],
-            name_bytes: 0,
-            shapes: [0; 128],
-            shape_words: 0,
-        }
+impl Writer {
+    pub fn new(facts: impl IntoIterator<Item = u32>) -> Self {
+        Self { facts: facts.into_iter().collect(), buffers: Vec::new(), stages: Vec::new(),
+            names: Vec::new(), shapes: Vec::new() }
     }
-    fn name(&mut self, name: &str) -> Result<u32> {
-        let name = name.as_bytes();
-        let at = self.name_bytes;
-        let end = at + name.len() + 1;
-        let output = self.names.get_mut(at..end).ok_or(Error::Capacity)?;
-        output[..name.len()].copy_from_slice(name);
-        output[name.len()] = 0;
-        self.name_bytes = end;
-        Ok(at as u32)
+    fn name(&mut self, name: &str) -> u32 {
+        let at = self.names.len() as u32;
+        self.names.extend_from_slice(name.as_bytes());
+        self.names.push(0);
+        at
     }
-    pub fn buffer(&mut self, _index: u32, name: &str, element: u32, dims: [Term; 3]) -> Result<()> {
-        if self.buffer_count == self.buffers.len() {
-            return Err(Error::Capacity);
-        }
-        let name = self.name(name)?;
-        self.buffers[self.buffer_count] = BufferSpec {
-            name,
-            element,
-            dims,
-        };
-        self.buffer_count += 1;
-        Ok(())
+    pub fn buffer(&mut self, name: &str, element: u32, dims: [Term; 3]) {
+        let name = self.name(name);
+        self.buffers.push(BufferSpec { name, element, dims });
     }
     #[allow(clippy::too_many_arguments)]
     pub fn stage(
-        &mut self,
-        op: &str,
-        first: u32,
-        last: u32,
-        every: u32,
-        residues: u32,
-        segment: u32,
-        operands: &[Operand],
-    ) -> Result<()> {
-        let mut stage = StageSpec {
-            first,
-            last,
-            every,
-            residues,
-            segment,
-            count: operands.len() as u32,
-            ..StageSpec::default()
-        };
+        &mut self, op: &str, first: u32, last: u32, every: u32,
+        residues: u32, segment: u32, operands: &[Operand],
+    ) {
+        let mut stage = StageSpec { op: self.name(op), first, last, every, residues, segment,
+            count: operands.len() as u32, ..StageSpec::default() };
         stage.operands[..operands.len()].copy_from_slice(operands);
-        if self.stage_count == self.stages.len() {
-            return Err(Error::Capacity);
-        }
-        stage.op = self.name(op)?;
-        self.stages[self.stage_count] = stage;
-        self.stage_count += 1;
-        Ok(())
+        self.stages.push(stage);
     }
-
     /// A stage that runs once, at `layer`.
-    pub fn once(&mut self, op: &str, layer: u32, segment: u32, operands: &[Operand]) -> Result<()> {
-        self.stage(op, layer, layer, 0, 0, segment, operands)
+    pub fn once(&mut self, op: &str, layer: u32, segment: u32, operands: &[Operand]) {
+        self.stage(op, layer, layer, 0, 0, segment, operands);
     }
-
-    /// Image-declared physical passes and command capacity at a zero-byte
-    /// constant bank. The loader adds Code's actual bank stride, not launches.
+    /// Image-declared physical passes at a zero-byte constant bank.
+    /// The loader adds Code's actual bank stride, not launches.
     pub fn shape(
         &mut self, id: ShapeClassId, slots: u32, candidates: u32,
         staging: StagingLayout, passes: &[PassShape],
-    ) -> Result<()> {
-        let words = self.shapes
-            .get_mut(self.shape_words..self.shape_words + 7 + passes.len() * 3)
-            .ok_or(Error::Capacity)?;
-        words[..7].copy_from_slice(&[
+    ) {
+        self.shapes.extend_from_slice(&[
             id.0, slots, candidates, staging.descriptors as u32, staging.push_words as u32,
             staging.kernels as u32, passes.len() as u32,
         ]);
-        for (out, pass) in words[7..].chunks_exact_mut(3).zip(passes) {
-            out.copy_from_slice(&[u32::from(pass.id), pass.rows, pass.segments]);
+        for pass in passes {
+            self.shapes.extend_from_slice(&[u32::from(pass.id), pass.rows, pass.segments]);
         }
-        self.shape_words += words.len();
-        Ok(())
     }
-    /// Serialize the graph once the destination can hold all of its records.
-    pub fn finish(&self, out: &mut [u8]) -> Result<usize> {
-        let names = self.name_bytes.next_multiple_of(4);
-        let slots = self.stages[..self.stage_count].iter().map(|s| s.count as usize).max().unwrap_or(0).max(16);
-        let stage_bytes = 28 + slots * size_of::<Operand>();
+    pub fn finish(&self) -> Vec<u8> {
+        let names = self.names.len().next_multiple_of(4);
+        let slots = self.stages.iter().map(|s| s.count as usize).max().unwrap_or(0).max(16);
         let header = Header {
-            magic: MAGIC,
-            version: 1,
-            facts: self.facts.len() as u32,
-            buffers: self.buffer_count as u32,
-            stages: self.stage_count as u32,
+            magic: MAGIC, version: 1, facts: self.facts.len() as u32,
+            buffers: self.buffers.len() as u32, stages: self.stages.len() as u32,
             names_bytes: names as u32,
-            reserved: (if slots == 16 { 0 } else { slots as u32 }) | ((self.shape_words as u32) << 8),
+            reserved: (if slots == 16 { 0 } else { slots as u32 }) | ((self.shapes.len() as u32) << 8),
         };
-        let buffers = &self.buffers[..self.buffer_count];
-        let stages = &self.stages[..self.stage_count];
-        let bytes = size_of::<Header>()
-            + size_of_val(&self.facts)
-            + size_of_val(buffers)
-            + stages.len() * stage_bytes
-            + names + self.shape_words * 4;
-        let out = out.get_mut(..bytes).ok_or(Error::Capacity)?;
-        let mut at = 0;
-        let mut put = |bytes: &[u8]| {
-            let end = at + bytes.len();
-            out[at..end].copy_from_slice(bytes);
-            at = end;
-        };
-        put(record_bytes(core::slice::from_ref(&header)));
-        for fact in &self.facts {
-            put(&fact.to_le_bytes());
+        let mut out = record_bytes(core::slice::from_ref(&header)).to_vec();
+        for fact in &self.facts { out.extend_from_slice(&fact.to_le_bytes()); }
+        out.extend_from_slice(record_bytes(&self.buffers));
+        for stage in &self.stages {
+            out.extend_from_slice(&record_bytes(core::slice::from_ref(stage))[..28 + slots * size_of::<Operand>()]);
         }
-        put(record_bytes(buffers));
-        for stage in stages { put(&record_bytes(core::slice::from_ref(stage))[..stage_bytes]); }
-        put(&self.names[..self.name_bytes]);
-        put(&[0; 3][..names - self.name_bytes]);
-        for word in &self.shapes[..self.shape_words] { put(&word.to_le_bytes()); }
-        Ok(at)
+        out.extend_from_slice(&self.names);
+        out.resize(out.len() + names - self.names.len(), 0);
+        for word in &self.shapes { out.extend_from_slice(&word.to_le_bytes()); }
+        out
     }
 }
 

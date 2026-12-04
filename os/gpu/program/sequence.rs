@@ -898,12 +898,11 @@ struct Invocation {
             let prepared = prototype();
             let constant = [0; 0x380 + 1144];
             let live = Operand { kind: Operand::LIVE, index: 0 };
-            let mut writer = Writer::<0, 0, 2, 16>::new([]);
-            writer.stage("target", 0, 0, 0, 0, 0, &[live]).unwrap();
-            writer.stage("tail", 0, 0, 0, 0, 1, &[live]).unwrap();
-            let mut bytes = [0; 512];
-            let used = writer.finish(&mut bytes).unwrap();
-            let graph = Graph::parse(&bytes[..used]).unwrap();
+            let mut writer = Writer::new([]);
+            writer.stage("target", 0, 0, 0, 0, 0, &[live]);
+            writer.stage("tail", 0, 0, 0, 0, 1, &[live]);
+            let bytes = writer.finish();
+            let graph = Graph::parse(&bytes).unwrap();
             let ports = InputPort(u64::from_le_bytes(argument));
             let mut emit = |sequence: &mut Sequence<'a>,
                             name: &str,

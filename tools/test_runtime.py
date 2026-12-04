@@ -1,6 +1,7 @@
 """Run the test suites: the Rust unit tests, the Python checks, and the VM jobs."""
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.paths import paths
+from tools.arch.encoder import compiler
 from tools.runtime import python_suite, unit_inputs
 from eval.result import record, save
 
@@ -29,6 +31,7 @@ def unit(args):
         configuration={"manifests": [crate["path"] for crate in crates],
                        "python_tests": modules},
     )
+    os.environ["MODELOS_ARCH_COMPILER"] = compiler()
     rust_passed = True
     for crate in crates:
         features = ["--features", ",".join(crate["features"])] if crate["features"] else []

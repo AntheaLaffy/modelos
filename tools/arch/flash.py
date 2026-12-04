@@ -5,6 +5,7 @@ These records are published in the Image directory. E-9 replaces only its
 capacity/unit facts at recording; its operations and ports stay in the Image.
 """
 import struct
+from tools.arch.encoder import graph
 
 
 def constant(value):
@@ -39,38 +40,8 @@ def value(index):
     return (4, index)
 
 
-def encode(facts, buffers, stages, name_order=None):
-    """Serialize the existing graph wire format, including repeated names."""
-    names = bytearray()
 
-    def name(text):
-        at = len(names)
-        names.extend(text.encode() + b'\0')
-        return at
-
-    offsets = {'buffer': [0] * len(buffers), 'stage': [0] * len(stages)}
-    if name_order is None:
-        name_order = [('buffer', i) for i in range(len(buffers))]
-        name_order += [('stage', i) for i in range(len(stages))]
-    for kind, index in name_order:
-        offsets[kind][index] = name((buffers if kind == 'buffer' else stages)[index][0])
-    dimensions = b''.join(struct.pack('<8I', offsets['buffer'][index], size,
-                         *(word for term in dims for word in term))
-                          for index, (label, size, dims) in enumerate(buffers))
-    operations = bytearray()
-    for index, (op, first, last, every, residues, segment, operands) in enumerate(stages):
-        operations.extend(struct.pack('<39I', offsets['stage'][index], first, last, every,
-                          residues, segment, len(operands),
-                          *(word for operand in operands for word in operand),
-                          *([0] * (2 * (16 - len(operands))))))
-    names.extend(bytes(-len(names) % 4))
-    return (struct.pack('<8s6I', b'MOSARC01', 1, len(facts), len(buffers),
-                        len(stages), len(names), 0)
-            + struct.pack('<%dI' % len(facts), *facts)
-            + dimensions + operations + names)
-
-
-def prompt(g, pooled):
+def prompt(g, pooled, shapes=()):
     n, hc, lr = (g[k] for k in ('n', 'hc', 'lr'))
     query = g['heads'] * g['head_dim']
     facts = [g['layers'], n, hc, lr, n * hc, g['zv'],
@@ -151,7 +122,7 @@ def prompt(g, pooled):
         each('join', 9, [c(0), l(6), l(8), l(9), value(17), value(16)]),
         each('join', 11, [c(0), l(21), l(8), l(9), value(17), value(16)]),
     ]
-    return encode(facts, buffers, stages)
+    return graph(facts, buffers, stages, shapes=shapes)
 
 
 def draft(g, per_stream, cache, *, encoded=True):
@@ -195,7 +166,7 @@ def draft(g, per_stream, cache, *, encoded=True):
         ]
     stages = [('mtp_identity', 0, 0, 0, 0, 12, [value(7), b(16)])]
     stages += [(op, 0, 0, 0, 0, 6, ports) for op, ports in operations]
-    return encode(facts, buffers, stages) if encoded else (facts, buffers, stages)
+    return graph(facts, buffers, stages) if encoded else (facts, buffers, stages)
 
 
 def native(g, layer, kind, pooled, block=4, head=None):
@@ -322,8 +293,8 @@ def native(g, layer, kind, pooled, block=4, head=None):
             operations += [('native_hc_write', 3, [l(49), b(15), b(2)])]
         ffn_buffers = [(name, size, [ROWS, constant(width), ONE]) for name, width, size in rows]
         ffn_stages = [(op, layer, layer, 0, 0, segment, ports) for op, segment, ports in operations]
-        return encode(owner_ports, hc_buffers + buffers + ffn_buffers, hc_stages + stages + ffn_stages)
-    return encode(facts, buffers, stages, names)
+        return graph(owner_ports, hc_buffers + buffers + ffn_buffers, hc_stages + stages + ffn_stages)
+    return graph(facts, buffers, stages, names)
 
 
 def ple(g):
@@ -331,7 +302,7 @@ def ple(g):
             ('ple_key_norm', ONE, 1), ('ple_normalized', ONE, 1), ('ple_gate', ONE, 2),
             ('ple_gated', ONE, 1), ('ple_conv', ONE, 1), ('ple_history_snapshots', ROWS, 3)]
     wide = g['n'] * g['hc']
-    return encode([g['n'], wide, g['hc'], wide * 9],
+    return graph([g['n'], wide, g['hc'], wide * 9],
                   [(name, 4, [count, fact(width), ONE]) for name, count, width in rows],
                   [('mapped_i32', 1, 1, 0, 0, 0, [live(1), buffer(0)]),
                    ('native_ple', 1, 1, 0, 0, 0, [buffer(0), live(49), *map(buffer, range(1, 9))])])
@@ -344,7 +315,7 @@ def commit(g):
         op, ports = ('native_qsa_commit', [63, 68, 69]) if qsa else ('native_gdn_commit', [63, 64, 65, 66, 67])
         operations.append((op, layer, list(map(live, ports))))
     operations.append(('native_ple_commit', g['layers'] - 1, [live(63), live(70)]))
-    return encode([], [], [(op, layer, layer, 0, 0, 13, ports) for op, layer, ports in operations])
+    return graph([], [], [(op, layer, layer, 0, 0, 13, ports) for op, layer, ports in operations])
 
 
 def native_mtp(g, per_stream, head):
@@ -456,11 +427,11 @@ def native_mtp(g, per_stream, head):
     full_stages = front_stages + wire(rest_stages, mapped, bindings)
     ports = [mapped[15][1], mapped[combined][1], 5, 11, 14, 9, 10, 12, 13, 15, 16]
     setup = stages([('mtp_identity', 12, [value(1), l(55)])])
-    return [encode(facts, ffn_buffers, ffn_stages),
-            encode(facts + [15, combined], rest_buffers, rest_stages),
-            encode(facts + ports, front_buffers, front_stages),
-            encode(facts + ports, full_buffers, full_stages),
-            encode(facts + ports, full_buffers, setup + full_stages)]
+    return [graph(facts, ffn_buffers, ffn_stages),
+            graph(facts + [15, combined], rest_buffers, rest_stages),
+            graph(facts + ports, front_buffers, front_stages),
+            graph(facts + ports, full_buffers, full_stages),
+            graph(facts + ports, full_buffers, setup + full_stages)]
 
 
 def program(g, window):
@@ -482,7 +453,7 @@ def program(g, window):
                     ('commit', 0, g['layers'] - 1, 1 << 13),
                     ('front', 0, 0, (1 << 12) | (1 << 6)),
                     ('tail', 0, 0, 0xffff_ffff)]
-    return encode([], [], [(name, first, last, 0, 0, mask, [])
+    return graph([], [], [(name, first, last, 0, 0, mask, [])
                            for name, first, last, mask in entries])
 
 
@@ -850,8 +821,8 @@ def launch_recipe(g, chunk, scale):
     out += [len(stages), *(v for stage in stages for v in stage)]
     return struct.pack('<%dI' % len(out), *out)
 
-def records(geometry, pooled, *, chunk, ple_scale, block=4, head=None, draft_head=None, per_stream=False):
-    graphs = [prompt(geometry, pooled),
+def records(geometry, pooled, *, chunk, ple_scale, block=4, head=None, draft_head=None, per_stream=False, shapes=()):
+    graphs = [prompt(geometry, pooled, shapes),
               *(draft(geometry, per_stream, cache)
                 for per_stream in (False, True) for cache in (False, True)),
               native(geometry, 0, 'prelude', pooled),
@@ -878,30 +849,23 @@ def from_weights(data, pooled, block, *, chunk, live, captured):
     globals_at = struct.unpack_from('<I', data, 56)[0]
     head = (struct.unpack_from('<I', data, globals_at + head_role * 32 + 20)[0], head_role) if globals_count >= head_role + 3 else None
     draft_head = (struct.unpack_from('<I', data, globals_at + 15 * 32 + 20)[0], 15) if has_draft and globals_count >= 37 else None
-    graphs = records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1), chunk=chunk,
-                     ple_scale=struct.unpack_from('<I', data, geometry_at + 88)[0])
     configured = struct.unpack_from('<I', live, 24)[0]
     physical = min(configured, 8) if captured else 8
     window = min(configured, physical)
     slots = struct.unpack_from('<I', live, 720)[0]
     extension = struct.unpack_from('<I', live, 744)[0]
-    # These envelopes are published beside the graph, not reconstructed by
-    # the runtime. CB0 stride is added by Code; QMDs occupy 512 bytes each.
+    # Declare launch/copy counts; the shared encoder owns staging geometry.
     kernels = (max(chunk, 8) + 64) * geometry['layers']
     copies = max(geometry['experts'] * 3, max(chunk, 8) * 4, 512)
-    staging = (kernels * 512, (copies + 2) * 23 + kernels * 14 + 13 + 44, kernels)
     mtp = bool(draft_head) and struct.unpack_from('<Q', live, extension + 16)[0] != 0
-    shape_start = len(graphs[0])
+    shapes = []
     for cls, rows, batch in ((1, window, slots), (2, chunk, 1), (3, physical, slots)):
         passes = [(0, rows, 0xffffffff)]
         if mtp:
             passes += [(1, chunk if cls == 2 else 16, 0xffffffff)]
-        graphs[0] += struct.pack('<7I', cls, batch, 1 if cls == 2 else 8, *staging, len(passes))
-        graphs[0] += b''.join(struct.pack('<3I', *p) for p in passes)
-    graph = bytearray(graphs[0])
-    struct.pack_into('<I', graph, 28, (len(graph) - shape_start) // 4 << 8)
-    graphs[0] = bytes(graph)
-    return graphs
+        shapes.append((cls, batch, 1 if cls == 2 else 8, (kernels, copies), passes))
+    return records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1), chunk=chunk,
+                     ple_scale=struct.unpack_from('<I', data, geometry_at + 88)[0], shapes=shapes)
 
 
 def catalogue(graphs, origin):

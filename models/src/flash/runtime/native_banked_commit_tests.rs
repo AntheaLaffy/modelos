@@ -490,13 +490,12 @@ pub(super) fn exercise(
             if part == 1 {
                 // The original head's final mapped readback and the real Commit
                 // suffix share one recording with GPU acceptance.
-                let mut raw = [0; 1024];
-                let mut writer = modelos_core::model::graph::Writer::<0, 0, 1, 64>::new([]);
+                let mut writer = modelos_core::model::graph::Writer::new([]);
                 let live = |index| modelos_core::model::graph::Operand { kind: modelos_core::model::graph::Operand::LIVE, index };
                 writer.stage("mapped_i32", 0, 0, 0, 0, arch::segment::HEAD,
-                    &[live(v::NATIVE_WINDOW_TOKENS), live(v::NATIVE_TARGET_IDS)]).unwrap();
-                let used = writer.finish(&mut raw).unwrap();
-                let head = modelos_core::model::graph::Graph::parse(&raw[..used]).unwrap();
+                    &[live(v::NATIVE_WINDOW_TOKENS), live(v::NATIVE_TARGET_IDS)]);
+                let raw = writer.finish();
+                let head = modelos_core::model::graph::Graph::parse(&raw).unwrap();
                 for banked in [false, true] {
                   let single = [v::BankGroup { bank: &banks[0], first: 0, rows: 3 }];
                   let selected = if banked { groups } else { v::BankGroups::new(&single, 3) };

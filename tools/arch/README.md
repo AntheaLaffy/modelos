@@ -22,7 +22,17 @@ The graph stores stages, operands, ports and supported physical shapes. Each rou
 its rows, requests and outputs through `Graph::with_facts`.
 
 `flash.py` declares Flash's buffers, ports and stage selectors as data in the
-same MOSARC01 format. The Image builder writes the records into its directory:
+same MOSARC01 format. `encoder.py` passes these declarations to the host
+`encode` command through JSON; Rust's graph Writer serializes all architectures,
+including their shape appendix. Flash supplies launch and copy counts, and the
+shared `StagingLayout::for_launches` computes their hardware capacities. The host
+executable is built once per Python process and held open while Cargo slots are
+reused. Native record publication prepares this same compiler before taking
+Image write leases; Flash refresh reuses it without another build inside those
+leases. The unit entry prepares and exports `MODELOS_ARCH_COMPILER` before
+starting Cargo tests, so their fixture subprocesses reuse its retained executable
+without requesting another build slot. Direct Cargo tests can use the same variable.
+The Image builder writes the records into its directory:
 prompt at index 0, the two hidden-normalization E-9 forms (prefix/full) at 1–4,
 native prelude at 5, head writing the shared target IDs at 6, then two connected
 HC/attention/FFN graphs per layer (without/with solo GDN Commit). A QSA layer

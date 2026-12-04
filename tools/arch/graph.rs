@@ -61,7 +61,7 @@ pub fn dense(
     rows: u32,
     batch: u32,
 ) -> Vec<u8> {
-    let mut w = Writer::<9, 0, 15, 256>::new([
+    let mut w = Writer::new([
         layers,
         1,
         hidden,
@@ -79,17 +79,13 @@ pub fn dense(
             11 => (layers, layers, 0, 0, 0),
             _ => (layers, layers, 0, 0, 1),
         };
-        w.stage(op, first, last, every, residues, segment, operands)
-            .unwrap();
+        w.stage(op, first, last, every, residues, segment, operands);
     }
     let kernels = layers as usize * 17 + 7;
     w.shape(ShapeClassId(1), batch, 1,
         StagingLayout::for_launches(0, kernels, kernels, batch as usize + 1).unwrap(),
-        &[PassShape { id: 0, rows, segments: 0b11 }]).unwrap();
-    let mut out = vec![0; 8 << 10];
-    let n = w.finish(&mut out).unwrap();
-    out.truncate(n);
-    out
+        &[PassShape { id: 0, rows, segments: 0b11 }]);
+    w.finish()
 }
 
 /// The Image declares hybrid buffer geometry; only round dimensions and
@@ -108,7 +104,7 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
         let (_, kind, frame) = schema.template_record(i);
         (kind == 2).then(|| u64::from_le_bytes(frame[76..84].try_into().unwrap()) as u32)
     }).max().unwrap_or(0);
-    let mut w = Writer::<7, COUNT, 512, 16384>::new([0; 7]);
+    let mut w = Writer::new([0; 7]);
     let (one, r, sample, prompt) = (Term::constant(1), Term::rows(), Term::fact(0), Term::fact(2));
     for index in 0..COUNT {
         // Buffer is repr(usize), contiguous from zero through COUNT - 1.
@@ -151,7 +147,7 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
             MtpConcat => (2, [r, Term::constant(2 * h), one]),
             MtpWorkspace => (1, [Term::fact(6), one, one]),
         };
-        w.buffer(index as u32, &format!("{b:?}"), element, dims).unwrap();
+        w.buffer(&format!("{b:?}"), element, dims);
     }
     let ports = super::recipe::record(Some(model.schema()), None).1;
     let mut stage = |op: &str, recipe: &str, segment: u32, layer: u32, l: &Layer| {
@@ -217,7 +213,7 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
             Operand::weight(ordinal)
         }).collect();
         if segment == seg::MTP_NORM { operands.extend([Operand { kind: Operand::BUFFER, index: Buffer::MtpTarget as u32 }, Operand { kind: Operand::STATE, index: 0 }]); }
-        w.once(op, layer, segment, &operands).unwrap();
+        w.once(op, layer, segment, &operands);
     };
     let layers = model.schema().facts().layers;
     let mut bound = model.layers();
@@ -240,9 +236,8 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
     stage("draft", "draft", seg::DRAFT, layers-1, &l);
     stage("sample", "sample", seg::DECODE_SAMPLE, layers-1, &l);
     stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1, &l);
-    let mut out = vec![0; 512 << 10];
-    let n = w.finish(&mut out).unwrap();
-    let maximum = Layout::for_shape(schema, &Graph::parse(&out[..n]).unwrap(), f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS),
+    let out = w.finish();
+    let maximum = Layout::for_shape(schema, &Graph::parse(&out).unwrap(), f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS),
         Some((f.batch, f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1))).unwrap();
     let staging = hybrid_staging(model, maximum.bytes()).unwrap();
     let slots = 16;
@@ -251,10 +246,9 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
         if mtp && !has_mtp { continue; }
         let passes = [PassShape { id: 0, rows, segments: 1 },
             PassShape { id: 1, rows: rows.max(64), segments: 1 }, PassShape { id: 2, rows: 1, segments: 1 }];
-        w.shape(ShapeClassId(class), slots, if has_mtp { 3 } else { 1 }, staging, &passes[..if mtp { 3 } else { 1 }]).unwrap();
+        w.shape(ShapeClassId(class), slots, if has_mtp { 3 } else { 1 }, staging, &passes[..if mtp { 3 } else { 1 }]);
     }
-    let n = w.finish(&mut out).unwrap();
-    out.truncate(n);
+    let mut out = w.finish();
     let layout = Layout::for_shape(schema, &Graph::parse(&out).unwrap(), 1, None).unwrap();
     for (out, fact) in out[32..].chunks_exact_mut(4).zip(layout.facts()) { out.copy_from_slice(fact); }
     out
@@ -265,28 +259,25 @@ pub fn hybrid_program(directory: modelos_core::image::NativeDirectory<'_>) -> Ve
     use modelos_models::qwen3_5::Op;
     let schema = Schema::parse(directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap(), directory).unwrap();
     let table = Table::parse(schema.original).unwrap();
-    let mut w = Writer::<4, 0, 256, 4096>::new([
+    let mut w = Writer::new([
         table.unique(Op::PrefillKkt).unwrap().constants()[3],
         table.unique(Op::PrefillConvolution).unwrap().constants()[0],
         table.attention(false).unwrap().1, table.attention(true).unwrap().1,
     ]);
     let batch = directory.metadata().batch;
-    w.once("target", 0, 0, &[]).unwrap();
-    w.once("accept", 0, 0, &[]).unwrap();
+    w.once("target", 0, 0, &[]);
+    w.once("accept", 0, 0, &[]);
     for i in 0..batch {
-        w.once("columns", i, 0, &[]).unwrap();
-        w.once("next", i, 0, &[]).unwrap();
+        w.once("columns", i, 0, &[]);
+        w.once("next", i, 0, &[]);
     }
     for i in 0..batch {
         for op in ["indices", "prime_metadata", "prime_state", "prime_hidden", "prime_ids", "prime",
             "second_metadata", "second_hidden", "second_ids", "second"] {
-            w.once(op, i, 0, &[]).unwrap();
+            w.once(op, i, 0, &[]);
         }
     }
-    let mut out = vec![0; 128 << 10];
-    let n = w.finish(&mut out).unwrap();
-    out.truncate(n);
-    out
+    w.finish()
 }
 
 // Command envelopes are published with the recipes, never inferred at runtime.
