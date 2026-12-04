@@ -331,7 +331,7 @@ mod tests {
             // A request pins the coldest kept blob, key 255, as a fill does
             // while the walk reads it.
             let (pinned, mut need) = ([AtomicU32::new(0)], [0]);
-            assert_eq!(tier.assign([255].into_iter(), &pinned, &mut need), Ok(0));
+            assert_eq!(tier.assign([255].into_iter(), &pinned, &mut need), Ok((1, 0)));
             assert_eq!(state(255), KEPT | 2);
             // A later table halves the share: 128 stay kept. The pinned blob
             // stays, so the 128 coldest released ones, 127 to 254, go back.
@@ -346,7 +346,7 @@ mod tests {
             assert_eq!(budget(tier, 64), (128, 128));
             // A returned blob is an ordinary hit until the clock takes it.
             let (hit, mut none) = ([AtomicU32::new(0)], [0]);
-            assert_eq!(tier.assign([200].into_iter(), &hit, &mut none), Ok(0));
+            assert_eq!(tier.assign([200].into_iter(), &hit, &mut none), Ok((1, 0)));
             tier.release(&hit, &[], false);
             assert_eq!(state(200), 1);
             assert_eq!(return_surplus(tier, budget(tier, 64), rank), 0);

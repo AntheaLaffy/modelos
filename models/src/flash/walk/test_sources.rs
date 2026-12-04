@@ -69,8 +69,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     }).unwrap();
     // The source request and helper board are published before collection.
     assert_eq!((n, source.requested.load(Ordering::Acquire), filler.fills.board.load(Ordering::Acquire), filler.fills.board_jobs.load(Ordering::Relaxed)), (8, request, 1 << 32, 20));
-    let mut need = [0; MAX_MISSES];
-    let reads = source.tier.assign((0..8).map(|expert| source.tier.experts() + expert), &source.slots[..n], &mut need).unwrap();
+    assert!((0..8).all(|expert| source.tier.slot_of(1, expert) == Some(source.slots[expert as usize].load(Ordering::Relaxed))));
     source.ready[7].store(3, Ordering::Release);
     filler.fills.take(1, |_, _, _, _, _| panic!("unrouted rows do no arithmetic"));
     filler.fills.take(0, |_, _, _, _, _| unreachable!());
@@ -85,7 +84,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     filler.fills.take(1, compute);
     assert_eq!((filler.fills.board_done.load(Ordering::Acquire), core::array::from_fn::<_, 8, _>(|i| computed[i].load(Ordering::Relaxed))), (10, counts.map(|n| (1 << n) - 1)));
     assert!(source.ready[..n].iter().all(|entry| entry.load(Ordering::Acquire) == 3 | modelos_core::model::experts::source::READING));
-    source.tier.release(&source.slots[..n], &need[..reads], false);
+    source.tier.release(&source.slots[..n], &[], false);
     source.filled.store(request, Ordering::Release);
     source.quiet.store(request, Ordering::Release);
     let slot = filler.fills.source.tier.slot_of(1, 3).unwrap();

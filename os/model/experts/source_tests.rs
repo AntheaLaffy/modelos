@@ -29,13 +29,12 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     })) };
     let poll = |reader: &mut Reader| unsafe { source.poll_reads(reader, parts, |_| Ok(()), |_| Ok(false)) };
     let mut reader = Reader { pending: std::vec![], posted: std::vec![], ready: false, fail_at: None };
-    let request = source.begin(1, &[2, 1]).unwrap();
-    poll(&mut reader).unwrap();
+    let (count, request) = source.begin(1, &[2, 1]).unwrap();
     let slots = [2, 1].map(|expert| source.tier.slot_of(1, expert).unwrap());
-    assert_eq!((reader.posted.len(), resolutions.get()), (2, 1));
+    poll(&mut reader).unwrap(); assert_eq!((reader.posted.len(), resolutions.get()), (2, 1));
     assert_ne!(source.filled.load(Ordering::Acquire), request);
     poll(&mut reader).unwrap();
-    assert_eq!((reader.posted.len(), source.cursor.get(), source.serving.get()), (2, 2, request));
+    assert_eq!((reader.posted.len(), source.cursor.get(), count), (2, 2, 2));
     assert_eq!([2, 1].map(|expert| source.tier.slot_of(1, expert).unwrap()), slots);
     assert_eq!([0, 1].map(|k| source.ready[k].load(Ordering::Acquire)), [0, 0]);
     reader.ready = true;
@@ -49,12 +48,12 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
         parts(1, expert).unwrap().map(|part| (part.logical, part.bytes))).collect();
     assert_eq!(reader.posted.iter().map(|r| (r.offset, r.bytes)).collect::<std::vec::Vec<_>>(), expected);
     assert_eq!(source.quiet.load(Ordering::Acquire), request);
-    let next = source.begin(1, &[2, 1]).unwrap();
+    let (_, next) = source.begin(1, &[2, 1]).unwrap();
     poll(&mut reader).unwrap();
     assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len(), [0, 1].map(|k| source.ready[k].load(Ordering::Acquire))), (next, 6, [3, 3]));
     // A later refusal publishes failure, retaining the accepted target until its disk fence.
     reader.ready = false; reader.fail_at = Some(reader.posted.len() + 3);
-    let failed = source.begin(1, &[3, 4]).unwrap();
+    let (_, failed) = source.begin(1, &[3, 4]).unwrap();
     poll(&mut reader).unwrap();
     reader.ready = true;
     assert_eq!(poll(&mut reader), Err(Error::Engine));
@@ -62,12 +61,14 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     assert_eq!(source.filled.load(Ordering::Acquire), failed);
     assert_ne!(source.quiet.load(Ordering::Acquire), failed);
     assert_eq!(unsafe { source.tier.retire() }, Err(Error::State));
-    reader.ready = true;
     poll(&mut reader).unwrap();
     assert_eq!(source.quiet.load(Ordering::Acquire), failed);
     assert!(source.tier.slot_of(1, 3).is_some(), "all parts landed while the claimed failure drained");
     assert_eq!(source.tier.slot_of(1, 4), None);
     source.start().unwrap();
-    assert_eq!(source.failed.load(Ordering::Acquire), 0);
+    // Cancellation before the owner accepts reads releases prepublished claims too.
+    let (_, cancelled) = source.begin(1, &[5, 6]).unwrap();
+    assert_eq!(unsafe { source.drain_reads(&mut reader) }, Ok(true));
+    assert_eq!(source.quiet.load(Ordering::Acquire), cancelled); assert_eq!(source.tier.slot_of(1, 5), None);
     unsafe { source.tier.retire().unwrap(); }
 }

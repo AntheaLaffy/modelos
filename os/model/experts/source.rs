@@ -99,31 +99,44 @@ impl Source {
             landed: Cell::new(0),
         }
     }
-    pub fn begin(&self, layer: u32, experts: &[u32]) -> Result<u32> {
+    pub fn begin(&self, layer: u32, experts: &[u32]) -> Result<(usize, u32)> {
         if self.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
         }
-        for ((cell, ready), &expert) in self.entries.iter().zip(&self.ready).zip(experts) {
+        for (cell, &expert) in self.entries.iter().zip(experts) {
             cell.store(layer * self.tier.experts() + expert, Ordering::Relaxed);
-            ready.store(0, Ordering::Relaxed);
         }
-        Ok(self.request(layer, experts.len() as u32))
+        self.request(layer, experts.len())
     }
-    fn request(&self, layer: u32, count: u32) -> u32 {
-        self.layer.store(layer, Ordering::Relaxed);
-        self.count.store(count, Ordering::Relaxed);
-
+    fn request(&self, layer: u32, count: usize) -> Result<(usize, u32)> {
         let fence = self
             .requested
             .load(Ordering::Relaxed)
             .wrapping_add(1)
             .max(1);
+        // Claim once before publication; the owner only advances the reads.
+        self.tier.reshuffle(fence);
+        let need = unsafe { &mut *self.need.get() };
+        let (claimed, needed) = self.tier.assign(
+            self.entries[..count].iter().map(|entry| entry.load(Ordering::Relaxed)),
+            &self.slots[..count], need,
+        )?;
+        if claimed == 0 && count != 0 { return Err(Error::Capacity); }
+        self.layer.store(layer, Ordering::Relaxed);
+        self.count.store(claimed as u32, Ordering::Relaxed);
+        self.need_count.set(needed as u32);
+        let mut next = 0;
+        for k in 0..claimed {
+            let missing = next < needed && need[next] == k;
+            next += usize::from(missing);
+            self.ready[k].store(if missing { 0 } else { 3 }, Ordering::Relaxed);
+        }
         self.requested.store(fence, Ordering::Release);
         if count == 0 {
             self.filled.store(fence, Ordering::Release);
             self.quiet.store(fence, Ordering::Release);
         }
-        fence
+        Ok((claimed, fence))
     }
     /// Retire only after seeding and every accepted source writer drained.
     /// # Safety
@@ -280,10 +293,7 @@ impl Source {
             if count == 0 {
                 return Ok(true);
             }
-            for ready in &self.ready[..count] {
-                ready.store(0, Ordering::Relaxed);
-            }
-            self.request(0, count as u32);
+            self.request(0, count)?;
         }
         self.poll_reads(reader, parts, |_| Ok(()), |_| Ok(false))?;
         if self.serving.get() == 0 {
@@ -360,37 +370,7 @@ impl Source {
         mut parts_of: impl FnMut(u32, u32) -> Result<[crate::memory::tier::resident::CachePart; 3]>,
         reader: &mut impl crate::memory::tier::resident::SlotReads,
     ) -> Result<()> {
-        if self.serving.get() == 0 {
-            let requested = self.requested.load(Ordering::Acquire);
-            if requested == self.filled.load(Ordering::Relaxed) {
-                return Ok(());
-            }
-            self.serving.set(requested);
-            self.cursor.set(0);
-            self.landed.set(0);
-            self.need_count.set(0);
-            // A new request's evictions start somewhere else: a scan
-            // larger than the tier must not lose every key it just
-            // filled (see `victim`).
-            self.tier.reshuffle(requested);
-            let count = self.count.load(Ordering::Relaxed);
-            let need = unsafe { &mut *self.need.get() };
-            let needed = self
-                .tier
-                .assign(
-                    self.entries[..count as usize]
-                        .iter()
-                        .map(|entry| entry.load(Ordering::Relaxed)),
-                    &self.slots[..count as usize],
-                    need,
-                )?;
-            self.need_count.set(needed as u32);
-            let mut next = 0;
-            for k in 0..count as usize {
-                if next < needed && need[next] == k { next += 1; }
-                else { self.ready[k].store(3, Ordering::Release); }
-            }
-        }
+        if self.serving.get() == 0 { return Ok(()); }
         // Every part of every needed blob, on as many lanes as are free.
         let parts = self.need_count.get() * 3;
         while self.cursor.get() < parts {
@@ -425,7 +405,7 @@ impl Source {
         Ok(())
     }
     /// One owner pass on the original weight reader. PLE retains its model
-    /// row decoder; expert assignment, I/O progress and drainage stay here.
+    /// row decoder; expert I/O progress and drainage stay here.
     /// # Safety
     /// Serialized owner; model callbacks retain their row destinations through drainage.
     pub unsafe fn poll(
@@ -446,6 +426,14 @@ impl Source {
         mut row_landed: impl FnMut(u32) -> Result<()>,
         rows: impl FnOnce(&mut R) -> Result<bool>,
     ) -> Result<()> {
+        let requested = self.requested.load(Ordering::Acquire);
+        // Even a cancelled request owns its preclaimed slots until drainage.
+        if self.serving.get() == 0 && (requested != self.filled.load(Ordering::Relaxed)
+            || self.failed.load(Ordering::Acquire) != 0 && requested != self.quiet.load(Ordering::Relaxed)) {
+            self.serving.set(requested);
+            self.cursor.set(0);
+            self.landed.set(0);
+        }
         let result = (|| {
             while let Some(tag) = reader.landed()? {
                 if tag & 0xff == EXPERT_PART {

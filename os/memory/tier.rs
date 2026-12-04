@@ -215,7 +215,7 @@ pub struct RamTier {
     tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
     layout: Cell<Option<Tables>>,
     hand: Cell<u32>,
-    held: Cell<u64>,
+    held: AtomicU64,
     /// Whether a victim is taken in cursor order over the clock instead of by
     /// the random draw: the `lru` policy the two-model scene posts. The draw
     /// is the default because a sweep longer than the pool keeps nothing
@@ -239,7 +239,7 @@ impl RamTier {
             hand: Cell::new(0),
             lru: Cell::new(false),
             evictions: Cell::new(0),
-            held: Cell::new(0),
+            held: AtomicU64::new(0),
             gpu: [const { AtomicU64::new(0) }; POOL_CHUNKS],
             sources: UnsafeCell::new([0; JOIN_BITS]),
         }
@@ -266,7 +266,7 @@ impl RamTier {
         self.pool_slots.set(0);
         self.sizing.set(Sizing::NONE);
         self.hand.set(0);
-        self.held.set(0);
+        self.held.store(0, Ordering::Relaxed);
         self.evictions.set(0);
         Ok(())
     }
@@ -290,7 +290,7 @@ impl RamTier {
         self.sizing.get().experts
     }
     pub fn held(&self) -> u64 {
-        self.held.get()
+        self.held.load(Ordering::Relaxed)
     }
     /// Consume exactly the chunks and tables C7 reserved. Missing grants never
     /// allocate another pool or choose a second capacity.
@@ -620,63 +620,31 @@ impl RamTier {
     pub fn reshuffle(&self, request: u32) {
         self.hand.set(request.wrapping_mul(2_654_435_761) | 1);
     }
-    /// Slots a request may take right now, reading only the clock: unused
-    /// and released slots, never one a profile keeps or another assignment
-    /// pins, and never the class-3 tail of the last chunk (a slot no chunk
-    /// allocates). At most `slots` and at most the held extents' sum.
-    /// C6 publishes this per Step; C7 holds the granted capacity and never
-    /// infers current free from it.
-    pub fn available(&self) -> u32 {
-        match self.tier() {
-            Some((_, _, clock)) => clock[..self.pool_slots.get() as usize]
-                .iter()
-                .filter(|&&state| state & KEPT == 0 && state & CLASS < 2)
-                .count() as u32,
-            None => 0,
-        }
-    }
-    /// Largest ordered prefix of distinct Experts held without replacing a
-    /// profile-kept blob or another assignment's live pin. This reads only
-    /// metadata; assign() still claims the slots and provides no I/O fence.
-    pub fn claimable_prefix(&self, layer: u32, entries: &[u32]) -> Result<usize, crate::Error> {
-        let (map, _, clock) = self.tier().ok_or(crate::Error::State)?;
-        let mut room = self.available() as usize;
-        for (at, &expert) in entries.iter().enumerate() {
-            let slot = map[layer as usize * self.experts() as usize + expert as usize];
-            let kept = slot != 0 && clock[slot as usize - 1] & KEPT != 0;
-            if !kept && room == 0 {
-                return Ok(at);
-            }
-            room -= usize::from(!kept);
-        }
-        Ok(entries.len())
-    }
-    /// Give each global Expert key its slot: the one holding its blob already,
-    /// or one the clock frees, needing a read. `entries` are keys of the form
+    /// Claim the ordered prefix that fits, using held blobs or clock victims
+    /// needing a read. `entries` are keys of the form
     /// `layer * experts + expert`; `slots` retains their assigned slots.
     /// The caller publishes completion after assignment and payload fences.
-    /// Returns, into `need`, the entry indexes that need a read and how many.
+    /// Returns the claimed count and, into `need`, the indexes needing a read.
     pub fn assign(
         &self,
         entries: impl Iterator<Item = u32>,
         slots: &[AtomicU32],
         need: &mut [usize],
-    ) -> Result<usize, crate::Error> {
+    ) -> Result<(usize, usize), crate::Error> {
         let (map, keys, clock) = self.tier().ok_or(crate::Error::State)?;
         let experts = self.experts() as usize;
-        let mut needed = 0usize;
-        for (k, key) in entries.enumerate() {
+        let (mut claimed, mut needed) = (0, 0);
+        for (k, key) in entries.take(slots.len()).enumerate() {
             let key = key as usize;
             let slot = if map[key] != 0 {
-                self.held.set(self.held.get() + 1);
+                self.held.store(self.held.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
                 map[key] - 1
             } else {
                 let slot = (needed < need.len())
                     .then(|| self.victim(clock, self.sizing.get().blob((key / experts) as u32)))
                     .flatten();
                 let Some(slot) = slot else {
-                    self.release(&slots[..k], &need[..needed], true);
-                    return Err(crate::Error::Capacity);
+                    break;
                 };
                 let old = keys[slot as usize];
                 if old != 0 {
@@ -691,8 +659,9 @@ impl RamTier {
             };
             clock[slot as usize] = (clock[slot as usize] & KEPT) | 2;
             slots[k].store(slot, Ordering::Relaxed);
+            claimed += 1;
         }
-        Ok(needed)
+        Ok((claimed, needed))
     }
     /// The request is served: its slots stay as referenced, or, after a
     /// failed read, the slots it was reading hold nothing.
@@ -753,48 +722,48 @@ mod tests {
             let (admitted, mut pins) = grant(Sizing { minimum_slots: 3, ..sizing }, 0);
             assert_eq!(tier.adopt(&admitted, &mut pins), Some(POOL_CHUNK as u32));
             tier.reshuffle(1);
-            // A refused source claim cannot retain unpublished assignment pins.
-            let refused = [500, 501, 502, 503];
-            assert_eq!(
-                tier.assign(refused.into_iter().map(|expert| 63 * 512 + expert), &[const { AtomicU32::new(0) }; 4], &mut [0; 4]),
-                Err(crate::Error::Capacity)
-            );
-            assert_eq!(tier.available(), 3, "refused claims must release their pins");
-            assert!(refused.iter().all(|&expert| tier.slot_of(63, expert).is_none()));
-            assert_eq!(tier.claimable_prefix(63, &refused), Ok(3));
+            // Capacity returns the actually pinned prefix, retained until release.
+            let entries = [500, 501, 502, 503];
+            let claimed = [const { AtomicU32::new(0) }; 4];
+            let mut missing = [0; 4];
+            assert_eq!(tier.assign(entries.into_iter().map(|e| 63 * 512 + e), &claimed, &mut missing), Ok((3, 3)));
+            assert_eq!(tier.assign([63 * 512 + 504].into_iter(), &claimed[3..], &mut missing[3..]), Ok((0, 0)));
+            tier.release(&claimed[..3], &missing[..3], true);
+            assert!(entries.iter().all(|&e| tier.slot_of(63, e).is_none()));
             let slots = [AtomicU32::new(0)];
             let mut need = [0];
-            assert_eq!(tier.assign([511].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(1));
+            assert_eq!(tier.assign([511].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 1)));
             let hot = slots[0].load(Ordering::Relaxed);
             tier.release(&slots, &need, false);
             tier.keep(hot);
             assert!(tier.kept(hot));
-            assert_eq!(tier.assign([511].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(0));
+            assert_eq!(tier.assign([511].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 0)));
             assert_eq!(
                 tier.retire(),
                 Err(crate::Error::State),
                 "a kept blob's current reader still pins it"
             );
             tier.release(&slots, &[], false);
-            assert_eq!(tier.claimable_prefix(63, &[511, 510, 509, 508]), Ok(3));
+            assert_eq!(tier.assign([511, 510, 509, 508].into_iter().map(|e| 63 * 512 + e), &claimed, &mut missing), Ok((3, 2)));
+            tier.release(&claimed[..3], &missing[..2], true);
             for expert in [510, 509] {
-                assert_eq!(tier.assign([expert].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(1));
+                assert_eq!(tier.assign([expert].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 1)));
                 tier.release(&slots, &need, false);
             }
             tier.set_lru(true);
-            assert_eq!(tier.assign([508].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(1));
+            assert_eq!(tier.assign([508].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 1)));
             assert_eq!(tier.evictions(), 1);
             tier.release(&slots, &need, false);
             for lru in [false, true] {
                 tier.set_lru(lru);
                 for expert in 480..508 {
-                    assert_eq!(tier.assign([expert].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(1));
+                    assert_eq!(tier.assign([expert].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 1)));
                     // A failed transient read cannot evict the kept blob.
                     tier.release(&slots, &need, expert % 2 == 0);
                     assert_eq!(tier.slot_of(63, 511), Some(hot));
                     assert!(tier.kept(hot));
                 }
-                assert_eq!(tier.assign([511].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(0));
+                assert_eq!(tier.assign([511].into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((1, 0)));
                 tier.release(&slots, &[], false);
             }
             tier.retire().unwrap();
@@ -806,7 +775,7 @@ mod tests {
             let entries = core::array::from_fn::<_, 512, _>(|i| i as u32);
             let slots = [const { AtomicU32::new(0) }; 512];
             let mut need = [0usize; 512];
-            assert_eq!(tier.assign(entries.into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok(512));
+            assert_eq!(tier.assign(entries.into_iter().map(|expert| 63 * 512 + expert), &slots, &mut need), Ok((512, 512)));
             assert_eq!(need[255], 255);
             assert_eq!(need[256], 256);
             assert_eq!(need[511], 511);
@@ -839,7 +808,7 @@ mod tests {
             // A layer-3 blob only ever takes a slot of 16 KiB.
             let (slots, mut need) = ([AtomicU32::new(0)], [0; 1]);
             for expert in 0..8 {
-                assert_eq!(tier.assign([expert].into_iter().map(|expert| 3 * 8 + expert), &slots, &mut need), Ok(1));
+                assert_eq!(tier.assign([expert].into_iter().map(|expert| 3 * 8 + expert), &slots, &mut need), Ok((1, 1)));
                 assert!(tier.slot_bytes(slots[0].load(Ordering::Relaxed)) >= 16384);
                 tier.release(&slots, &need, false);
             }
@@ -871,7 +840,7 @@ mod tests {
             assert_eq!(retained.backings()[2].bytes, tier.chunk(2).unwrap().1);
             assert!(grants.iter().all(Option::is_none));
             assert_eq!(tier.chunk(1).unwrap().0, grant_id);
-            assert_eq!(tier.available(), 2 * POOL_CHUNK as u32 + 17);
+            assert_eq!(tier.tier().unwrap().2[..tier.slots() as usize].iter().filter(|&&c| c == 0).count(), 2 * POOL_CHUNK + 17);
             assert_eq!(objects::with_memory(|m| m.owner(grant_id)), Ok(7));
             let (chunk, bytes) = tier.chunk(1).unwrap();
             let va = 0x7f00_0000_0000;
@@ -901,7 +870,7 @@ mod tests {
             grants[0].take().unwrap().retire().ok().unwrap();
             grants[expanded.len - 1].take().unwrap().retire().ok().unwrap();
             assert_eq!(tier.grow(&expanded, &mut grants), 17);
-            assert_eq!(tier.available(), POOL_CHUNK as u32 + 17);
+            assert_eq!(tier.tier().unwrap().2[..tier.slots() as usize].iter().filter(|&&c| c == 0).count(), POOL_CHUNK + 17);
             assert!(tier.tier().unwrap().2[POOL_CHUNK + 17..2 * POOL_CHUNK]
                 .iter().all(|&state| state == 3));
             tier.retire().unwrap();

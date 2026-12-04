@@ -119,12 +119,10 @@ impl Fills {
     /// Publish one source batch and its helper board before waiting for COPY.
     /// The preceding batch's readers and source writers have drained.
     pub(crate) fn begin_dispatch(&self, step: u32, experts: &[u32], rows: Share) -> Result<(usize, u32, u64)> {
-        let n = self.source.tier.claimable_prefix(step, experts)?;
-        if n == 0 { return Err(Error::Capacity); }
-        // Close old claims before replacing the separate goal or row view.
+        // Close old claims before replacing the source entries or row view.
         let fence = (self.board.load(Ordering::Relaxed) >> 32) + 1;
         self.board.store(fence << 32 | u64::from(u32::MAX), Ordering::Release);
-        let request = self.source.begin(step, &experts[..n])?;
+        let (n, request) = self.source.begin(step, experts)?;
         let started = super::runtime::now_ns();
         self.board_step.store(step, Ordering::Relaxed);
         unsafe { (*self.board_rows.get()).write(rows); }

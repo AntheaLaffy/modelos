@@ -18,10 +18,11 @@ RamTier publishes kept GPU-source eligibility when a blob is kept, its mapping
 lands or leaves, or placement returns it to the clock. Flash publishes resident
 facts at initial binding and landed slot replacement. Placement and Join copy
 these owner-maintained facts instead of observing every Expert again.
-Assignment reads the published Expert iterator and writes the retained atomic
-slot table directly; rollback releases only its assigned prefix, and completion
-releases the same table. Keep handling counts usable and kept slots in one
-clock traversal, sharing those counts between cursor limiting and surplus return.
+Assignment claims the fitting Expert prefix once, fixing its retained atomic
+slot table and required reads before publishing the source request. Capacity
+leaves that prefix pinned; completion or drained cancellation releases the same
+table. Keep handling counts usable and kept slots in one clock traversal,
+sharing those counts between cursor limiting and surplus return.
 Ranked seed keys use Source's ordinary multi-lane requests, including across
 layers. Only complete requests set KEPT, within the current keep budget; stopped
 requests retain their slot ownership until accepted I/O drains, leaving complete
