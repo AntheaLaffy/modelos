@@ -1,0 +1,559 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-kvcached",
+      "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/done.json"
+      ],
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "pass_": true
+    }
+  ],
+  "parts": {
+    "RQ1": {
+      "budget_s": 1800,
+      "jobs": [
+        {
+          "points": [
+            "rq3-budget-large-on-sample20"
+          ],
+          "missing_outputs": [
+            "rq3-budget-large-on-sample20.ttft_p50_ms",
+            "rq3-budget-large-on-sample20.ttft_p99_ms",
+            "rq3-budget-large-on-sample20.tpot_p50_ms",
+            "rq3-budget-large-on-sample20.tpot_p99_ms"
+          ],
+          "build_options": [],
+          "cargo_features": [],
+          "job": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999",
+          "censored": false,
+          "exitcode": 1,
+          "error": "Point exited with status 1",
+          "elapsed_s": 1086.134,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999",
+            "/workspaces/modelos/evidence/ci-device/47285674456-1-modelos-g485/suite/bench-rq3-budget-large-on-sample20-1796367612624848999.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq3-budget-large-on-sample20"
+          ],
+          "limit_s": 1440,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214",
+            "setup_s": 582.262,
+            "before_job_start_s": 562.673,
+            "job_start_to_ready_s": 19.588,
+            "traffic_and_teardown_s": 72.033,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "rotating_points": [
+            "rq1-large-count-2-modelos-sample20",
+            "rq1-large-count-4-modelos-sample20",
+            "rq1-large-count-6-modelos-sample20",
+            "rq1-large-count-8-modelos-sample20",
+            "rq3-budget-large-off-sample20",
+            "rq3-budget-large-on-sample20"
+          ],
+          "deferred_jobs": [
+            {
+              "names": [
+                "rq1-count-2-aegaeon"
+              ],
+              "limit_s": 1200,
+              "window_s": null,
+              "vendor": true,
+              "timing": {
+                "setup_s": null,
+                "traffic_and_teardown_s": null,
+                "boundary": "no observed setup boundary"
+              }
+            },
+            {
+              "names": [
+                "rq1-count-2-resident-timeslice"
+              ],
+              "limit_s": 1200,
+              "window_s": null,
+              "vendor": true,
+              "timing": {
+                "setup_s": null,
+                "traffic_and_teardown_s": null,
+                "boundary": "no observed setup boundary"
+              }
+            },
+            {
+              "names": [
+                "rq1-count-2-mps"
+              ],
+              "limit_s": 1200,
+              "window_s": null,
+              "vendor": true,
+              "timing": {
+                "setup_s": null,
+                "traffic_and_teardown_s": null,
+                "boundary": "no observed setup boundary"
+              }
+            },
+            {
+              "names": [
+                "rq1-count-2-sleep1"
+              ],
+              "limit_s": 1200,
+              "window_s": null,
+              "vendor": true,
+              "timing": {
+                "setup_s": null,
+                "traffic_and_teardown_s": null,
+                "boundary": "no observed setup boundary"
+              }
+            },
+            {
+              "names": [
+                "rq1-count-2-sleep2"
+              ],
+              "limit_s": 1200,
+              "window_s": null,
+              "vendor": true,
+              "timing": {
+                "setup_s": null,
+                "traffic_and_teardown_s": null,
+                "boundary": "no observed setup boundary"
+              }
+            },
+            {
+              "names": [
+                "rq1-count-2-sllm-native"
+              ],
+              "limit_s": 1200,
+              "window_s": null,
+              "vendor": true,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796365325881543544",
+                "setup_s": 92.343,
+                "before_job_start_s": 3.959,
+                "job_start_to_ready_s": 88.384,
+                "traffic_and_teardown_s": 364.441,
+                "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              }
+            }
+          ]
+        }
+      ],
+      "deferred_jobs": [
+        {
+          "names": [
+            "rq1-count-2-aegaeon"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq1-count-2-resident-timeslice"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq1-count-2-mps"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq1-count-2-sleep1"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq1-count-2-sleep2"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq1-count-2-sllm-native"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796365325881543544",
+            "setup_s": 92.343,
+            "before_job_start_s": 3.959,
+            "job_start_to_ready_s": 88.384,
+            "traffic_and_teardown_s": 364.441,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        }
+      ],
+      "sum_job_caps_s": 1440,
+      "hard_bound_s": 1800,
+      "unverified_timing": [],
+      "setup_exceeds_cap": []
+    }
+  },
+  "missing_outputs": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ1-large",
+  "commit": "7bb5482ed2f5b70b42a48fa7105bb13502801adb",
+  "run_id": "47285674456",
+  "runner": "modelos-g485",
+  "time": "2026-12-04T07:00:12.546359+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47285674456",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47285674456-1-modelos-g485/suite",
+  "unavailable": [],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796368699.0801144,
+  "total_hard_bound_s": 1800,
+  "baselines": [
+    {
+      "part": "RQ1",
+      "point": "rq1-count-2-kvcached",
+      "scene": "rq1-count-2-kvcached",
+      "model": "mixed",
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413",
+      "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.",
+      "corpus": "bench/corpora/rq1-count-2.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 69.61731850000001,
+          "p50": 69.575822,
+          "p99": 251.982669,
+          "n": 600,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": 7.5544549583333325,
+          "p50": 6.850676666666666,
+          "p99": 25.047359629629632,
+          "n": 600,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 1246.266822,
+          "p99": 11824.612009,
+          "n": 600,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "slo_attainment": {
+          "value": 1.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "slo_models": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "capacity_at_90pct": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "models",
+          "boundary": "Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 600,
+        "complete": 600
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+          "models": {
+            "rq1-m00": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m01": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 600,
+        "tpot_ms": 600,
+        "complete_latency_ms": 600,
+        "slo_attainment": 600,
+        "slo_models": 600,
+        "slo_models_at_90pct": 600,
+        "capacity_at_90pct": 600
+      },
+      "original_part": "RQ1"
+    }
+  ],
+  "figure_numbers": [
+    {
+      "part": "RQ1",
+      "point": "rq3-budget-large-on-sample20",
+      "scene": "rq3-budget-large-on-sample20",
+      "model": "mixed",
+      "commit": "7bb5482ed2f5b70b42a48fa7105bb13502801adb",
+      "job": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999",
+      "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json",
+      "boundary": "Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed",
+      "corpus": "bench/corpora/rq1-large-count-2-flash-copies-five-sample20.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47285674456-1-modelos-g485/suite/RQ1/0/rq3-budget-large-on-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "park_s": {
+          "median": 0.24159636850000002,
+          "p50": 0.0647746,
+          "p99": 0.418418137,
+          "n": 2,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "park_submit_s": {
+          "median": 5.64e-07,
+          "p50": 5.23e-07,
+          "p99": 6.05e-07,
+          "n": 2,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "park_copy_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 2,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "park_map_s": {
+          "median": 0.221118072,
+          "p50": 0.028556182,
+          "p99": 0.413679962,
+          "n": 2,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "park_fence_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 2,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "park_ready_s": {
+          "median": 1.2e-08,
+          "p50": 1.2e-08,
+          "p99": 1.2e-08,
+          "n": 2,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 180124.012698,
+          "p99": 180298.965773,
+          "n": 10,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/window-0.json"
+        },
+        "queue_s": {
+          "median": 0.008382156,
+          "p50": 0.008382156,
+          "p99": 0.008382156,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Per-request owner stage duration",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "activation_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Per-request owner stage duration",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "slo_attainment": {
+          "value": 0.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 10,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/window-0.json"
+        },
+        "slo_models": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 10,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/window-0.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 10,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/window-0.json"
+        },
+        "threads": {
+          "value": 20,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "threads",
+          "boundary": "Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        },
+        "interrupts": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "interrupts",
+          "boundary": "All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded",
+          "source": "/workspaces/modelos/jobs/bench-rq3-budget-large-on-sample20-1796367612624848999/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 10,
+        "complete": 0
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+          "models": {
+            "qwen3.8-27b-nvfp4": {
+              "ttft_ms": 6000,
+              "tpot_ms": 175
+            },
+            "rq1-flash-00": {
+              "ttft_ms": 6000,
+              "tpot_ms": 175
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": "47285674456",
+      "exitcode": 1,
+      "censored": false,
+      "missing_outputs": [
+        "rq3-budget-large-on-sample20.ttft_p50_ms",
+        "rq3-budget-large-on-sample20.ttft_p99_ms",
+        "rq3-budget-large-on-sample20.tpot_p50_ms",
+        "rq3-budget-large-on-sample20.tpot_p99_ms"
+      ],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; RQ2 matches model and decision mechanism; original corpora, boundaries and same_corpus are retained. Other RQs also match point family, corpus basename and SLO scale. Empty means no measured matching baseline."
+    }
+  ],
+  "elapsed_s": 1088.069,
+  "batch_complete": false
+}
