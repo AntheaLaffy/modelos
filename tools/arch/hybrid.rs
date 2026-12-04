@@ -4,7 +4,7 @@ use super::*;
 use modelos_models::qwen3_5::{image::Schema, norm, Op};
 #[path = "specialization.rs"]
 pub mod specialization;
-use specialization::{Spec, Table};
+use specialization::{Source, Spec};
 
 fn word(b: &[u8], at: usize) -> u32 { u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) }
 fn wide(b: &[u8], at: usize) -> u64 { u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) }
@@ -58,7 +58,7 @@ struct Template {
     patches: Vec<(usize, u64)>, reset: Option<(u64, u32)>,
 }
 struct Builder<'a, 'b> {
-    schema: &'b Schema<'a>, compiled: Table<'a>, entries: &'b mut Vec<Entry>, templates: Vec<Template>,
+    schema: &'b Schema<'a>, compiled: &'b specialization::Table<'a>, entries: &'b mut Vec<Entry>, templates: Vec<Template>,
 }
 impl Stage {
     fn input(&mut self, name: &'static str) -> R {
@@ -98,8 +98,8 @@ fn stage(name: &'static str, rows: u32) -> Stage {
     s
 }
 impl<'a, 'b> Builder<'a, 'b> {
-    fn new(schema: &'b Schema<'a>, frames: &mut Vec<Frame>, entries: &'b mut Vec<Entry>) -> Self {
-        let compiled = Table::parse(schema.original).unwrap();
+    fn new(schema: &'b Schema<'a>, source: &'b Source<'a>, frames: &mut Vec<Frame>, entries: &'b mut Vec<Entry>) -> Self {
+        let compiled = &source.table;
         for (op, name, base) in [(Op::RmsNorm,"hybrid_rms_norm","rms_norm"), (Op::ResidualNorm,"hybrid_add_rms_norm","add_rms_norm")] {
             let spec = compiled.unique(op).unwrap();
             let (_,block,shared) = spec.launch_witness();
@@ -107,8 +107,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             entries.push(Entry {name,frame,consts:vec![spec.constants()[1].into(),block[0].into(),shared.into()]});
         }
         let mut templates = vec![];
-        for i in 0..schema.templates() {
-            let (program, kind, raw) = schema.template_record(i);
+        for (i, &(program, kind, raw)) in source.templates.iter().enumerate() {
             let Original { frame, shape, patches, reset } = original(kind, raw).unwrap();
             let entry = entries.len() as u32;
             entries.push(Entry { name: Box::leak(format!("template/{i}").into_boxed_str()), frame: frames.len() as u32, consts: vec![] });
@@ -559,8 +558,8 @@ const OUT: [&str;4] = ["out.weight","out.scale","out.alpha","out.weight_scale"];
 const GU: [&str;4] = ["gate_up.weight","gate_up.scale","gate_up.alpha","gate_up.weight_scale"];
 const HEAD: [&str;4] = ["head.weight","head.scale","head.alpha","head.weight_scale"];
 const DOWN: [&str;4] = ["down.weight","down.scale","down.alpha","down.weight_scale"];
-pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut Vec<Entry>) -> Vec<Stage> {
-    let b = Builder::new(schema, frames, entries);
+pub(super) fn stages(schema: &Schema<'_>, source: &Source<'_>, frames: &mut Vec<Frame>, entries: &mut Vec<Entry>) -> Vec<Stage> {
+    let b = Builder::new(schema, source, frames, entries);
     let mut out = vec![b.index_select(false), b.index_select(true)];
     for rows in [1,16,128,2048] { for name in ["embedding","input_norm","final_norm"] { out.push(b.outer(rows,name)); } if rows <= 16 {out.push(b.sample(rows));} out.push(b.gdn_projections(rows)); out.push(b.gdn_output(rows)); out.push(b.feed_forward(rows)); out.push(b.gdn(rows)); out.push(b.attention(rows)); out.push(b.draft(rows)); if rows > 16 {out.push(b.gdn_prompt(rows));} }
     // Related row variants and verification projections consume one declared
@@ -593,8 +592,8 @@ pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut
 
 /// Variable-length verification visits these data stages for each Request and
 /// temporal row. The Rust caller supplies row identities, never launch arguments.
-pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
-    let conv = Table::parse(schema.original).unwrap().unique(Op::Convolution).unwrap();
+pub(super) fn verification(schema: &Schema<'_>, source: &Source<'_>, entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
+    let conv = source.table.unique(Op::Convolution).unwrap();
     let [kh, vh, _, _, _] = schema.linear_geometry();
     let (mtp_program, recurrence) = schema.mtp().gdn(schema).unwrap();
     let mut out = vec![];

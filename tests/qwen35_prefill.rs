@@ -105,7 +105,7 @@ fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
     let (page, directory, schema) = hybrid_input::input();
     let header = source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, header.bind(&directory).unwrap()).unwrap();
-    let (matrix, ports) = recipe::record(Some(&schema), None);
+    let (matrix, ports) = recipe::record(Some((&schema, &recipe::hybrid::specialization::Source::parse(&hybrid_input::source()).unwrap())), None);
     let recipe = Recipe::parse(&matrix).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 1 << 30);

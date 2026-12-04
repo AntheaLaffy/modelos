@@ -152,11 +152,11 @@ fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
     assert!(raw.is_empty());
 }
 
-/// The published 27B Image carries the compiler's record byte for byte, and
+/// The hybrid Image directory carries the compiler's record byte for byte, and
 /// the original B1 frames built from the Image's own record match the capture.
 #[test]
-fn the_published_27b_image_recipe_is_the_compilers_record_and_reproduces_the_capture() {
-    let (page, directory, _) = hybrid_input::published_input();
+fn the_hybrid_image_recipe_is_the_compilers_record_and_reproduces_the_capture() {
+    let (page, directory, _) = hybrid_input::input();
     let header = source_input::InputHeader::parse(
         &page,
         u64::from_le_bytes(page[16..24].try_into().unwrap()),
@@ -167,7 +167,7 @@ fn the_published_27b_image_recipe_is_the_compilers_record_and_reproduces_the_cap
         .tensor_inline_named(b"modelos.recipe")
         .unwrap()
         .expect("the Image carries modelos.recipe");
-    assert_eq!(carried, &recipe::hybrid(directory));
+    assert_eq!(carried, &recipe::hybrid(directory, &recipe::hybrid::specialization::Source::parse(&hybrid_input::source()).unwrap()));
     let image = modelos_core::gpu::program::Recipe::parse(carried).unwrap();
     let f = fixture();
     let mut owner = support::Owner::new();

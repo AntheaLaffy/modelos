@@ -14,18 +14,10 @@ use modelos_models::qwen3_5::{
 };
 #[path = "support/gpu_program.rs"]
 mod support;
-fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let p = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original source Image preview"),
-    );
-    (
-        std::fs::read(p.join("header.bin")).unwrap(),
-        std::fs::read(p.join("directory.bin")).unwrap(),
-        std::fs::read(p.join("schema.bin")).unwrap(),
-    )
-}
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 fn bind_all() {
-    let (page, directory, data) = input();
+    let (page, directory, data) = hybrid_input::input();
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
     let h = InputHeader::parse(&page, bytes).unwrap();
     let d = h.bind(&directory).unwrap();
@@ -115,7 +107,7 @@ fn bind_all() {
         assert_eq!((gdn, full), (48, 16));
         assert!(model.layers().nth(64).is_none());
         assert!(d.tensor_named(b"missing").is_err());
-        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates());
+        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 mtp_projections={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().mtp().count());
         drop(model);
         owner.retire(weights);
         owner.retire(rotary);
@@ -142,7 +134,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
     let h = InputHeader::parse(&page, bytes).unwrap();
     let raw = std::fs::read(p.join("directory.bin")).unwrap();
-    let directory = h.bind(&raw).unwrap();
+    let directory = modelos_core::image::Directory::from_suffix(&raw, bytes).unwrap().native.unwrap();
     let inline = directory
         .tensor_inline_named(b"modelos.qwen3_5")
         .unwrap()
@@ -175,7 +167,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
         (
             model.schema().facts().layers,
             model.schema().count(),
-            Table::parse(model.schema().original).unwrap().count()
+            specialization::Source::parse(&std::fs::read(std::env::var_os("MODELOS_HYBRID_SOURCE").expect("retained producer schema")).unwrap()).unwrap().table.count()
         ),
         (64, 2186, kernels)
     );
@@ -196,7 +188,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the original prefill extension preview"]
 fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
-    let (page, raw, _) = input();
+    let (page, raw, _) = hybrid_input::input();
     let h =
         InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let d = h.bind(&raw).unwrap();
@@ -216,7 +208,9 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         },
     ];
     let model = Model::bind_hybrid(NativeBinding::new(d, &parts), d.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
-    let table = Table::parse(model.schema().original).unwrap();
+    let raw = std::fs::read(std::env::var_os("MODELOS_HYBRID_SOURCE").expect("retained producer schema")).unwrap();
+    let source = specialization::Source::parse(&raw).unwrap();
+    let table = &source.table;
     for op in [
         modelos_models::qwen3_5::Op::PrefillConvolution,
         modelos_models::qwen3_5::Op::PrefillGating,
@@ -236,7 +230,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
     }
     let coalesced = model.binding.mapped(d.tensor_named(b"model.layers.4.linear_attn.out_proj.weight").unwrap()).unwrap();
     assert_eq!(coalesced.mapping().object(), rotary.object());
-    println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",model.schema().count(),d.metadata().program_count,table.count(),model.schema().templates());
+    println!("original_prefill_image views={} programs={} compiled={} mtp_projections={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",model.schema().count(),d.metadata().program_count,table.count(),model.schema().mtp().count());
     drop(model);
     owner.retire(weights);
     owner.retire(rotary);
@@ -247,7 +241,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
 fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         use modelos_models::qwen3_5::mtp::Weight;
-        let(page,raw,data)=input();let h=InputHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
+        let(page,raw,data)=hybrid_input::input();let h=InputHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
         let schema=Schema::parse(&data,d).unwrap();let desc=schema.mtp();assert_eq!(desc.count(),15);
         assert!(schema.named(b"mtp.embed_tokens.weight").is_err());assert!(schema.named(b"mtp.lm_head.weight").is_err());
         for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
@@ -283,7 +277,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
         *p = &p[8..];
         v
     }
-    let (page, raw, data) = input();
+    let (page, raw, data) = hybrid_input::input();
     let h =
         InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let d = h.bind(&raw).unwrap();

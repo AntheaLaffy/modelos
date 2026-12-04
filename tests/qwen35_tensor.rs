@@ -10,7 +10,7 @@ mod hybrid_input;
 fn frames() -> Vec<u8> {
     let (page, directory, _) = hybrid_input::input();
     let h = hybrid_input::source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
-    recipe::hybrid(h.bind(&directory).unwrap())
+    recipe::hybrid(h.bind(&directory).unwrap(), &recipe::hybrid::specialization::Source::parse(&hybrid_input::source()).unwrap())
 }
 /// The parameters, grid, block and shared size of the embedding launch.
 fn launch(w: &[u32], stride: u32, v: [MappedRange<'_>; 3]) -> (Vec<u8>, [u32; 3], [u32; 3], u32) {

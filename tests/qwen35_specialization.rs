@@ -7,14 +7,12 @@ mod specialization;
 pub mod source_input;
 use self::{source_input::InputHeader, specialization::Table};
 use modelos_models::qwen3_5::{image::Schema, Op};
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
-    let p = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image preview"),
-    );
+    let (page, directory, schema) = hybrid_input::input();
     (
-        std::fs::read(p.join("header.bin")).unwrap(),
-        std::fs::read(p.join("directory.bin")).unwrap(),
-        std::fs::read(p.join("schema.bin")).unwrap(),
+        page, directory, schema,
         std::fs::read(
             std::env::var_os("MODELOS_QWEN35_SPECIALIZATIONS")
                 .expect("original specialization bank"),
@@ -101,7 +99,7 @@ fn original_bank_rejects_truncated_records_and_a_misdeclared_factory() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Op, Table};
+    use super::{Op, Table, specialization::Source};
     use modelos_core::gpu::Error;
 
     fn table(records: &[Vec<u8>]) -> Vec<u8> {
@@ -133,6 +131,14 @@ mod tests {
         version[8] = 2;
         assert!(matches!(Table::parse(&version), Err(Error::Invalid)));
         assert!(Table::parse(&[]).is_err());
+        let mut source = vec![0; 88];
+        source[..8].copy_from_slice(b"MOSHYB01");
+        source[8..12].copy_from_slice(&3u32.to_le_bytes());
+        source[12..16].copy_from_slice(&88u32.to_le_bytes());
+        source[16..24].copy_from_slice(&88u64.to_le_bytes());
+        source[80..84].copy_from_slice(&u32::MAX.to_le_bytes());
+        source[84..88].copy_from_slice(&88u32.to_le_bytes());
+        assert!(matches!(Source::parse(&source), Err(Error::Bounds)));
     }
 
     #[test]

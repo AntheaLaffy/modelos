@@ -51,7 +51,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
 
         let schema = self.schema;
         let geometry = self.geometry;
-        let layers = schema.layers();
+        let layers = schema.facts().layers;
         let mtp = geometry.has_mtp();
         // MTP always keeps its hidden row, plus K/V after the first input.
         let regions = layers * 2 + if mtp { 1 + 2 * u32::from(tokens > 1) } else { 0 };
@@ -89,7 +89,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         let geometry = self.geometry;
         let first = self.reservation.slot(0);
         let slot = geometry.canonical_slot(self.reservation.handle().slot);
-        let layers = schema.layers();
+        let layers = schema.facts().layers;
         let main = layers as usize * 2;
         if index >= main {
             let head = if layout.version.position > 1 {

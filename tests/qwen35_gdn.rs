@@ -117,7 +117,7 @@ fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     }).collect();
     let names: &[&[u8]] = &[b"Packed", b"GateBa", b"conv_state", b"recurrent_state", b"", b"gdn_indices", b"conv_weight", b"a_log", b"dt_bias", b"gdn_norm", b"Qkv", b"Z", b"B", b"A", b"Value", b"Normalized", b"Rstd"];
     let stage = [b"gated_delta".as_slice(), &16u32.to_le_bytes()].concat();
-    let ports = recipe::record(Some(&schema), None).1.into_iter().find(|(name, _)| *name == stage).unwrap().1;
+    let ports = recipe::record(Some((&schema, &recipe::hybrid::specialization::Source::parse(&hybrid_input::source()).unwrap())), None).1.into_iter().find(|(name, _)| *name == stage).unwrap().1;
     let operands: Vec<_> = ports.iter().map(|name| names.iter().position(|n| *n == name.as_bytes()).map_or(0, |i| views[i].address())).collect();
     let mut calls = Vec::new();
     r.stage(&stage, 0, |_| Ok(0), &operands, &mut |c, _| {
@@ -234,10 +234,12 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let (page,directory,data) = hybrid_input::input();
     let header = source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&data,header.bind(&directory).unwrap()).unwrap();
-    let table = recipe::hybrid::specialization::Table::parse(schema.original).unwrap();
+    let raw = hybrid_input::source();
+    let source = recipe::hybrid::specialization::Source::parse(&raw).unwrap();
+    let table = &source.table;
     let conv_program = table.unique(Op::Convolution).unwrap().program;
     let mtp_program = schema.mtp().gdn(&schema).unwrap().0;
-    let recipe_bytes = recipe::hybrid(header.bind(&directory).unwrap());
+    let recipe_bytes = recipe::hybrid(header.bind(&directory).unwrap(), &source);
     let recipe = Recipe::parse(&recipe_bytes).unwrap();
     assert_eq!((f.key_dim, f.value_dim), (128, 128));
     let mut owner = support::Owner::new();

@@ -1355,12 +1355,11 @@ fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
 pub fn matrix() -> Vec<u8> { record(None, None).0 }
 #[path = "hybrid.rs"]
 pub mod hybrid;
-pub fn hybrid(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
-    let bytes = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
-    let schema = modelos_models::qwen3_5::image::Schema::parse(bytes, directory).unwrap();
-    record(Some(&schema), None).0
+pub fn hybrid(directory: modelos_core::image::NativeDirectory<'_>, source: &hybrid::specialization::Source<'_>) -> Vec<u8> {
+    let schema = modelos_models::qwen3_5::image::Schema::parse(&source.metadata, directory).unwrap();
+    record(Some((&schema, source)), None).0
 }
-pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>, dense: Option<modelos_core::image::NativeDirectory<'_>>) -> (Vec<u8>, Vec<(Vec<u8>, Vec<&'static str>)>) {
+pub(super) fn record(schema: Option<(&modelos_models::qwen3_5::image::Schema<'_>, &hybrid::specialization::Source<'_>)>, dense: Option<modelos_core::image::NativeDirectory<'_>>) -> (Vec<u8>, Vec<(Vec<u8>, Vec<&'static str>)>) {
     let mut frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
@@ -1407,7 +1406,7 @@ pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: if frame < 2 {vec![1,128,0]} else {vec![]} });
     }
-    let hybrid_stages = schema.map(|s| hybrid::stages(s, &mut frames, &mut entries)).unwrap_or_default();
+    let hybrid_stages = schema.map(|(s, source)| hybrid::stages(s, source, &mut frames, &mut entries)).unwrap_or_default();
     // The library's candidate table: every WMMA entry and the ten candidate tensor entries.
     let mut select = selector();
     let mut candidates = 0;
@@ -1450,7 +1449,7 @@ pub(super) fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>
     let mut stages = stages(&index);
     let ports = hybrid_stages.iter().map(|s| (s.name.clone(), s.ports.clone())).collect();
     stages.extend(hybrid_stages);
-    if let Some(s) = schema { stages.extend(hybrid::verification(s, &index)); }
+    if let Some((s, source)) = schema { stages.extend(hybrid::verification(s, source, &index)); }
     out.push(stages.len() as u32);
     stages.iter().for_each(|s| out.extend(s.words()));
     (out.iter().flat_map(|w| w.to_le_bytes()).collect(), ports)

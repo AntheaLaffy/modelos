@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Model-owned dtype/strides/aliases, layer kinds and original shape templates.
+//! Model-owned dtype/strides/aliases, layer kinds and MTP descriptions.
 //! The common Image owns byte ranges and the one owner retains every Mapping.
 use modelos_core::{
     gpu::{Error, Result},
@@ -22,8 +22,6 @@ pub enum Layer {
 pub struct View {
     pub ordinal: u32,
     pub dtype: u32,
-    pub rank: u32,
-    pub physical: u32,
     pub offset: u64,
     pub bytes: u64,
     pub shape: [u64; 4],
@@ -33,8 +31,6 @@ pub struct Schema<'a> {
     data: &'a [u8],
     header: [u32; 16],
     directory: NativeDirectory<'a>,
-    /// Original compiled input, retained for Image publication and inspection.
-    pub original: &'a [u8],
     mtp: super::mtp::Descriptor<'a>,
     pub recipe: modelos_core::gpu::program::Recipe<'a>,
     pub program: modelos_core::model::graph::Graph<'a>,
@@ -42,7 +38,7 @@ pub struct Schema<'a> {
 impl<'a> Schema<'a> {
     pub fn parse(data: &'a [u8], directory: NativeDirectory<'a>) -> Result<Self> {
         if data.get(..8) != Some(&b"MOSHYB01"[..])
-            || word(data, 8)? != 3
+            || word(data, 8)? != 4
             || word(data, 12)? as usize != HEADER
             || wide(data, 16)? != data.len() as u64
         {
@@ -50,43 +46,21 @@ impl<'a> Schema<'a> {
         }
         let mut header = [0; 16];
         for (i, value) in header.iter_mut().enumerate() { *value = word(data, 24 + i * 4)?; }
-        let (views, layers, extents, templates) =
-            (header[0] as u64, header[2] as u64, header[12] as u64, header[14] as u64);
-        let layer_at = HEADER as u64 + views * VIEW as u64;
-        let extent_at = layer_at + layers * 4;
-        let template_at = extent_at + extents * 16;
-        if template_at + templates * 28 > data.len() as u64 {
-            return Err(Error::Bounds);
-        }
-        let at = header[15] as usize;
-        let mut end = at + templates as usize * 28;
-        for i in 0..templates as usize {
-            let at = at + i * 28;
-            let first = word(data, at + 20)? as usize;
-            let last = first.checked_add(word(data, at + 24)? as usize).ok_or(Error::Bounds)?;
-            data.get(first..last).ok_or(Error::Bounds)?;
-            end = end.max(last);
-        }
-        let count = word(data, end.checked_add(12).ok_or(Error::Bounds)?)? as usize;
-        let bytes = count.checked_mul(72).and_then(|n| n.checked_add(16)).ok_or(Error::Bounds)?;
-        let last = end.checked_add(bytes).ok_or(Error::Bounds)?;
-        let original = data.get(end..last).ok_or(Error::Bounds)?;
-        let mtp = super::mtp::Descriptor::parse(data.get(last..).ok_or(Error::Bounds)?)?;
+        let end = HEADER + header[0] as usize * VIEW + header[2] as usize * 4;
+        data.get(HEADER..end).ok_or(Error::Bounds)?;
+        let mtp = super::mtp::Descriptor::parse(data.get(header[12] as usize..).ok_or(Error::Bounds)?)?;
         let bytes = directory.tensor_inline_named(b"modelos.recipe")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Missing)?;
         let recipe = modelos_core::gpu::program::Recipe::parse(bytes)?;
         let program = modelos_core::model::graph::Graph::parse(directory.tensor_inline_named(b"modelos.program")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
-        Ok(Self { data, header, directory, original, mtp, recipe, program })
+        Ok(Self { data, header, directory, mtp, recipe, program })
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()
     }
     pub fn count(&self) -> u32 {
         self.header[0]
-    }
-    pub fn layers(&self) -> u32 {
-        self.header[2]
     }
     pub fn state_slots(&self) -> u32 {
         self.header[9]
@@ -100,12 +74,8 @@ impl<'a> Schema<'a> {
     /// Names and ordinals belong to this same checked directory. Keep the
     /// original dtype/strides even though the common directory owns raw spans.
     pub fn named(&self, name: &[u8]) -> Result<View> {
-        for i in 0..self.count() {
-            if self.directory.tensor(i).name == name {
-                return self.view(i);
-            }
-        }
-        Err(Error::Invalid)
+        let i = (0..self.count()).find(|&i| self.directory.tensor(i).name == name).ok_or(Error::Invalid)?;
+        self.view(i)
     }
     pub fn layer(&self, index: u32) -> Result<Layer> {
         match word(self.data, self.header[3] as usize + index as usize * 4)? {
@@ -119,38 +89,16 @@ impl<'a> Schema<'a> {
             .data
             .get(HEADER + index as usize * VIEW..HEADER + (index as usize + 1) * VIEW)
             .ok_or(Error::Bounds)?;
-        let mut shape = [0; 4];
-        let mut stride = [0; 4];
-        for i in 0..4 {
-            shape[i] = u64::from_le_bytes(p[32 + i * 8..40 + i * 8].try_into().unwrap());
-            stride[i] = u64::from_le_bytes(p[64 + i * 8..72 + i * 8].try_into().unwrap());
-        }
         Ok(View {
             ordinal: u32::from_le_bytes(p[0..4].try_into().unwrap()),
             dtype: u32::from_le_bytes(p[4..8].try_into().unwrap()),
-            rank: u32::from_le_bytes(p[8..12].try_into().unwrap()),
-            physical: u32::from_le_bytes(p[12..16].try_into().unwrap()),
             offset: u64::from_le_bytes(p[16..24].try_into().unwrap()),
             bytes: u64::from_le_bytes(p[24..32].try_into().unwrap()),
-            shape,
-            stride,
+            shape: core::array::from_fn(|i| wide(p, 32 + i * 8).unwrap()),
+            stride: core::array::from_fn(|i| wide(p, 64 + i * 8).unwrap()),
         })
     }
-    pub fn templates(&self) -> u32 {
-        self.header[14]
-    }
-    /// Version three appends the original MTP's address-free Program recipes.
-    /// The same checked directory retains every head tensor and container.
     pub fn mtp(&self) -> super::mtp::Descriptor<'a> {
         self.mtp
-    }
-    /// Original address-free template record, also consumed by the Image publisher.
-    pub fn template_record(&self, index: u32) -> (u32, u32, &'a [u8]) {
-        let at = self.header[15] as usize + index as usize * 28;
-        let p = &self.data[at..at + 28];
-        let program = u32::from_le_bytes(p[4..8].try_into().unwrap());
-        let offset = u32::from_le_bytes(p[20..24].try_into().unwrap()) as usize;
-        let bytes = u32::from_le_bytes(p[24..28].try_into().unwrap()) as usize;
-        (program, u32::from_le_bytes(p[..4].try_into().unwrap()), &self.data[offset..offset + bytes])
     }
 }

@@ -70,7 +70,7 @@ impl Layout {
         let slots = schema.state_slots();
         let mut gdn = 0;
         let mut attention = 0;
-        for i in 0..schema.layers() {
+        for i in 0..schema.facts().layers {
             match schema.layer(i)? {
                 Layer::GatedDelta => gdn += 1,
                 Layer::Attention => attention += 1,

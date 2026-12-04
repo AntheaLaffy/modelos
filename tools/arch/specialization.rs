@@ -79,3 +79,37 @@ impl<'a> Table<'a> {
         Ok((self.unique(op)?, tile))
     }
 }
+
+/// Retained producer input; deployed metadata contains only views, layers and MTP.
+pub struct Source<'a> {
+    pub metadata: Vec<u8>,
+    pub table: Table<'a>,
+    pub templates: Vec<(u32, u32, &'a [u8])>,
+}
+impl<'a> Source<'a> {
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
+        if data.get(..8) != Some(b"MOSHYB01") || word(data, 8)? != 3
+            || word(data, 12)? != 88 || data.len() as u64 != u64::from_le_bytes(data.get(16..24).ok_or(Error::Bounds)?.try_into().unwrap()) {
+            return Err(Error::Invalid);
+        }
+        let (count, at) = (word(data, 80)? as usize, word(data, 84)? as usize);
+        let mut end = at + count * 28;
+        let records = data.get(at..end).ok_or(Error::Bounds)?;
+        let mut templates = Vec::with_capacity(count);
+        for p in records.chunks_exact(28) {
+            let (first, bytes) = (word(p, 20)? as usize, word(p, 24)? as usize);
+            let last = first.checked_add(bytes).ok_or(Error::Bounds)?;
+            templates.push((word(p, 4)?, word(p, 0)?, data.get(first..last).ok_or(Error::Bounds)?));
+            end = end.max(last);
+        }
+        let last = end + 16 + word(data, end + 12)? as usize * 72;
+        let table = Table::parse(data.get(end..last).ok_or(Error::Bounds)?)?;
+        let mtp_at = 88 + word(data, 24)? as usize * 96 + word(data, 32)? as usize * 4;
+        let mut metadata = data.get(..mtp_at).ok_or(Error::Bounds)?.to_vec();
+        metadata.extend_from_slice(data.get(last..).ok_or(Error::Bounds)?);
+        for (at, value) in [(8, 4), (72, mtp_at as u32), (76, 0), (80, 0), (84, 0)] { metadata[at..at + 4].copy_from_slice(&value.to_le_bytes()); }
+        let bytes = metadata.len() as u64;
+        metadata[16..24].copy_from_slice(&bytes.to_le_bytes());
+        Ok(Self { metadata, table, templates })
+    }
+}

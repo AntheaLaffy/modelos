@@ -46,7 +46,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
     fs::create_dir_all(output).unwrap();
     let mut bytes = vec![0; 64 << 10];
     let (n, geometry) = if kind.starts_with("q27") {
-        use modelos_models::qwen3_5::{self, workspace::Layout};
+        use modelos_models::qwen3_5::workspace::Layout;
         let (p, d, s) = hybrid_input::input();
         let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
         let directory = h.bind(&d).unwrap();
@@ -67,10 +67,10 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         ];
         let model =
             qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), &s).unwrap();
-        bytes = graph::hybrid(&model);
+        bytes = directory.tensor_inline_named(b"modelos.arch").unwrap().unwrap().to_vec();
         let graph = Graph::parse(&bytes).unwrap();
         let prompt = (kind == "q27-prompt").then(|| {
-            let chunk = recipe::hybrid::specialization::Table::parse(model.schema().original).unwrap().unique(qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
+            let chunk = model.schema().program.fact(0);
             (1, rows.div_ceil(chunk))
         });
         let layout = Layout::for_shape(model.schema(), &graph, rows, prompt).unwrap();
@@ -154,21 +154,21 @@ fn main() {
             fs::create_dir_all(output).unwrap();
             let manifest: Value = serde_json::from_slice(&fs::read(image.with_file_name("image.json")).unwrap()).unwrap();
             if manifest["architecture"] == "qwen3_5" {
-                image_record(image, &output.join("arch.bin"), |directory| {
-                    let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
-                    let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &[]), schema).unwrap();
-                    graph::hybrid(&model)
+                hybrid_record(image, &output.join("qwen3_5.bin"), |directory, source| {
+                    let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &[]), &source.metadata).unwrap();
+                    fs::write(output.join("arch.bin"), graph::hybrid(&model, source)).unwrap();
+                    fs::write(output.join("recipe.bin"), recipe::hybrid(directory, source)).unwrap();
+                    fs::write(output.join("program.bin"), graph::hybrid_program(directory, source)).unwrap();
+                    source.metadata.clone()
                 });
-                image_record(image, &output.join("recipe.bin"), recipe::hybrid);
-                image_record(image, &output.join("program.bin"), graph::hybrid_program);
             } else {
                 image_record(image, &output.join("arch.bin"), dense_graph);
                 image_record(image, &output.join("recipe.bin"), |d| recipe::record(None, Some(d)).0);
             }
         },
         Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), dense_graph),
-        Some("hybrid-program") => image_record(Path::new(&a[2]), Path::new(&a[3]), graph::hybrid_program),
-        Some("hybrid-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),
+        Some("hybrid-program") => hybrid_record(Path::new(&a[2]), Path::new(&a[3]), graph::hybrid_program),
+        Some("hybrid-recipe") => hybrid_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),
         _ => panic!("dump <q27|q27-prompt|flash> <output-dir> [rows]"),
     }
 }
@@ -190,4 +190,10 @@ fn image_record(image: &Path, output: &Path, record: impl FnOnce(modelos_core::i
 fn dense_graph(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
     let f = directory.metadata();
     graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim, f.rows, f.batch)
+}
+
+fn hybrid_record(image: &Path, output: &Path, record: impl FnOnce(modelos_core::image::NativeDirectory<'_>, &recipe::hybrid::specialization::Source<'_>) -> Vec<u8>) {
+    let raw = fs::read(std::env::var_os("MODELOS_HYBRID_SOURCE").unwrap_or_else(|| image.with_file_name("hybrid-source.bin").into_os_string())).unwrap();
+    let source = recipe::hybrid::specialization::Source::parse(&raw).unwrap();
+    image_record(image, output, |directory| record(directory, &source));
 }

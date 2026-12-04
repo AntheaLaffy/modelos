@@ -213,17 +213,17 @@ struct TmaCase {
 }
 impl TmaCase {
     fn build(&self, v: &[MappedRange<'_>]) -> Result<Launch<256>> {
-        let (page, directory, schema) = hybrid_input::input();
+        let (page, directory, _) = hybrid_input::input();
         let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
         let header = source_input::InputHeader::parse(&page, bytes).unwrap();
         let directory = header.bind(&directory).unwrap();
-        let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, directory).unwrap();
+        let raw = hybrid_input::source();
+        let source = recipe::hybrid::specialization::Source::parse(&raw).unwrap();
         let original = recipe::hybrid::original(4, &self.frame)?;
-        let index = (0..schema.templates()).find(|&i| {
-            let (_, kind, raw) = schema.template_record(i);
+        let index = source.templates.iter().position(|&(_, kind, raw)| {
             kind == 4 && recipe::hybrid::original(kind, raw).unwrap().shape == original.shape
         }).unwrap();
-        let matrix = recipe::hybrid(directory);
+        let matrix = recipe::hybrid(directory, &source);
         let recipe = Recipe::parse(&matrix)?;
         let args: Vec<_> = original.patches.iter().map(|&(i, addend)| (v[i].address() + addend) as i64).collect();
         recipe.launch_frame(recipe.entry(format!("template/{index}").as_bytes())?, &args, &[])

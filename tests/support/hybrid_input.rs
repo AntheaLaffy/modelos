@@ -17,6 +17,9 @@ pub fn image() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin"))
 }
+pub fn source() -> Vec<u8> {
+    std::fs::read(std::env::var_os("MODELOS_HYBRID_SOURCE").map(PathBuf::from).unwrap_or_else(|| image().with_file_name("hybrid-source.bin"))).unwrap()
+}
 pub fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     if let Some(root) = std::env::var_os("MODELOS_HYBRID_PREVIEW") {
         let root = PathBuf::from(root);

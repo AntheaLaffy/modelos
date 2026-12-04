@@ -2,8 +2,8 @@
 
 `Schema::parse` retains the borrowed `Recipe` for lowering and workspace sizing.
 Context layout checks only the inline schema marker; binding parses those
-bytes once, including the MTP descriptor and recipe. Original compiled records
-remain opaque at runtime; `tools/arch/specialization.rs` reads them at publication.
+bytes once, including the MTP descriptor and recipe. Original compiled records and matrix templates remain in the publisher's
+`hybrid-source.bin` input; they are absent from the deployed metadata.
 The Image's `modelos.recipe` carries the ordered launches and copies for
 embedding, norm, mixing, feed-forward, draft, head and prompt GDN stages. `tools/arch/hybrid.rs`
 lowers the specialization and exact matrix templates when the Image is
@@ -226,7 +226,7 @@ Parallel prefill and 2..15-row padding remain work.
 The wave borrows the owner's `binding::Layer` frame of layer kinds and state
 ordinals. Tensor operands resolve directly from graph weight ports; verification
 looks up its four GDN weights when recording. Schema retains
-the compiled table, MTP descriptor, Program graph and maximum template workspace parsed once
+the MTP descriptor, Recipe and Program graph parsed once
 at Image admission; each Wave only computes its row/chunk-dependent layout.
 The frame and all mapped tensor owners remain
 retained through Step drainage. The common-recording host case additionally
@@ -518,8 +518,8 @@ arrays; `Step::Kernel` borrows those bytes directly.
 Norm and head launches use stage frames directly, with no second runtime
 geometry record or parameter-frame copy. Specialized shapes are inputs to the
 same frame that emits parameters and geometry; stage evaluation never replaces
-a launch's grid, block or shared size after evaluating that frame. Only the current version-three hybrid
-schema is accepted; earlier metadata-preview versions are no longer runtime inputs.
+a launch's grid, block or shared size after evaluating that frame. Only the current version-four deployment
+schema is accepted; source metadata is read only by the publisher.
 Image-time specialization selection reads the table records directly instead
 of constructing unused runtime query objects.
 
@@ -529,4 +529,4 @@ Program. Target and draft passes reuse those layouts before binding the
 current Mapping and output cells. Clearing the existing Program cache releases
 the layouts too. Attention tiles and GDN chunk/convolution sizes are selected
 once into the existing metadata layout at activation. Successfully parsed
-version-three schemas expose their compiled table and MTP descriptor directly.
+version-four schemas expose their Recipe, Program and MTP descriptor directly.

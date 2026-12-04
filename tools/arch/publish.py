@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Publish a new Image that carries named records beside an existing Image.
 
-The original weight, rotary and program banks are copied unchanged; only the
-directory and header page are new. Each record becomes a RAW tensor row whose
+Original tensors and program payloads stay unchanged; hybrid metadata replaces
+its reserved span. Each record becomes a RAW tensor row whose
 bytes live in the directory (`inline_bytes`) and whose bank extent names the
 start of the weights bank. When SOURCE_DIR and OUTPUT_DIR are the same, replace the named records in
 place. The original banks stay at the same offsets and no second Image is made.
@@ -37,6 +37,7 @@ def publish(source, output, records):
     for name, data in records.items():
         row = dict(name=name, offset=layout["weights_offset"], bytes=len(data),
                    shape=[len(data)], dtype="RAW", inline_bytes=data.hex())
+        if name == "modelos.qwen3_5": row["offset"] = old["hybrid_metadata"]["offset"]
         if name in names:
             if not inplace:
                 raise ValueError("Record already in the Image: " + name)
@@ -68,6 +69,12 @@ def publish(source, output, records):
             stream.truncate()
             stream.seek(0)
             stream.write(page)
+        if "modelos.qwen3_5" in records:
+            data = records["modelos.qwen3_5"]
+            with partial.open("r+b") as stream:
+                stream.seek(old["hybrid_metadata"]["offset"])
+                stream.write(data + bytes(old["hybrid_metadata"]["bytes"] - len(data)))
+            new["hybrid_metadata"] = dict(name="modelos.qwen3_5", offset=old["hybrid_metadata"]["offset"], bytes=len(data), inline_bytes=len(data))
         new["layout"]["bytes"] = info["image_bytes"]
         new["payload"] = dict(old["payload"], bytes=info["image_bytes"])
         new["runtime_descriptor"] = dict(
@@ -93,6 +100,11 @@ def records(pairs, env=None):
     runner = shlex.split(env.get('CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER', ''))
     with tempfile.TemporaryDirectory() as temporary:
         targets = [Path(temporary) / str(i) for i in range(len(pairs))]
+        for source, _ in pairs:
+            manifest = json.loads((source / "image.json").read_text())
+            if manifest.get("architecture") == "qwen3_5":
+                data = bytes.fromhex(next(t["inline_bytes"] for t in manifest["layout"]["tensors"] if t["name"] == "modelos.qwen3_5"))
+                if data[8:12] != b"\x04\0\0\0": (source / "hybrid-source.bin").write_bytes(data)
         subprocess.run(
             [*runner, executable, "records",
              *(str(path) for (source, _), target in zip(pairs, targets)
@@ -100,7 +112,7 @@ def records(pairs, env=None):
         for (source, output), target in zip(pairs, targets):
             hybrid = json.loads((source / "image.json").read_text()).get("architecture") == "qwen3_5"
             values = {"modelos." + name: (target / (name + ".bin")).read_bytes()
-                       for name in (("arch", "recipe", "program") if hybrid else ("arch", "recipe"))}
+                       for name in (("arch", "recipe", "program", "qwen3_5") if hybrid else ("arch", "recipe"))}
             yield source, output, values
 
 
