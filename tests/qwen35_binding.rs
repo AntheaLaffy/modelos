@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Original Image weights over real ObjectMemory/MMU mappings, emulated fences.
+#[path = "../tools/arch/specialization.rs"]
+mod specialization;
 #[path = "../tools/native_input.rs"]
 pub mod source_input;
-use self::source_input::InputHeader;
+use self::{source_input::InputHeader, specialization::Table};
 use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
 use modelos_core::image::{MappedPart, NativeBinding};
@@ -173,7 +175,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
         (
             model.schema().facts().layers,
             model.schema().count(),
-            model.schema().compiled().count()
+            Table::parse(model.schema().original).unwrap().count()
         ),
         (64, 2186, kernels)
     );
@@ -214,7 +216,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         },
     ];
     let model = Model::bind_hybrid(NativeBinding::new(d, &parts), d.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
-    let table = model.schema().compiled();
+    let table = Table::parse(model.schema().original).unwrap();
     for op in [
         modelos_models::qwen3_5::Op::PrefillConvolution,
         modelos_models::qwen3_5::Op::PrefillGating,
@@ -257,7 +259,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
             assert_eq!((rope.dtype,rope.shape[..2].to_vec()),(0,vec![262144,64]));
             for w in Weight::ALL{let t=model.schema().named(w.name()).unwrap();let range=model.binding.mapped(d.tensor_named(w.name()).unwrap()).unwrap();assert_eq!(range.address(),weights_va+t.offset-h.weights().offset);assert_eq!(range.mapping().object(),weights.object());
                 for rows in [1,16,128,2048]{let p=mtp.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.shape[..2]);assert!(!d.program(p.program).function_only);}}
-            let(_,input)=mtp.input(model.schema());assert_eq!((input.hidden,input.vocabulary),(5120,248320));
+            assert_eq!((model.schema().facts().hidden,model.schema().facts().vocab),(5120,248320));
             let(_,rope,positions)=mtp.rotary(model.schema());assert_eq!((rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim,positions),(24,4,256,64,262144));
             let(_,gdn)=mtp.gdn(model.schema()).unwrap();assert_eq!((gdn.key_heads,gdn.value_heads,gdn.state_columns),(16,48,3));
             drop(model);owner.retire(weights);owner.retire(rotary);

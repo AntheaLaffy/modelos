@@ -5,6 +5,7 @@
 //! final norm, select, head and sample. The runtime supplies each round's rows,
 //! requests and outputs as the graph's facts.
 use modelos_core::{gpu::{program::{zero_copies, StagingLayout}, Result}, model::graph::{Operand, PassShape, Graph, ShapeClassId, Term, Writer}};
+use super::recipe::hybrid::specialization::Table;
 use modelos_models::qwen::{arch::segment as seg, binding::Model};
 use modelos_models::qwen3_5::{
     image::Schema, workspace::{Buffer, Layout, COUNT},
@@ -102,7 +103,7 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
     let [kh, vh, kd, vd, _] = schema.linear_geometry();
     let v = vh * vd;
     let channels = 2 * kh * kd + v;
-    let chunk = schema.compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
+    let chunk = Table::parse(schema.original).unwrap().unique(modelos_models::qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
     let fp8_workspace = (0..schema.templates()).filter_map(|i| {
         let (_, kind, frame) = schema.template_record(i).unwrap();
         (kind == 2).then(|| u64::from_le_bytes(frame[76..84].try_into().unwrap()) as u32)
@@ -241,7 +242,8 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
     stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1, &l);
     let mut out = vec![0; 512 << 10];
     let n = w.finish(&mut out).unwrap();
-    let maximum = Layout::maximum(schema, &Graph::parse(&out[..n]).unwrap()).unwrap();
+    let maximum = Layout::for_shape(schema, &Graph::parse(&out[..n]).unwrap(), f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS),
+        Some((f.batch, f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1))).unwrap();
     let staging = hybrid_staging(model, maximum.bytes()).unwrap();
     let slots = 16;
     let has_mtp = modelos_models::qwen3_5::state::Layout::for_tokens(model.schema(), 1).unwrap().has_mtp();
@@ -259,8 +261,16 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
 }
 
 /// The complete Hybrid Step order; request ordinals bind runtime data only.
-pub fn hybrid_program(batch: u32) -> Vec<u8> {
-    let mut w = Writer::<0, 0, 256, 4096>::new([]);
+pub fn hybrid_program(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
+    use modelos_models::qwen3_5::Op;
+    let schema = Schema::parse(directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap(), directory).unwrap();
+    let table = Table::parse(schema.original).unwrap();
+    let mut w = Writer::<4, 0, 256, 4096>::new([
+        table.unique(Op::PrefillKkt).unwrap().constants()[3],
+        table.unique(Op::PrefillConvolution).unwrap().constants()[0],
+        table.attention(false).unwrap().1, table.attention(true).unwrap().1,
+    ]);
+    let batch = directory.metadata().batch;
     w.once("target", 0, 0, &[]).unwrap();
     w.once("accept", 0, 0, &[]).unwrap();
     for i in 0..batch {
@@ -292,7 +302,7 @@ fn hybrid_staging(model: &Model<'_, Schema<'_>>, workspace_bytes: u64) -> Result
             + zero_copies(0, 0, recurrent, 4096).count()) * counts[0] as usize)
             * f.batch as usize);
         let [_, vh, _, vd, _] = model.schema().linear_geometry();
-        let chunk = model.schema().compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
+        let chunk = Table::parse(model.schema().original)?.unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
         let matrix = (((u64::from(f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS))
             * u64::from(vh))
             * u64::from(chunk))

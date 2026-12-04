@@ -2,7 +2,8 @@
 
 `Schema::parse` retains the borrowed `Recipe` for lowering and workspace sizing.
 Context layout checks only the inline schema marker; binding parses those
-bytes once, including the specialization, MTP descriptor and recipe.
+bytes once, including the MTP descriptor and recipe. Original compiled records
+remain opaque at runtime; `tools/arch/specialization.rs` reads them at publication.
 The Image's `modelos.recipe` carries the ordered launches and copies for
 embedding, norm, mixing, feed-forward, draft, head and prompt GDN stages. `tools/arch/hybrid.rs`
 lowers the specialization and exact matrix templates when the Image is
@@ -27,7 +28,7 @@ consumes that table's explicit port order, including the verification recipe's
 `copy.source`, `copy.destination` and `copy.bytes` inputs. Cached replay patches
 the retained slots from the table without evaluating recipes or recording commands.
 
-The Image's records (`Schema`, `specialization::Table`,
+The Image's records (`Schema`,
 `mtp::Descriptor`, the shape templates) are checked only for their own header
 and record bounds; their fields are not cross-checked against each other or
 against the model facts, and operand sizes are not re-checked at build time.
@@ -175,7 +176,7 @@ MappedRanges and exact original B1/B16 matrix templates. It does not allocate,
 upload, pad requests, own state or publish readiness. Non-template kernel
 specializations and Step/activation composition still need implementation.
 
-`specialization::Table` reads the version-two private metadata tail. Each
+The publisher's `specialization::Table` reads the original private metadata tail. Each
 original kernel has an explicit operation, common program ordinal, launch
 witness and nine scalar/constexpr words. Source addresses and raw argument
 blocks stay outside the bank. `python3 -m models.qwen3_5.specializations`
@@ -185,7 +186,10 @@ Its dry run writes small header/directory/schema receipts. Publication holds
 both canonical writer leases, changes no model weight/program bank, and
 publishes the valid common header last. The cache-tracking identity describes
 SGLang's reference cache policy; native state publication still belongs to
-the one Memory owner and needs Step composition.
+the one Memory owner and needs Step composition. The published `modelos.program`
+facts declare the GDN chunk, convolution tile and decode/prompt attention tiles.
+Indexed gathers and accepted-column promotion consume `modelos.recipe` stages;
+their program, grid limit and source stride are declared with the launch frame.
 
 The original CuTe norm entries are Gemma variants with internal weight bias
 +1, as confirmed by their captured operands and installed source. All native

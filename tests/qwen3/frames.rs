@@ -52,7 +52,7 @@ fn attention_and_metadata_keep_the_split_geometry() {
 #[test]
 fn embedding_cast_and_argmax_keep_the_tensor_geometry() {
     let at = [0x4000000u64, 0x5000000, 0x6000000, 0x7000000];
-    let l = launch("embedding", &[5, 1024, 151936, 8], &at[..3]);
+    let l = launch("embedding", &[5, 1024, 151936, 8, 1024], &at[..3]);
     assert_eq!((l.bytes, l.grid, l.block, word(&l, 440), wide(&l, 664), wide(&l, 216)), (672, [8, 1, 1], [128, 1, 1], 5, 151936, at[1]));
     let l = launch("cast", &[3, 151936], &at[..2]);
     assert_eq!((l.grid[0] as i64, wide(&l, 16), wide(&l, 8)), ((3 * 151936 + 511) / 512, at[0], at[1]));

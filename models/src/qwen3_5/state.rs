@@ -247,12 +247,12 @@ impl Model<'_, Schema<'_>> {
         indices: [MappedRange<'_>; 2],
         mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
-        let spec = self.schema().compiled().unique(super::Op::Embedding)?;
-        let recipe = &self.schema().recipe;
-        let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows, index| {
-            let columns = (destination.bytes() / 2) as u32;
-            super::tensor::embedding(&recipe, spec.program, 1, columns, rows,
-                columns.div_ceil(128).min(spec.launch_witness().0[0]), columns, indices[index], source, destination, &mut sink)
+        let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows: u32, index: usize| {
+            self.schema().recipe.stage(b"promote", 0, |name| Ok(match name {
+                b"columns" => (destination.bytes() / 2) as i64,
+                b"vocab" => rows.into(), _ => return Err(modelos_core::gpu::Error::Unsupported),
+            }), &[destination.address(), source.address(), indices[index].address()],
+                &mut |step, _| super::commands::emit_recipe(step, &mut sink))
         };
         let slot = layout.canonical_slot(lease);
         for rank in 0..layout.gdn_layers {

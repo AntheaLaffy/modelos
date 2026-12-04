@@ -111,17 +111,9 @@ impl<'a> Descriptor<'a> {
         }
         Err(Error::Missing)
     }
-    pub fn input(&self, schema: &Schema<'_>) -> (u32, super::tensor::MtpInput) {
-        let f = schema.facts();
-        (
-            self.header[2],
-            super::tensor::MtpInput {
-                hidden: f.hidden,
-                vocabulary: f.vocab,
-                threads: self.header[3],
-                shared: self.header[4],
-            },
-        )
+    /// Original input Program ordinal, threads and dynamic shared bytes.
+    pub fn input(&self) -> [u32; 3] {
+        [self.header[2], self.header[3], self.header[4]]
     }
     pub fn rotary(&self, schema: &Schema<'_>) -> (u32, super::transform::QkRope, u32) {
         let f = schema.facts();

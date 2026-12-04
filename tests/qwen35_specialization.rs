@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Facts decoded from actual source entries, without any GPU execution.
 
+#[path = "../tools/arch/specialization.rs"]
+mod specialization;
 #[path = "../tools/native_input.rs"]
 pub mod source_input;
-use self::source_input::InputHeader;
-use modelos_models::qwen3_5::{image::Schema, specialization::Table, Op};
+use self::{source_input::InputHeader, specialization::Table};
+use modelos_models::qwen3_5::{image::Schema, Op};
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
         std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image preview"),
@@ -95,4 +97,85 @@ fn original_bank_rejects_truncated_records_and_a_misdeclared_factory() {
     assert!(misdeclared.attention(true).is_err());
     assert!(misdeclared.attention(false).is_err());
     assert!(Table::parse(&b[..b.len() - 1]).is_err());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Op, Table};
+    use modelos_core::gpu::Error;
+
+    fn table(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut data = b"MOSSPC01".to_vec();
+        data.extend(1u32.to_le_bytes());
+        data.extend((records.len() as u32).to_le_bytes());
+        data.extend(records.iter().flatten());
+        data
+    }
+
+    /// One record with the original launch words and nine constants.
+    fn simple(op: Op, program: u32, c: [u32; 9]) -> Vec<u8> {
+        [op as u32, program, 1, 2, 3, 4, 5, 6, 7].into_iter().chain(c)
+            .flat_map(u32::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn table_parse_checks_magic_version_and_exact_length() {
+        let data = table(&[simple(Op::RmsNorm, 1, [0; 9])]);
+        assert_eq!(Table::parse(&data).unwrap().count(), 1);
+        assert!(matches!(Table::parse(&data[..data.len() - 1]), Err(Error::Bounds)));
+        let mut long = data.clone();
+        long.push(0);
+        assert!(matches!(Table::parse(&long), Err(Error::Bounds)));
+        let mut magic = data.clone();
+        magic[7] = b'2';
+        assert!(matches!(Table::parse(&magic), Err(Error::Invalid)));
+        let mut version = data;
+        version[8] = 2;
+        assert!(matches!(Table::parse(&version), Err(Error::Invalid)));
+        assert!(Table::parse(&[]).is_err());
+    }
+
+    #[test]
+    fn spec_exposes_launch_witness_and_constants() {
+        let data = table(&[simple(Op::SigmoidGate, 9, [10, 11, 12, 13, 14, 15, 16, 17, 18])]);
+        let spec = Table::parse(&data).unwrap().get(0).unwrap();
+        assert_eq!((spec.op, spec.program), (Op::SigmoidGate, 9));
+        assert_eq!(spec.launch_witness(), ([1, 2, 3], [4, 5, 6], 7));
+        assert_eq!(spec.constants(), &[10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    }
+
+    #[test]
+    fn get_rejects_unknown_ops_and_out_of_range_indices() {
+        let mut bad = simple(Op::RmsNorm, 1, [0; 9]);
+        bad[..4].copy_from_slice(&47u32.to_le_bytes());
+        let data = table(&[bad]);
+        let t = Table::parse(&data).unwrap();
+        assert!(matches!(t.get(0), Err(Error::Unsupported)));
+        assert!(t.get(1).is_err());
+    }
+
+    #[test]
+    fn select_returns_first_accepted_op_and_unique_the_first_of_its_op() {
+        let data = table(&[
+            simple(Op::SigmoidGate, 0, [0; 9]),
+            simple(Op::Fp8Gemv, 1, [8, 16, 0, 0, 0, 0, 0, 0, 0]),
+            simple(Op::Fp8Gemv, 2, [32, 64, 0, 0, 0, 0, 0, 0, 0]),
+        ]);
+        let t = Table::parse(&data).unwrap();
+        assert_eq!(t.unique(Op::Fp8Gemv).unwrap().program, 1);
+        assert_eq!(t.select(Op::Fp8Gemv, |c| c[0] == 32).unwrap().program, 2);
+        assert!(matches!(t.select(Op::Fp8Gemv, |c| c[0] == 99), Err(Error::Unsupported)));
+        assert!(matches!(t.unique(Op::RmsNorm), Err(Error::Unsupported)));
+    }
+
+    #[test]
+    fn attention_picks_the_decode_or_prefill_op_with_its_query_tile() {
+        let data = table(&[simple(Op::PagedAttention, 3, [0; 9]), simple(Op::PrefillAttention, 4, [0; 9])]);
+        let t = Table::parse(&data).unwrap();
+        let (decode, tile) = t.attention(false).unwrap();
+        assert_eq!((decode.program, tile), (3, 16));
+        let (prefill, tile) = t.attention(true).unwrap();
+        assert_eq!((prefill.program, tile), (4, 64));
+    }
+
 }

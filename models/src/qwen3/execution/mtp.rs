@@ -544,7 +544,6 @@ impl<'a> Binding<'a> {
                     #[cfg(not(target_os = "linux"))]
                     { unreachable!() }
                 };
-                let spec = rounds.model.schema().compiled().unique(qwen3_5::Op::Embedding)?;
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
@@ -553,10 +552,13 @@ impl<'a> Binding<'a> {
                     sequence.argument(432, 0, readback.address(), 1);
                     Ok(())
                 };
-                let gather = |sequence: &mut gpu::program::Sequence<'_>, shape: [u32; 5], index, source, destination, fixed: &[usize], patches: &[(usize, usize)]| -> gpu::Result<()> {
+                let gather = |sequence: &mut gpu::program::Sequence<'_>, shape: [u32; 5], index: MappedRange<'_>, source: MappedRange<'_>, destination: MappedRange<'_>, fixed: &[usize], patches: &[(usize, usize)]| -> gpu::Result<()> {
                     let [rows, width, count, threads, stride] = shape;
-                    qwen3_5::tensor::embedding(&frames, spec.program, rows, width, count, threads, stride,
-                        index, source, destination, &mut |c| record(sequence, c, fixed))?;
+                    frames.stage(b"index_select", 0, |name| Ok(match name {
+                        b"rows" => rows, b"columns" => width, b"vocab" => count,
+                        b"blocks" => threads, b"stride" => stride, _ => return Err(gpu::Error::Unsupported),
+                    }.into()), &[destination.address(), source.address(), index.address()],
+                        &mut |step, _| qwen3_5::commands::emit_recipe(step, &mut |c| record(sequence, c, fixed)))?;
                     for &(offset, port) in patches { sequence.argument(offset, (1 + port) as u16, arguments[port], 1); }
                     Ok(())
                 };
@@ -647,7 +649,7 @@ impl<'a> Binding<'a> {
                                 match op {
                                     "prime_metadata" | "second_metadata" => {
                                         let patches = [(216, ARGUMENTS*i+6+usize::from(!prime)), (664, length)];
-                                        gather(&mut sequence, [1,(stride/2) as u32,*variants,spec.launch_witness().0[0],(stride/2) as u32], index,
+                                        gather(&mut sequence, [1,(stride/2) as u32,*variants,u32::MAX,(stride/2) as u32], index,
                                             readback.sub(*metadata as u64, u64::from(*variants)*stride as u64), rounds.metadata.destination,
                                             &[], &patches[..1+usize::from(round.verify)]).map_err(Into::into)
                                     }

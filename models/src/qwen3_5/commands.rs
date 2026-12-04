@@ -34,7 +34,7 @@ pub(super) fn stage(
     key[name.len()..name.len()+4].copy_from_slice(&rows.to_le_bytes());
     recipe.stage(&key[..name.len()+4], cores, input, operands, &mut |step, _| emit_recipe(step, sink))
 }
-pub(super) fn emit_recipe(step: Step<'_>, sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
+pub(crate) fn emit_recipe(step: Step<'_>, sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
     match step {
         Step::Copy { source, destination, bytes } => sink(Step::Copy { source, destination, bytes }),
         Step::Kernel { role, parameters, grid, block, shared } => {

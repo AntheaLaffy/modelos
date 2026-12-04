@@ -53,7 +53,7 @@ pub enum Op {
     MtpGdn = 46,
 }
 impl Op {
-    pub(super) fn from_word(word: u32) -> Result<Self> {
+    pub fn from_word(word: u32) -> Result<Self> {
         if word > Self::MtpGdn as u32 {
             return Err(Error::Unsupported);
         }

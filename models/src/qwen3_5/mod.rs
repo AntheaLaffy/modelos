@@ -11,7 +11,6 @@ pub mod image;
 pub mod norm;
 pub mod plan;
 pub mod state;
-pub mod tensor;
 pub mod transform;
 pub(crate) mod activation;
 pub mod commands;
@@ -23,7 +22,6 @@ pub mod prompt;
 pub mod prompt_tables;
 pub(crate) mod rounds;
 pub mod sampling;
-pub mod specialization;
 pub(crate) mod speculation;
 pub mod workspace;
 

@@ -2,6 +2,9 @@
 //! Image-time lowering of the hybrid operations, including exact matrix frames.
 use super::*;
 use modelos_models::qwen3_5::{image::Schema, norm, Op};
+#[path = "specialization.rs"]
+pub mod specialization;
+use specialization::{Spec, Table};
 
 fn word(b: &[u8], at: usize) -> u32 { u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) }
 fn wide(b: &[u8], at: usize) -> u64 { u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) }
@@ -55,7 +58,7 @@ struct Template {
     patches: Vec<(usize, u64)>, reset: Option<(u64, u32)>,
 }
 struct Builder<'a, 'b> {
-    schema: &'b Schema<'a>, entries: &'b mut Vec<Entry>, templates: Vec<Template>,
+    schema: &'b Schema<'a>, compiled: Table<'a>, entries: &'b mut Vec<Entry>, templates: Vec<Template>,
 }
 impl Stage {
     fn input(&mut self, name: &'static str) -> R {
@@ -96,8 +99,9 @@ fn stage(name: &'static str, rows: u32) -> Stage {
 }
 impl<'a, 'b> Builder<'a, 'b> {
     fn new(schema: &'b Schema<'a>, frames: &mut Vec<Frame>, entries: &'b mut Vec<Entry>) -> Self {
+        let compiled = Table::parse(schema.original).unwrap();
         for (op, name, base) in [(Op::RmsNorm,"hybrid_rms_norm","rms_norm"), (Op::ResidualNorm,"hybrid_add_rms_norm","add_rms_norm")] {
-            let spec = schema.compiled().unique(op).unwrap();
+            let spec = compiled.unique(op).unwrap();
             let (_,block,shared) = spec.launch_witness();
             let frame = entries.iter().find(|e| e.name == base).unwrap().frame;
             entries.push(Entry {name,frame,consts:vec![spec.constants()[1].into(),block[0].into(),shared.into()]});
@@ -111,7 +115,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             frames.push(frame);
             templates.push(Template { kind, program, entry, shape, patches, reset });
         }
-        Self { schema, entries, templates }
+        Self { schema, compiled, entries, templates }
     }
     fn entry(&self, s: &mut Stage, name: &str) -> R {
         s.prog.k(self.entries.iter().position(|e| e.name == name).unwrap() as i64)
@@ -137,7 +141,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
     fn norm(&self, s: &mut Stage, rows: u32, kind: norm::Kind, addresses: [R; 3]) {
         let op = match kind { norm::Kind::Rms => Op::RmsNorm, norm::Kind::Residual => Op::ResidualNorm };
-        let spec = self.schema.compiled().unique(op).unwrap();
+        let spec = self.compiled.unique(op).unwrap();
         let c = spec.constants();
         let args = [rows, c[0], c[2]].map(|x| s.prog.k(x.into()));
         let entry = match kind {norm::Kind::Rms => "hybrid_rms_norm", norm::Kind::Residual => "hybrid_add_rms_norm"};
@@ -146,7 +150,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
 
     fn fp8(&self, s: &mut Stage, rows: u32, columns: u32, inner: u32, names: [&'static str;4], input: R, output: R) {
-        let table = self.schema.compiled();
+        let table = &self.compiled;
         let q = table.unique(Op::Fp8Quant).unwrap();
         let (qc, (_, qb, _)) = (q.constants(), q.launch_witness());
         let [weight, scale, alpha, weight_scale] = names.map(|n| s.input(n));
@@ -177,7 +181,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         if self.templates.iter().any(|t| t.kind == 4 && t.shape == [rows,inner,inner]) {
             self.template(s, when, &[4], [rows,inner,inner], &[input,scale,quant,scales], Op::Fp4QuantTma);
         } else {
-            let spec = self.schema.compiled().unique(Op::Fp4Quant).unwrap();
+            let spec = self.compiled.unique(Op::Fp4Quant).unwrap();
             let (g,b,_) = spec.launch_witness();
             let shape = [g[0],g[1],g[2],b[0],b[1],b[2],0].map(|x| s.prog.k(x.into()));
             let args = [1,rows,inner,inner,spec.constants()[0]].map(|x| s.prog.k(x.into()));
@@ -186,7 +190,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.fp4_multiply(s, when, rows, columns, inner, names, output);
     }
     fn gate(&self, s: &mut Stage, rows: u32, verification: R) {
-        let table = self.schema.compiled();
+        let table = &self.compiled;
         let f = self.schema.facts();
         let vh = self.schema.linear_geometry()[1];
         let (input, weight, output, workspace) = (s.input("Hidden"),s.input("ba"),s.input("GateBa"),s.input("GateWorkspace"));
@@ -239,7 +243,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.fp8(&mut s, rows, channels+vh*vd, f.hidden, MIX, hidden, packed);
         let never = s.prog.k(0); self.gate(&mut s, rows, never);
         let [convolution, recurrent, normalization] = [Op::Convolution, Op::Recurrence, Op::GatedNorm]
-            .map(|op| self.schema.compiled().unique(op).unwrap());
+            .map(|op| self.compiled.unique(op).unwrap());
         let always = s.prog.k(1);
         let conv = ["Qkv","Z","B","A","Packed","GateBa","conv_state","conv_weight","gdn_indices"].map(|n| s.input(n));
         let shape = [rows,channels.div_ceil(convolution.constants()[0]),1,convolution.launch_witness().1[0],1,1,0].map(|x| s.prog.k(x.into()));
@@ -257,7 +261,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         s
     }
     fn attend(&self, s: &mut Stage, rows: u32, value: R, stride: u32, scales: [R;2], cache: [R;2]) {
-        let f = self.schema.facts(); let table = self.schema.compiled();
+        let f = self.schema.facts(); let table = &self.compiled;
         let (q,k,h) = (f.query_heads*f.head_dim,f.kv_heads*f.head_dim,f.head_dim);
         let (tokens, requests, partition, blocks) = (s.input("tokens"),s.input("requests"),s.input("partition"),s.input("blocks"));
         let (zero,one,always) = (s.prog.k(0),s.prog.k(1),s.prog.k(1));
@@ -311,7 +315,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let f = self.schema.facts(); let (q,k) = (f.query_heads*f.head_dim,f.kv_heads*f.head_dim); let packed = 2*q+2*k;
         let (hidden,projection) = (s.input("Hidden"),s.input("Packed"));
         self.fp8(&mut s, rows, packed, f.hidden, MIX, hidden, projection);
-        let spec = self.schema.compiled().unique(Op::QkRopeGate).unwrap();
+        let spec = self.compiled.unique(Op::QkRopeGate).unwrap();
         let (_, block, shared) = spec.launch_witness();
         let (key,value) = (s.prog.addk(projection,i64::from(q)*4),s.prog.addk(projection,i64::from(2*q+k)*2));
         let args = [packed,packed,q,k,q,self.schema.rotary_geometry()[0],rows].map(|x| s.prog.k(x.into()));
@@ -356,10 +360,10 @@ impl<'a, 'b> Builder<'a, 'b> {
         use modelos_models::qwen3_5::mtp::Weight;
         let mut s = stage("draft", rows);
         let f = self.schema.facts(); let d = self.schema.mtp();
-        let (program, input) = d.input(self.schema);
+        let [program, threads, shared] = d.input();
         let a = ["draft_ids","embedding","mtp.embedding_norm","draft_hidden","mtp.hidden_norm","MtpConcat"].map(|n| s.input(n));
-        let half = s.prog.addk(a[5], i64::from(input.hidden)*2); let r = s.prog.k(rows.into()); let always = s.prog.k(1);
-        let shape = [rows*2,1,1,input.threads,1,1,input.shared].map(|x| s.prog.k(x.into()));
+        let half = s.prog.addk(a[5], i64::from(f.hidden)*2); let r = s.prog.k(rows.into()); let always = s.prog.k(1);
+        let shape = [rows*2,1,1,threads,1,1,shared].map(|x| s.prog.k(x.into()));
         self.leaf(&mut s, always, "mtp_input", &[r], &[a[0],a[1],a[2],a[3],a[4],a[5],half], Some(shape), program, Op::MtpInput);
         let (residual,hidden,packed) = (s.input("Residual"),s.input("Hidden"),s.input("Packed"));
         self.mtp_projection(&mut s,rows,Weight::Fc,"mtp.fc",a[5],residual);
@@ -380,7 +384,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let (gate_up,activation) = (s.input("GateUp"),s.input("Activation"));
         self.mtp_projection(&mut s,rows,Weight::GateUp,"mtp.gate_up",hidden,gate_up);
         let args = [rows,f.intermediate].map(|x| s.prog.k(x.into()));
-        let program = self.schema.compiled().unique(Op::SiluMul).unwrap().program;
+        let program = self.compiled.unique(Op::SiluMul).unwrap().program;
         self.leaf(&mut s,always,"silu",&args,&[gate_up,activation],None,program,Op::SiluMul);
         self.mtp_projection(&mut s,rows,Weight::Down,"mtp.down",activation,hidden);
         let weight = s.input("mtp.norm"); self.norm(&mut s,rows,norm::Kind::Residual,[hidden,residual,weight]);
@@ -388,7 +392,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
     fn gdn_prompt(&self, rows: u32) -> Stage {
         let mut s = stage("gdn_prompt", rows);
-        let f = self.schema.facts(); let table = self.schema.compiled();
+        let f = self.schema.facts(); let table = &self.compiled;
         let specs = [Op::PrefillConvolution, Op::PrefillGating, Op::PrefillL2,
             Op::PrefillCumsum, Op::PrefillKkt, Op::PrefillRecompute,
             Op::PrefillState, Op::PrefillOutput, Op::PrefillNorm]
@@ -447,11 +451,25 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.fp8(&mut s,rows,f.hidden,values,OUT,normalized,hidden);
         s
     }
-    fn prefill_call(&self, s: &mut Stage, stage: usize, args: &[R], addresses: &[R], grid: [R;3], specs: &[modelos_models::qwen3_5::specialization::Spec;9]) {
+    fn prefill_call(&self, s: &mut Stage, stage: usize, args: &[R], addresses: &[R], grid: [R;3], specs: &[Spec;9]) {
         let names = ["prefill_convolution","prefill_gating","prefill_l2","prefill_cumsum","prefill_kkt","prefill_recompute","prefill_state","prefill_output","prefill_norm"];
         let spec = specs[stage]; let (_,block,shared) = spec.launch_witness(); let one = s.prog.k(1); let always = s.prog.k(1);
         let shape = [grid[0],grid[1],grid[2],s.prog.k(block[0].into()),one,one,s.prog.k(shared.into())];
         self.leaf(s,always,names[stage],args,addresses,Some(shape),spec.program,spec.op);
+    }
+    fn index_select(&self, promotion: bool) -> Stage {
+        let mut s = Stage::new(if promotion { "promote" } else { "index_select" }, &[], 3);
+        let spec = self.compiled.unique(Op::Embedding).unwrap();
+        let columns = s.input("columns"); let vocab = s.input("vocab");
+        let one = s.prog.k(1); let cap = s.prog.k(spec.launch_witness().0[0].into());
+        let (rows, blocks, stride) = if promotion {
+            let blocks = s.prog.divck(columns, spec.launch_witness().1[0].into());
+            (one, blocks, columns)
+        } else { (s.input("rows"), s.input("blocks"), s.input("stride")) };
+        let blocks = s.prog.min(blocks, cap);
+        let addresses = [s.o(0), s.o(1), s.o(2)];
+        self.leaf(&mut s, one, "embedding", &[rows,columns,vocab,blocks,stride], &addresses, None, spec.program, Op::Embedding);
+        s
     }
     fn outer(&self, rows: u32, name: &'static str) -> Stage {
         let mut s = stage(name, rows);
@@ -463,7 +481,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             if rows > 16 {
                 let (matrix, tokens) = (s.input("PromptA"), s.input("prompt.tokens"));
                 let vh = self.schema.linear_geometry()[1];
-                let chunk = self.schema.compiled().unique(Op::PrefillKkt).unwrap().constants()[3];
+                let chunk = self.compiled.unique(Op::PrefillKkt).unwrap().constants()[3];
                 let bytes = s.prog.mulk(tokens, i64::from(vh) * i64::from(chunk) * 2);
                 s.clear(first, matrix, bytes);
             }
@@ -481,9 +499,9 @@ impl<'a, 'b> Builder<'a, 'b> {
             self.norm(&mut s, rows, norm::Kind::Residual, [hidden, residual, weight]);
         } else {
             let f = self.schema.facts();
-            let spec = self.schema.compiled().unique(Op::Embedding).unwrap();
+            let spec = self.compiled.unique(Op::Embedding).unwrap();
             let blocks = spec.launch_witness().0[0];
-            let args = [rows,f.hidden,f.vocab,blocks].map(|x| s.prog.k(x.into()));
+            let args = [rows,f.hidden,f.vocab,blocks,f.hidden].map(|x| s.prog.k(x.into()));
             let (ids, weight, always) = (s.input("ids"), s.input("embedding"), s.prog.k(1));
             self.leaf(&mut s, always, "embedding", &args, &[residual,weight,ids], None, spec.program, Op::Embedding);
         }
@@ -496,7 +514,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let input = s.prog.sel(gathered,head,hidden);
         let (logits, always) = (s.input("Logits"),s.prog.k(1));
         self.fp4(&mut s,always,rows,f.vocab,f.hidden,HEAD,input,logits);
-        let spec = self.schema.compiled().unique(Op::LogitsFloat32).unwrap();
+        let spec = self.compiled.unique(Op::LogitsFloat32).unwrap();
         let (_,block,shared) = spec.launch_witness();
         let args = [rows,f.vocab,f.vocab,f.vocab,spec.constants()[0],block[0],shared].map(|x| s.prog.k(x.into()));
         let fp32 = s.input("LogitsFloat");
@@ -510,7 +528,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let mark = s.mark();
         let needed = s.prog.ltk(0,sizes.1);
         s.launch(mark,2,needed,R::K(0),&[sizes.1],&[zero,addresses[3]],"");
-        let program = self.schema.compiled().unique(Op::ArgMax).unwrap().program;
+        let program = self.compiled.unique(Op::ArgMax).unwrap().program;
         self.call(&mut s,always,entry,&args,&addresses,None,program,Op::ArgMax);
         s
     }
@@ -523,10 +541,10 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.fp4(&mut s, always, rows, f.intermediate * 2, f.hidden, GU, hidden, gate_up);
         let materialized = s.input("materialized"); let fused = s.prog.eqk(materialized, 0);
         let args = [rows,f.intermediate].map(|x| s.prog.k(x.into()));
-        let program = self.schema.compiled().unique(Op::SiluMul).unwrap().program;
+        let program = self.compiled.unique(Op::SiluMul).unwrap().program;
         self.leaf(&mut s, materialized, "silu", &args, &[gate_up,activation], None, program, Op::SiluMul);
         self.fp4(&mut s, materialized, rows, f.hidden, f.intermediate, DOWN, activation, hidden);
-        let spec = self.schema.compiled().unique(Op::Fp4SiluQuant).unwrap();
+        let spec = self.compiled.unique(Op::Fp4SiluQuant).unwrap();
         let (g,b,_) = spec.launch_witness();
         let shape = [g[0],g[1],g[2],b[0],b[1],b[2],0].map(|x| s.prog.k(x.into()));
         let (scale, quant, scales, mask) = (s.input(DOWN[1]),s.input("QuantFp4"),s.input("ScaleFp4"),s.input("expert_mask"));
@@ -543,7 +561,7 @@ const HEAD: [&str;4] = ["head.weight","head.scale","head.alpha","head.weight_sca
 const DOWN: [&str;4] = ["down.weight","down.scale","down.alpha","down.weight_scale"];
 pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut Vec<Entry>) -> Vec<Stage> {
     let b = Builder::new(schema, frames, entries);
-    let mut out = vec![];
+    let mut out = vec![b.index_select(false), b.index_select(true)];
     for rows in [1,16,128,2048] { for name in ["embedding","input_norm","final_norm"] { out.push(b.outer(rows,name)); } if rows <= 16 {out.push(b.sample(rows));} out.push(b.gdn_projections(rows)); out.push(b.gdn_output(rows)); out.push(b.feed_forward(rows)); out.push(b.gdn(rows)); out.push(b.attention(rows)); out.push(b.draft(rows)); if rows > 16 {out.push(b.gdn_prompt(rows));} }
     // Related row variants and verification projections consume one declared
     // operand order. Remap only operand registers, retaining scalar inputs.
@@ -576,7 +594,7 @@ pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut
 /// Variable-length verification visits these data stages for each Request and
 /// temporal row. The Rust caller supplies row identities, never launch arguments.
 pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
-    let conv = schema.compiled().unique(Op::Convolution).unwrap();
+    let conv = Table::parse(schema.original).unwrap().unique(Op::Convolution).unwrap();
     let [kh, vh, _, _, _] = schema.linear_geometry();
     let (mtp_program, recurrence) = schema.mtp().gdn(schema).unwrap();
     let mut out = vec![];

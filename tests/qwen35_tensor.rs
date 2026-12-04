@@ -2,16 +2,25 @@
 use modelos_core::gpu::program::Step;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::Recipe;
-use modelos_models::qwen3_5::{tensor::embedding};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
+fn frames() -> Vec<u8> {
+    let (page, directory, _) = hybrid_input::input();
+    let h = hybrid_input::source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    recipe::hybrid(h.bind(&directory).unwrap())
+}
 /// The parameters, grid, block and shared size of the embedding launch.
-fn launch(w: &[u32], v: [MappedRange<'_>; 3]) -> (Vec<u8>, [u32; 3], [u32; 3], u32) {
-    let bytes = recipe::matrix();
+fn launch(w: &[u32], stride: u32, v: [MappedRange<'_>; 3]) -> (Vec<u8>, [u32; 3], [u32; 3], u32) {
+    let bytes = frames();
     let mut out = None;
     let [indices, weight, output] = v;
-    embedding(&Recipe::parse(&bytes).unwrap(), 0, w[0], w[1], w[2], w[3], w[1], indices, weight, output, &mut |c| {
+    Recipe::parse(&bytes).unwrap().stage(b"index_select", 0, |name| Ok(match name {
+        b"rows" => w[0], b"columns" => w[1], b"vocab" => w[2],
+        b"blocks" => w[3], b"stride" => stride, _ => unreachable!(),
+    }.into()), &[output.address(), weight.address(), indices.address()], &mut |c, _| {
         if let Step::Kernel { parameters, grid, block, shared, .. } = c {
             out = Some((parameters.to_vec(), grid, block, shared));
         }
@@ -60,7 +69,7 @@ fn original_embedding_and_silu_match_all_live_fields_and_launches() {
             let c = r.launch_frame::<96>(r.entry(b"silu").unwrap(), &[w[0].into(), w[1].into()], &[v[0].address(), v[1].address()]).unwrap();
             (c.parameters[..c.bytes].to_vec(), c.grid, c.block, c.shared)
         } else {
-            launch(&w, [v[0], v[1], v[2]])
+            launch(&w, w[1], [v[0], v[1], v[2]])
         };
         let expected_grid = core::array::from_fn(|_| word(&mut p));
         let expected_block = core::array::from_fn(|_| word(&mut p));
@@ -92,7 +101,7 @@ fn sixteen_rows_charge_both_gate_halves_and_all_embedding_outputs() {
     let bytes = recipe::matrix();
     let r = Recipe::parse(&bytes).unwrap();
     assert_eq!(r.launch_frame::<96>(r.entry(b"silu").unwrap(), &[16, 17408], &[v[0].address(), v[1].address()]).unwrap().grid, [68, 1, 1]);
-    let (parameters, grid, _, _) = launch(&[16, 5120, 248320, 40], [v[2], v[3], v[4]]);
+    let (parameters, grid, _, _) = launch(&[16, 5120, 248320, 40], 5120, [v[2], v[3], v[4]]);
     assert_eq!(grid, [40, 1, 1]);
     assert_eq!(&parameters[440..444], &16u32.to_le_bytes());
 
@@ -105,14 +114,7 @@ fn original_index_select_row_stride_copies_only_the_int32_sample_word() {
     let indices = MappedRange::new(&map, 0, 24);
     let samples = MappedRange::new(&map, 128, 24);
     let ids = MappedRange::new(&map, 256, 12);
-    let mut collected = Vec::new();
-    embedding(&Recipe::parse(&recipe::matrix()).unwrap(), 0, 3, 2, 3, 1, 4,
-        indices, samples, ids, &mut |command| {
-            let Step::Kernel { parameters, .. } = command else { panic!("original index-select") };
-            collected.extend_from_slice(parameters);
-            Ok(())
-        }).unwrap();
-    let parameters = collected;
+    let (parameters, _, _, _) = launch(&[3, 2, 3, 1], 4, [indices, samples, ids]);
     let word = |at| u32::from_le_bytes(parameters[at..at + 4].try_into().unwrap()) as usize;
     let wide = |at| u64::from_le_bytes(parameters[at..at + 8].try_into().unwrap());
     assert_eq!((wide(0), wide(216), wide(432)), (ids.address(), samples.address(), indices.address()));

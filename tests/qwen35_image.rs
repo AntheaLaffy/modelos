@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Host inspection of the common Image and its model-owned opaque metadata.
+#[path = "../tools/arch/specialization.rs"]
+mod specialization;
 #[path = "../tools/native_input.rs"]
 pub mod source_input;
-use self::source_input::InputHeader;
+use self::{source_input::InputHeader, specialization::Table};
 use modelos_core::{
     gpu::Cubin,
     image::{
@@ -128,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
         linked += 1;
     }
-    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} scratch_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",schema.count(),d.metadata().program_count,schema.templates(),schema.compiled().count(),inline.map_or(0,|b|b.len()),schema.state_slots(),functions.len(),layout.scratch_bytes);
+    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} scratch_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",schema.count(),d.metadata().program_count,schema.templates(),Table::parse(schema.original).unwrap().count(),inline.map_or(0,|b|b.len()),schema.state_slots(),functions.len(),layout.scratch_bytes);
     Ok(())
 }
 

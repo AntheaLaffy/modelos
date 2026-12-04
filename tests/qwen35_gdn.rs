@@ -234,7 +234,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let (page,directory,data) = hybrid_input::input();
     let header = source_input::InputHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&data,header.bind(&directory).unwrap()).unwrap();
-    let table = schema.compiled();
+    let table = recipe::hybrid::specialization::Table::parse(schema.original).unwrap();
     let conv_program = table.unique(Op::Convolution).unwrap().program;
     let mtp_program = schema.mtp().gdn(&schema).unwrap().0;
     let recipe_bytes = recipe::hybrid(header.bind(&directory).unwrap());

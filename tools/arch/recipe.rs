@@ -886,9 +886,9 @@ fn divider(p: &mut Prog, d: R) -> [R; 3] {
     [d, p.add(quotient, one), shift]
 }
 /// The PyTorch embedding index-select, 672 bytes. Arguments: rows hidden vocab
-/// blocks. Operands: output, weight, ids.
+/// blocks source_stride. Operands: output, weight, ids.
 fn embedding() -> Frame {
-    let mut p = Prog::new(4, 0, 0);
+    let mut p = Prog::new(5, 0, 0);
     let (rows, hidden, vocab, blocks) = (R::A(0), R::A(1), R::A(2), R::A(3));
     let (one, two, threads) = (p.k(1), p.k(2), p.k(128));
     let zero = p.k(0);
@@ -896,7 +896,7 @@ fn embedding() -> Frame {
     for (at, table) in [(0, true), (216, true), (432, false)] {
         let at = at as u32;
         put(&mut f, at + 8, 4, if table { one } else { rows });
-        put(&mut f, at + 108, 4, if table { hidden } else { one });
+        put(&mut f, at + 108, 4, if at == 216 { R::A(4) } else if table { hidden } else { one });
         put(&mut f, at + 208, 4, if table { two } else { one });
         if table {
             put(&mut f, at + 12, 4, hidden);
@@ -1203,7 +1203,7 @@ fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
     s.launch(mark, 2, clear, argmax, &[semaphore], &[zero, counters], "");
     let embedding = e(&mut s, "embedding");
     let (o0, o1, o2) = (s.o(0), s.o(1), s.o(2));
-    s.run(embedding, &[rows, hidden, vocab, eight], &[o1, o2, o0], "embedding");
+    s.run(embedding, &[rows, hidden, vocab, eight, hidden], &[o1, o2, o0], "embedding");
     out.push(s);
 
     let mut s = Stage::new("metadata", &["phase", "rows", "decode_rows", "query_heads", "kv_heads", "attention_maximum", "device_cores", "metadata_shared"], 3);

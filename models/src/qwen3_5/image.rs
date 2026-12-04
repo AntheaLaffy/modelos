@@ -39,10 +39,11 @@ pub struct Schema<'a> {
     data: &'a [u8],
     header: [u32; 16],
     directory: NativeDirectory<'a>,
-    compiled: super::specialization::Table<'a>,
+    /// Original compiled input, retained for Image publication and inspection.
+    pub original: &'a [u8],
     mtp: super::mtp::Descriptor<'a>,
     pub recipe: modelos_core::gpu::program::Recipe<'a>,
-    pub(crate) program: modelos_core::model::graph::Graph<'a>,
+    pub program: modelos_core::model::graph::Graph<'a>,
 }
 impl<'a> Schema<'a> {
     pub fn parse(data: &'a [u8], directory: NativeDirectory<'a>) -> Result<Self> {
@@ -75,14 +76,14 @@ impl<'a> Schema<'a> {
         let count = word(data, end.checked_add(12).ok_or(Error::Bounds)?)? as usize;
         let bytes = count.checked_mul(72).and_then(|n| n.checked_add(16)).ok_or(Error::Bounds)?;
         let last = end.checked_add(bytes).ok_or(Error::Bounds)?;
-        let compiled = super::specialization::Table::parse(data.get(end..last).ok_or(Error::Bounds)?)?;
+        let original = data.get(end..last).ok_or(Error::Bounds)?;
         let mtp = super::mtp::Descriptor::parse(data.get(last..).ok_or(Error::Bounds)?)?;
         let bytes = directory.tensor_inline_named(b"modelos.recipe")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Missing)?;
         let recipe = modelos_core::gpu::program::Recipe::parse(bytes)?;
         let program = modelos_core::model::graph::Graph::parse(directory.tensor_inline_named(b"modelos.program")
             .map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
-        Ok(Self { data, header, directory, compiled, mtp, recipe, program })
+        Ok(Self { data, header, directory, original, mtp, recipe, program })
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()
@@ -143,10 +144,6 @@ impl<'a> Schema<'a> {
     }
     pub fn templates(&self) -> u32 {
         self.header[14]
-    }
-    /// Address-free compiled facts follow the original shape frames.
-    pub fn compiled(&self) -> &super::specialization::Table<'a> {
-        &self.compiled
     }
     /// Version three appends the original MTP's address-free Program recipes.
     /// The same checked directory retains every head tensor and container.

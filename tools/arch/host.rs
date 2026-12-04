@@ -69,7 +69,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         bytes = graph::hybrid(&model);
         let graph = Graph::parse(&bytes).unwrap();
         let prompt = (kind == "q27-prompt").then(|| {
-            let chunk = model.schema().compiled().unique(qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
+            let chunk = recipe::hybrid::specialization::Table::parse(model.schema().original).unwrap().unique(qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
             (1, rows.div_ceil(chunk))
         });
         let layout = Layout::for_shape(model.schema(), &graph, rows, prompt).unwrap();
@@ -133,14 +133,14 @@ fn main() {
                     graph::hybrid(&model)
                 });
                 image_record(image, &output.join("recipe.bin"), recipe::hybrid);
-                image_record(image, &output.join("program.bin"), |d| graph::hybrid_program(d.metadata().batch));
+                image_record(image, &output.join("program.bin"), graph::hybrid_program);
             } else {
                 image_record(image, &output.join("arch.bin"), dense_graph);
                 image_record(image, &output.join("recipe.bin"), |d| recipe::record(None, Some(d)).0);
             }
         },
         Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), dense_graph),
-        Some("hybrid-program") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| graph::hybrid_program(d.metadata().batch)),
+        Some("hybrid-program") => image_record(Path::new(&a[2]), Path::new(&a[3]), graph::hybrid_program),
         Some("hybrid-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),
         _ => panic!("dump <q27|q27-prompt|flash> <output-dir> [rows]"),
     }
