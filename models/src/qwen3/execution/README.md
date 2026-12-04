@@ -57,8 +57,8 @@ outputs run the final layer output projection, post-norm and FFN only for their
 last row; hidden-only chunks stop that layer after attention. KV writes still
 cover every input row. Causal inputs
 have a charged VRAM destination and coherent producer. Admission builds the
-reservation's u32 and u64 index views once in the retained input Mapping.
-Serialization writes only current rows and causal lengths/indptr. The Program
+reservation's single ABI index view (dense u64 or hybrid u32) in the retained
+input Mapping. CPU metadata projects slots from the reservation directly. The Program
 publishes the whole reserved index view on first single-Request use or when its
 Request/table address changes; only hybrid refreshes current row indices. Multi-Request
 CSR tables copy prefixes directly from those views and append immutable sink zeros.

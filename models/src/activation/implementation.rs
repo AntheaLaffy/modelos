@@ -738,8 +738,8 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.inputs.get() = Some(qwen::Inputs::after_mapping(
             range,
             words,
-            self.facts().sequence,
-            self.facts().batch as usize,
+            qwen::InputsLayout::new(self.facts().sequence, self.facts().batch as usize,
+                match &*self.model.get() { Live::Dense { .. } => 8, Live::Hybrid { .. } => 4 })?,
             pool, memory,
         )?);
         Ok(())

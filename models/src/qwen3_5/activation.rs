@@ -39,7 +39,7 @@ impl<'a> Model<'a, Schema<'a>> {
             kv_stride: s.kv_plane_bytes(),
             kv_prefix: s.kv_offset,
             kv_bytes: s.bytes(),
-            input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
+            input_bytes: InputsLayout::new(f.sequence, f.batch as usize, 4)?.bytes,
             metadata_bytes,
             metadata_source_bytes: 0,
             page_tokens: 1,

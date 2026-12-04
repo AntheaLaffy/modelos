@@ -5,24 +5,21 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::Work;
 
 /// Memory's already-reserved logical tokens in one actual mapped KV pool.
-/// The borrowed table and Mappings remain held through every reader's fence.
+/// The reservation and Mappings remain held through every reader's fence.
 pub struct KvAssignment<'a> {
-    slots: &'a [u32],
     kv: MappedRange<'a>,
     reservation: &'a modelos_core::memory::KvReservation,
 }
 impl<'a> KvAssignment<'a> {
-    /// Bind the Memory reservation, its exact private token span and the KV's
+    /// Bind the Memory reservation and the KV's
     /// one range over every extent's mapped Object. This borrows its non-Copy
     /// pin; it cannot be released while this view lives. Valid Version still
     /// depends on the provider's actual fences.
     pub fn from_memory(
         reservation: &'a modelos_core::memory::KvReservation,
-        slots: &'a [u32],
         kv: MappedRange<'a>,
     ) -> Self {
         Self {
-            slots,
             kv,
             reservation,
         }
@@ -31,10 +28,6 @@ impl<'a> KvAssignment<'a> {
     /// The exact non-Copy Memory owner, retained through writer retirement.
     pub(crate) fn reservation(&self) -> &'a modelos_core::memory::KvReservation {
         self.reservation
-    }
-    /// Existing logical reservation, not a generated slot or physical address.
-    pub(crate) fn slots(&self) -> &'a [u32] {
-        self.slots
     }
     pub fn kv(&self) -> MappedRange<'a> {
         self.kv
@@ -122,12 +115,12 @@ impl Metadata<'_> {
     /// original kernel's output, never a CPU heuristic or replacement kernel.
     pub fn write(&self, out: &mut [u8]) -> Layout {
         Self::write_inputs(self.work, self.decode_rows, self.prompt_words, self.prompt_stride,
-            self.assignments.iter().map(KvAssignment::slots), out)
+            self.assignments.iter().map(KvAssignment::reservation), out)
     }
     /// Encode reserved row IDs without borrowing the predecessor's assignment table.
     pub(crate) fn write_inputs<'a>(
         work: &[Work], decode_rows: u32, prompt_words: &[u32], prompt_stride: u32,
-        slots: impl Iterator<Item = &'a [u32]>, out: &mut [u8],
+        reservations: impl Iterator<Item = &'a modelos_core::memory::KvReservation>, out: &mut [u8],
     ) -> Layout {
         let l = Layout::for_work(work, decode_rows);
         let out = &mut out[..l.bytes as usize];
@@ -141,7 +134,7 @@ impl Metadata<'_> {
         } else {
             0
         };
-        for (i, (w, a)) in work.iter().zip(slots).enumerate() {
+        for (i, (w, a)) in work.iter().zip(reservations).enumerate() {
             let decode = i < (decode_rows as usize);
             let context = if decode { w.position + 1 } else { w.position };
             let ptr = if decode {
@@ -161,7 +154,7 @@ impl Metadata<'_> {
                 };
                 wide(out, l.ids + row * 8, u64::from(token));
                 wide(out, l.positions + row * 8, u64::from(p));
-                wide(out, l.slots + row * 8, u64::from(a[p as usize]));
+                wide(out, l.slots + row * 8, u64::from(a.slot(p)));
                 word(out, l.lengths + row * 4, p + 1);
                 row += 1;
             }

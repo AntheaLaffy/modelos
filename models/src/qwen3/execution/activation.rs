@@ -33,7 +33,7 @@ impl Model<'_> {
             kv_stride,
             kv_prefix: 0,
             kv_bytes: kv_stride * 2 * u64::from(f.layers),
-            input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
+            input_bytes: InputsLayout::new(f.sequence, f.batch as usize, 8)?.bytes,
             metadata_bytes,
             metadata_source_bytes: 0,
             page_tokens: 1,

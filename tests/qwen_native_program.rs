@@ -590,7 +590,7 @@ fn actual_image_projection(
         .unwrap()
     };
     let input_arena_layout =
-        modelos_models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize)
+        modelos_models::qwen3::execution::InputsLayout::new(facts.sequence, facts.batch as usize, 8)
             .unwrap();
     let prompt_bytes = input_arena_layout.bytes;
     let prompt_map = owner.map_in(memory::Tier::Ram, 0xc000000000, prompt_bytes as u64);
@@ -615,8 +615,7 @@ fn actual_image_projection(
                 modelos_models::qwen3::execution::Inputs::after_mapping(
                     MappedRange::new(&prompt_map, 0, prompt_bytes as u64),
                     &mut prompt_cells,
-                    facts.sequence,
-                    facts.batch as usize,
+                    input_arena_layout,
                     &mut kv_pool, &mut owner.memory,
                 )
             }

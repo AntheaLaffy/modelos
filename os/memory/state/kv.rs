@@ -521,13 +521,6 @@ impl KvReservation {
     pub fn slot(&self, position: u32) -> u32 {
         self.span.range.address as u32 + 1 + position
     }
-    /// Project the admitted token IDs into caller-charged metadata.
-    pub fn write_slots(&self, out: &mut [u32]) {
-        let start = self.slot(0);
-        for (i, slot) in out.iter_mut().enumerate() {
-            *slot = start + i as u32;
-        }
-    }
     /// Borrow-free metadata observation, never a live checkpoint/data lease.
     pub fn version(&self) -> Version {
         unsafe { *self.version.get() }

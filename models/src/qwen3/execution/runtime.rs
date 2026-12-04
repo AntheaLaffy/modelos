@@ -190,7 +190,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let layout = crate::qwen3::native::metadata::Metadata::write_inputs(
                 batch, if phase == Phase::Decode { batch.len() as u32 } else { forward.config.decode_rows },
                 self.inputs.words(), self.model.facts().sequence,
-                batch.iter().map(|w| self.inputs.slot_ids(*w)),
+                batch.iter().map(|w| self.inputs.reservation(*w)),
                 core::slice::from_raw_parts_mut(aliases.rows.as_ptr().cast::<u8>().cast_mut(), aliases.rows.len()),
             );
             let f = &mut forward.config;
@@ -206,7 +206,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let (program, copies) = preparation.record_dense(
                 rounds.model, &forward, last, self.registry,
                 slot, core::iter::once(upload).chain(self.inputs.index_copies(batch,
-                    forward.config.indices, 8, batch.iter().enumerate().map(|(i, w)|
+                    forward.config.indices, batch.iter().enumerate().map(|(i, w)|
                         w.position + u32::from(i < if phase == Phase::Decode { batch.len() } else { forward.config.decode_rows as usize })))),
                 self.windows.unwrap(), self.local.unwrap(), sampled,
             ).map_err(stage(6))?;

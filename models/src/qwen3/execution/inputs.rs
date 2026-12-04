@@ -42,7 +42,7 @@ pub struct InputsLayout {
     pub bytes: usize,
     words: usize,
     pub(super) ids: usize,
-    wide: usize,
+    index_width: u32,
     slots: usize,
     pub(super) assignments: usize,
     commits: usize,
@@ -51,7 +51,7 @@ pub struct InputsLayout {
 }
 impl InputsLayout {
     /// Reserve no physical memory; size only the SAME owner's metadata arena.
-    pub fn new(sequence: u32, count: usize) -> Result<Self> {
+    pub fn new(sequence: u32, count: usize, index_width: u32) -> Result<Self> {
         let total = count * sequence as usize;
         let mut bytes = 0;
         fn place<T>(bytes: &mut usize, n: usize) -> Result<usize> {
@@ -63,8 +63,8 @@ impl InputsLayout {
         }
         let mut layout = Self {
             words: place::<u32>(&mut bytes, total)?,
-            ids: place::<u32>(&mut bytes, total)?,
-            wide: place::<u64>(&mut bytes, total)?,
+            ids: if index_width == 8 { place::<u64>(&mut bytes, total)? } else { place::<u32>(&mut bytes, total)? },
+            index_width,
             slots: place::<InputSlot>(&mut bytes, count)?,
             assignments: place::<MaybeUninit<KvAssignment<'_>>>(&mut bytes, count)?,
             commits: place::<Commit>(&mut bytes, count)?,
@@ -100,15 +100,12 @@ impl<'a> Inputs<'a> {
     pub unsafe fn after_mapping(
         range: MappedRange<'a>,
         backing: &'a mut [u64],
-        sequence: u32,
-        count: usize,
+        layout: InputsLayout,
         pool: *mut KvPool<{ objects::RANGES }>,
         memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     ) -> Result<Self> {
-        let layout = InputsLayout::new(sequence, count)?;
-
         let cpu = backing.as_mut_ptr().cast::<u8>();
-        for i in 0..count {
+        for i in 0..layout.count {
             cpu.add(layout.slots).cast::<InputSlot>().add(i).write(InputSlot::EMPTY);
         }
         Ok(Self {
@@ -159,15 +156,12 @@ impl<'a> Inputs<'a> {
         let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, w.handle, demand)?;
         // The pool initialization fenced before this exclusive fresh Version.
         unsafe { reservation.initialize_after_fence() };
-        let ids = unsafe {
-            slice::from_raw_parts_mut(
-                self.cpu.add(self.layout.ids).cast::<u32>().add(self.bank(w)),
-                reservation.capacity() as usize,
-            )
-        };
-        reservation.write_slots(ids);
-        for (n, &id) in ids.iter().enumerate() {
-            unsafe { self.cpu.add(self.layout.wide).cast::<u64>().add(i * self.layout.sequence + n).write(u64::from(id)); }
+        for n in 0..reservation.capacity() {
+            unsafe {
+                let at = self.cpu.add(self.layout.ids + (self.bank(w) + n as usize) * self.layout.index_width as usize);
+                if self.layout.index_width == 8 { at.cast::<u64>().write(u64::from(reservation.slot(n))); }
+                else { at.cast::<u32>().write(reservation.slot(n)); }
+            }
         }
         unsafe {
             ptr::copy_nonoverlapping(prompt.as_ptr(), self.word_ptr(self.bank(w)), prompt.len());
@@ -181,17 +175,17 @@ impl<'a> Inputs<'a> {
     }
     /// Retain a single Request's full reservation; only hybrid refreshes its rows.
     pub(super) fn index_copies<'s>(
-        &'s self, work: &'s [Work], destination: u64, width: u32,
+        &'s self, work: &'s [Work], destination: u64,
         counts: impl Iterator<Item = u32> + 's,
     ) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 's {
+        let width = self.layout.index_width;
         let retained = work.len() == 1 && self.index_table.get() == Some((work[0].handle.slot, destination));
         let mut offset = 0;
         work.iter().zip(counts).filter(move |_| width != 8 || !retained).map(move |(w, count)| {
             let start = if retained { u64::from(w.position) * u64::from(width) } else { 0 };
             let count = if work.len() == 1 { if retained { w.count } else { self.reservation(*w).capacity() } } else { count };
-            let bank = if width == 8 { self.layout.wide } else { self.layout.ids };
             let copy = modelos_core::gpu::program::CopyOperands {
-                source: self.range.address() + bank as u64 + self.bank(*w) as u64 * u64::from(width) + start,
+                source: self.range.address() + self.layout.ids as u64 + self.bank(*w) as u64 * u64::from(width) + start,
                 destination: destination + offset + start, bytes: count.max(1) * width,
             };
             offset += u64::from(count * width);
@@ -246,15 +240,9 @@ impl<'a> Inputs<'a> {
         *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
         Ok(())
     }
-    pub(super) unsafe fn slot_ids(&self, w: Work) -> &'a [u32] {
-        unsafe { slice::from_raw_parts(
-            self.cpu.add(self.layout.ids).cast::<u32>().add(w.handle.slot as usize * self.layout.sequence),
-            self.reservation(w).capacity() as usize,
-        ) }
-    }
     pub(super) unsafe fn assignment(&self, w: Work, kv: MappedRange<'a>) -> KvAssignment<'a> {
         let slot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(w.handle.slot as usize);
-        KvAssignment::from_memory(slot.reservation.as_ref().unwrap(), self.slot_ids(w), kv)
+        KvAssignment::from_memory(slot.reservation.as_ref().unwrap(), kv)
     }
     /// Publish only the target's accepted input prefix, after every pass of
     /// the enclosing Step (including selected state copies) really fenced.

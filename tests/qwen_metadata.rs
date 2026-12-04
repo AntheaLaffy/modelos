@@ -56,11 +56,6 @@ fn advance(r: &KvReservation, n: u32) {
         support::publish_kv(r, 0, &vec![2; n as usize], n);
     }
 }
-fn ids(r: &KvReservation) -> Vec<u32> {
-    let mut s = vec![0; r.capacity() as usize];
-    r.write_slots(&mut s);
-    s
-}
 #[test]
 fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     let mut owner = support::Owner::new();
@@ -75,10 +70,9 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         .unwrap();
     advance(&a, 2);
     advance(&b, 1);
-    let slots = [ids(&a), ids(&b)];
     let assignments = [
-        KvAssignment::from_memory(&a, &slots[0], whole(&pool)),
-        KvAssignment::from_memory(&b, &slots[1], whole(&pool)),
+        KvAssignment::from_memory(&a, whole(&pool)),
+        KvAssignment::from_memory(&b, whole(&pool)),
     ];
     let mut prompts = vec![0; 32];
     prompts[8..16].copy_from_slice(&[10, 11, 12, 13, 14, 15, 16, 17]);
@@ -148,11 +142,9 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
             r
         })
         .collect();
-    let slots: Vec<_> = reservations.iter().map(ids).collect();
     let assignments: Vec<_> = reservations
         .iter()
-        .zip(&slots)
-        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&pool)))
+        .map(|r| KvAssignment::from_memory(r, whole(&pool)))
         .collect();
     let metadata = Metadata {
         work: &w,
@@ -187,8 +179,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         .reserve(&mut owner.memory, prefill[0].handle, KvDemand { request: 17, tokens: 128 + 2 })
         .unwrap();
     advance(&reservation, 0); // Pool initialization/visibility is simulated.
-    let slots = ids(&reservation);
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped))];
+    let assignments = [KvAssignment::from_memory(&reservation, whole(&mapped))];
     let prompt: Vec<_> = (0..256).map(|i| i % 50).collect();
     let bytes = Layout::capacity(128, 1, 1024) as usize;
     let mut output = vec![0xa5; bytes + 16];
@@ -215,7 +206,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     support::publish_kv(&reservation, 0, &consumed, 128);
     assert_eq!(reservation.version().position, 128);
     let decode = [work(0, 17, 128, 1)];
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped))];
+    let assignments = [KvAssignment::from_memory(&reservation, whole(&mapped))];
     let metadata = Metadata {
         work: &decode,
         decode_rows: 1,

@@ -57,6 +57,41 @@ fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Pr
 
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map, 0, map.bytes()) }
 
+#[test]
+fn bound_index_width_stages_one_table_and_preserves_each_abi_upload_policy() {
+    for width in [4, 8] {
+        let mut owner = support::Owner::new();
+        let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, 4096, 4096, 64, 1).unwrap();
+        let mut pool = KvPool::from_backing(backing).unwrap();
+        let layout = super::super::InputsLayout::new(16, 2, width).unwrap();
+        let map = owner.map_in(Tier::Ram, 0xc000000000, layout.bytes as u64);
+        let mut cpu = vec![0u64; layout.bytes.div_ceil(8)];
+        let base = cpu.as_ptr().cast::<u8>();
+        let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&map), &mut cpu, layout,
+            &mut pool, &mut owner.memory) }.unwrap();
+        let work = Work { handle: modelos_core::Handle { slot: 1 }, request: 1, position: 0, count: 2, token: 7 };
+        inputs.reserve(work, &[7, 8], 4).unwrap();
+        let copy = inputs.index_copies(&[work], 0x800000000, core::iter::once(2)).next().unwrap();
+        assert_eq!((copy.source, copy.destination, copy.bytes),
+            (map.virtual_address() + layout.ids as u64 + 16 * u64::from(width), 0x800000000, 6 * width));
+        for p in 0..6 {
+            let at = unsafe { base.add((copy.source - map.virtual_address()) as usize + p * width as usize) };
+            let id = unsafe { if width == 8 { at.cast::<u64>().read() } else { u64::from(at.cast::<u32>().read()) } };
+            assert_eq!(id, u64::from(inputs.reservation(work).slot(p as u32)));
+        }
+        inputs.retain_indices(&[work], copy.destination);
+        let next = Work { position: 2, count: 1, ..work };
+        let delta = inputs.index_copies(&[next], copy.destination, core::iter::once(3)).next();
+        if width == 8 { assert!(delta.is_none()); }
+        else {
+            let delta = delta.unwrap();
+            assert_eq!((delta.source, delta.destination, delta.bytes),
+                (copy.source + 2 * u64::from(width), copy.destination + 2 * u64::from(width), width));
+        }
+        inputs.release(work).unwrap();
+    }
+}
+
 fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) -> Vec<&'b [u8]> {
     let root = gpu::launch::pushbuffer(0);
     let mut parameters = Vec::new();
@@ -112,21 +147,18 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         65, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
-    let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
+    let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize, 4).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
     let input_base = input_cpu.as_ptr().cast::<u8>();
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
-        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut pool, &mut owner.memory) }.unwrap();
+        input_layout, &mut pool, &mut owner.memory) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
     inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 16).unwrap();
     let sibling = Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work };
     inputs.reserve(Work { position: 0, count: 2, ..sibling }, &[1, 2], 16).unwrap();
     inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
-    let dense = inputs.index_copies(core::slice::from_ref(&work), metadata_map.virtual_address(), 8, core::iter::once(3)).next().unwrap();
-    let wide = unsafe { core::slice::from_raw_parts(input_base.add((dense.source - input_map.virtual_address()) as usize).cast::<u64>(), dense.bytes as usize / 8) };
-    assert_eq!(wide, unsafe { inputs.slot_ids(work) }.iter().map(|&v| u64::from(v)).collect::<Vec<_>>());
     let state_layout = model.state_layout(64).unwrap();
     let layout = model.preparation_layout(
         model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
@@ -183,9 +215,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(pages.bytes, native.inputs.reservation(work).capacity() * 4);
         let at = (index_source - input_map.virtual_address()) as usize;
         let staged = unsafe { core::slice::from_raw_parts(input_base.add(at).cast::<u32>(), pages.bytes as usize / 4) };
-        assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
+        assert_eq!(staged, &(0..pages.bytes / 4).map(|p| flight.round.assignments[0].reservation().slot(p)).collect::<Vec<_>>());
         let next = [Work { position: work.position + 1, ..work }];
-        let delta = native.inputs.index_copies(&next, pages.destination, 4, core::iter::once(work.position + 2)).next().unwrap();
+        let delta = native.inputs.index_copies(&next, pages.destination, core::iter::once(work.position + 2)).next().unwrap();
         assert_eq!((delta.source, delta.destination, delta.bytes), (index_source + u64::from(next[0].position) * 4, pages.destination + u64::from(next[0].position) * 4, 4));
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
@@ -494,11 +526,11 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let layers: Vec<_> = model.layers().map(|layer| layer.unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         257, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
-    let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
+    let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize, 4).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
-        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut pool, &mut owner.memory) }.unwrap();
+        input_layout, &mut pool, &mut owner.memory) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
     let words = (1..=prompt).collect::<Vec<_>>();
     inputs.reserve(Work { position: 0, count: prompt, ..work }, &words, 64).unwrap();

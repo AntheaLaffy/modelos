@@ -4,7 +4,7 @@ use crate::qwen;
 extern crate std;
 use super::*;
 use crate::qwen3_5::forward::Round;
-use self::std::{vec, vec::Vec};
+use self::std::vec::Vec;
 use modelos_core::{
     image::{MappedPart, NativeBinding},
     memory::{state::{kv::{KvBacking, KvPool}, KvDemand}, Tier},
@@ -46,9 +46,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         KvDemand { request: 1, tokens: 128 + 128 },
     ).unwrap();
     unsafe { lease.initialize_after_fence() };
-    let mut slots = vec![0; lease.capacity() as usize];
-    lease.write_slots(&mut slots);
-    let assignments = [KvAssignment::from_memory(&lease, &slots, whole(&state))];
+    let assignments = [KvAssignment::from_memory(&lease, whole(&state))];
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 512).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x5000000000, metadata_layout.bytes());
     let cpu: Vec<_> = (0..metadata_layout.bytes() + 64).map(|_| UnsafeCell::new(0xa5u8)).collect();

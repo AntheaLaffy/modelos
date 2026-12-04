@@ -436,14 +436,12 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         va += m.bytes();
         maps.push(m);
     }
-    let mut slots = vec![0; r.capacity() as usize];
-    r.write_slots(&mut slots);
     let destination = owner.map(0x800000000, layout.bytes());
     let source = owner.map_in(Tier::Ram, 0xc00000000, layout.bytes());
     {
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, state.bytes());
-        let assignments = [KvAssignment::from_memory(&r, &slots, kv)];
+        let assignments = [KvAssignment::from_memory(&r, kv)];
         // The hybrid state's planes bind over every extent: a GDN plane runs
         // across a seam and the attention planes lie past the first extent.
         let (mut across, mut later) = (0, 0);

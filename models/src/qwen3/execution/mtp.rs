@@ -411,7 +411,7 @@ impl<'a> Binding<'a> {
             let index_destination = target.inputs.tables.indices.address();
             let real_indices = round.work[..batch.len()].iter().map(|w| w.position + w.count).sum::<u32>();
             let sinks = written.summary.indices - real_indices;
-            let index_uploads = self.inputs.index_copies(&round.work[..batch.len()], index_destination, 4,
+            let index_uploads = self.inputs.index_copies(&round.work[..batch.len()], index_destination,
                 round.work[..batch.len()].iter().map(|w| w.position + w.count))
                 .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
                     destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));

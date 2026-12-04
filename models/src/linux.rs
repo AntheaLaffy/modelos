@@ -342,10 +342,10 @@ pub unsafe fn run(
             max_threads_per_sm: driver.max_threads_per_sm,
         },
     )?;
-    let input_map = mapping(driver, &mut memory, InputsLayout::new(facts.sequence, 1)?.bytes as u64)?;
+    let input_map = mapping(driver, &mut memory, InputsLayout::new(facts.sequence, 1, 4)?.bytes as u64)?;
     core::ptr::write_bytes(input_map.virtual_address() as *mut u8, 0, input_map.bytes() as usize);
     let input_cpu = core::slice::from_raw_parts_mut(input_map.virtual_address() as *mut u64, input_map.bytes() as usize / 8);
-    let inputs = Inputs::after_mapping(range(&input_map), input_cpu, facts.sequence, 1, &mut pool, &mut memory)?;
+    let inputs = Inputs::after_mapping(range(&input_map), input_cpu, InputsLayout::new(facts.sequence, 1, 4)?, &mut pool, &mut memory)?;
     let row_map = mapping(driver, &mut memory, metadata_layout.bytes())?;
     core::ptr::write_bytes(row_map.virtual_address() as *mut u8, 0, metadata_layout.bytes() as usize);
     let rows = core::slice::from_raw_parts_mut(row_map.virtual_address() as *mut UnsafeCell<u8>, metadata_layout.bytes() as usize);

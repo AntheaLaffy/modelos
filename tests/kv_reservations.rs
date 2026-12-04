@@ -46,9 +46,7 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     assert_eq!((a.slot(0), b.slot(0)), (1, 17));
     assert_eq!(m.free(id), Err(Error::Busy));
     assert_eq!(m.begin_move(id, Tier::Ram, 4096).err(), Some(Error::Busy));
-    let mut out = [0; 6];
-    a.write_slots(&mut out);
-    assert_eq!(out, [1, 2, 3, 4, 5, 6]);
+    assert_eq!((0..6).map(|p| a.slot(p)).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
     assert_eq!((a.slot(5), b.slot(1)), (6, 18));
     pool.release(&mut m, a);
     let c = pool
@@ -217,10 +215,8 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     let r = pool
         .reserve(&mut owner.memory, handle(0), KvDemand { request: 17, tokens: 4 + 2 })
         .unwrap();
-    let mut slots = vec![0; r.capacity() as usize];
-    r.write_slots(&mut slots);
     unsafe { r.initialize_after_fence() }; // Simulated data/init fence only.
-    let assignments = [KvAssignment::from_memory(&r, &slots, whole(&mapping))];
+    let assignments = [KvAssignment::from_memory(&r, whole(&mapping))];
     let w = [Work {
         handle: handle(0),
         request: 17,
@@ -437,8 +433,6 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         .enumerate()
         .map(|(k, &id)| owner.map_object(id, base + k as u64 * (2 << 20)))
         .collect();
-    let mut slots = vec![0; r.capacity() as usize];
-    r.write_slots(&mut slots);
     unsafe { r.initialize_after_fence() }; // Simulated data/init fence only.
     let w = [Work {
         handle: handle(0),
@@ -458,9 +452,9 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         // and the Mappings after it, one VA range.
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20);
-        let heads = KvAssignment::from_memory(&r, &slots, MappedRange::over(&head, &[], 0, 8192));
+        let heads = KvAssignment::from_memory(&r, MappedRange::over(&head, &[], 0, 8192));
         assert!(core::ptr::eq(heads.kv().mapping(), &head));
-        let assignments = [KvAssignment::from_memory(&r, &slots, kv)];
+        let assignments = [KvAssignment::from_memory(&r, kv)];
         // A layer's K or V plane across a seam binds through both extents.
         let seam = base + (2 << 20);
         let plane = assignments[0].kv().sub((2 << 20) - 4096, 8192);
@@ -488,7 +482,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         let at = layout.slots as usize;
         assert_eq!(
             u64::from_le_bytes(out[at..at + 8].try_into().unwrap()),
-            u64::from(slots[0])
+            u64::from(r.slot(0))
         );
     }
     owner.retire(input);
