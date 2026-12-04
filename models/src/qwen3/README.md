@@ -75,7 +75,8 @@ The first dense binding materializes its retained template in each cold binding
 slot. Subsequent bindings refresh COPY and every recipe-declared pointer through
 the same relocation manifest. Dense recording uses symbolic config and layer
 ports; binding supplies current metadata, scratch, weights, KV and readback
-addresses. Counter-reset COPY ports follow the same address table. The C7 source
+addresses. Counter-reset COPY retains its recipe-derived length in the template
+and patches only its address ports; cache hits do not evaluate recipes. The C7 source
 and shape index survive dense park/wake; its new preparation owns fresh slots
 and keeps no retired Mapping reference. Capacity-dependent scalar geometry stays
 in the shape key. Hybrid and vendor backends retain their existing cache reset

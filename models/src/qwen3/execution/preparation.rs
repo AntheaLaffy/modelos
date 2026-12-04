@@ -64,20 +64,15 @@ impl<'a> Preparation<'a> {
         let bytes = u64::from(config.hidden_size) * 2;
         let select_count = if sampled && !(config.selected == config.hidden + u64::from(last_rows[0]) * bytes
             && last_rows.windows(2).all(|r| r[1] == r[0] + 1)) { last_rows.len() } else { 0 };
-        let reset: gpu::program::Launch = model.family.launch_frame(model.family.entry(b"argmax")?,
-            &[config.outputs.into(), config.vocab_size.into(), 1, 512], &[0; 4])?;
-        let reset = (sampled && reset.semaphore_bytes != 0).then_some(CopyOperands {
-            source: config.counter_zero, destination: config.counters, bytes: reset.semaphore_bytes as u32,
-        });
         let mut copy_count = 0;
         for copy in uploads.chain(last_rows.iter().take(select_count).enumerate().map(|(i, &row)| CopyOperands {
             source: config.hidden + u64::from(row) * bytes,
             destination: config.selected + i as u64 * bytes, bytes: bytes as u32,
-        })).chain(reset) {
+        })) {
             copies.add(copy_count).write(copy);
             copy_count += 1;
         }
-        let upload_count = copy_count - select_count - usize::from(reset.is_some());
+        let upload_count = copy_count - select_count;
         let copies = core::slice::from_raw_parts(copies, copy_count);
         key.dimensions[4..6].copy_from_slice(&[config.kv_slots, copy_count as u64]);
         if let Some(program) = self.cached(&key, #[cfg(target_os = "linux")] None, None, &[])?.0 { return Ok((program, copies)); }
@@ -112,9 +107,9 @@ impl<'a> Preparation<'a> {
                     }
                     Ok(())
                 }
-                Step::Copy { bytes, .. } => {
-                    let copy = copies[copy_count - 1];
-                    sequence.copy(copy.source, copy.destination, bytes, None, Some(copy_count - 1))?;
+                Step::Copy { source, destination, bytes } => {
+                    sequence.copy(source, destination, bytes, None, None)?;
+                    sequence.copy_arguments([source, destination].map(|value| ((value >> 32) as u16, value & !u64::from(u32::MAX))));
                     Ok(())
                 },
             })
