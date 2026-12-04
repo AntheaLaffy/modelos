@@ -110,9 +110,9 @@ fn wide(out: &mut [u8], at: u64, value: u64) {
     out[at..at + 8].copy_from_slice(&value.to_le_bytes());
 }
 impl Metadata<'_> {
-    /// Encode the owner's frozen batch. No transfer or readiness publication
-    /// occurs here. GPU split/uneven metadata stays the
-    /// original kernel's output, never a CPU heuristic or replacement kernel.
+    /// Encode known prompt IDs and row metadata; decode IDs are written at seal.
+    /// No transfer or readiness publication occurs here. GPU split/uneven
+    /// metadata stays the original kernel's output, never a CPU heuristic.
     pub fn write(&self, out: &mut [u8]) -> Layout {
         Self::write_inputs(self.work, self.decode_rows, self.prompt_words, self.prompt_stride,
             self.assignments.iter().map(KvAssignment::reservation), out)
@@ -146,13 +146,10 @@ impl Metadata<'_> {
             index += context;
             word(out, l.indptr + u64::from(ptr + 1) * 4, index);
             for p in w.position..w.position + w.count {
-                let token = if decode {
-                    w.token
-                } else {
-                    prompt_words
-                        [w.handle.slot as usize * prompt_stride as usize + p as usize]
-                };
-                wide(out, l.ids + row * 8, u64::from(token));
+                if !decode {
+                    let token = prompt_words[w.handle.slot as usize * prompt_stride as usize + p as usize];
+                    wide(out, l.ids + row * 8, u64::from(token));
+                }
                 wide(out, l.positions + row * 8, u64::from(p));
                 wide(out, l.slots + row * 8, u64::from(a.slot(p)));
                 word(out, l.lengths + row * 4, p + 1);

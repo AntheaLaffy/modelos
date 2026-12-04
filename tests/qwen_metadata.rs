@@ -91,7 +91,7 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         (0..4)
             .map(|i| wide(&out, l.ids + i * 8))
             .collect::<Vec<_>>(),
-        [41, 11, 12, 13]
+        [0xa5a5a5a5a5a5a5a5, 11, 12, 13]
     );
     assert_eq!(
         (0..4)
@@ -218,7 +218,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     assert_eq!(layout.rows, 1);
     assert_eq!(
         (wide(&output, layout.ids), wide(&output, layout.positions)),
-        (41, 128)
+        (0, 128)
     );
     assert!(layout.bytes as usize <= bytes);
     assert!(output[bytes..].iter().all(|&b| b == 0xa5));
