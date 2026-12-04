@@ -182,12 +182,22 @@ fn an_absent_refused_or_empty_plan_has_no_builtin_replacement() {
     let mut policy = Policy::new(sample()).unwrap();
     let queue = abi::Queue { waiting: 3, rows: 12, capacity: 8 };
     let request = abi::Request { work: 4, ..Default::default() };
-    let mut ready = [0, 1].map(|slot| abi::ReadyRequest { key: abi::Handle { slot }, ready_tokens: 1, ..Default::default() });
+    let mut ready = [0, 1].map(|slot| abi::ReadyRequest { work: crate::Work { handle: abi::Handle { slot }, count: 1, ..Default::default() }, ready_tokens: 1, ..Default::default() });
     let order = abi::RowPolicy { cursor: 0, policy: 0, last_phase: 2, mixed: true, max_batch: 2,
         budget: abi::StepBudget { prefill_tokens: 2, prefill_batch: 2, decode_batch: 2 } };
-    let mut work = ready.map(|r| crate::Work { handle: r.key, request: 0, position: 0, count: 1, token: 0 });
+    let mut work = ready.map(|r| r.work);
     assert_eq!(policy.order(&mut ready, &mut work, order).unwrap().unwrap().first, 1);
-    assert_eq!(ready.map(|r| r.key.slot), [1, 0]);
+    assert_eq!(ready.map(|r| r.work.handle.slot), [1, 0]);
+    extern "C" fn publish(context: *mut abi::Context) -> i32 {
+        unsafe { (*(*context).batch).len = 2; (*(*context).batch).first = 0; } abi::OK
+    }
+    policy.object.entry = publish;
+    for row in [abi::ReadyRequest { work: crate::Work { handle: abi::Handle { slot: 9 }, ..ready[0].work }, ..ready[0] },
+        abi::ReadyRequest { work: crate::Work { token: 9, ..ready[0].work }, ..ready[0] },
+        abi::ReadyRequest { ready_tokens: 0, ..ready[0] }, abi::ReadyRequest { ready_tokens: 2, ..ready[0] }, ready[1]] {
+        let mut source = [ready[1].work, ready[0].work];
+        assert_eq!(policy.order(&mut [row, ready[1]], &mut source, order).err(), Some(crate::Error::Invalid));
+    }
     policy.object.hooks &= !abi::HOOK_PLAN;
     assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
     assert!(policy.order(&mut ready, &mut work, order).unwrap().is_none());

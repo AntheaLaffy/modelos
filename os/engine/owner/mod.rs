@@ -22,12 +22,12 @@ impl Gpu<'_> {
         let Some(native) = self.native.as_mut() else { return Ok(()) };
         let Some(mut slot) = native.program_slots().reserve() else { return Ok(()) };
         let Some(batch) = policy.order(ready, work, order)? else { return Ok(()) };
-        let (phase, count, first) = (if ready.iter().find(|r| r.key.slot == batch.first).unwrap().phase == 0 { Phase::Prefill } else { Phase::Decode }, batch.len as usize, batch.first as usize);
+        let (phase, count, first) = (if ready.iter().any(|r| r.work.handle.slot == batch.first && r.work.position < r.work.count) { Phase::Prefill } else { Phase::Decode }, batch.len as usize, batch.first as usize);
         self.program_planner.as_mut().unwrap().row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];
-        let (work, ready) = (&mut work[..count], &mut ready[..count]);
-        policy.draft(&mut **native, work, ready, inputs);
+        let ready = &mut ready[..count];
+        policy.draft(&mut **native, ready, inputs);
         let (demand_count, budget) = native
-            .program_facts(phase, work, ready, &mut self.program_demands, &mut self.program_limits)?;
+            .program_facts(phase, ready, &mut self.program_demands, &mut self.program_limits)?;
         let snapshot = ReadySnapshot {
             ready_requests: ready,
             pass_demands: &self.program_demands[..demand_count],

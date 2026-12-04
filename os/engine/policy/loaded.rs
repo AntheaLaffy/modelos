@@ -341,7 +341,7 @@ impl Policy {
         context.hooks = abi::HOOK_PLAN;
         self.object.serves(abi::HOOK_PLAN) && (self.object.entry)(context) == abi::OK
     }
-    /// Publish the candidate order through the same plan hook as admission.
+    /// Order candidates; work is the owner's slot-indexed boundary scratch/output.
     pub(crate) fn order(
         &self, ready: &mut [super::batch::ReadyRequest], work: &mut [crate::Work],
         order: super::batch::RowPolicy,
@@ -359,15 +359,15 @@ impl Policy {
         }
         // The loaded object's output crosses the boundary once, before any indexing.
         let count = batch.len as usize;
-        if count > ready.len() || !ready[..count].iter().any(|r| r.key.slot == batch.first) {
+        if count > ready.len() || !ready[..count].iter().any(|r| r.work.handle.slot == batch.first) {
             return Err(crate::Error::Invalid);
         }
-        for (i, r) in ready[..count].iter().enumerate() {
-            let at = work[i..].iter().position(|w| w.handle == r.key && r.ready_tokens != 0
-                && r.phase == u32::from(w.position >= w.count)
+        for r in &ready[..count] {
+            let w = work.get_mut(r.work.handle.slot as usize).filter(|w| **w == r.work
+                && r.ready_tokens != 0
                 && r.ready_tokens <= w.count.saturating_sub(w.position).max(1))
                 .ok_or(crate::Error::Invalid)?;
-            work.swap(i, i + at);
+            w.handle.slot = u32::MAX; // Reject a repeated external row without another table.
         }
         Ok(Some(batch))
     }
@@ -397,12 +397,12 @@ impl Policy {
     pub(crate) fn draft(
         &mut self,
         table: &mut dyn crate::model::Runtime<'_>,
-        work: &[crate::Work],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
         inputs: &Inputs,
     ) {
-        let queue = crate::engine::policy::Queue { waiting: work.len() as u32, rows: ready.iter().map(|r| u64::from(r.ready_tokens)).sum(), capacity: work.len() as u64 };
-        for (&work, ready) in work.iter().zip(ready) {
+        let queue = crate::engine::policy::Queue { waiting: ready.len() as u32, rows: ready.iter().map(|r| u64::from(r.ready_tokens)).sum(), capacity: ready.len() as u64 };
+        for ready in ready {
+            let work = ready.work;
             let mut drafts = table.drafts(work);
             let available = drafts.mtp_len;
             let history_len = drafts.history_len;

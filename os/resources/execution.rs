@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared device work and completion values. No allocator, owner loop, graph
 //! scheduler or model admission lives here. A post borrows its retained plan.
-use super::{Handle, Move, ObjectId};
+use super::{Move, ObjectId};
 
 /// Failure class of a core call; the control port maps each to an errno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,17 +65,7 @@ pub enum Status {
     Failed(Error),
 }
 
-/// One Request's row in a Step: the slot it owns, the next token to emit and
-/// the prompt span. `position < count` marks a prefill row, otherwise decode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct Work {
-    pub handle: Handle,
-    pub request: u32,
-    pub position: u32,
-    pub token: u32,
-    pub count: u32,
-}
+pub use modelos_policy_abi::Work;
 /// A half-open interval of batch rows: `first` plus `count` rows, as a Cpu Op
 /// indexes the batch. The sum must not overflow; append rejects it when it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

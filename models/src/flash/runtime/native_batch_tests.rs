@@ -193,11 +193,11 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     ] {
         if sibling_present { slot.requests[1] = sibling.take(); }
         use modelos_core::engine::policy::batch::*;
-        let mut ready = [ReadyRequest { key: next[0].handle, ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() }];
+        let mut ready = [ReadyRequest { work: next[0], ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() }];
         let mut demands = [PassDemand::default(); 2 * MAX_WINDOW];
         let mut limits = [PassLimit::default(); 2];
         let (count, budget) = slot.program_facts(modelos_core::Phase::Decode,
-            &next, &mut ready, &mut demands, &mut limits).unwrap();
+            &mut ready, &mut demands, &mut limits).unwrap();
         let (round, useful_tokens, batch_slots, passes) =
             (budget.round, budget.useful_tokens, budget.batch_slots, budget.passes.len());
         limits[0].physical_rows = physical_rows;
@@ -221,12 +221,12 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let works_mixed = [next[0], mixed[1]];
     use modelos_core::engine::policy::batch::*;
     let mut ready = works_mixed.map(|work| ReadyRequest {
-        key: work.handle,
+        work,
         ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() });
     let mut demands = [PassDemand::default(); 4];
     let mut limits = [PassLimit::default(); 2];
     let (count_mixed, budget) = slot.program_facts(modelos_core::Phase::Prefill,
-        &works_mixed, &mut ready, &mut demands, &mut limits).unwrap();
+        &mut ready, &mut demands, &mut limits).unwrap();
     let mut planner = Planner::new(2, 4).unwrap();
     let intent = planner.plan_next(&ReadySnapshot {
         ready_requests: &ready, pass_demands: &demands[..count_mixed],
@@ -248,9 +248,9 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     };
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(1));
     slot.prefill = true;
-    ready[1].ready_tokens = 10;
+    ready[1].work = works[1]; ready[1].ready_tokens = 10;
     let (n, budget) = slot.program_facts(modelos_core::Phase::Prefill,
-        &works[1..], &mut ready[1..], &mut demands, &mut limits).unwrap();
+        &mut ready[1..], &mut demands, &mut limits).unwrap();
     assert_eq!(budget.round, modelos_core::engine::policy::StepRound::Prefill);
     assert_eq!((n, ready[1].ready_tokens), (1, 9));
     let r = slot.requests[1].as_mut().unwrap();

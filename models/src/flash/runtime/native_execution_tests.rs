@@ -141,12 +141,12 @@ with patch.object(flash_image,'directory',configured):
             use modelos_core::engine::policy::batch::*;
             let works = [work(1), work(2)];
             let mut ready = works.map(|work| ReadyRequest {
-                key: work.handle,
+                work,
                 ready_tokens: 16, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() });
             let mut demands = [PassDemand::default(); 4];
             let mut limits = [PassLimit::default(); 2];
             let (count, budget) = slot.program_facts(modelos_core::Phase::Prefill,
-                &works, &mut ready, &mut demands, &mut limits).unwrap();
+                &mut ready, &mut demands, &mut limits).unwrap();
             let mut planner = Planner::new(2, 4).unwrap();
             let intent = planner.plan_next(&ReadySnapshot {
                 ready_requests: &ready, pass_demands: &demands[..count],

@@ -229,7 +229,7 @@ impl Runtime<'static> for Host {
     fn program_slots(&self) -> &'static BindingSlots<'static> { self.slots }
     fn program_capacity(&self) -> (usize, usize) { (1, 1) }
     fn program_facts<'p>(
-        &self, phase: Phase, work: &[Work],
+        &self, phase: Phase,
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
         demands: &mut [crate::engine::policy::batch::PassDemand],
         limits: &'p mut [crate::engine::policy::batch::PassLimit],
@@ -240,14 +240,14 @@ impl Runtime<'static> for Host {
         for (ready, demand) in ready.iter_mut().zip(demands) {
             ready.ready_tokens = ready.ready_tokens.min(cap);
             rows += ready.ready_tokens;
-            *demand = PassDemand { request: ready.key, pass: 0,
+            *demand = PassDemand { request: ready.work.handle, pass: 0,
                 target_rows: ready.ready_tokens, target_query_work: u64::from(ready.ready_tokens) };
         }
         limits[0] = PassLimit { pass: 0, physical_rows: rows,
             query_work: u64::from(rows), per_request_rows: rows };
-        Ok((work.len(), TokenBudget { round: if work.len() > 1 { StepRound::Slots }
+        Ok((ready.len(), TokenBudget { round: if ready.len() > 1 { StepRound::Slots }
             else if phase == Phase::Prefill { StepRound::Prefill } else { StepRound::Window },
-            useful_tokens: u64::from(rows), passes: &limits[..1], batch_slots: work.len() as u32 }))
+            useful_tokens: u64::from(rows), passes: &limits[..1], batch_slots: ready.len() as u32 }))
     }
     fn mixed(&self) -> bool {
         self.mixed

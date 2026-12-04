@@ -47,7 +47,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
             let ready = unsafe { core::slice::from_raw_parts_mut(batch.ready, context.queue.waiting as usize) };
             ready.reverse();
             batch.len = ready.len() as u32;
-            if let Some(first) = ready.first() { batch.first = first.key.slot; }
+            if let Some(first) = ready.first() { batch.first = first.work.handle.slot; }
         }
         context.plan = if context.queue.waiting == 0 || context.queue.rows == 0 {
             modelos_policy_abi::Plan::default()

@@ -79,27 +79,27 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
         if let Some(batch) = unsafe { context.batch.as_mut() } {
             let ready = unsafe { core::slice::from_raw_parts_mut(batch.ready, context.queue.waiting as usize) };
             let order = &mut batch.order;
-            for r in ready.iter_mut().filter(|r| r.phase == 0) {
+            for r in ready.iter_mut().filter(|r| r.work.position < r.work.count) {
                 r.ready_tokens = r.ready_tokens.min(order.budget.prefill_tokens);
             }
             let rank = |slot: u32| ((slot as usize) < order.cursor, slot);
             let first = ready.iter().filter(|r| r.ready_tokens != 0).min_by_key(|r| {
-                let priority = if order.mixed { r.phase != 0 }
-                    else { order.max_batch > 1 && order.last_phase == r.phase };
-                let deadline = if order.policy == 1 && !(order.mixed && r.phase == 0) { r.deadline } else { 0 };
-                (priority, deadline, rank(r.key.slot))
+                let priority = if order.mixed { r.work.position >= r.work.count }
+                    else { order.max_batch > 1 && order.last_phase == u32::from(r.work.position >= r.work.count) };
+                let deadline = if order.policy == 1 && !(order.mixed && r.work.position < r.work.count) { r.deadline } else { 0 };
+                (priority, deadline, rank(r.work.handle.slot))
             }).copied();
             batch.len = 0;
             if let Some(first) = first {
-                batch.first = first.key.slot;
-                let mixing = order.mixed && first.phase == 0;
+                batch.first = first.work.handle.slot;
+                let mixing = order.mixed && first.work.position < first.work.count;
                 // Causal native rows consume the decode prefix before prompt rows.
                 ready.sort_unstable_by_key(|r| {
-                    (r.ready_tokens == 0 || !mixing && r.phase != first.phase,
-                     mixing && r.phase == 0,
-                     (r.key.slot < first.key.slot, r.key.slot))
+                    (r.ready_tokens == 0 || !mixing && (r.work.position < r.work.count) != (first.work.position < first.work.count),
+                     mixing && r.work.position < r.work.count,
+                     (r.work.handle.slot < first.work.handle.slot, r.work.handle.slot))
                 });
-                batch.len = ready.iter().take_while(|r| r.ready_tokens != 0 && (mixing || r.phase == first.phase)).count() as u32;
+                batch.len = ready.iter().take_while(|r| r.ready_tokens != 0 && (mixing || (r.work.position < r.work.count) == (first.work.position < first.work.count))).count() as u32;
                 order.budget.decode_batch = order.budget.decode_batch.min(if mixing { order.max_batch.saturating_sub(1) } else { order.max_batch });
             }
         }

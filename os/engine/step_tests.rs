@@ -398,7 +398,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         fn program_slots(&self) -> &'a crate::model::program::BindingSlots<'a> { panic!("no device work in this fixture") }
         fn program_capacity(&self) -> (usize, usize) { (0, 0) }
         fn program_facts<'p>(
-            &self, _: Phase, _: &[Work],
+            &self, _: Phase,
             _: &mut [crate::engine::policy::batch::ReadyRequest],
             _: &mut [PassDemand], _: &'p mut [PassLimit],
         ) -> Result<(usize, crate::engine::policy::batch::TokenBudget<'p>)> {

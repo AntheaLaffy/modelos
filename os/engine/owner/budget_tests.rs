@@ -7,10 +7,10 @@ use std::vec::Vec;
 
 fn plan(tokens: &[u32], rows: u32) -> Vec<u32> {
     let ready: Vec<_> = tokens.iter().enumerate().map(|(slot, &ready_tokens)| ReadyRequest {
-        key: Handle { slot: slot as u32 },
+        work: crate::Work { handle: Handle { slot: slot as u32 }, ..Default::default() },
         ready_tokens, proposals: 0, ..Default::default() }).collect();
     let demands: Vec<_> = ready.iter().map(|request| PassDemand {
-        request: request.key, pass: 0, target_rows: request.ready_tokens,
+        request: request.work.handle, pass: 0, target_rows: request.ready_tokens,
         target_query_work: u64::from(request.ready_tokens),
     }).collect();
     let limits = [PassLimit { pass: 0, physical_rows: rows,

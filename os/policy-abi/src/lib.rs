@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -151,18 +151,27 @@ pub struct Handle {
     pub slot: u32,
 }
 
+/// One Request's row in a Step: the slot it owns, the next token to emit and
+/// the prompt span. `position < count` marks a prefill row, otherwise decode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Work {
+    pub handle: Handle,
+    pub request: u32,
+    pub position: u32,
+    pub token: u32,
+    pub count: u32,
+}
 /// Owner-ready candidates and useful progress for the current turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ReadyRequest {
-    pub key: Handle,
+    pub work: Work,
     /// Useful progress of the exact next action whose pass costs are listed.
     pub ready_tokens: u32,
     /// Policy cap on extra verification rows; zero keeps only target progress.
     pub proposals: u32,
     pub deadline: u64,
-    /// Prefill = 0, decode = 1.
-    pub phase: u32,
 }
 
 /// Owner-selected limits for the NEXT round; changing them cannot mutate a

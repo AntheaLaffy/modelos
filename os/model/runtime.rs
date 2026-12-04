@@ -167,15 +167,13 @@ pub trait Runtime<'a> {
     fn program_capacity(&self) -> (usize, usize);
 
     /// Describe the retained Program shape for the full ready batch.
-    /// `ready` is in Work order and carries the current Request and Version.
-    /// Fill each candidate's useful progress there.
+    /// Each candidate carries its execution row; fill its useful progress.
     /// Return the filled prefix of `demands` and the selected budget borrowing
     /// the filled limits.
     /// The owner calls this only for a binding that declares retained passes.
     fn program_facts<'p>(
         &self,
         phase: Phase,
-        work: &[Work],
         ready: &mut [ReadyRequest],
         demands: &mut [PassDemand],
         limits: &'p mut [PassLimit],

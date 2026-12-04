@@ -86,7 +86,6 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn program_facts<'p>(
         &self,
         phase: Phase,
-        work: &[Work],
         ready: &mut [ReadyRequest],
         demands: &mut [PassDemand],
         limits: &'p mut [PassLimit],
@@ -98,7 +97,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let batch_slots = first.batch_slots;
         let supports_mtp = hybrid && graph.shape_class(HYBRID_DECODE_CLASS).is_some_and(|shape| shape.passes().len() > 1);
         let shape = if hybrid {
-            let mtp = supports_mtp && work.len() < batch_slots as usize;
+            let mtp = supports_mtp && ready.len() < batch_slots as usize;
             let class = match (phase == Phase::Decode, mtp) {
                 (true, true) => HYBRID_DECODE_CLASS, (true, false) => HYBRID_FULL_TARGET_CLASS,
                 (false, true) => HYBRID_PREFILL_CLASS, (false, false) => HYBRID_PREFILL_TARGET_CLASS,
@@ -108,15 +107,16 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let passes = if hybrid { shape.passes().len() } else { 1 };
         let ceiling = shape.passes().next().unwrap().rows;
         let (mut used, mut rows) = (0, 0);
-        for (w, request) in work.iter().zip(ready.iter_mut()) {
-            let prompt = self.inputs.prompt(*w).len() as u32;
+        for request in ready.iter_mut() {
+            let w = request.work;
+            let prompt = self.inputs.prompt(w).len() as u32;
             request.ready_tokens = if (hybrid || phase == Phase::Prefill) && w.position < prompt {
                 request.ready_tokens.min(prompt - w.position).min(ceiling)
             } else { 1 };
             rows += request.ready_tokens;
-            let capacity = self.inputs.reservation(*w).capacity();
+            let capacity = self.inputs.reservation(w).capacity();
             let proposals = if phase == Phase::Decode && supports_mtp {
-                (self.speculation(*w).proposals(w.position, w.token).len() as u32)
+                (self.speculation(w).proposals(w.position, w.token).len() as u32)
                     .min(capacity.saturating_sub(w.position + 2))
             } else { 0 };
             // Admit target progress before trying the Request's wider verification.
@@ -127,7 +127,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                         && !(end >= prompt && capacity - end >= 3)) { continue; }
                     let physical = tokens.min(pass.rows);
                     demands[used] = PassDemand {
-                        request: request.key, pass: pass.id, target_rows: physical,
+                        request: request.work.handle, pass: pass.id, target_rows: physical,
                         target_query_work: u64::from(physical) * if hybrid { u64::from(end) + u64::from(pass.id == 2) } else { 1 },
                     };
                     used += 1;
@@ -144,7 +144,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             };
         }
         Ok((used, TokenBudget {
-            round: if !hybrid || work.len() > 1 { StepRound::Slots }
+            round: if !hybrid || ready.len() > 1 { StepRound::Slots }
                 else if phase == Phase::Prefill { StepRound::Prefill } else { StepRound::Window },
             useful_tokens: if hybrid { u64::from(ceiling) } else { u64::from(rows) },
             passes: &limits[..passes], batch_slots,

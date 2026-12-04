@@ -531,21 +531,21 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.model.graph.program_capacity()
     }
     fn program_facts<'p>(
-        &self, _phase: Phase, work: &[Work],
+        &self, _phase: Phase,
         ready: &mut [modelos_core::engine::policy::batch::ReadyRequest],
         demands: &mut [modelos_core::engine::policy::batch::PassDemand],
         limits: &'p mut [modelos_core::engine::policy::batch::PassLimit],
     ) -> Result<(usize, modelos_core::engine::policy::batch::TokenBudget<'p>)> {
         use modelos_core::engine::policy::{batch::*, StepRound};
-        let single = work.len() == 1 && self.requests.iter().flatten().count() == 1;
+        let single = ready.len() == 1 && self.requests.iter().flatten().count() == 1;
         let window_shape = self.model.graph.shape_class(if single { super::arch::EXECUTION_CLASS }
             else { super::arch::SLOTS_CLASS }).ok_or(Error::Invalid)?;
         let window = window_shape.passes().next().unwrap().rows;
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut capacity = window;
-        if work.len() == 1 && self.prefill {
-            let request = self.request(work[0])?;
-            if (request.count as u32).saturating_sub(work[0].position) > window
+        if ready.len() == 1 && self.prefill {
+            let request = self.request(ready[0].work)?;
+            if (request.count as u32).saturating_sub(ready[0].work.position) > window
                 && self.state_bank(request.bank).is_some() {
                 round = StepRound::Prefill;
                 capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
@@ -558,8 +558,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let passes = shape.passes().len();
         let context = self.model.image().description().context;
         let mut used = 0;
-        for (item, ready) in work.iter().zip(ready.iter_mut()) {
-            let request = self.request(*item)?;
+        for ready in ready.iter_mut() {
+            let item = ready.work;
+            let request = self.request(item)?;
             let left = (request.count as u32).saturating_sub(item.position);
             let useful = if left == 0 { 1 } else {
                 ready.ready_tokens.min(left).min(capacity)
@@ -573,7 +574,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 && u64::from(item.position) + u64::from(window_shape.candidates) * 2 <= context
             {
                 let drafts = self.model.live().draft.max_drafts;
-                let proposals = self.next_drafts(*item).unwrap_or_else(|| self.lookup.filter(|l| l.request == item.handle.slot as usize
+                let proposals = self.next_drafts(item).unwrap_or_else(|| self.lookup.filter(|l| l.request == item.handle.slot as usize
                     && l.at == item.position).map_or_else(|| {
                         if request.draft_count == drafts as usize && request.drafts_at == item.position {
                             drafts
@@ -585,7 +586,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 for pass in shape.passes() {
                     let physical = rows + if pass.id == 1 { drafts } else { 0 };
                     demands[used] = PassDemand {
-                        request: ready.key, pass: pass.id, target_rows: physical,
+                        request: ready.work.handle, pass: pass.id, target_rows: physical,
                         target_query_work: u64::from(physical) * if pass.id == 0 {
                             u64::from(item.position) + u64::from(rows)
                         } else { context },

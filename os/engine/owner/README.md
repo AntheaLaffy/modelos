@@ -54,8 +54,8 @@ metadata only until Image services the original Space and Device.
 
 C4 `Planner::plan_next` owns row allocation. The Instance supplies per-request
 progress and prefix split caps; Runtime facts fill the Gpu's existing demand
-and limit storage in place. Planning errors leave those buffers and the
-reserved slot with the owner.
+and limit storage from candidates. Selection projects Work once, keeping N's
+posted storage separate. Planning errors leave the reserved slot with the owner.
 C4 orders the full candidate set using the owner cursor, deadlines and phase
 fairness, with decode rows preceding prompt rows for native causal metadata.
 Batch and per-phase limits are charged alongside the physical pass budgets;

@@ -150,11 +150,11 @@ The owner keeps polling accepted work before returning graph storage or
 publishing Request cancellation; the original device fences prove drainage.
 
 The loaded object's HOOK_PLAN publishes admission sizing and the ready batch
-order. The owner supplies queue, request, phase, deadline and budget facts;
-the object orders the same ReadyRequest table, and Planner allocates physical
-pass capacity in that order. The default object retains phase rotation,
-deadline selection and the mixed decode prefix. Selection freezes Work counts
-with useful progress in one pass. Step limits come from the Image envelope.
+order. Each ReadyRequest carries Work, deadline and progress; Work gives phase.
+The object orders that table, and Planner allocates pass capacity in that order.
+Phase rotation, deadlines and the mixed decode prefix stay in the default object.
+One slot-indexed boundary check admits policy output; selection projects Work
+once, without suffix searches or another reordered table. Image bounds limit Steps.
 Restore, cancellation, policy changes and acknowledgements that reorder rows
 invalidate affected plans at the owner transition; ordinary token publication
 preserves the prepared successor. Reuse does not rescan readiness.

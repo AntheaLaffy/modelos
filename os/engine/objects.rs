@@ -1440,9 +1440,10 @@ impl<'a> Instance<'a> {
         }
         let mut n = 0;
         for i in 0..self.requests.len() {
+            let w = self.batch[i];
+            self.batch[i].handle.slot = u32::MAX;
             let Some(r) = requests[i].as_ref() else { continue };
             if !r.ready() || !predecessor && !self.request_ready(r) { continue; }
-            let w = self.batch[i];
             if w.position != r.position && w.position >= r.prompt && r.sequence + 1 == r.admission.output { continue; }
             let mut tokens = r.prompt.saturating_sub(w.position).max(1);
             if w.position < r.prompt && self.engine.prefix.enabled() && r.cacheable && tokens > 1 {
@@ -1451,10 +1452,10 @@ impl<'a> Instance<'a> {
                 }
             }
             self.ready[n] = crate::engine::policy::batch::ReadyRequest {
-                key: r.handle, ready_tokens: tokens, deadline: r.deadline,
-                phase: u32::from(w.position >= w.count), proposals: 0,
+                work: w, ready_tokens: tokens, deadline: r.deadline,
+                proposals: 0,
             };
-            self.batch[n] = w;
+            self.batch[i] = w;
             n += 1;
         }
         if restoring { return Ok(n != 0); }
@@ -1467,7 +1468,7 @@ impl<'a> Instance<'a> {
                 prefill_batch: self.image.bounds.max_batch, decode_batch: self.image.bounds.max_batch,
             },
         };
-        self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n],
+        self.engine.prepare_step(order, self.batch, &mut self.ready[..n],
             &mut self.loaded, &self.policy_inputs)?;
         Ok(n != 0)
     }
