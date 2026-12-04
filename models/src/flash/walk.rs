@@ -875,15 +875,14 @@ impl Walk<'_> {
             Poll::Ready(Ok(())) => {}
             other => return other,
         }
-        let round = args & !0xffff;
         let fills = unsafe { &*self.fills };
-        let (k, steps) = if let Some(body) = body {
-            body.progress()
+        let walked = fills.walked.load(Ordering::Acquire);
+        let (round, steps) = if let Some(body) = body {
+            (walked & !0xffff, body.layers)
         } else {
-            let walked = fills.walked.load(Ordering::Acquire);
-            let k = if walked & !0xffff == round { walked as u32 & 0xffff } else { 0 };
-            (k, (args & 0xffff) as u32)
+            (args & !0xffff, (args & 0xffff) as u32)
         };
+        let k = if walked & !0xffff == round { walked as u32 & 0xffff } else { 0 };
         if k >= steps {
             return Poll::Ready(Ok(()));
         }
@@ -895,13 +894,10 @@ impl Walk<'_> {
             if let Err(error) = unsafe { body.step(self, k) } {
                 return Poll::Ready(Err(error));
             }
-            body.advance(k + 1);
-        } else {
-            if let Err(error) = self.walk_step(round | u64::from(k), rows) {
-                return Poll::Ready(Err(error));
-            }
-            fills.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
+        } else if let Err(error) = self.walk_step(round | u64::from(k), rows) {
+            return Poll::Ready(Err(error));
         }
+        fills.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
         fence(Ordering::SeqCst);
         unsafe { &*self.flag }.store(k + 1, Ordering::Release);
         if k + 1 == steps {

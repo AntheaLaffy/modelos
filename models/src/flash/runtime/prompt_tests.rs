@@ -285,14 +285,14 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             Node { device: 1, op: Op::Cpu { kernel: crate::flash::walk::ASSIST, args, .. }, .. }
                 if *args == (j as u64) << 48 | u64::from(slot.walk_round) << 16 | layers as u64)));
         assert!(slot.devices_mut().2.is_none(), "only the worker can access the leased device");
-        body.advance(layers as u32);
+        filler.fills.walked.fetch_max(u64::from(slot.walk_round) << 16 | layers as u64, core::sync::atomic::Ordering::Release);
         slot.release_copy().unwrap();
         let round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(100, &prefill);
         let (layers, _, flag) = slot.prompt_program(&mut step, false, &mut || unsafe { pool.take(false) }).unwrap();
         slot.prompt_body(round.inputs.rows(), &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
-        assert_eq!(body.progress(), (0, layers as u32));
+        assert_eq!((filler.fills.walked.load(core::sync::atomic::Ordering::Acquire), body.layers), (u64::from(slot.walk_round) << 16, layers as u32));
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
         assert_eq!(nodes.len(), 2 + helpers);

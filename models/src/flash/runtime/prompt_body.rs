@@ -37,7 +37,7 @@ pub(crate) struct PromptBody<'a> {
     model: &'a Model<'a>,
     resident: ResidentSources<'a>,
     rows: Cell<u32>,
-    layers: u32,
+    pub(crate) layers: u32,
     pcie: Cell<bool>,
     walked: &'a core::sync::atomic::AtomicU64,
     // The owner lends its original device before posting, and takes it back
@@ -86,12 +86,6 @@ impl<'a> PromptBody<'a> {
             prelude.done.store(1, Ordering::Release);
         }
         Ok(())
-    }
-    pub(crate) fn progress(&self) -> (u32, u32) {
-        ((self.walked.load(Ordering::Acquire) & 0xffff) as u32, self.layers)
-    }
-    pub(crate) fn advance(&self, walked: u32) {
-        self.walked.store((self.walked.load(Ordering::Relaxed) & !0xffff) | u64::from(walked), Ordering::Release);
     }
     /// One layer on the walk's AP, after its doorbell.
     ///
