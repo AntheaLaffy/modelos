@@ -71,11 +71,12 @@ def main():
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("--trace", type=Path, default=Path("/workspaces/datasets/traces/functions2021-pool32.csv"))
     a.add_argument("--w3", type=Path, help="Audit frozen Azure/BurstGPT inputs for M2, without assuming service times")
+    a.add_argument("--reports", type=Path, help="Read existing suite receipts for model-linked replay intervals and resident process footprints")
     a.add_argument("--out", type=Path, required=True)
     args = a.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     if args.w3:
-        result = audit_w3(args.w3)
+        result = audit_w3(args.w3, [json.loads(p.read_text()) for p in sorted(args.reports.glob("*.json"))] if args.reports else ())
         (args.out / "m2-w3.json").write_text(json.dumps(result, indent=1) + "\n")
         print(json.dumps(result, indent=1))
         return
@@ -86,7 +87,7 @@ def main():
     print(json.dumps({k: v for k, v in result.items() if k != "per_model"}, indent=1))
 
 
-def audit_w3(directory):
+def audit_w3(directory, reports=()):
     """Retain missing completion/assignment inputs instead of inventing occupancy."""
     statistics, figures, missing = [], [], []
     reason = ("No request end time or service duration in the frozen input. "
@@ -104,18 +105,59 @@ def audit_w3(directory):
             gap_p50_s=gaps[len(gaps)//2], gap_max_s=max(gaps), missing=reason))
         coordinates = [(name, "idle_time_fraction", reason)]
         coordinates += [(f"{name}-count-{n}", "idle_vram_bytes", reason +
-            " Also requires the RQ1 per-model assignment and matching measured resident footprints; "
-            "these single-replay-model fixtures do not specify that assignment.") for n in (2, 4, 6, 8, 12, 16)]
+            " Also requires matching RQ1 per-model measured resident footprints; "
+            "the assignments in rq1-count-*.manifest.json do not supply those measurements.") for n in (2, 4, 6, 8, 12, 16)]
         for point, metric, why in coordinates:
             figures.append(dict(part="M2", scene=name, point=point, model="trace", source="eval/traces/" + path.name,
                 metrics={metric: dict(value=None, n=None, boundary=why)}, missing=why))
             missing.append(f"M2.{point}.{metric}: {why}")
+    # Existing timed batches provide replay intervals and ready-process NVML
+    # bytes. Keep their own corpora and clocks; do not substitute them for the
+    # original W3 requests or stretch measured service times with arrival gaps.
+    observations, resident = {}, {}
+    for report in reports:
+        for part in report.get('parts', {}).values():
+            for job in part.get('jobs', []):
+                if not job.get('job'):
+                    continue
+                folder = Path(job['job'])
+                resources = folder/'lifecycle/resident-resources.json'
+                footprints = json.loads(resources.read_text()) if resources.is_file() else {}
+                if resources.is_file():
+                    resident[str(resources)] = dict(commit=report.get('commit'), runner=report.get('runner'),
+                        job=str(folder), points=job.get('points'), source=str(resources), **footprints)
+                for config in sorted(folder.glob('*-config.json')):
+                    cfg = json.loads(config.read_text())
+                    corpus = Path(cfg.get('replay') or '')
+                    if not corpus.is_file():
+                        continue
+                    planned = [json.loads(line) for line in corpus.read_text().splitlines() if line.strip()]
+                    if not any(row.get('arrival_source') or row.get('source') in ('azure-code', 'azure-conv', 'burst') for row in planned):
+                        continue
+                    raw = folder/(config.name.removesuffix('-config.json')+'-observed.jsonl')
+                    if not raw.is_file():
+                        continue
+                    observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
+                    # The original request_index is the key even for repeated case IDs.
+                    linked = [dict(model_id=row.get('model_id'), case_id=row.get('case_id'),
+                        arrival_source=planned[i].get('arrival_source', planned[i].get('source')),
+                        arrival_source_row=planned[i].get('arrival_source_row', planned[i].get('source_row')),
+                        image_name=planned[i].get('image_name'), due_offset_ns=row.get('due_offset_ns'),
+                        done_offset_ns=row.get('done_offset_ns'), complete=row.get('complete'))
+                        for row in observed if isinstance((i := row.get('request_index')), int) and 0 <= i < len(planned)]
+                    observations[str(raw)] = dict(commit=report.get('commit'), runner=report.get('runner'),
+                        job=str(folder), corpus=str(corpus), request_source=str(raw),
+                        resident_source=str(resources) if resources.is_file() else None,
+                        request_intervals=linked,
+                        boundary='Observed replay due-to-done intervals and pre-arrival NVML process bytes; original request_index links the frozen replay corpus. These are replay windows, not original W3 service times.')
     return dict(time=datetime.now(timezone.utc).isoformat(),
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip(),
-        runner="modelos-lab", cpu_affinity=sorted(os.sched_getaffinity(0)), gpu_started=False,
+        runner=os.environ.get("RUNNER_NAME", "modelos-lab"), cpu_affinity=sorted(os.sched_getaffinity(0)), gpu_started=False,
         command="python3 eval/m2_model_idle.py --w3 eval/traces --out <receipt-directory>",
-        boundary="CPU-only input audit at original source timestamps; commit identifies frozen inputs. No request durations, GPU measurements or model assignments inferred.",
-        source_statistics=statistics, figure_numbers=figures, missing_outputs=missing)
+        boundary="CPU-only input audit at original source timestamps; commit identifies frozen inputs. Original-source service times are not inferred from replay windows; measured replay footprints and intervals retain their own sources.",
+        source_statistics=statistics, resident_footprints=list(resident.values()),
+        replay_observations=list(observations.values()),
+        figure_numbers=figures, missing_outputs=missing)
 
 
 if __name__ == "__main__":

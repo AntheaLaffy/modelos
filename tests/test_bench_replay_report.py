@@ -123,7 +123,7 @@ class SuiteReplayReportTest(unittest.TestCase):
             jobs,reused=suite.plan({'rq1-count-2-kvcached':[passed]})
         self.assertEqual([r['scene'] for r in reused],['rq1-count-2-kvcached'])
         native=[j for j in jobs['RQ1'] if not j['vendor']]
-        self.assertEqual([len(j['names']) for j in native],[13,13,6])
+        self.assertEqual([len(j['names']) for j in native],[13,13,4])
         self.assertEqual({j['names'][0] for j in jobs['RQ1'] if j['vendor']},
             {'rq1-count-2-'+b for b in ('sleep1','sleep2','sllm-native','mps','resident-timeslice','aegaeon')})
         self.assertTrue(all(j['limit_s']==1200 for j in jobs['RQ1'] if j['vendor']))

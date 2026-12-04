@@ -29,8 +29,8 @@ class PaperSummaryTests(unittest.TestCase):
         self.assertGreater(order(new), order(old))
 
     def test_cohort_must_match_denominator_boundary_slo_and_workload(self):
-        base = dict(self.receipt(), metric='slo_attainment', statistic='value', unit='fraction', boundary='due-time SLO')
-        baseline = dict(base, point='rq1-count-2-kvcached')
+        base = dict(self.receipt(part='RQ3', model='27b', point='rq3-chat-27b-on-sample20'), metric='slo_attainment', statistic='value', unit='fraction', boundary='due-time SLO')
+        baseline = dict(base, point='rq3-mps-priority-27b-sample20')
         self.assertTrue(comparable(base, baseline))
         for change in (dict(requests=dict(offered=600)), dict(boundary='dispatch-only'),
                        dict(slo=dict(scale=.5)), dict(corpus='other.jsonl'),

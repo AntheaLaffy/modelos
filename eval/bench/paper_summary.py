@@ -75,6 +75,8 @@ def collect(root):
                 add(dict(row, part='RQ5-M1', point=f"rq5-{row['model']}-modelos-sample20", baseline=False,
                     metrics={k: v for k, v in row.get('metrics', {}).items()
                              if k in ('tpot_ms', 'cpu_cycles', 'threads', 'interrupts', 'kernel_text_bytes')}), source, source, date)
+        for row in doc.get('M2', {}).get('figure_numbers', []):
+            add(dict(row, baseline=True), source, source, date)
         for part in doc.get('parts', {}).values():
             for stages in part.get('baseline_stages', []):
                 for observation in stages.get('observations', []):
@@ -196,6 +198,8 @@ def family(point):
                     r'rq3-chat-(?:27b|flash)'):
         if match := re.match(pattern, point):
             return match[0]
+    if match := re.fullmatch(r'rq3-(?:mps-priority|resident-timeslice)-(27b|flash)-sample20', point):
+        return 'rq3-chat-'+match[1]
     if point.startswith('cold-start-'):
         return 'cold-start'
     if point.startswith('activation-'):
@@ -333,7 +337,7 @@ def render(root):
         strongest = sorted(baselines, key=lambda r: r['value'], reverse=maximize)[0] if baselines else None
         missing = []
         if latest is None:
-            reason = next((r.get('missing') for _, doc in documents for r in doc.get('figure_numbers', [])
+            reason = next((r.get('missing') for _, doc in documents for r in [*doc.get('figure_numbers', []), *doc.get('M2', {}).get('figure_numbers', [])]
                            if r.get('point') == point and metric in r.get('metrics', {}) and r.get('missing')), None)
             missing.append('measurement'+(': '+reason if reason else ''))
         else:
@@ -395,11 +399,17 @@ def render(root):
     expected = {name: entry['baseline_part'] for name, entry in
                 tomllib.loads(manifest.read_text()).get('experiment', {}).items()
                 if entry.get('baseline_part')} if manifest.exists() else {}
+    statuses = {}
     for _, doc in documents:
+        for row in doc.get('baseline_status', []):
+            expected[row['baseline']] = row['part']
+            statuses[row['baseline']] = row
         expected.update({r['scene']: r.get('part') for r in doc.get('baselines', []) if r.get('scene')})
     table(lines, ('Part', 'Baseline scene', 'Measured fields', 'Missing'),
           [(part, name, ', '.join(sorted({r['metric']+':'+r['statistic'] for r in records
                 if r.get('scene') == name and r.get('baseline')})) or 'none',
+            (str(statuses[name].get('kind'))+'; source='+str(statuses[name].get('receipt'))+
+             '; recording_commit='+str(statuses[name].get('recording_commit'))) if name in statuses else
             'numeric receipt' if not any(r.get('scene') == name for r in records) else
             'see point table for required fields and matching cohort') for name, part in sorted(expected.items())])
     lines += ['## Input reports and remaining receipt fields', '',

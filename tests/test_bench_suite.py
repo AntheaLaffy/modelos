@@ -14,7 +14,7 @@ from eval.bench import suite
 
 
 class HourlySuite(unittest.TestCase):
-    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None, runner='modelos-g485', extra_baselines=()):
+    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None, runner='modelos-g485', extra_baselines=(), consume=False):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
             evidence = root/'eval/bench/evidence'
@@ -28,11 +28,12 @@ class HourlySuite(unittest.TestCase):
             if caps:
                 for item, cap in zip(jobs, caps):
                     item['limit_s'] = cap
-            launched = []
+            launched, now = [], [0]
 
             def run(item, cfg, out, deadline, build):
                 name = item['names'][0]
                 launched.append(name)
+                if consume: now[0] += item["limit_s"]
                 if name == 'baseline-a' or (failure == 'independent' and name == 'independent-a'):
                     if failure == 'exception':
                         raise RuntimeError('submission failed')
@@ -70,6 +71,8 @@ class HourlySuite(unittest.TestCase):
             stack.enter_context(patch.object(suite.subprocess, 'check_output', return_value='fixture-commit'))
             stack.enter_context(patch.dict(os.environ, RUNNER_NAME=runner))
             stack.enter_context(patch('builtins.print'))
+            stack.enter_context(patch('eval.m2_model_idle.audit_w3', return_value=dict(figure_numbers=[])))
+            if consume: stack.enter_context(patch.object(suite.time, 'monotonic', side_effect=lambda: now[0]))
             if elapsed:
                 stack.enter_context(patch.object(suite.time, 'monotonic', side_effect=[0]+[1800]*50))
             out = root/'out'
@@ -123,22 +126,19 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['independent-b', 'baseline-b'])
         self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
 
-    def test_rq4_preserves_both_modelos_caps_before_missing_baselines(self):
-        report, launched = self.batch(part='RQ4', caps=[540, 900, 1200, 1200],
-                                      extra_baselines=('baseline-c', 'baseline-d'))
-        part = report['parts']['RQ4']
-        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
-        self.assertEqual([j['limit_s'] for j in part['planned_jobs'][:2]], [540, 900])
-        self.assertEqual(part['hard_bound_s'], 1800)
-        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['baseline-c', 'baseline-d'])
-
-    def test_rq4_dry_run_resolves_native_before_two_controls_without_booting(self):
-        report, launched = self.batch(part='RQ4', dry=True, caps=[540, 900, 1200, 1200],
-                                      extra_baselines=('baseline-c',))
-        self.assertEqual(launched, [])
-        self.assertFalse(report['gpu_started'])
-        self.assertEqual([j['status'] for j in report['parts']['RQ4']['jobs']], ['resolved']*4)
-        self.assertEqual(len(report['parts']['RQ4']['deferred_jobs']), 1)
+    def test_rq4_preserves_native_caps_and_only_attempts_full_controls(self):
+        for dry, consume in ((False, False), (True, False), (False, True)):
+            report, launched = self.batch(part='RQ4', dry=dry, consume=consume,
+                caps=[540, 900, 1200, 1200], extra_baselines=('baseline-c',))
+            part = report['parts']['RQ4']
+            self.assertEqual([j['limit_s'] for j in part['planned_jobs'][:2]], [540, 900])
+            self.assertEqual(part['hard_bound_s'], 1800)
+            self.assertEqual(launched, [] if dry else ['independent-a', 'independent-b'] +
+                (['baseline-c'] if consume else ['baseline-a', 'baseline-b', 'baseline-c']))
+            self.assertEqual([j['names'][0] for j in part['deferred_jobs']],
+                             ['baseline-a', 'baseline-b'] if consume else [])
+            if consume:
+                self.assertTrue(all(j['status'] == 'deferred_full_baseline_cap' for j in part['jobs'][2:4]))
 
     def test_rq5_lab_runs_native_before_controls(self):
         report, launched = self.batch(part='RQ5-M1', runner='modelos-lab')

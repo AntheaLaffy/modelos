@@ -154,7 +154,7 @@ class Backend:
                 vram=sum(values) if all(value is not None for value in values) else None
             finally:pynvml.nvmlShutdown()
         except Exception as error:errors.append(repr(error))
-        return dict(pids=pids,threads=threads,thread_count=sum(threads.values()),rss_bytes=rss,vram_bytes=vram,cuda_contexts=contexts,errors=errors,
+        return dict(model_id=self.model.get('model_id',self.model['name']),model=self.model['name'],checkpoint=self.model.get('path'),engine=self.model['engine'],pids=pids,threads=threads,thread_count=sum(threads.values()),rss_bytes=rss,vram_bytes=vram,cuda_contexts=contexts,errors=errors,
             boundary='Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity')
 
 
@@ -429,9 +429,15 @@ def recorded_together(job,cfg,activation):
     controller=f"http://{host}:{mode.get('control_port',8002)}"
     windows=[]
     before=control(controller,'/counters')
+    resident=control(controller,'/resources')
+    save(job/'lifecycle/resident-resources.json',dict(models=resident,
+        state='always_resident' if mode.get('together') else 'parked_before_replay',
+        boundary='Ready process trees before the first recorded arrival; NVML process bytes, not static share limits'))
     for n, window in enumerate(mode.get('windows') or [dict(corpus=mode['corpus'])]):
         stem=f'window-{n}' if mode.get('windows') else 'requests'
         current=dict(config, replay=window['corpus'], slo=window.get('slo', config['slo']),
+            closed_clients=window.get('closed_clients', config['closed_clients']),
+            timeout_ms=window.get('timeout_ms', config['timeout_ms']),
             output=str(job/(stem+'.json')), raw_output=str(job/(stem+'-observed.jsonl')))
         save(job/(stem+'-config.json'),current)
         with (job/(stem+'.log')).open('w') as log:

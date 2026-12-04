@@ -235,8 +235,12 @@ Build the supplementary observer with `cargo build --release --manifest-path
 eval/bench/observer/Cargo.toml` and publish its cdylib as `stages.so` beside the
 selected `capture.so`. The input provisioner transfers this sole published
 observer directory through the read-only `modelos-assets/timeline-observer/` xfer entry.
-M2/M3 use the retained CPU trace-analysis receipts in `evidence/`, with their
-original commit and paths, so lab does not need another copy of the input traces.
+M3 reuses its CPU trace-analysis receipt in `evidence/`. Each batch runs the
+CPU-only W3 audit for M2, rather than substituting the older Functions receipt.
+`M2` in the committed suite receipt retains replay corpus/model/request-index
+links and `lifecycle/resident-resources.json` from ready baseline processes.
+NVML bytes retain their checkpoint, process scope and original commit; original
+W3 idle fractions remain missing where the source has no completion times.
 The existing M4 UVM receipt stays reused; `python3 eval/m4_guest.py --run
 /absolute/new-job --dry-run` prints its unchanged command without building or
 booting a guest.
@@ -264,8 +268,11 @@ measurement receipts; legacy markers do not suppress a supplement. RQ2 repairs u
 the manifest's `baseline_campaign` subdirectory. Complete successful receipts
 always take precedence, including the existing 27B llama.cpp cold result.
 `baseline_runner` assigns 27B SGLang cold exclusively to lab; other supplemental
-scenes default to g485. The current rotation advances through pending scenes within its existing
-slot, then continues native work, retaining deferred jobs at the deadline.
+scenes default to g485, except the non-MTP 27B vLLM/SGLang W1 controls and
+the original 0.6B+27B MPS/time-slicing controls, which run on lab. RQ3/RQ4 keep
+native points first and admit a pending control only when its whole-run cap
+fits the actual remaining time. Deferred controls retain their once-only attempt
+marker for a later batch; they do not consume one on a shortened startup.
 
 W2 baseline scenes run all 18 original rate/length windows in one guest per
 engine, using the same recorded-arrival client and exact two-second source
@@ -276,11 +283,15 @@ Native model scenes and their caps are unchanged. Shared chat cold-start request
 now forward the original auth headers and raw text, observe actual usage counts,
 and issue their untimed reference only after the first cold response.
 
-The five W2 supplemental baseline jobs have a 1740-second whole-run ceiling in
+The dedicated W2 baseline configurations have a 1740-second whole-run ceiling in
 an 1800-second hourly slot. Their 1020-second readiness allowance, eighteen
 30-second request deadlines and 87.914 seconds of summed planned arrivals no
 longer compete for the former 1200-second ceiling. This is an execution budget,
 not a completion prediction; setup or serving that exceeds it remains recorded.
+Hourly non-MTP vLLM/SGLang and Strata instead append those exact W2 windows
+to W1 in the same boot, inside W1's existing 1200-second cap. Each window
+forwards its own open/closed-client pacing and reports partial output separately.
+Strata's separate W2 configuration stays available for direct submission.
 The native 540/900-second caps, frozen full-suite part budgets, corpora, lengths,
 SLOs and engine settings stay as specified. `deferred_jobs` names the rest of
 the once-only queue. Historical successful Strata floor receipts are recognized
@@ -296,3 +307,10 @@ receipts use their target's model identity. The Strata sessions control uses the
 same N=1 session ordering as native; it is not selected for N=2/4. Long vLLM sleep
 replays retain the first wake observation when later offered contexts fail, with
 request due-to-token and activation-call durations reported separately.
+
+XSched, LithOS and KTransformers source/function limitations are retained in
+`baseline_status` with the original evidence path and its recording commit;
+they are not performance measurements at the submitting commit. The paper
+summary lists these statuses and matches the model-specific MPS/time-slicing
+controls to the corresponding RQ3 chat family, preserving every other cohort
+condition. No unchanged failed external configuration is resubmitted.

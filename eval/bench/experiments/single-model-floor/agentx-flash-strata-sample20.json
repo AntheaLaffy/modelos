@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
  "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
- "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "measurement_policy": "Original W1 sample and 18 labelled W2 windows in one deployment, within the existing whole-run cap. Original inputs, outputs, arrivals and per-request limits retained; each window reports its offered denominator and any partial output separately. Text differences remain observations.",
  "open_repeats": 1,
  "open_rates": [],
  "open_duration": 20,
@@ -58,6 +58,90 @@
   {
    "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-1x-flash.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-in2x-flash.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-out2x-flash.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-4.jsonl",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/strata-flash-agentx-sample20.sh",
@@ -78,7 +162,7 @@
   "Authorization": "Bearer modelos-local-benchmark"
  },
  "http_endpoint": "/v1/chat/completions",
- "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success.",
+ "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success. Hourly W1 and W2 share this deployment and its cache, in the same order as native: the original sample then 18 original two-second-prefix W2 windows; the original whole-run cap still includes every window.",
  "lifecycle": {
   "engine": "strata",
   "together": true,
@@ -108,11 +192,342 @@
      "Authorization": "Bearer modelos-local-benchmark"
     }
    }
+  ],
+  "windows": [
+   {
+    "label": "agentx-flash-strata-sample20",
+    "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+    "closed_clients": true
+   },
+   {
+    "label": "w2-flash-1x-rate-0.125",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-1x-rate-0.25",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-1x-rate-0.5",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-1x-rate-1",
+    "corpus": "bench/corpora/w2-flash-1x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-1x-rate-2",
+    "corpus": "bench/corpora/w2-flash-1x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-1x-rate-4",
+    "corpus": "bench/corpora/w2-flash-1x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-in2x-rate-0.125",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-in2x-rate-0.25",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-in2x-rate-0.5",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-in2x-rate-1",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-in2x-rate-2",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-in2x-rate-4",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-out2x-rate-0.125",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-out2x-rate-0.25",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-out2x-rate-0.5",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-out2x-rate-1",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-out2x-rate-2",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2,
+    "closed_clients": false
+   },
+   {
+    "label": "w2-flash-out2x-rate-4",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4,
+    "closed_clients": false
+   }
   ]
  },
  "oracle_provenance": {
   "engine": "strata",
   "diagnostic": true,
-  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+  "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success. Hourly W1 and W2 share this deployment and its cache, in the same order as native: the original sample then 18 original two-second-prefix W2 windows; the original whole-run cap still includes every window."
  }
 }

@@ -1941,6 +1941,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-flash-strata-sample20]
+baseline_campaign = "rq4-wiring-20261204"
 baseline_part = "RQ4"
 claim = "RQ4: independent AgentX context-stratified sample"
 kind = "perf"
@@ -2503,6 +2504,7 @@ backs = "docs/osdi/experiments.md"
 note = "Read the same Flash parts Image and its read-only source pack on Linux/CUDA; shared Request/Step/Commit, original graph/composer, CPU Walk/Join and production kernels."
 
 [experiment.rq3-mps-priority-chat-agent]
+baseline_runner = "modelos-lab"
 claim = "RQ3: frozen-plan Linux baseline"
 kind = "perf"
 case = "rq3-mps-priority-chat-agent"
@@ -2510,6 +2512,7 @@ baseline_part = "RQ3"
 backs = "docs/osdi/experiments.md RQ3"
 
 [experiment.rq3-resident-timeslice-chat-agent]
+baseline_runner = "modelos-lab"
 claim = "RQ3: frozen-plan Linux baseline"
 kind = "perf"
 case = "rq3-resident-timeslice-chat-agent"
@@ -2565,7 +2568,6 @@ backs = "docs/osdi/experiments.md RQ4"
 claim = "RQ4: W2 Linux baseline rates and SLO"
 kind = "perf"
 case = "w2-flash-strata"
-baseline_part = "RQ4"
 backs = "docs/osdi/experiments.md RQ4"
 
 [experiment.w2-flash-llamacpp]
@@ -2602,3 +2604,43 @@ kind = "perf"
 case = "rq3-resident-timeslice-flash-sample20"
 baseline_part = "RQ3"
 backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.agentx-27b-vllm-sample20]
+baseline_part = "RQ4"
+baseline_runner = "modelos-lab"
+claim = "RQ4: AgentX sample20"
+kind = "perf"
+case = "agentx-27b-vllm-sample20"
+runtime = "Original whole-run cap; after native points in the existing hourly batch"
+tolerance = "Completion counts and original per-request timing; incomplete requests remain recorded"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.agentx-27b-vllm-sessions20]
+baseline_part = "RQ4"
+baseline_runner = "modelos-lab"
+claim = "RQ4: AgentX sessions20"
+kind = "perf"
+case = "agentx-27b-vllm-sessions20"
+runtime = "Original whole-run cap; after native points in the existing hourly batch"
+tolerance = "Completion counts and original per-request timing; incomplete requests remain recorded"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.agentx-27b-sglang-sample20]
+baseline_part = "RQ4"
+baseline_runner = "modelos-lab"
+claim = "RQ4: AgentX sample20"
+kind = "perf"
+case = "agentx-27b-sglang-sample20"
+runtime = "Original whole-run cap; after native points in the existing hourly batch"
+tolerance = "Completion counts and original per-request timing; incomplete requests remain recorded"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.agentx-27b-sglang-sessions20]
+baseline_part = "RQ4"
+baseline_runner = "modelos-lab"
+claim = "RQ4: AgentX sessions20"
+kind = "perf"
+case = "agentx-27b-sglang-sessions20"
+runtime = "Original whole-run cap; after native points in the existing hourly batch"
+tolerance = "Completion counts and original per-request timing; incomplete requests remain recorded"
+backs = "docs/osdi/experiments.md RQ4"

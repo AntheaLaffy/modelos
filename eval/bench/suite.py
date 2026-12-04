@@ -104,6 +104,8 @@ def passed(name, row):
     """A successful, complete observation; an attempt alone is never success."""
     if row.get('values', {}).get('pass') is not True or row.get('censored') or row.get('missing_outputs'):
         return False
+    if (scene(name).get('lifecycle') or {}).get('windows'):
+        return not outputs(scene(name), paths['jobs']/row['id'])
     if row.get('missing_outputs') == [] and row.get('censored') is False:
         return True
     if row['values'].get('strata_baseline', {}).get('pass_') is True:
@@ -1053,11 +1055,11 @@ def main():
                     remaining -= cost
                 else:
                     deferred.extend(group)
+        if part == 'RQ4':
+            pending.sort(key=lambda j: (j['names'][0] != 'agentx-flash-strata-sample20',
+                not j['names'][0].startswith('agentx-'), j['names'][0].endswith('-sessions20')))
         if part == 'RQ5-M1':
             pending.sort(key=lambda j: ('linux-image' not in j['names'][0], j['names'][0] not in M1_SCENES))
-        if part == 'RQ4':
-            deferred = pending[2:]
-            pending = pending[:2]
         items = items + pending
         if part in ('RQ3', 'RQ4') and items:
             items[0]['deferred_jobs'] = deferred
@@ -1112,7 +1114,9 @@ def main():
         path = ROOT/'eval/bench/evidence'/filename
         evidence = json.loads(path.read_text())
         if evidence[key] == outcome:
-            reused.append(dict(part=part, baseline=baseline, receipt=str(path.relative_to(ROOT)), commit=report['commit'], kind=kind,
+            reused.append(dict(part=part, baseline=baseline, receipt=str(path.relative_to(ROOT)),
+                commit=evidence.get('commit'), recording_commit=subprocess.check_output(['git', '-C', str(ROOT),
+                    'log', '-1', '--format=%H', '--', str(path.relative_to(ROOT))], text=True).strip(), kind=kind,
                 performance_measurement=False, pass_=False,
                 boundary=evidence.get('scope', evidence.get('boundary')),
                 raw_data=[str(path.relative_to(ROOT)), *evidence.get('raw_receipts', []),
@@ -1121,8 +1125,9 @@ def main():
                     *([evidence['job']] if evidence.get('job') else [])]))
     report['unavailable'] = [v for v in report['unavailable'] if v.split()[0] in selected]
     report['reused'][:] = [r for r in report['reused'] if r['part'] in selected]
+    report['baseline_status'] = [r for r in report['reused'] if r.get('performance_measurement') is False]
     report['cpu'] = []
-    for script, extra in (('m2_model_idle.py', []), ('m3_agentx_state.py', []),
+    for script, extra in (('m3_agentx_state.py', []),
                           ('rq5_static.py', ['lines', '--repo', str(ROOT)])):
         if args.part and 'RQ5-M1' not in selected:
             continue
@@ -1163,6 +1168,11 @@ def main():
             result['jobs'].append(observation)
             save(args.out/'suite.json', report)
             try:
+                if not args.dry_run and part in ('RQ3', 'RQ4') and item.get('vendor') and time.monotonic()+item['limit_s'] > deadline:
+                    observation.update(status='deferred_full_baseline_cap',
+                        missing_outputs=['full baseline cap does not fit after native points; no attempt marker consumed'])
+                    result['deferred_jobs'].append(item)
+                    continue
                 if not args.dry_run and time.monotonic() >= deadline-12:
                     observation.update(status='part_budget_exhausted', censored=True,
                                        missing_outputs=['point not run before batch deadline'])
@@ -1193,12 +1203,14 @@ def main():
                     raise RuntimeError(f'Point dry run exited with status {code}')
                 if args.dry_run:
                     observation['status'] = 'resolved'
-                elif time.monotonic() < deadline-12:
+                elif time.monotonic() < deadline-12 and (part not in ('RQ3', 'RQ4') or not item.get('vendor') or time.monotonic()+item['limit_s'] <= deadline):
                     report["gpu_started"] = True
                     observation.update(run_job(item, cfg, args.out, deadline, args.build))
                 else:
-                    observation.update(status='part_budget_exhausted', censored=True,
-                                       missing_outputs=['point not run before batch deadline'])
+                    observation.update(status='deferred_full_baseline_cap' if item.get('vendor') else 'part_budget_exhausted',
+                        censored=not item.get('vendor'), missing_outputs=['point not run before batch deadline; no attempt marker consumed'])
+                    if item.get('vendor'):
+                        result['deferred_jobs'].append(item)
             except (Exception, SystemExit, KeyboardInterrupt) as error:
                 observation.update(error=f'{type(error).__name__}: {error}',
                                    missing_outputs=['point did not produce a complete receipt'])
@@ -1240,6 +1252,12 @@ def main():
                 reused['observation'] = json.loads(evidence.read_text())
             if reused['scene'] in M1_SCENES and not reused.get('stages'):
                 reused['stages'] = reused.get('observation', {}).get('stages', {})
+    from eval.m2_model_idle import audit_w3
+    try:
+        report['M2'] = audit_w3(ROOT/'eval/traces', [*prior, report])
+    except (OSError, ValueError) as error:
+        report['M2'] = dict(missing_outputs=[f'M2 receipt collection: {error}'])
+    save(args.out/'m2-w3.json', report['M2'])
     if args.dry_run:
         report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')
     figure_inputs(report, history)
