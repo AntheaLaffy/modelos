@@ -26,8 +26,7 @@ from eval.bench.stages import FIELDS as STAGE_FIELDS, SCENES as M1_SCENES, colle
 from tools.paths import paths
 
 PARTS = {"RQ1": 2700, "RQ4": 1500, "RQ2": 900, "RQ3": 900, "RQ5-M1": 900}
-BATCHES = {"RQ1-small": ("RQ1", 1200), "RQ1-large": ("RQ1", 1500),
-           **{p: (p, seconds) for p, seconds in PARTS.items() if p != "RQ1"}}
+BATCHES = {"RQ1-small": "RQ1", "RQ1-large": "RQ1", **{p: p for p in PARTS if p != "RQ1"}}
 ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/'baseline-once'/os.environ.get('MODELOS_BASELINE_CAMPAIGN', 'remaining-20261204')
 
 
@@ -186,6 +185,53 @@ def plan(history):
             add(part, name, 180 if 'source_control' in cfg else cfg.get('whole_run_timeout_s', 1200),
                 window=None, vendor=True)
     return jobs, reused
+
+
+def hourly_jobs(batch, jobs, history):
+    """Reserve complete job caps for missing points in the existing hourly slot."""
+    part = BATCHES[batch]
+    items = jobs[part]
+    if batch == 'RQ1-small':
+        items = items[:2] + [j for j in items if j.get('vendor')]
+    elif batch == 'RQ1-large':
+        items = [j for j in items[2:] if not j.get('vendor')]
+    candidates = []
+    for item in items:
+        if item.get('vendor') and once_marker(item['names'][0]).exists():
+            continue
+        if os.environ.get('RUNNER_NAME') == 'modelos-lab' and ('flash' in item['names'][0]
+                or bench.data()['strata_pack']['path'] in [a['path'] for a in scene(item['names'][0]).get('artifacts', [])]):
+            continue
+        def priority(name):
+            rows = history.get(name, [])
+            complete = any(passed(name, row) for row in rows)
+            if part == 'RQ1':
+                core = not (name.startswith(('rq1-count-2-', 'rq1-count-8-', 'rq1-rate-0_125-', 'rq1-large-'))
+                    and '-fixed-' not in name)
+            elif part == 'RQ4':
+                core = not name.startswith('agentx-') or '-mtp' in name or name.endswith('-sessions20')
+            elif part == 'RQ2':
+                core = not ('27b' in name or name == 'activation-modelos-flash')
+            else:
+                core = 'linux-image' not in name and name not in M1_SCENES
+            return complete, core, len(rows)
+        if part == 'RQ1' and not item.get('vendor'):
+            names = item['names']
+            name = min(names, key=priority)
+            item = dict(item, names=[name], rotating_points=names, timing=timing([name], history))
+            if batch == 'RQ1-small':
+                item['window_s'] = 7.6
+            else:
+                item['limit_s'] = 1740
+        candidates.append((priority(item['names'][0]), item))
+    selected, deferred, remaining = [], [], 1740
+    for _, item in sorted(candidates, key=lambda entry: entry[0]):
+        if item['limit_s'] <= remaining:
+            selected.append(item)
+            remaining -= item['limit_s']
+        else:
+            deferred.append(item)
+    return selected, deferred
 
 
 def session_rows(source, n):
@@ -1017,87 +1063,23 @@ def main():
     jobs, reused = plan(receipts(history))
     selected = dict(PARTS)
     if args.part:
-        part, seconds = BATCHES[args.part]
-        items = jobs[part]
-        pending = [j for j in items if j.get('vendor') and not once_marker(j['names'][0]).exists()]
-        if part == 'RQ1':
-            cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
-            if args.part == 'RQ1-small':
-                point = cycle % len(items[0]['names'])
-                names = [j['names'][point] for j in items[:2]]
-                items = [dict(j, names=[name], rotating_points=j['names'], window_s=8,
-                              timing=timing([name], receipts(history))) for j, name in zip(items[:2], names)]
-            else:
-                items = [j for j in items[2:] if not j.get('vendor')]
-                names = items[0]['names']
-                items[0] = dict(items[0], names=[names[cycle % len(names)]], rotating_points=names,
-                                limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
-                                timing=timing([names[cycle % len(names)]], receipts(history)))
-        if os.environ.get('RUNNER_NAME') == 'modelos-lab':
-            items = [j for j in items if 'flash' not in j['names'][0]
-                and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
-        items = [j for j in items if not j.get('vendor')]
-        deferred = []
-        if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
-            # Keep whole off/on pairs and scheduling triples at their setup caps.
-            # Remaining points lead the next scheduled batch under the same 900 s bound.
-            previous = next((r['parts']['RQ3'] for r in reversed(prior) if 'RQ3' in r.get('parts', {})), {})
-            deferred = [j['names'] for j in previous.get('deferred_jobs', [])]
-            items.sort(key=lambda j: deferred.index(j['names']) if j['names'] in deferred else len(deferred))
-            groups = {}
-            for item in items:
-                key = re.sub(r'-(?:off|on|no-priority|no-preemption)-sample20$', '', item['names'][0])
-                groups.setdefault(key, []).append(item)
-            items, deferred, remaining = [], [], seconds-60
-            for group in groups.values():
-                cost = sum(j['limit_s'] for j in group)
-                if not deferred and cost <= remaining:
-                    items.extend(group)
-                    remaining -= cost
-                else:
-                    deferred.extend(group)
-        if part == 'RQ4':
-            pending.sort(key=lambda j: (j['names'][0] != 'agentx-flash-strata-sample20',
-                not j['names'][0].startswith('agentx-'), j['names'][0].endswith('-sessions20')))
-        if part == 'RQ5-M1':
-            pending.sort(key=lambda j: ('linux-image' not in j['names'][0], j['names'][0] not in M1_SCENES))
-        items = items + pending
-        if part in ('RQ3', 'RQ4') and items:
+        part = BATCHES[args.part]
+        items, deferred = hourly_jobs(args.part, jobs, receipts(history))
+        if items:
             items[0]['deferred_jobs'] = deferred
-        jobs, selected = {part: items}, {part: 1800 if part in ('RQ4', 'RQ5-M1') else seconds}
-    for part, items in jobs.items():
-        if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
-            continue
-        native = [j for j in items if not j.get('vendor')]
-        scale = (selected[part]-60)/sum(j['limit_s'] for j in native) if native else 1
-        if part != 'RQ3':
-            scale = min(1, scale)
-        for item in items:
-            if item.get('vendor'):
+        jobs, selected = {part: items}, {part: 1800}
+    else:
+        for part, items in jobs.items():
+            if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
                 continue
-            item['limit_s'] = int(item['limit_s']*scale)
-            if item['window_s'] is not None and part != 'RQ3':
-                item['window_s'] *= scale
-    if args.part:
-        if part in ('RQ1', 'RQ3') and pending:
-            # RQ1 preserves its rotating point and one control; RQ3 preserves
-            # its native group, then admits controls at their full setup caps.
-            native = [j for j in jobs[part] if not j.get('vendor')]
-            items = native[:1] if part == 'RQ1' else native
-            deferred = items[0].get('deferred_jobs', []) if items else []
-            remaining = 1740-sum(j['limit_s'] for j in items)
-            for item in [*(pending[:1] if part == 'RQ1' else pending), *(native[1:] if part == 'RQ1' else [])]:
-                if item['limit_s'] > remaining:
-                    deferred.append(item)
-                else:
-                    items.append(item)
-                    remaining -= item['limit_s']
-            if part == 'RQ1':
-                deferred.extend(pending[1:])
-            if items:
-                items[0]['deferred_jobs'] = deferred
-            jobs[part] = items
-        selected = {part: 1800 for part in selected}
+            native = [j for j in items if not j.get('vendor')]
+            scale = (selected[part]-60)/sum(j['limit_s'] for j in native) if native else 1
+            if part != 'RQ3':
+                scale = min(1, scale)
+            for item in native:
+                item['limit_s'] = int(item['limit_s']*scale)
+                if item['window_s'] is not None and part != 'RQ3':
+                    item['window_s'] *= scale
     report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],
                   margin_s=0 if args.part else 300, complete=False,
                   batch=args.part, commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
@@ -1158,6 +1140,7 @@ def main():
     from eval.bench.inputs import provision
     start = time.monotonic()
     for part, seconds in selected.items():
+        full_cap = bool(args.part) or part in ('RQ3', 'RQ4')
         deadline = started+seconds-20 if args.part else min(start+6900, time.monotonic()+seconds)
         folder = args.out/part
         folder.mkdir()
@@ -1169,9 +1152,9 @@ def main():
             result['jobs'].append(observation)
             save(args.out/'suite.json', report)
             try:
-                if not args.dry_run and part in ('RQ3', 'RQ4') and item.get('vendor') and time.monotonic()+item['limit_s'] > deadline:
+                if not args.dry_run and full_cap and item.get('vendor') and time.monotonic()+item['limit_s'] > deadline:
                     observation.update(status='deferred_full_baseline_cap',
-                        missing_outputs=['full baseline cap does not fit after native points; no attempt marker consumed'])
+                        missing_outputs=['full baseline cap does not fit before batch deadline; no attempt marker consumed'])
                     result['deferred_jobs'].append(item)
                     continue
                 if not args.dry_run and time.monotonic() >= deadline-12:
@@ -1204,7 +1187,7 @@ def main():
                     raise RuntimeError(f'Point dry run exited with status {code}')
                 if args.dry_run:
                     observation['status'] = 'resolved'
-                elif time.monotonic() < deadline-12 and (part not in ('RQ3', 'RQ4') or not item.get('vendor') or time.monotonic()+item['limit_s'] <= deadline):
+                elif time.monotonic() < deadline-12 and (not full_cap or not item.get('vendor') or time.monotonic()+item['limit_s'] <= deadline):
                     report["gpu_started"] = True
                     observation.update(run_job(item, cfg, args.out, deadline, args.build))
                 else:
@@ -1266,7 +1249,8 @@ def main():
     report["elapsed_s"] = round(time.monotonic()-(started if args.part else start), 3)
     code = finish(report)
     if args.part:
-        report['batch_complete'] = (not args.dry_run and not report['missing_outputs'] and not report['unavailable']
+        report['batch_complete'] = (not args.dry_run
+            and not any(row.get('exitcode') or row.get('censored') for row in report['cpu'])
             and all(j.get('exitcode') == 0 and not j.get('censored') and not j.get('error')
                     and j.get('missing_outputs') == [] for p in report['parts'].values() for j in p['jobs']))
         code = 0 if report['batch_complete'] else 1

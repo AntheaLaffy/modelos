@@ -14,7 +14,7 @@ from eval.bench import suite
 
 
 class HourlySuite(unittest.TestCase):
-    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None, runner='modelos-g485', extra_baselines=(), consume=False):
+    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None, runner='modelos-g485', extra_baselines=(), consume=False, expected=1):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
             evidence = root/'eval/bench/evidence'
@@ -62,9 +62,8 @@ class HourlySuite(unittest.TestCase):
                 (suite.bench, 'manifest', lambda: {j['names'][0]: {} for j in jobs}),
                 (suite, 'prepare', lambda *args, **kwargs: {}),
                 (suite, 'run_job', run),
-                (suite, 'figure_inputs', lambda *args: None),
+                (suite, 'figure_inputs', lambda r, *args: r['missing_outputs'].append('unfilled figure outside the selected jobs')),
                 (suite, 'figure_numbers', lambda *args: None),
-                (suite.bench, 'manifest', lambda: {j['names'][0]: {} for j in jobs}),
                 (suite.bench, 'cmd_run', dry_run)):
                 stack.enter_context(patch.object(owner, name, replacement))
             stack.enter_context(patch('eval.bench.inputs.provision', provision))
@@ -78,9 +77,10 @@ class HourlySuite(unittest.TestCase):
             out = root/'out'
             stack.enter_context(patch.object(sys, 'argv', ['suite', '--out', str(out), '--part', part]
                                               + (['--dry-run'] if dry else [])))
-            self.assertEqual(suite.main(), 0 if dry and failure is None else 1)
+            self.assertEqual(suite.main(), 0 if dry and failure is None else expected)
             report = json.loads((out/'suite.json').read_text())
-            self.assertFalse(report['batch_complete'])
+            self.assertEqual(report['batch_complete'], not dry and expected == 0)
+            self.assertFalse(report['complete'])
             return report, launched
 
     def test_failure_keeps_every_pending_baseline_and_independent_point(self):
@@ -112,33 +112,27 @@ class HourlySuite(unittest.TestCase):
     def test_rotating_small_points_run_independently(self):
         report, launched = self.batch(part='RQ1-small', failure='independent')
         jobs = report['parts']['RQ1']['planned_jobs']
-        self.assertEqual([j['names'][0] for j in jobs], ['independent-a', 'baseline-a', 'independent-b'])
-        self.assertEqual(launched, ['independent-a', 'baseline-a', 'independent-b'])
+        self.assertEqual([j['names'][0] for j in jobs], ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
+        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
         self.assertTrue(report['parts']['RQ1']['jobs'][0]['error'])
-        self.assertEqual(report['parts']['RQ1']['jobs'][-1]['exitcode'], 0)
-        self.assertEqual([j['names'] for j in report['parts']['RQ1']['deferred_jobs']], [['baseline-b']])
+        self.assertEqual(report['parts']['RQ1']['jobs'][1]['exitcode'], 0)
+        self.assertEqual(report['parts']['RQ1']['deferred_jobs'], [])
 
-    def test_rq1_reserves_full_modelos_and_one_baseline_caps(self):
-        report, launched = self.batch(part='RQ1-small', caps=[510, 690, 1200, 1200])
+    def test_rq1_reserves_full_caps_and_records_deferred_baselines(self):
+        report, launched = self.batch(part='RQ1-small', caps=[510, 690, 1200, 1200], expected=0)
         part = report['parts']['RQ1']
-        self.assertEqual(launched, ['independent-a', 'baseline-a'])
-        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [484, 1200])
-        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['independent-b', 'baseline-b'])
+        self.assertEqual(launched, ['independent-a', 'independent-b'])
+        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [510, 690])
+        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['baseline-a', 'baseline-b'])
         self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
 
-    def test_rq4_preserves_native_caps_and_only_attempts_full_controls(self):
-        for dry, consume in ((False, False), (True, False), (False, True)):
-            report, launched = self.batch(part='RQ4', dry=dry, consume=consume,
-                caps=[540, 900, 1200, 1200], extra_baselines=('baseline-c',))
-            part = report['parts']['RQ4']
-            self.assertEqual([j['limit_s'] for j in part['planned_jobs'][:2]], [540, 900])
-            self.assertEqual(part['hard_bound_s'], 1800)
-            self.assertEqual(launched, [] if dry else ['independent-a', 'independent-b'] +
-                (['baseline-c'] if consume else ['baseline-a', 'baseline-b', 'baseline-c']))
-            self.assertEqual([j['names'][0] for j in part['deferred_jobs']],
-                             ['baseline-a', 'baseline-b'] if consume else [])
-            if consume:
-                self.assertTrue(all(j['status'] == 'deferred_full_baseline_cap' for j in part['jobs'][2:4]))
+    def test_rq4_reserves_full_caps_and_reports_unlaunched_controls(self):
+        report, launched = self.batch(part='RQ4', caps=[540, 900, 1200, 1200], expected=0)
+        part = report['parts']['RQ4']
+        self.assertEqual(launched, ['independent-a', 'independent-b'])
+        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [540, 900])
+        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['baseline-a', 'baseline-b'])
+        self.assertEqual(part['hard_bound_s'], 1800)
 
     def test_rq5_lab_runs_native_before_controls(self):
         report, launched = self.batch(part='RQ5-M1', runner='modelos-lab')
@@ -167,7 +161,7 @@ class HourlySuite(unittest.TestCase):
     def test_exhausted_window_never_submits_a_guest(self):
         report, launched = self.batch(elapsed=True)
         self.assertEqual(launched, [])
-        self.assertTrue(all(j['status'] == 'part_budget_exhausted' and j['missing_outputs']
+        self.assertTrue(all(j['status'] in ('part_budget_exhausted', 'deferred_full_baseline_cap') and j['missing_outputs']
                             for j in report['parts']['RQ2']['jobs']))
 
     def test_timeout_during_preflight_saves_failure_and_stops_submission(self):
@@ -176,7 +170,7 @@ class HourlySuite(unittest.TestCase):
         jobs = report['parts']['RQ2']['jobs']
         self.assertTrue(jobs[2]['censored'] and jobs[2]['missing_outputs'])
         self.assertIn('batch deadline', jobs[2]['error'])
-        self.assertEqual(jobs[3]['status'], 'part_budget_exhausted')
+        self.assertEqual(jobs[3]['status'], 'deferred_full_baseline_cap')
 
     def test_run_job_records_exit_and_timeout_and_releases_processes(self):
         for timeout in (False, True):
@@ -223,23 +217,25 @@ class HourlySuite(unittest.TestCase):
         start = workflow.index('          if [ -z "$PART" ]')
         end = workflow.index('          echo "SUITE_PART=', start)
         script = workflow[start:end]
-        parts = ['RQ1-small', 'RQ1-large', 'RQ4', 'RQ2', 'RQ3', 'RQ5-M1']
+        parts = ['RQ4', 'RQ5-M1', 'RQ2', 'RQ1-small', 'RQ1-large']
         pairs = []
-        for hour in range(6):
+        for hour in range(5):
             pair = []
-            for device, offset in (('modelos-g485', 0), ('modelos-lab', 3)):
+            for device, offset in (('modelos-g485', 0), ('modelos-lab', 2)):
                 run = subprocess.run(['bash', '-c', script+'\nprintf "%s" "$PART"'],
                     env=dict(os.environ, PART='hourly', DEVICE=device,
                              created=f'2026-12-04T{hour:02}:00:00Z', GITHUB_ENV='/dev/null'),
                     text=True, capture_output=True, check=True)
-                expected = parts[(hour+offset) % 6]
+                epoch_hour = int(suite.datetime(2026, 12, 4, tzinfo=suite.timezone.utc).timestamp()) // 3600
+                expected = parts[(epoch_hour+hour+offset) % 5]
                 if device == 'modelos-lab' and expected == 'RQ1-large':
                     expected = 'RQ1-small'
                 self.assertEqual(run.stdout, expected)
                 pair.append(run.stdout)
             self.assertNotEqual(*pair)
             pairs.append(pair)
-        self.assertEqual(len({p for pair in pairs[:3] for p in pair}), 6)
+        self.assertEqual(len({p for pair in pairs for p in pair}), 5)
+        self.assertNotIn('RQ3', [p for pair in pairs for p in pair])
 
     def test_wrapper_retains_failed_receipt_and_enforces_total_timeout(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -272,13 +268,16 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
         self.assertEqual(len(report['parts']['RQ3']['planned_jobs']), 4)
 
-    def test_rq3_reserves_one_full_control_after_the_native_pair(self):
-        report, launched = self.batch(part='RQ3', caps=[420, 420, 840, 840])
-        part = report['parts']['RQ3']
-        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a'])
-        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [420, 420, 840])
-        self.assertEqual([j['names'] for j in part['deferred_jobs']], [['baseline-b']])
-        self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
+    def test_missing_controls_lead_repeated_native_attempts(self):
+        items = [dict(names=[n], limit_s=cap, window_s=None, vendor=vendor)
+            for n, cap, vendor in [('agentx-27b-modelos-sample20', 540, False),
+                ('agentx-flash-modelos-sample20', 900, False), ('agentx-27b-vllm-sample20', 1200, True)]]
+        history = {j['names'][0]: [dict(values={'pass': False})] for j in items[:2]}
+        with patch.object(suite, 'once_marker', return_value=Path('/not-an-attempt')), \
+                patch.dict(os.environ, RUNNER_NAME='modelos-g485'):
+            chosen, deferred = suite.hourly_jobs('RQ4', {'RQ4': items}, history)
+        self.assertEqual([j['names'][0] for j in chosen], [items[2]['names'][0], items[0]['names'][0]])
+        self.assertEqual(deferred, [items[1]])
 
     def test_budget_pair_has_one_execution_path_in_rq3(self):
         with patch.object(suite, 'timing', return_value={}), \

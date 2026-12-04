@@ -48,30 +48,27 @@ the harness tests are in `tests/test_bench*.py`.
 
 ## Hourly device batches
 
-`device-bench.yml` runs `suite.py --part` on g485 and lab, rotating each UTC hour
-through `RQ1-small`, `RQ1-large`, `RQ4`, `RQ2`, `RQ3`, `RQ5-M1`. RQ1's 45 minutes
-are split into 20 and 25 minutes; RQ4 has 25 minutes, the other parts 15 each.
-Each CI job stops at 30 minutes including setup. The frozen full-suite invocation
-and `docs/osdi/experiments.md` remain unchanged.
+`device-bench.yml` keeps the existing g485 :00 / lab :30 slots, at most one
+run per card per hour. Automatic dispatch rotates through `RQ4`, `RQ5-M1`,
+`RQ2`, `RQ1-small`, `RQ1-large`; lab is offset by two positions and maps
+`RQ1-large` to `RQ1-small` because Flash disks stay on g485. RQ3 remains an
+explicit dispatch option, outside the automatic missing-number rotation.
+No additional device run is dispatched for this change.
 
-Hourly RQ1-small rotates its thirteen original points, pairing each selected
-point with its fixed-share twin in one guest. The original dispatch timestamp
-selects the pair in six-hour steps, including retries; `rotating_points` records
-all 26 windows. Each pair has the same 1140-second cap, eight-second arrival
-prefix before batch scaling and one repeat.
-Rate points scale that duration by 0.5/rate, retaining the original arrivals:
-low-rate windows include every intended model without multiplying the request
-count at high rates. The resulting prefixes are 7.6 seconds for count/SLO
-points and 30.4/15.2/3.8/1.9/0.95 seconds for the five rate points.
-The pair shares the build, startup and cache state; each window applies its own
-Instance bindings and quotas. A late build no longer restarts every dispatch at
-count-2 before it can reach any rate or SLO point. Refreshing the four native
-Image records uses one host compiler invocation, followed by the same per-Image
-record generation and in-place publication. Original request lengths, response limits, model
-counts, rates and SLOs stay with the point. Raw observations retain failures in
-the offered denominator. Capacity is the largest count with every intended
-model represented and at least 90% per-model attainment in a complete window;
-missing models or interrupted windows supply no capacity observation.
+Each hourly job retains the 30-minute ceiling, with 1740 seconds of complete
+job caps and the existing cleanup margin. `suite.py` orders incomplete points
+before completed receipts, core figure points before secondary variants, then
+fewer prior attempts before repeated attempts. RQ4 prioritizes native AgentX
+and non-MTP W1 controls; RQ5-M1 prioritizes Linux Image and M1 controls. RQ1
+prioritizes count-2/count-8/rate-0.125, choosing one original native point per
+job. Its fixed-share peer is a separate candidate. RQ1-large gives one missing
+large-model count its 1740-second cap. Small-model windows retain the 7.6-second
+arrival prefix (scaled by 0.5/rate), original lengths, SLOs and model bindings.
+`rotating_points` records every original candidate. A pending baseline can lead
+repeated native attempts and retains its original whole-run cap. Candidates
+that do not fit remain in `deferred_jobs`, without consuming launch markers.
+Successful baseline receipts remain reused; campaign markers remain once-only.
+The frozen full-suite invocation and `docs/osdi/experiments.md` are unchanged.
 
 `rq1-count-2-aegaeon` runs "Aegaeon's policy, reimplemented" on the existing
 vLLM 0.30/kvcached stack, with serial logical prefill/decode phases on one GPU.
@@ -85,22 +82,14 @@ separate from replay/SLO measurements. The native full-suite large-model cap rem
 baseline receipts are reused. Failed attempts, censoring and missing fields do
 not suppress the quote 667 supplemental queue; raw attempts stay recorded.
 
-Hourly RQ1-large assigns one of its six original points to g485 per dispatch,
-rotating by the original dispatch timestamp in six-hour steps, including retries.
-`planned_jobs.rotating_points` retains the whole rotation. The selected point
-gets 1440 seconds when all baselines have receipts, with 60 seconds left within
-the 1500-second batch. Its five requests per Instance, long contexts, response
-limits, SLOs and model bindings remain unchanged. This avoids sharing 660 seconds
-between a build and six complete closed replays. The lab's corresponding dispatch
-runs RQ1-small and reports that actual batch name: every RQ1-large point includes
-Flash, whose disks stay on g485. Small-model baselines are labelled by their
-original scene; they do not supply a matched large-model comparison. No new
-device run is dispatched to confirm this change. The other lab batches also
-select their non-Flash scenes before input provisioning; g485 retains every
-Flash scene in their existing portions.
+Lab filters Flash and Strata-pack scenes before provisioning; g485 retains
+those scenes. Small-model controls keep their original labels and do not supply
+a large-model comparison. RQ1 capacity still requires every intended model
+represented with at least 90% per-model attainment in a complete window.
 
 Hourly batches keep every figure point and original request length. They shorten
-arrival windows, use one repeat, and proportionally shorten job caps where needed.
+arrival windows and use one repeat. Hourly admission retains complete job caps;
+the full suite retains its existing proportional scaling.
 RQ4 replays AgentX and the W2 Poisson rates directly, without the old fixed-shape
 closed loops or Flash functional prompts. Its hourly W2 windows use the original
 two-second source-arrival prefix at every rate; the full suite keeps ten seconds.
@@ -115,12 +104,9 @@ build/runtime and retains requested `build_options` beside the raw job directory
 Missing inputs remain null; trace does not add a scene or alter request lengths.
 Use the next scheduled hour to verify a change; do not dispatch another device run.
 
-RQ3 on g485 allows 90 seconds for the first off/copy point of each model and
-70 seconds for the other points, including preparation. These are independent
-timeouts, not reservations: every point spends actual elapsed time against the
-same 900-second deadline. Their sum is not rescaled into 38-second caps. Lab
-retains eight 105-second caps. The two-second observation windows, requests,
-repeats and all point/figure definitions remain unchanged.
+The explicit RQ3 dispatch retains its original scene definitions and point caps;
+it no longer takes an automatic main-figure window. Its existing Copy, Pages,
+Faults and Counters receipts remain available to figure export.
 
 RQ4's frozen AgentX sample20 corpora and sample manifests are regular files in
 Git, so both runners read the same original bytes without external corpus
@@ -147,15 +133,12 @@ Runner originals remain untouched. Artifacts are retained for 30 days.
 
 RQ2 uses one fresh guest per cold-start point in the hourly subset. The 27B
 cold start and activation jobs get 210 and 120 seconds; Flash gets 180 and 120
-seconds, followed by a 210-second session job. This keeps each model's jobs
-together, so its cold build is followed by activation before switching inputs.
-Native caps total 840 seconds on g485 (330 on lab). Hourly RQ2 runs these
-native points first, then pending baselines against the remaining part of the
-existing 30-minute deadline. A baseline keeps its scene's whole-run cap, bounded
-by that deadline; its 1020-second readiness allowance is not a completion
-prediction. Unstarted points retain their budget-exhausted receipt and no launch
-marker, so the next scheduled RQ2 slot can attempt them. No native point loses
-its cap to a baseline. The activation jobs
+seconds, with a 210-second Flash session candidate. Selection follows missing
+figure priority within the existing window.
+Native caps total 840 seconds on g485 (330 on lab). Hourly RQ2 prioritizes
+missing 27B lifecycle/cold-start and native activation points, then other
+incomplete controls. Every candidate keeps its cap; deferred jobs consume no
+launch marker. The activation jobs
 use one sample of their existing original wake corpus and retain the park/wake
 submit, copy, map, fence and ready counters in `activation-cost.json`.
 `perf-done.json` also retains lifecycle samples and joins each replay row's
@@ -180,8 +163,9 @@ Strata sessions20 once in the supplemental campaign when they have no complete
 successful receipt. Strata serializes the same
 76 turns at N=1; native Flash keeps N=1/2/4 windows. Original lengths, tool
 gaps and session dependencies remain. Full-suite cold starts use three fresh
-guests; hourly batches use one. Other than g485 RQ3, full and hourly parts share
-the existing cap scaling, reserving 60 seconds per part. The itemized coverage and remaining
+guests; hourly batches use one. The full suite retains its existing cap scaling;
+hourly batches reserve complete caps within the same 30-minute bound. The
+itemized coverage and remaining
 baseline/measurement gaps are in `results/suite-coverage-20261203.json`.
 Recorded LithOS-related function failures and KTransformers source support
 limits remain references; their absent performance scenes stay unavailable.
@@ -245,6 +229,12 @@ The existing M4 UVM receipt stays reused; `python3 eval/m4_guest.py --run
 /absolute/new-job --dry-run` prints its unchanged command without building or
 booting a guest.
 
+Hourly exit status describes the selected executions and CPU jobs. Missing
+figure fields and recorded external capability limits remain in the report;
+they do not turn successful selected executions into a failed batch. Point
+errors, missing point outputs and timeouts still return failure. The full-suite
+`complete` verdict still requires all figures and availability.
+
 At batch completion, `figure_numbers` in `suite.json` (and the copied
 `results/bench/*.json`) records one row per measured point/window: RQ, model,
 commit, job, corpus, timing boundary and metric sources. Raw stage samples use
@@ -269,10 +259,10 @@ the manifest's `baseline_campaign` subdirectory. Complete successful receipts
 always take precedence, including the existing 27B llama.cpp cold result.
 `baseline_runner` assigns 27B SGLang cold exclusively to lab; other supplemental
 scenes default to g485, except the non-MTP 27B vLLM/SGLang W1 controls and
-the original 0.6B+27B MPS/time-slicing controls, which run on lab. RQ3/RQ4 keep
-native points first and admit a pending control only when its whole-run cap
-fits the actual remaining time. Deferred controls retain their once-only attempt
-marker for a later batch; they do not consume one on a shortened startup.
+the original 0.6B+27B MPS/time-slicing controls, which run on lab. Hourly batches
+admit a pending control only when its whole-run cap fits the actual remaining
+time; a missing control can precede native points. Deferred controls retain
+their once-only attempt marker for a later batch; they do not consume one on a shortened startup.
 
 W2 baseline scenes run all 18 original rate/length windows in one guest per
 engine, using the same recorded-arrival client and exact two-second source

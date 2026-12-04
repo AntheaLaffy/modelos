@@ -1,0 +1,408 @@
+{
+ "time": "2026-12-04T10:46:02.538817+00:00",
+ "source_commit": "cac1b7f1a043ce42bcd4800c3f7bc0a0f40a7db6",
+ "gpu_started": false,
+ "run_url": "https://github.com/yunwei37/modelos/actions/runs/47311736307",
+ "archive": "/workspaces/modelos/evidence/t-1015-47311736307/device-bench-modelos-g485-47311736307-1/device-bench.tar.gz",
+ "observed_elapsed_s": 521.74,
+ "observed_jobs": [
+  {
+   "points": [
+    "rq3-copy-27b-off-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796378410716441208",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-copy-27b-on-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796378494335333437",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-pages-27b-off-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796378558196622278",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-pages-27b-on-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796378618490720062",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-faults-27b-off-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796378681923534998",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-faults-27b-on-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796378745420764317",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-counters-27b-off-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796378805721031111",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-counters-27b-on-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796378866032220488",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached"
+  },
+  {
+   "points": [
+    "rq3-mps-priority-27b-sample20"
+   ],
+   "job": "/workspaces/modelos/jobs/bench-rq3-mps-priority-27b-sample20-1796378929847394497",
+   "exitcode": 1,
+   "censored": false,
+   "error": "Point exited with status 1"
+  }
+ ],
+ "exit_status": "The eight native RQ3 points reached their caps; MPS exited 1 with no segment finished. These execution failures retain failure status. Independently, hourly exit status no longer includes global figure gaps or recorded external capability limits; the full-suite complete verdict remains unchanged.",
+ "schedule": "Existing g485 :00 and lab :30 only, one slot per card per hour; automatic RQ4/RQ5-M1/RQ2/RQ1-small/RQ1-large, lab offset 2 and large mapped to small. No automatic RQ3; no device dispatch for this change.",
+ "missing_scene_wiring": {
+  "KTransformers": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json records no full Flash qwen4exp GGUF server; no runnable manifest scene to schedule.",
+  "27B activation and cold controls": "Existing activation-sllm-native/cold-start-sllm-native and cold-start-criu are 0.6B; no 27B sLLM/CRIU or 27B SGLang/Strata activation scene is declared in eval/bench/manifest.toml. These are not 27B observations.",
+  "M2": "Existing RQ1 controls retain replay intervals and resident VRAM footprints for the CPU audit. Frozen W3 inputs still lack original-source completion times; scheduling does not infer them."
+ },
+ "local_plans_without_launch": {
+  "modelos-g485": {
+   "RQ4": {
+    "selected": [
+     {
+      "points": [
+       "agentx-flash-strata-sample20"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "agentx-27b-modelos-sample20"
+      ],
+      "cap_s": 540
+     }
+    ],
+    "deferred": [
+     [
+      "agentx-flash-llamacpp-sample20"
+     ],
+     [
+      "agentx-flash-modelos-sample20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-sessions20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-hicache-sessions20"
+     ],
+     [
+      "agentx-27b-vllm-mtp-sessions20"
+     ],
+     [
+      "agentx-flash-llamacpp-sessions20"
+     ],
+     [
+      "w2-27b-vllm-mtp"
+     ],
+     [
+      "w2-27b-sglang-mtp"
+     ],
+     [
+      "w2-27b-sglang-mtp-hicache"
+     ],
+     [
+      "w2-flash-llamacpp"
+     ],
+     [
+      "agentx-27b-vllm-mtp-sample20"
+     ],
+     [
+      "agentx-27b-llamacpp-sessions20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-sample20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-hicache-sample20"
+     ]
+    ]
+   },
+   "RQ5-M1": {
+    "selected": [
+     {
+      "points": [
+       "m1-flash-strata-stages-sample20"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "rq5-flash-linux-image-sample20"
+      ],
+      "cap_s": 180
+     }
+    ],
+    "deferred": [
+     [
+      "m1-27b-vllm-stages-sample20"
+     ],
+     [
+      "rq5-27b-vllm-sample20"
+     ],
+     [
+      "agentx-flash-modelos-sample20"
+     ],
+     [
+      "agentx-27b-modelos-sample20"
+     ]
+    ]
+   },
+   "RQ2": {
+    "selected": [
+     {
+      "points": [
+       "activation-27b-vllm-sleep1-long-sample20"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "activation-modelos-flash"
+      ],
+      "cap_s": 120
+     },
+     {
+      "points": [
+       "agentx-flash-modelos-sessions20"
+      ],
+      "cap_s": 210
+     },
+     {
+      "points": [
+       "activation-modelos-27b"
+      ],
+      "cap_s": 120
+     }
+    ],
+    "deferred": [
+     [
+      "activation-27b-vllm-sleep2-long-sample20"
+     ],
+     [
+      "activation-27b-vllm-sleep2-sample20"
+     ],
+     [
+      "activation-27b-vllm-sleep1-sample20"
+     ],
+     [
+      "cold-start-flash-strata-sample20"
+     ],
+     [
+      "activation-sllm-native"
+     ],
+     [
+      "cold-start-sllm-native"
+     ],
+     [
+      "agentx-flash-strata-sessions20"
+     ],
+     [
+      "cold-start-27b-modelos-sample20"
+     ],
+     [
+      "cold-start-flash-modelos-sample20"
+     ]
+    ]
+   },
+   "RQ1-small": {
+    "selected": [
+     {
+      "points": [
+       "rq1-count-2-aegaeon"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "rq1-rate-0_125-modelos"
+      ],
+      "cap_s": 510
+     }
+    ],
+    "deferred": [
+     [
+      "rq1-count-2-resident-timeslice"
+     ],
+     [
+      "rq1-count-2-mps"
+     ],
+     [
+      "rq1-count-2-sleep2"
+     ],
+     [
+      "rq1-count-2-sllm-native"
+     ],
+     [
+      "rq1-count-2-sleep1"
+     ],
+     [
+      "rq1-rate-0_25-fixed-modelos"
+     ]
+    ]
+   },
+   "RQ1-large": {
+    "selected": [
+     {
+      "points": [
+       "rq1-large-count-8-modelos-sample20"
+      ],
+      "cap_s": 1740
+     }
+    ],
+    "deferred": []
+   }
+  },
+  "modelos-lab": {
+   "RQ4": {
+    "selected": [
+     {
+      "points": [
+       "agentx-27b-vllm-sample20"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "agentx-27b-modelos-sample20"
+      ],
+      "cap_s": 540
+     }
+    ],
+    "deferred": [
+     [
+      "agentx-27b-sglang-sample20"
+     ],
+     [
+      "agentx-27b-vllm-sessions20"
+     ],
+     [
+      "agentx-27b-sglang-sessions20"
+     ]
+    ]
+   },
+   "RQ5-M1": {
+    "selected": [
+     {
+      "points": [
+       "m1-27b-sglang-stages-sample20"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "rq5-27b-linux-image-sample20"
+      ],
+      "cap_s": 180
+     }
+    ],
+    "deferred": [
+     [
+      "agentx-27b-modelos-sample20"
+     ]
+    ]
+   },
+   "RQ2": {
+    "selected": [
+     {
+      "points": [
+       "cold-start-27b-sglang-sample20"
+      ],
+      "cap_s": 1200
+     },
+     {
+      "points": [
+       "activation-modelos-27b"
+      ],
+      "cap_s": 120
+     },
+     {
+      "points": [
+       "cold-start-27b-modelos-sample20"
+      ],
+      "cap_s": 210
+     }
+    ],
+    "deferred": []
+   },
+   "RQ1-small": {
+    "selected": [
+     {
+      "points": [
+       "rq1-rate-0_125-modelos"
+      ],
+      "cap_s": 510
+     },
+     {
+      "points": [
+       "rq1-rate-0_25-fixed-modelos"
+      ],
+      "cap_s": 690
+     }
+    ],
+    "deferred": []
+   }
+  }
+ },
+ "local_validation": {
+  "python_tests": 71,
+  "baseline_scheduling_tests": 25,
+  "focused_scheduling_tests": 25,
+  "syntax": [
+   "Python AST/bytecode",
+   "workflow YAML",
+   "all workflow shell steps",
+   "device-bench.sh"
+  ],
+  "rust_host_compilation": [
+   "os",
+   "os --features kernel",
+   "models",
+   "models --features kernel"
+  ],
+  "test_line_delta": -1,
+  "production_python_line_delta": -16,
+  "logs": "/workspaces/modelos/evidence/t-1039-lab-eval-*.log",
+  "kernel_role_compilation": "x86_64-unknown-none release build passed"
+ },
+ "local_plan_source_commit": "6acdec7bedcf502f931e443c4177a4c46542f72e"
+}
