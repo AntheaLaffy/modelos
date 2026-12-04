@@ -65,7 +65,9 @@ def provision(root, configs, out, fetch=False):
                     path.chmod(path.stat().st_mode | 0o111)
 
     def require(value, owner, manifest=False):
-        path = (root/'eval'/value if value.startswith('bench/') else root/value).resolve()
+        if any(token in value for token in ("{job}", "{backend}", "{model_disk}")):
+            return  # Expanded by the guest backend, not a host input path.
+        path = (root/'eval'/value if value.startswith('bench/') else root/value.replace('{repository}', str(root))).resolve()
         key = str(path)
         row = inventory.setdefault(key, dict(path=key, scenes=[], present=False))
         if owner not in row['scenes']:

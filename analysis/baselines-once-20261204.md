@@ -1,24 +1,162 @@
-# Baselines once: frozen-plan coverage, 2026-12-04
+# Baselines once: remaining coverage, 2026-12-04
 
-Source: `docs/osdi/experiments.md` (quotes 429/470/565/660), the committed `results/bench/*.json` suite reports, and `results/index.jsonl`. Source revision: `dc69dafda`. No device or baseline was run for this inventory. Existing records are retained, including unsuccessful attempts. “已有记录” means a run record exists; the numeric column states what it actually supplies. “缺” means the required observation is absent, not that an existing record is discarded.
+Quote 667: “baselin 都得有, 只能有一次.” Reviewed the inventory introduced by `99732a2ff` against the unchanged `docs/osdi/experiments.md`. Original numeric observations, commits and raw receipt links below are retained. No baseline, guest or device test was started by this change.
 
-Final state: **4 never-run existing scenes scheduled automatically; several figure fields and unsupported controls remain missing. The complete frozen baseline matrix is not yet measured.** Existing attempts are not run again.
+Current inventory: **已通过 10 / 排队一次跑 45 / 当前不可运行 15**. Counts are inventory entries: one runnable scene (a W2 scene has 18 windows), or one named unavailable model/workload control. They are not counts of engine brands. The optional MIG hardware control is listed separately and is not added to the frozen plan. This task completes wiring and component classification; pending device numbers remain unmeasured.
 
-## Required figures
+## What changes in the original rotation
 
-| Figure | Required baseline/control | Existing / missing and action |
-| --- | --- | --- |
-| RQ1 (a), (b), (c): model count, rate, SLO | kvcached; ServerlessLLM; vLLM sleep 1/2; resident fixed shares/time slicing; MPS; Aegaeon | All seven have count-2 records below. kvcached has 600/600, SLO attainment 1.0. Six other records contain failure/termination outcomes. Existing count-2 results are reused, as quote 565 allows one count per never-run baseline; they do not supply unmeasured rate/SLO/large-mix points. No repeated run or extrapolation. |
-| RQ2 (a): activation/park/wake | vLLM sleep 1/2; ServerlessLLM loading; CRIU restore | 0.6B vLLM sleep-1 and fresh Strata activation: existing 5-sample records. 27B short/long sleep-1/2: existing attempts, missing latency values. ServerlessLLM activation and matched 27B/Flash CRIU have no frozen scene. Reuse records; missing fields stay listed. |
-| RQ2 (b): cold start | CRIU, fresh SGLang, ServerlessLLM; frozen additional vLLM/llama.cpp controls | Existing 0.6B CRIU/SGLang, 27B SGLang/vLLM/llama.cpp, Flash llama.cpp records. 27B llama.cpp is **36.241377345 s, n=1, efe643a4c**. ServerlessLLM and matched large-model CRIU have no corresponding frozen cold-start scene. |
-| RQ2 (c): concurrent Flash sessions | Strata at N=1 | `agentx-flash-strata-sessions20` already attempted in run 47201908763; reused. Its missing metrics do not trigger a repeated attempt. Native N=1/2/4 scenes and settings are unchanged. |
-| RQ3: global budget | Fixed-share off/on twins from RQ1 | Existing system ablation remains in normal rotation; no extra vendor baseline. |
-| RQ3: priority/preemption | XSched, LithOS, MPS priority, time slicing | XSched native function failure record exists; LithOS has released-library function evidence, no inference scene. Matched MPS-priority/time-slicing chat-agent scenes are absent. RQ1 controls are not relabelled as these experiments. |
-| RQ3: copy engines, counters, faults, pages | The same system with each mechanism off/on | Existing 27B/Flash ablations stay unchanged. This task adds no control kind or hardware experiment. |
-| RQ4 W1: per-step TTFT/TPOT and job throughput | 27B vLLM MTP, SGLang MTP, SGLang HiCache; Flash Strata, KTransformers, llama.cpp | Existing sample20 records retained. Whole-session controls exist for six engines/scenes; **four never-run sessions20 scenes are scheduled once**, listed below. KTransformers pinned support evidence contains no Flash qwen4exp server/scene. |
-| RQ4 W2: concurrency and SLO against rate | Same frozen engines on chat traffic | Existing Strata 1/4-client and 27B vLLM/SGLang MTP floor receipts are now explicitly reused. They retain original shapes/corpora; they are not substituted for missing per-rate, 2x-length, HiCache or llama.cpp points. No matching frozen scene is added. |
-| RQ5: per-token/CPU/threads/interrupts/kernel text | The same model Image on Linux/vendor stack | Both same-Image Linux scenes have existing attempts; reused once. Earlier vLLM/Strata RQ5 engine records are also retained; they are not relabelled as identical-Image observations. Missing serving/counter fields remain missing. |
-| M1 startup stages accompanying RQ2/RQ5 | vLLM, SGLang, Strata | All three stage scenes have existing attempts. Engine-log load components, first-token observations and measured vLLM stages are exported; unmeasured fields do not schedule another capture. |
+- `device-bench.yml` keeps g485 :00 / lab :30 and the existing per-device serialization. Only g485 owns supplemental baselines. There is no manual dispatch or second device schedule.
+- `baseline_part` in the existing manifest is the single baseline queue. A complete passed receipt suppresses rerunning its scene. Failed, censored and missing-field historical receipts and legacy pre-launch markers are retained but do not satisfy completion. The kvcached count-2 600/600 record and llama.cpp 27B cold-start **36.241377345 s, n=1, efe643a4c** are skipped.
+- The `remaining-20261204` campaign consumes at most one supplemental launch per pending scene. Its durable marker under `/workspaces/modelos/evidence/baseline-once/remaining-20261204/` only prevents duplicate launches/retries in this campaign; it is never imported as a passed receipt. A failed supplemental run stays failed, with its own original commit and logs, and the next hour advances to the next scene.
+- One pending baseline owns its original RQ slot. Its unchanged whole-run cap is retained (normally 1200 seconds plus 60 seconds suite margin; RQ3 controls 840 seconds). The old 60–90 second baseline caps could terminate before the original readiness budget; they no longer suppress a missing measurement. Regular native jobs, configurations and limits resume unchanged after the supplemental queue for that part is consumed.
+- W2 uses one fresh guest per engine for 18 labelled windows: 1x/in2x/out2x at .125/.25/.5/1/2/4 rps. Every window has the same two-second source prefix, exact texts/input/output lengths, arrival scaling and SLO as the existing native hourly suite. Each keeps its own config, raw observations and summary. The boot/cache state is shared as for native consecutive windows. This needs five starts, rather than 90.
+- The two remaining legacy mixed baseline callers now use the same recorded-arrival client; the redundant async replay implementation is removed. No ModelOS scene is edited.
+
+## Frozen-plan gap review
+
+| Figure | Disposition |
+| --- | --- |
+| RQ1 | Reuse kvcached count-2; queue sleep1/sleep2/sllm-native/MPS/resident-timeslice/Aegaeon, whose old count-2 receipts do not pass. Quote 565 allows one count per baseline. No extra count/rate/SLO numbers are invented from that point. |
+| RQ2 activation | Queue the four original 27B short/long sleep1/2 scenes and native ServerlessLLM 0.6B activation. Reuse the original 0.6B vLLM and Flash fresh-Strata activation samples. Large-model ServerlessLLM/CRIU and Flash vLLM components are itemized below. |
+| RQ2 cold | Queue the original 27B SGLang/vLLM failures, new Flash Strata and native ServerlessLLM 0.6B cold scenes. Reuse both passing llama.cpp cold records and the original 0.6B CRIU/SGLang samples. |
+| RQ2 Flash sessions | One owner for original Strata sessions20 (RQ2 N=1); its failed receipt does not suppress the supplement. Native N=1/2/4 scenes stay unchanged. |
+| RQ3 | Add MPS-priority and ordinary time-slicing on both the original XSched 0.6B/27B workload and the exact native sample20 27B/Flash role assignments. The latter retain model roles, corpora, lengths, SLO and pacing. Concurrent 32 GB fit and mechanism engagement remain device observations; refusal is retained. XSched/LithOS exact-stack limits are below. Native mechanism ablations stay unchanged. |
+| RQ4 W1 | Queue original sample20/session scenes without complete passes, including the former four never-run sessions and previous failed session attempts. Passing Strata/floor controls remain separate and are reused. KTransformers limits are below. |
+| RQ4 W2 | Five new real-traffic controls, three 27B MTP/HiCache variants and two Flash engines, cover the 18 native rate/length windows. Their session, fixed-shape and W1 observations are not substituted for W2. |
+| RQ5 / M1 | Same-Image Linux controls and incomplete stage captures remain queued. Existing successful engine-only Strata timing is retained as that engine control; it is not called a same-Image or complete CPU-counter comparison. No native RQ5 configuration changes. |
+
+## Current scene queue
+
+| RQ | Scene | Status | Passed receipt / old attempts |
+| --- | --- | --- | --- |
+| RQ4 | `strata-sharegpt-1client` | 排队一次跑 | `bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794505583082734856; bench-strata-sharegpt-1client-1794506812885986421; bench-strata-sharegpt-1client-1794506922438780963; bench-strata-sharegpt-1client-1794507244346307270; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794508298223340298; bench-strata-sharegpt-1client-1794508298223340298` |
+| RQ4 | `strata-sharegpt-4clients` | 排队一次跑 | `bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794505584124052193; bench-strata-sharegpt-4clients-1794506830441484958; bench-strata-sharegpt-4clients-1794506923997868172; bench-strata-sharegpt-4clients-1794507411271814752; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794508388794707979; bench-strata-sharegpt-4clients-1794508388794707979` |
+| RQ2 | `cold-start-criu` | 已通过 | `bench-cold-start-criu-1794495212022526566` |
+| RQ2 | `cold-start-sglang` | 已通过 | `bench-cold-start-sglang-1794495766669804514` |
+| RQ2 | `activation-vllm-sleep1` | 已通过 | `bench-activation-vllm-sleep1-1794497825108927189` |
+| RQ2 | `activation-strata-fresh` | 已通过 | `bench-activation-strata-fresh-1794498516703628567` |
+| RQ4 | `qwen38-27b-nvfp4-sglang-mtp` | 排队一次跑 | `bench-qwen38-27b-nvfp4-sglang-mtp-standard-r1` |
+| RQ4 | `qwen38-27b-nvfp4-vllm-mtp` | 已通过 | `bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1` |
+| RQ1 | `rq1-count-2-aegaeon` | 排队一次跑 | `bench-rq1-count-2-aegaeon-1796303804550111276` |
+| RQ1 | `rq1-count-2-kvcached` | 已通过 | `bench-rq1-count-2-kvcached-1795863550465501413` |
+| RQ1 | `rq1-count-2-resident-timeslice` | 排队一次跑 | `bench-rq1-count-2-resident-timeslice-1796303719945583564` |
+| RQ1 | `rq1-count-2-mps` | 排队一次跑 | `bench-rq1-count-2-mps-1796303635734029075` |
+| RQ1 | `rq1-count-2-sleep1` | 排队一次跑 | `bench-rq1-count-2-sleep1-1795848194465876906; bench-rq1-count-2-sleep1-1795850094730331021; bench-rq1-count-2-sleep1-1795867547222721558` |
+| RQ1 | `rq1-count-2-sleep2` | 排队一次跑 | `bench-rq1-count-2-sleep2-1796303467775251731` |
+| RQ1 | `rq1-count-2-sllm-native` | 排队一次跑 | `bench-rq1-count-2-sllm-native-1796303551880188477` |
+| RQ4 | `agentx-27b-sglang-mtp-sample20` | 排队一次跑 | `bench-agentx-27b-sglang-mtp-sample20-1795857563862253206; bench-agentx-27b-sglang-mtp-sample20-1795873796692119683` |
+| RQ4 | `agentx-27b-vllm-mtp-sample20` | 排队一次跑 | `bench-agentx-27b-vllm-mtp-sample20-1795859913560685499` |
+| RQ4 | `agentx-27b-sglang-mtp-hicache-sample20` | 排队一次跑 | `bench-agentx-27b-sglang-mtp-hicache-sample20-1795863016426955209; bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158; bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219` |
+| RQ4 | `agentx-flash-strata-sample20` | 已通过 | `bench-agentx-flash-strata-sample20-1795872335198779068` |
+| RQ4 | `agentx-flash-llamacpp-sample20` | 排队一次跑 | `bench-agentx-flash-llamacpp-sample20-1795881214002555539` |
+| RQ2 | `cold-start-27b-sglang-sample20` | 排队一次跑 | `bench-cold-start-27b-sglang-sample20-1795859329754407984` |
+| RQ2 | `cold-start-27b-vllm-sample20` | 排队一次跑 | `bench-cold-start-27b-vllm-sample20-1796289906670356405; bench-cold-start-27b-vllm-sample20-1796289508261868391` |
+| RQ2 | `activation-27b-vllm-sleep1-sample20` | 排队一次跑 | `bench-activation-27b-vllm-sleep1-sample20-1795871700857695717; bench-activation-27b-vllm-sleep1-sample20-1795872552592009252` |
+| RQ2 | `activation-27b-vllm-sleep1-long-sample20` | 排队一次跑 | `bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510` |
+| RQ2 | `activation-27b-vllm-sleep2-sample20` | 排队一次跑 | `bench-activation-27b-vllm-sleep2-sample20-1796289960576963085; bench-activation-27b-vllm-sleep2-sample20-1796289508639882214` |
+| RQ2 | `activation-27b-vllm-sleep2-long-sample20` | 排队一次跑 | `bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471` |
+| RQ5-M1 | `rq5-27b-vllm-sample20` | 排队一次跑 | `bench-rq5-27b-vllm-sample20-1795859579977228175` |
+| RQ5-M1 | `rq5-flash-strata-sample20` | 已通过 | `bench-rq5-flash-strata-sample20-1795862822792142784` |
+| RQ5-M1 | `m1-27b-vllm-stages-sample20` | 排队一次跑 | `bench-m1-27b-vllm-stages-sample20-1796295616532075036; bench-m1-27b-vllm-stages-sample20-1796317212640499759` |
+| RQ5-M1 | `m1-27b-sglang-stages-sample20` | 排队一次跑 | `bench-m1-27b-sglang-stages-sample20-1796295791086378596` |
+| RQ5-M1 | `m1-flash-strata-stages-sample20` | 排队一次跑 | `bench-m1-flash-strata-stages-sample20-1796295964949602531` |
+| RQ4 | `agentx-27b-sglang-mtp-sessions20` | 排队一次跑 | `none` |
+| RQ4 | `agentx-27b-sglang-mtp-hicache-sessions20` | 排队一次跑 | `none` |
+| RQ4 | `agentx-27b-vllm-mtp-sessions20` | 排队一次跑 | `none` |
+| RQ2 | `agentx-flash-strata-sessions20` | 排队一次跑 | `bench-agentx-flash-strata-sessions20-1796332336376320328` |
+| RQ4 | `agentx-flash-llamacpp-sessions20` | 排队一次跑 | `none` |
+| RQ4 | `agentx-27b-llamacpp-sessions20` | 排队一次跑 | `bench-agentx-27b-llamacpp-sessions20-1795899814459319935; bench-agentx-27b-llamacpp-sessions20-1795903175282688747` |
+| RQ2 | `cold-start-27b-llamacpp-sample20` | 已通过 | `bench-cold-start-27b-llamacpp-sample20-1795902999743515111` |
+| RQ2 | `cold-start-flash-llamacpp-sample20` | 已通过 | `bench-cold-start-flash-llamacpp-sample20-1795904296590405891` |
+| RQ5-M1 | `rq5-27b-linux-image-sample20` | 排队一次跑 | `bench-rq5-27b-linux-image-sample20-1796295616124384493; bench-rq5-27b-linux-image-sample20-1796297412737420241; bench-rq5-27b-linux-image-sample20-1796338812341180814; bench-rq5-27b-linux-image-sample20-1796340612067124379` |
+| RQ5-M1 | `rq5-flash-linux-image-sample20` | 排队一次跑 | `bench-rq5-flash-linux-image-sample20-1796339225979422292` |
+| RQ3 | `rq3-mps-priority-chat-agent` | 排队一次跑 | `none` |
+| RQ3 | `rq3-resident-timeslice-chat-agent` | 排队一次跑 | `none` |
+| RQ2 | `cold-start-flash-strata-sample20` | 排队一次跑 | `none` |
+| RQ2 | `activation-sllm-native` | 排队一次跑 | `none` |
+| RQ2 | `cold-start-sllm-native` | 排队一次跑 | `none` |
+| RQ4 | `w2-27b-vllm-mtp` | 排队一次跑 | `none` |
+| RQ4 | `w2-27b-sglang-mtp` | 排队一次跑 | `none` |
+| RQ4 | `w2-27b-sglang-mtp-hicache` | 排队一次跑 | `none` |
+| RQ4 | `w2-flash-strata` | 排队一次跑 | `none` |
+| RQ4 | `w2-flash-llamacpp` | 排队一次跑 | `none` |
+| RQ3 | `rq3-mps-priority-27b-sample20` | 排队一次跑 | `none` |
+| RQ3 | `rq3-resident-timeslice-27b-sample20` | 排队一次跑 | `none` |
+| RQ3 | `rq3-mps-priority-flash-sample20` | 排队一次跑 | `none` |
+| RQ3 | `rq3-resident-timeslice-flash-sample20` | 排队一次跑 | `none` |
+
+## Components that cannot run on the current stack
+
+Each entry states the missing component, installation status and an explicitly named alternative. These are current deployment limits, not discarded observations or universal claims about the projects.
+
+**RQ2: activation-27b-sllm-native.** Installed Transformers/ServerlessLLM has no loader + canonical store for the existing ModelOpt MIXED_PRECISION/FP8+NVFP4 checkpoint; quantizer registry lacks modelopt and its NVFP4 quantizer rejects pre-quantized checkpoints.
+Installation: ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint. Alternative: Use the separately named 27B vLLM cold/sleep controls already queued.
+Evidence: `/local-nvme/models/qwen3.8-27b-nvfp4/config.json`, `/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/auto.py`, `/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/quantizer_nvfp4.py`, `/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py`.
+
+**RQ2: cold-start-27b-sllm-native.** Installed Transformers/ServerlessLLM has no loader + canonical store for the existing ModelOpt MIXED_PRECISION/FP8+NVFP4 checkpoint; quantizer registry lacks modelopt and its NVFP4 quantizer rejects pre-quantized checkpoints.
+Installation: ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint. Alternative: Use the separately named 27B vLLM cold/sleep controls already queued.
+Evidence: `/local-nvme/models/qwen3.8-27b-nvfp4/config.json`, `/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/auto.py`, `/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/quantizer_nvfp4.py`, `/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py`.
+
+**RQ2: activation-flash-sllm-native.** No ServerlessLLM canonical store/loader for the existing split qwen4exp IQ3_S/IQ4_NL GGUF and PLE. Transformers Qwen4Exp model code is present, but that does not load this quantized pack.
+Installation: ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint. Alternative: Use the existing Flash llama.cpp cold receipt and the queued Strata cold scene; neither is labelled ServerlessLLM.
+Evidence: `eval/bench/scripts/sllm_runtime.py`, `eval/bench/scripts/sllm-rq1-server.py`, `eval/bench/data.toml`.
+
+**RQ2: cold-start-flash-sllm-native.** No ServerlessLLM canonical store/loader for the existing split qwen4exp IQ3_S/IQ4_NL GGUF and PLE. Transformers Qwen4Exp model code is present, but that does not load this quantized pack.
+Installation: ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint. Alternative: Use the existing Flash llama.cpp cold receipt and the queued Strata cold scene; neither is labelled ServerlessLLM.
+Evidence: `eval/bench/scripts/sllm_runtime.py`, `eval/bench/scripts/sllm-rq1-server.py`, `eval/bench/data.toml`.
+
+**RQ2: activation-27b-criu.** No matching 27b process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.
+Installation: CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture. Alternative: Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.
+Evidence: `eval/bench/experiments/cold-start/cold-start-criu.json`, `/workspaces/multi/criu-activate/original-worker.json`, `/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so`.
+
+**RQ2: cold-start-27b-criu.** No matching 27b process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.
+Installation: CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture. Alternative: Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.
+Evidence: `eval/bench/experiments/cold-start/cold-start-criu.json`, `/workspaces/multi/criu-activate/original-worker.json`, `/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so`.
+
+**RQ2: activation-flash-criu.** No matching flash process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.
+Installation: CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture. Alternative: Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.
+Evidence: `eval/bench/experiments/cold-start/cold-start-criu.json`, `/workspaces/multi/criu-activate/original-worker.json`, `/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so`.
+
+**RQ2: cold-start-flash-criu.** No matching flash process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.
+Installation: CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture. Alternative: Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.
+Evidence: `eval/bench/experiments/cold-start/cold-start-criu.json`, `/workspaces/multi/criu-activate/original-worker.json`, `/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so`.
+
+**RQ2: cold-start-flash-sglang.** Stock SGLang has Qwen4Exp model code and generic GGUF support, but installed gguf.MODEL_ARCH_NAMES has no qwen4exp and GGUF_HF_NAME_MAP_BUILDERS has only muse_glimmer. No Flash HF checkpoint/config or qwen4exp split-GGUF/PLE map is installed.
+Installation: Installing the existing gguf package again does not supply the missing architecture/name/config map. Requires an upstream compatible split-pack loader, or a separately approved HF checkpoint/precision and offload deployment. Alternative: Flash Strata cold is newly queued; Flash llama.cpp 50.713741506 s is retained. They are not relabelled SGLang.
+Evidence: `/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/models/qwen4_exp.py`, `/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/model_loader/gguf_name_maps.py`, `/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/model_loader/loader.py`, `/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/gguf/constants.py`.
+
+**RQ2: activation-flash-vllm-sleep1.** No installed vLLM serving/weight mapping for this same Flash qwen4exp split GGUF/PLE pack, hence no matching process on which to invoke the original sleep APIs.
+Installation: vLLM is installed; a newer compatible full-model GGUF/PLE loader is required. Installing the same wheel or renaming the architecture does not supply it. Alternative: Use the existing fresh-Strata Flash activation receipt for its own start/stop mechanism; it is not a vLLM sleep observation.
+Evidence: `eval/bench/experiments/activation/activation-strata-fresh.json`, `eval/bench/data.toml`, `/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models`.
+
+**RQ2: activation-flash-vllm-sleep2.** No installed vLLM serving/weight mapping for this same Flash qwen4exp split GGUF/PLE pack, hence no matching process on which to invoke the original sleep APIs.
+Installation: vLLM is installed; a newer compatible full-model GGUF/PLE loader is required. Installing the same wheel or renaming the architecture does not supply it. Alternative: Use the existing fresh-Strata Flash activation receipt for its own start/stop mechanism; it is not a vLLM sleep observation.
+Evidence: `eval/bench/experiments/activation/activation-strata-fresh.json`, `eval/bench/data.toml`, `/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models`.
+
+**RQ3: XSched.** Released XSched 1.2.0 HPF/GLB/Lv1 with vLLM 0.32 reaches weight warmup but segfaults in cuLaunchKernel/CudaQueueLv1 during the first piecewise graph capture on RTX5090 sm_120; no ready inference process.
+Installation: The library/server and CUDA alias are already installed. Needs a compatible released fix for this graph path, not another unchanged attempt or disabling graphs. Alternative: Queue native MPS priority and ordinary time-slicing controls on the original 0.6B/27B workload and both native 27B/Flash sample20 role assignments.
+Evidence: `eval/bench/evidence/xsched-function-r3.json`.
+
+**RQ3: LithOS.** No full LithOS inference artifact is installed. Its related released libsmctrl function tests report TMD version 0000 and unsupported CUDA 13040 stream masking in this exact stack.
+Installation: libsmctrl is already built. Reinstalling it does not resolve the observed descriptor/masking interface or supply the full LithOS system; requires a compatible artifact/runtime. Alternative: Use the separately named MPS/time-slicing controls. The released-library function record remains a function record, not a LithOS serving result.
+Evidence: `eval/bench/evidence/libsmctrl-function-r2.json`, `/workspaces/modelos/assets/libsmctrl/source`.
+
+**RQ4: KTransformers Flash W1.** Pinned KTransformers/sglang-kt 0.7.2 and its archived server have no full qwen4exp GGUF model/rule for this pack. Qwen3Next and the generic Transformers fallback do not supply it.
+Installation: KTransformers, kt-kernel, sglang-kt and gguf are installed. Requires an upstream full-model implementation and exact GGUF/PLE support; installing the same packages adds neither. Alternative: Keep separate Strata and llama.cpp W1/session controls and new W2 controls. No alternative checkpoint or architecture alias is registered as KTransformers.
+Evidence: `eval/bench/evidence/ktransformers-v0.7.2-architecture.json`.
+
+**RQ4: KTransformers Flash W2.** Pinned KTransformers/sglang-kt 0.7.2 and its archived server have no full qwen4exp GGUF model/rule for this pack. Qwen3Next and the generic Transformers fallback do not supply it.
+Installation: KTransformers, kt-kernel, sglang-kt and gguf are installed. Requires an upstream full-model implementation and exact GGUF/PLE support; installing the same packages adds neither. Alternative: Keep separate Strata and llama.cpp W1/session controls and new W2 controls. No alternative checkpoint or architecture alias is registered as KTransformers.
+Evidence: `eval/bench/evidence/ktransformers-v0.7.2-architecture.json`.
+
+**Additional hardware control: MIG.** RTX5090 is not in the supported product list; a package install cannot supply that GPU capability. A supported GPU product would be needed. Use the separately named MPS/fixed-share/time-slicing controls here. This is outside the mandatory frozen baseline count. [NVIDIA supported MIG GPUs](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-gpus.html).
+
+MPS client priorities use the stock Normal=0 / Below Normal=1 hint; they do not claim guaranteed preemption. [NVIDIA MPS environment variables](https://docs.nvidia.com/deploy/mps/latest/appendix-environment-variables.html#cuda-mps-client-priority).
+
+## Verification
+
+Host-only verification and all selected baseline input/dry-run results are recorded in `/workspaces/.agent-state/coordinator/pod-agents/t-0218-baselines-remaining/`. Shared chat cold/activation requests use raw text, native usage counts and the original auth headers; untimed references follow the first cold request. No numeric result is produced by dry-run or simulation. All 45 queued scenes passed input provisioning and dry-run. The 42 existing focused tests passed; the upstream boundary script passed. CPU HTTP checks covered chat auth, null-role frames, usage-only final frames, first-token observation and the subsequent reference. Simulation covered complete/failed receipt gating, campaign advancement, 11 unchanged native batch plans, all 90 W2 windows, grouped replay and figure export. The os/models host and kernel-feature compile checks, arch release build and real x86_64-unknown-none role build passed. The first models kernel-feature build received SIGKILL while compiling core; the same command passed on retry, with both logs retained. Python production sources decrease by 37 lines; test sources and Rust production sources do not change.
 
 ## Per-scene receipts
 
@@ -26,58 +164,47 @@ Final state: **4 never-run existing scenes scheduled automatically; several figu
 
 | RQ | Scene | State | Numbers / n | Commit | Run / receipt |
 | --- | --- | --- | --- | --- | --- |
-| RQ1 | `rq1-count-2-kvcached` | 已有记录 | ttft_ms=69.575822; n=600<br>tpot_ms=6.850676666666666; n=600<br>slo_attainment=1.0; n=600 | `ea3bf6a5e` | `/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413` |
-| RQ1 | `rq1-count-2-sleep1` | 已有记录 | existing record; exported n=0 | `9025f0e3e` | `bench-rq1-count-2-sleep1-1795867547222721558` |
-| RQ1 | `rq1-count-2-sleep2` | 已有记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-sleep2-1796303467775251731` |
-| RQ1 | `rq1-count-2-sllm-native` | 已有记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-sllm-native-1796303551880188477` |
-| RQ1 | `rq1-count-2-mps` | 已有记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-mps-1796303635734029075` |
-| RQ1 | `rq1-count-2-resident-timeslice` | 已有记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-resident-timeslice-1796303719945583564` |
-| RQ1 | `rq1-count-2-aegaeon` | 已有记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-aegaeon-1796303804550111276` |
-| RQ4 | `agentx-27b-vllm-mtp-sample20` | 已有记录 | existing record; exported n=0 | `d2c20bce5` | `bench-agentx-27b-vllm-mtp-sample20-1795859913560685499` |
-| RQ4 | `agentx-27b-sglang-mtp-sample20` | 已有记录 | ttft_ms=265.820763; n=5<br>tpot_ms=3.6767746521739126; n=5 | `52bbeb3fe` | `/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683` |
-| RQ4 | `agentx-27b-sglang-mtp-hicache-sample20` | 已有记录 | ttft_ms=269.893468; n=5<br>tpot_ms=151.684327; n=5 | `4b53dbfb0` | `/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158` |
-| RQ4 | `agentx-flash-strata-sample20` | 已有记录 | ttft_ms=19052.06768; n=5<br>tpot_ms=8.001619058252427; n=5 | `a51c9c973` | `/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068` |
-| RQ4 | `agentx-flash-llamacpp-sample20` | 已有记录 | tpot_ms=106.75830782608696; n=5 | `a007fcd3d` | `/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539` |
-| RQ4 | `strata-sharegpt-1client` | 已有记录 | existing record; exported n=0 | `eacc74fad` | `bench-strata-sharegpt-1client-1794508298223340298` |
-| RQ4 | `strata-sharegpt-4clients` | 已有记录 | existing record; exported n=0 | `eacc74fad` | `bench-strata-sharegpt-4clients-1794508388794707979` |
-| RQ4 | `qwen38-27b-nvfp4-vllm-mtp` | 已有记录 | existing record; exported n=0 | `12b2fb63d` | `bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1` |
-| RQ4 | `qwen38-27b-nvfp4-sglang-mtp` | 已有记录 | existing record; exported n=0 | `6e81f2946` | `bench-qwen38-27b-nvfp4-sglang-mtp-standard-r1` |
-| RQ4 | `agentx-flash-strata-sessions20` | 已有记录 | existing record; exported n=0 | `4c6c2747e` | `bench-agentx-flash-strata-sessions20-1796332336376320328` |
-| RQ4 | `agentx-27b-llamacpp-sessions20` | 已有记录 | tpot_ms=0.0; n=8 | `4d1dc8eb0` | `/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747` |
-| RQ2 | `cold-start-criu` | 已有记录 | qemu_to_first_s=28.539123161; n=5 | `4fcf6e317` | `/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566` |
-| RQ2 | `cold-start-sglang` | 已有记录 | qemu_to_first_s=87.935956781; n=5 | `8db1a6639` | `/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268` |
-| RQ2 | `cold-start-27b-sglang-sample20` | 已有记录 | existing record; exported n=0 | `bafe78419` | `bench-cold-start-27b-sglang-sample20-1795859329754407984` |
-| RQ2 | `cold-start-27b-vllm-sample20` | 已有记录 | existing record; exported n=0 | `2c2e408b4` | `bench-cold-start-27b-vllm-sample20-1796289508261868391` |
-| RQ2 | `cold-start-27b-llamacpp-sample20` | 已有记录 | qemu_to_first_s=36.241377345; n=1 | `efe643a4c` | `/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111` |
-| RQ2 | `cold-start-flash-llamacpp-sample20` | 已有记录 | qemu_to_first_s=50.713741506; n=1 | `82047f3d8` | `/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891` |
-| RQ2 | `activation-27b-vllm-sleep1-sample20` | 已有记录 | existing record; exported n=0 | `6852f2115` | `bench-activation-27b-vllm-sleep1-sample20-1795872552592009252` |
-| RQ2 | `activation-27b-vllm-sleep2-sample20` | 已有记录 | existing record; exported n=0 | `2c2e408b4` | `bench-activation-27b-vllm-sleep2-sample20-1796289508639882214` |
-| RQ2 | `activation-27b-vllm-sleep1-long-sample20` | 已有记录 | existing record; exported n=0 | `4c6c2747e` | `bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510` |
-| RQ2 | `activation-27b-vllm-sleep2-long-sample20` | 已有记录 | existing record; exported n=0 | `4c6c2747e` | `bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471` |
-| RQ2 | `activation-vllm-sleep1` | 已有记录 | activate_to_first_token_s=1.615871289; n=5 | `1842c14fd` | `/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189` |
-| RQ2 | `activation-strata-fresh` | 已有记录 | activate_to_first_token_s=31.947716757; n=5 | `b3e72e54d` | `/workspaces/modelos/jobs/bench-activation-strata-fresh-1794496804120245274` |
-| RQ3 | `XSched` | 已有记录 | existing record; exported n=0 | `not recor` | `/workspaces/modelos/jobs/base-xsched-function-r3` |
-| RQ5-M1 | `rq5-27b-linux-image-sample20` | 已有记录 | existing record; exported n=0 | `94cf51ea0` | `bench-rq5-27b-linux-image-sample20-1796340612067124379` |
-| RQ5-M1 | `rq5-flash-linux-image-sample20` | 已有记录 | existing record; exported n=0 | `eace7d1f2` | `bench-rq5-flash-linux-image-sample20-1796339225979422292` |
-| RQ5-M1 | `rq5-27b-vllm-sample20` | 已有记录 | existing record; exported n=0 | `82d1954a4` | `bench-rq5-27b-vllm-sample20-1795859579977228175` |
-| RQ5-M1 | `rq5-flash-strata-sample20` | 已有记录 | ttft_ms=19438.970837; n=5<br>tpot_ms=6.830380127118644; n=5 | `c5a59a48d` | `/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784` |
-| RQ5-M1 | `m1-27b-vllm-stages-sample20` | 已有记录 | pinned_staging_s=0.055615427; n=1 | `76c026e3c` | `47157255796` |
-| RQ5-M1 | `m1-27b-sglang-stages-sample20` | 已有记录 | first_token_s=0.9253695719999999; n=1 | `6c5d62bb8` | `47091605869` |
-| RQ5-M1 | `m1-flash-strata-stages-sample20` | 已有记录 | first_token_s=1.647833957; n=1<br>pinned_staging_s=10.0; n=1 | `6c5d62bb8` | `47091605869` |
-| RQ3 | `LithOS` | 已有记录 | existing record; exported n=0 | `not recor` | `eval/bench/evidence/libsmctrl-function-r2.json` |
-| RQ4 | `KTransformers` | 已有记录 | existing record; exported n=0 | `not recor` | `eval/bench/evidence/ktransformers-v0.7.2-architecture.json` |
-| RQ4 | `agentx-27b-sglang-mtp-sessions20` | 缺；已接原时钟轮转 | n=null；尚未运行 | — | 下一次及后续 g485 RQ4 时段各取一项 |
-| RQ4 | `agentx-27b-sglang-mtp-hicache-sessions20` | 缺；已接原时钟轮转 | n=null；尚未运行 | — | 下一次及后续 g485 RQ4 时段各取一项 |
-| RQ4 | `agentx-27b-vllm-mtp-sessions20` | 缺；已接原时钟轮转 | n=null；尚未运行 | — | 下一次及后续 g485 RQ4 时段各取一项 |
-| RQ4 | `agentx-flash-llamacpp-sessions20` | 缺；已接原时钟轮转 | n=null；尚未运行 | — | 下一次及后续 g485 RQ4 时段各取一项 |
-
-## Once-only behavior and verification
-
-- The existing dispatcher remains g485 :00 / lab :30, at most one device workflow per GPU per hour. No workflow is manually dispatched here. g485 owns baseline attempts; lab keeps its original system selection.
-- The runner chooses one missing frozen baseline in its existing RQ part. It uses the original scene and 1200-second sessions20 allowance. Subsequent scheduled RQ4 batches advance without coordinator action; regular system points resume when no baseline is pending.
-- Any indexed receipt, committed suite job, or durable pre-launch marker suppresses another attempt, including errors and interrupted publication. Marker files live under `/workspaces/modelos/evidence/baseline-once/` and are never removed as build artifacts.
-- The result `baselines` field keeps samples, original commit, run id when recorded, and raw source. The current inventory is `results/bench/baselines-once-20261204.json`. New run results use the existing workflow publication step.
-- Verification: 28 focused existing Python tests passed; simulation preserved 32 native scene configurations, advanced the four missing frozen session scenes once, prevented lab duplication, and skipped a repeated attempt after a simulated failure. No simulated result is written to repository results.
-- Dry-run resolved the first missing RQ4 baseline without starting a guest. No new baseline number is claimed.
-
-Outstanding: four scheduled device observations, the previously attempted records with missing figure fields, and the frozen-plan controls with no runnable scene. Resolving unavailable engine support or adding new configurations is outside this task; existing records are not rerun.
+| RQ1 | `rq1-count-2-kvcached` | 历史记录 | ttft_ms=69.575822; n=600<br>tpot_ms=6.850676666666666; n=600<br>slo_attainment=1.0; n=600 | `ea3bf6a5e` | `/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413` |
+| RQ1 | `rq1-count-2-sleep1` | 历史记录 | existing record; exported n=0 | `9025f0e3e` | `bench-rq1-count-2-sleep1-1795867547222721558` |
+| RQ1 | `rq1-count-2-sleep2` | 历史记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-sleep2-1796303467775251731` |
+| RQ1 | `rq1-count-2-sllm-native` | 历史记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-sllm-native-1796303551880188477` |
+| RQ1 | `rq1-count-2-mps` | 历史记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-mps-1796303635734029075` |
+| RQ1 | `rq1-count-2-resident-timeslice` | 历史记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-resident-timeslice-1796303719945583564` |
+| RQ1 | `rq1-count-2-aegaeon` | 历史记录 | existing record; exported n=0 | `65360390a` | `bench-rq1-count-2-aegaeon-1796303804550111276` |
+| RQ4 | `agentx-27b-vllm-mtp-sample20` | 历史记录 | existing record; exported n=0 | `d2c20bce5` | `bench-agentx-27b-vllm-mtp-sample20-1795859913560685499` |
+| RQ4 | `agentx-27b-sglang-mtp-sample20` | 历史记录 | ttft_ms=265.820763; n=5<br>tpot_ms=3.6767746521739126; n=5 | `52bbeb3fe` | `/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683` |
+| RQ4 | `agentx-27b-sglang-mtp-hicache-sample20` | 历史记录 | ttft_ms=269.893468; n=5<br>tpot_ms=151.684327; n=5 | `4b53dbfb0` | `/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158` |
+| RQ4 | `agentx-flash-strata-sample20` | 历史记录 | ttft_ms=19052.06768; n=5<br>tpot_ms=8.001619058252427; n=5 | `a51c9c973` | `/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068` |
+| RQ4 | `agentx-flash-llamacpp-sample20` | 历史记录 | tpot_ms=106.75830782608696; n=5 | `a007fcd3d` | `/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539` |
+| RQ4 | `strata-sharegpt-1client` | 历史记录 | existing record; exported n=0 | `eacc74fad` | `bench-strata-sharegpt-1client-1794508298223340298` |
+| RQ4 | `strata-sharegpt-4clients` | 历史记录 | existing record; exported n=0 | `eacc74fad` | `bench-strata-sharegpt-4clients-1794508388794707979` |
+| RQ4 | `qwen38-27b-nvfp4-vllm-mtp` | 历史记录 | existing record; exported n=0 | `12b2fb63d` | `bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1` |
+| RQ4 | `qwen38-27b-nvfp4-sglang-mtp` | 历史记录 | existing record; exported n=0 | `6e81f2946` | `bench-qwen38-27b-nvfp4-sglang-mtp-standard-r1` |
+| RQ4 | `agentx-flash-strata-sessions20` | 历史记录 | existing record; exported n=0 | `4c6c2747e` | `bench-agentx-flash-strata-sessions20-1796332336376320328` |
+| RQ4 | `agentx-27b-llamacpp-sessions20` | 历史记录 | tpot_ms=0.0; n=8 | `4d1dc8eb0` | `/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747` |
+| RQ2 | `cold-start-criu` | 历史记录 | qemu_to_first_s=28.539123161; n=5 | `4fcf6e317` | `/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566` |
+| RQ2 | `cold-start-sglang` | 历史记录 | qemu_to_first_s=87.935956781; n=5 | `8db1a6639` | `/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268` |
+| RQ2 | `cold-start-27b-sglang-sample20` | 历史记录 | existing record; exported n=0 | `bafe78419` | `bench-cold-start-27b-sglang-sample20-1795859329754407984` |
+| RQ2 | `cold-start-27b-vllm-sample20` | 历史记录 | existing record; exported n=0 | `2c2e408b4` | `bench-cold-start-27b-vllm-sample20-1796289508261868391` |
+| RQ2 | `cold-start-27b-llamacpp-sample20` | 历史记录 | qemu_to_first_s=36.241377345; n=1 | `efe643a4c` | `/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111` |
+| RQ2 | `cold-start-flash-llamacpp-sample20` | 历史记录 | qemu_to_first_s=50.713741506; n=1 | `82047f3d8` | `/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891` |
+| RQ2 | `activation-27b-vllm-sleep1-sample20` | 历史记录 | existing record; exported n=0 | `6852f2115` | `bench-activation-27b-vllm-sleep1-sample20-1795872552592009252` |
+| RQ2 | `activation-27b-vllm-sleep2-sample20` | 历史记录 | existing record; exported n=0 | `2c2e408b4` | `bench-activation-27b-vllm-sleep2-sample20-1796289508639882214` |
+| RQ2 | `activation-27b-vllm-sleep1-long-sample20` | 历史记录 | existing record; exported n=0 | `4c6c2747e` | `bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510` |
+| RQ2 | `activation-27b-vllm-sleep2-long-sample20` | 历史记录 | existing record; exported n=0 | `4c6c2747e` | `bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471` |
+| RQ2 | `activation-vllm-sleep1` | 历史记录 | activate_to_first_token_s=1.615871289; n=5 | `1842c14fd` | `/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189` |
+| RQ2 | `activation-strata-fresh` | 历史记录 | activate_to_first_token_s=31.947716757; n=5 | `b3e72e54d` | `/workspaces/modelos/jobs/bench-activation-strata-fresh-1794496804120245274` |
+| RQ3 | `XSched` | 历史记录 | existing record; exported n=0 | `not recor` | `/workspaces/modelos/jobs/base-xsched-function-r3` |
+| RQ5-M1 | `rq5-27b-linux-image-sample20` | 历史记录 | existing record; exported n=0 | `94cf51ea0` | `bench-rq5-27b-linux-image-sample20-1796340612067124379` |
+| RQ5-M1 | `rq5-flash-linux-image-sample20` | 历史记录 | existing record; exported n=0 | `eace7d1f2` | `bench-rq5-flash-linux-image-sample20-1796339225979422292` |
+| RQ5-M1 | `rq5-27b-vllm-sample20` | 历史记录 | existing record; exported n=0 | `82d1954a4` | `bench-rq5-27b-vllm-sample20-1795859579977228175` |
+| RQ5-M1 | `rq5-flash-strata-sample20` | 历史记录 | ttft_ms=19438.970837; n=5<br>tpot_ms=6.830380127118644; n=5 | `c5a59a48d` | `/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784` |
+| RQ5-M1 | `m1-27b-vllm-stages-sample20` | 历史记录 | pinned_staging_s=0.055615427; n=1 | `76c026e3c` | `47157255796` |
+| RQ5-M1 | `m1-27b-sglang-stages-sample20` | 历史记录 | first_token_s=0.9253695719999999; n=1 | `6c5d62bb8` | `47091605869` |
+| RQ5-M1 | `m1-flash-strata-stages-sample20` | 历史记录 | first_token_s=1.647833957; n=1<br>pinned_staging_s=10.0; n=1 | `6c5d62bb8` | `47091605869` |
+| RQ3 | `LithOS` | 历史记录 | existing record; exported n=0 | `not recor` | `eval/bench/evidence/libsmctrl-function-r2.json` |
+| RQ4 | `KTransformers` | 历史记录 | existing record; exported n=0 | `not recor` | `eval/bench/evidence/ktransformers-v0.7.2-architecture.json` |
+| RQ4 | `agentx-27b-sglang-mtp-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |
+| RQ4 | `agentx-27b-sglang-mtp-hicache-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |
+| RQ4 | `agentx-27b-vllm-mtp-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |
+| RQ4 | `agentx-flash-llamacpp-sessions20` | 补跑排队一次 | n=null；尚未运行 | — | 见下面的新轮转清单 |

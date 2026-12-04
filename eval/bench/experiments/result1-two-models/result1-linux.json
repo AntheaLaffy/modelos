@@ -208,7 +208,8 @@
    ],
    "warmup_duration": 5,
    "open_duration": 20,
-   "port": 8000
+   "port": 8000,
+   "recorded_replay": true
   },
   "client_environment": "{data:venv_sglang}",
   "python": "{data:venv_sglang}/bin/python",

@@ -70,9 +70,9 @@ and weights park/restore. The job keeps `lifecycle/model-0/costs.jsonl` with raw
 RPC timings/outputs and `costs.json` with the resulting estimates. Decode and
 switch costs use singleton observations; prefill scales from one observed
 prompt, without batch/context fitting. These are preparation/function inputs,
-separate from replay/SLO measurements. The frozen full-suite plan retains the
-300-second baseline and 660-second large-model caps. Existing baseline receipts
-are reused, including failed attempts and missing files; reuse never reruns them.
+separate from replay/SLO measurements. The native full-suite large-model cap remains 660 seconds. Complete successful
+baseline receipts are reused. Failed attempts, censoring and missing fields do
+not suppress the quote 667 supplemental queue; raw attempts stay recorded.
 
 Hourly RQ1-large assigns one of its six original points to g485 per dispatch,
 rotating by the original dispatch timestamp in six-hour steps, including retries.
@@ -93,7 +93,7 @@ arrival windows, use one repeat, and proportionally shorten job caps where neede
 RQ4 replays AgentX and the W2 Poisson rates directly, without the old fixed-shape
 closed loops or Flash functional prompts. Its hourly W2 windows use the original
 two-second source-arrival prefix at every rate; the full suite keeps ten seconds.
-Both five-request AgentX samples and all labelled W2 points remain. Existing baseline receipts are cited;
+Both five-request AgentX samples and all labelled W2 points remain. Complete successful baseline receipts are cited;
 prior hourly summaries also supply baseline references and RQ1/RQ4 source jobs.
 Each job is dry-run before submission. Budget termination is recorded separately
 from completion. `results/bench/` summaries name the RQ portion, source commit,
@@ -141,13 +141,14 @@ together, so its cold build is followed by activation before switching inputs.
 With the existing vendor receipts reused, caps total 840 seconds plus 60 seconds of margin. The activation jobs
 use one sample of their existing original wake corpus and retain the park/wake
 submit, copy, map, fence and ready counters in `activation-cost.json`.
-Baseline receipts are referenced even when files are absent; missing filenames
-remain in the report and are not rerun. Lifecycle baselines are read from
+Missing filenames and historical failures remain in the report; incomplete
+baseline scenes are eligible for the quote 667 supplement. Lifecycle baselines are read from
 `lifecycle/activation.json` and `lifecycle/idle-cost.json`. Submission logs mark
 the build/submission lease wait and the builder invocation before guest submission.
 
 RQ2 also schedules the existing 27B sleep1/2 long-context scenes and Flash
-Strata sessions20 once when they have no receipt. Strata serializes the same
+Strata sessions20 once in the supplemental campaign when they have no complete
+successful receipt. Strata serializes the same
 76 turns at N=1; native Flash keeps N=1/2/4 windows. Original lengths, tool
 gaps and session dependencies remain. Full-suite cold starts use three fresh
 guests; hourly batches use one. Other than g485 RQ3, full and hourly parts share
@@ -180,13 +181,12 @@ these values and their original files, lines and commits. `baseline_stages` in
 the suite report links every selected field to its receipt; original incomplete
 attempts and their outcomes remain alongside it.
 
-The missing stage attempt runs once per baseline, across both runners' history.
-Each scheduled RQ5-M1 batch gives its first remaining M1 baseline 840 seconds,
-with the existing 60-second margin. The next scheduled batch advances to the
-next baseline even if the attempt is censored. After those three attempts, the
-same-Image 27B and Flash Linux controls share the unchanged 840 seconds
-(660 and 180 seconds). Engine argv, readiness timeout, request
-lengths and request timeout stay frozen. No manual device job is required.
+The missing stage attempt runs once per baseline in the `remaining-20261204`
+supplemental campaign. Each stage capture keeps its original whole-run allowance
+(normally 1200 seconds), plus 60 seconds suite margin. Failed or incomplete
+historical stage captures do not suppress it. The next scheduled batch advances
+after the supplemental launch, retaining its actual outcome. Engine argv,
+readiness/request timeouts and request lengths stay frozen.
 
 The supplementary runtime observer in `observer/` is loaded beside the existing
 CUPTI observer. It forwards original initialization, host allocation/registration,
@@ -217,5 +217,21 @@ requires every intended model at 90% attainment; partial windows retain their
 original receipts. Each metric cites the strongest existing matching baseline
 and selection statistic (P99 for RQ3 TTFT, P50 for other latencies, the scalar
 value otherwise). Model, point family, corpus basename and SLO scale match;
-original boundaries and commits remain attached. No baseline is rerun, and an
-absent measured match stays empty.
+original boundaries and commits remain attached. A complete successful baseline is not rerun, and an absent measured match
+stays empty. Incomplete historical observations remain distinct from the
+quote 667 supplemental attempt.
+
+The quote 667 coverage and component inventory is in
+`analysis/baselines-once-20261204.md` and
+`results/bench/baselines-once-20261204.json`. The manifest's `baseline_part` field
+is the only baseline queue. Campaign launch markers are separate from successful
+measurement receipts; legacy markers do not suppress a supplement.
+
+W2 baseline scenes run all 18 original rate/length windows in one guest per
+engine, using the same recorded-arrival client and exact two-second source
+prefix as native hourly W2. `window-N-config.json`, `window-N.json`, raw
+observations and `window-results.json` retain each window separately. Figure
+export matches the rate as well as model, corpus, SLO and timing boundary.
+Native model scenes and their caps are unchanged. Shared chat cold-start requests
+now forward the original auth headers and raw text, observe actual usage counts,
+and issue their untimed reference only after the first cold response.

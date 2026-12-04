@@ -9,11 +9,16 @@ records the actual batch name. Flash model disks are not transferred to lab.
 Other lab batches select their existing non-Flash scenes before provisioning;
 scenes declaring the Flash weight pack, including mixed chat scenes and a
 baseline with that declared disk, stay on g485 in the same six-part rotation.
-Baselines with any existing receipt are reused, including unsuccessful attempts;
-missing fields do not schedule another attempt. Unmeasured frozen baselines run
-on g485, one per existing hourly portion, before its regular system points resume.
-`/workspaces/modelos/evidence/baseline-once/<scene>.json` records the attempt before
-launch, so a retry or interrupted result publication cannot run it twice.
+Baselines with complete successful receipts are reused. Failed, censored or
+missing-field historical receipts do not suppress the quote 667 supplement.
+`baseline_part` in the benchmark manifest supplies the queue; g485 runs one
+pending scene per original RQ slot before regular system points resume.
+The `remaining-20261204` campaign records each supplemental launch under
+`/workspaces/modelos/evidence/baseline-once/remaining-20261204/<scene>.json`.
+That marker prevents duplicate launches in this campaign; it is not a passed
+receipt. After a failed supplement, the next scheduled slot advances.
+A baseline retains its scene's whole-run cap plus the suite's 60-second margin,
+so its original readiness budget is no longer cut to 60–90 seconds.
 Suite results export `baselines` with original samples, commit and run identity.
 Input transfers resolve their source roots through the runner's symlinks, including
 lab's `/workspaces/mirror` destinations for the original Qwen3Guard inputs.

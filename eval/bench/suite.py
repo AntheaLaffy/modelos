@@ -28,7 +28,7 @@ from tools.paths import paths
 PARTS = {"RQ1": 2700, "RQ4": 1500, "RQ2": 900, "RQ3": 900, "RQ5-M1": 900}
 BATCHES = {"RQ1-small": ("RQ1", 1200), "RQ1-large": ("RQ1", 1500),
            **{p: (p, seconds) for p, seconds in PARTS.items() if p != "RQ1"}}
-ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/'baseline-once'
+ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/'baseline-once'/os.environ.get('MODELOS_BASELINE_CAMPAIGN', 'remaining-20261204')
 
 
 def receipts(prior=()):
@@ -51,13 +51,6 @@ def receipts(prior=()):
                             stages=job.get('stages'), stage_fields=job.get('stage_fields'),
                             stages_attempted=job.get('stages_attempted'),
                             values={'pass': job.get('exitcode') == 0}))
-    for marker in ONCE.glob('*.json'):
-        try:
-            row = json.loads(marker.read_text())
-        except ValueError:
-            row = dict(id=str(marker), raw_data=[str(marker)], values={})
-        if not any(r.get('id') == row['id'] for r in found.get(marker.stem, [])):
-            found.setdefault(marker.stem, []).append(row)
     return found
 
 
@@ -100,9 +93,39 @@ def timing(names, history):
     return dict(setup_s=None, traffic_and_teardown_s=None, boundary="no observed setup boundary")
 
 
-def runnable(name):
-    return os.environ.get('RUNNER_NAME') != 'modelos-lab' or ('flash' not in name
-        and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(name).get('artifacts', [])])
+def passed(name, row):
+    """A successful, complete observation; an attempt alone is never success."""
+    if row.get('values', {}).get('pass') is not True or row.get('censored') or row.get('missing_outputs'):
+        return False
+    if row.get('missing_outputs') == [] and row.get('censored') is False:
+        return True
+    measured = row['values'].get('measurements')
+    if measured is None:
+        path = paths['jobs']/row['id']/'perf-done.json'
+        try:
+            measured = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return False
+    if not isinstance(measured, dict):
+        return False
+    if name in M1_SCENES or name.endswith('-sessions20'):
+        return not outputs(scene(name), paths['jobs']/row['id'])
+    samples = measured.get('cold_start') or measured.get('lifecycle')
+    if samples:
+        field = 'qemu_to_first_ns' if measured.get('cold_start') else 'activation_to_first_ns'
+        cfg = scene(name)
+        cfg = cfg.get('lifecycle') if 'engine' not in cfg else cfg
+        expected = cfg.get('cold_start', cfg.get('lifecycle', {})).get('samples', 5)
+        return len(samples) == expected and all(r.get('completed') is True and r.get(field) is not None for r in samples)
+    while isinstance(measured.get('measurements'), dict):
+        measured = measured['measurements']
+    if measured.get('closed_loops'):
+        return all(r.get('protocol_completed') and r.get('client_ttft_s') is not None
+                   and r.get('client_stream_tail_s') is not None for r in measured['closed_loops'])
+    return (not measured.get('partial') and bool(measured.get('requests'))
+        and measured.get('complete') == measured['requests']
+        and all(measured.get(k) is not None for k in ('ttft_p50_ms', 'ttft_p99_ms', 'tpot_p50_ms', 'tpot_p99_ms'))
+        and (not name.startswith('rq1-') or (measured.get('scaled_slo') or {}).get('attainment') is not None))
 
 
 def plan(history):
@@ -112,8 +135,7 @@ def plan(history):
     def add(part, names, seconds, window=10, vendor=False):
         if isinstance(names, str):
             names = [names]
-        if vendor and history.get(names[0].removesuffix("-window300")):
-            rows = history[names[0].removesuffix("-window300")]
+        if vendor and (rows := [r for r in history.get(names[0].removesuffix("-window300"), []) if passed(names[0], r)]):
             for r in rows if names[0] in M1_SCENES else rows[-1:]:
                 reused.append(dict(part=part, scene=names[0], receipt=r["id"],
                                raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
@@ -131,32 +153,11 @@ def plan(history):
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
     add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)]
         + [f"rq3-budget-large-{state}-sample20" for state in ("off", "on")], 660, window=None)
-    for vendor in ("kvcached", "sleep1", "sleep2", "sllm-native", "mps", "resident-timeslice"):
-        add("RQ1", f"rq1-count-2-{vendor}", 90, vendor=True)
-    add("RQ1", "rq1-count-2-aegaeon", 300, vendor=True)
-
-    for name in ("agentx-27b-vllm-mtp-sample20", "agentx-27b-sglang-mtp-sample20",
-                 "agentx-27b-sglang-mtp-hicache-sample20", "agentx-flash-strata-sample20",
-                 "agentx-flash-llamacpp-sample20", "strata-sharegpt-1client", "strata-sharegpt-4clients",
-                 "qwen38-27b-nvfp4-vllm-mtp", "qwen38-27b-nvfp4-sglang-mtp"):
-        add("RQ4", name, 84, window=None, vendor=True)
-    for name in bench.manifest():
-        if name.startswith("agentx-") and name.endswith("-sessions20") and "modelos" not in name:
-            add("RQ4", name, scene(name)['whole_run_timeout_s'], window=None, vendor=True)
     for model in ("27b", "flash"):
         add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
         add("RQ2", f"activation-modelos-{model}", 120, window=None)
     add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
-    for name in ("cold-start-criu", "cold-start-sglang", "cold-start-27b-sglang-sample20",
-                 "cold-start-27b-vllm-sample20", "cold-start-27b-llamacpp-sample20",
-                 "cold-start-flash-llamacpp-sample20",
-                 "activation-27b-vllm-sleep1-sample20", "activation-27b-vllm-sleep2-sample20",
-                 "activation-27b-vllm-sleep1-long-sample20", "activation-27b-vllm-sleep2-long-sample20",
-                 "agentx-flash-strata-sessions20"):
-        add("RQ2", name, 60, window=None, vendor=True)
-    add("RQ2", "activation-vllm-sleep1", 60, window=None, vendor=True)
-    add("RQ2", "activation-strata-fresh", 60, window=None, vendor=True)
     for model in ("27b", "flash"):
         for state in ("off", "on"):
             for mechanism in ("copy", "pages", "faults", "counters"):
@@ -165,19 +166,9 @@ def plan(history):
     for model in ("flash", "27b"):
         for state in ("on", "no-priority", "no-preemption"):
             add("RQ3", f"rq3-chat-{model}-{state}-sample20", 70, window=2)
-    evidence = ROOT/'eval/bench/evidence/xsched-function-r3.json'
-    failure = json.loads(evidence.read_text())
-    reused.append(dict(part="RQ3", baseline="XSched", points=["rq3-xsched-chat-agent"],
-        receipt=failure['job'], raw_data=[str(evidence.relative_to(ROOT)), failure['job']],
-        kind="recorded_native_function_failure", performance_measurement=False,
-        pass_=False, boundary=failure['scope']))
-    linux = ("rq5-27b-linux-image-sample20", "rq5-flash-linux-image-sample20")
-    for name in linux:
-        add("RQ5-M1", name, (PARTS['RQ5-M1']-60)//2, window=None, vendor=True)
-    for name in ('rq5-27b-vllm-sample20', 'rq5-flash-strata-sample20'):
-        add('RQ5-M1', name, 180, window=None, vendor=True)
-    for name in M1_SCENES:
-        add("RQ5-M1", name, 180, window=None, vendor=True)
+    for name, entry in bench.manifest().items():
+        if part := entry.get('baseline_part'):
+            add(part, name, scene(name).get('whole_run_timeout_s', 1200), window=None, vendor=True)
     return jobs, reused
 
 
@@ -417,9 +408,9 @@ def outputs(cfg, job):
             fields(sample, ('activation_to_first_ns', 'control_to_ready_ns', 'completed'), f'lifecycle.{n}')
         read('lifecycle/idle-cost.json')
     else:
-        for n, window in enumerate(cfg.get('scene', {}).get('windows') or []):
+        for n, window in enumerate((cfg.get('scene') or cfg.get('lifecycle') or {}).get('windows') or []):
             replay(window, f'window-{n}')
-        if not cfg.get('scene', {}).get('windows'):
+        if not (cfg.get('scene') or cfg.get('lifecycle') or {}).get('windows'):
             replay(cfg, 'requests')
         if cfg.get('closed_shapes'):
             loops = (read('closed.json').get('result') or {}).get('closed_loops') or []
@@ -585,7 +576,7 @@ def figure_numbers(report, history=()):
         windows = windows.get('windows', []) if isinstance(windows, dict) else []
         # A batched job owns many point labels; never attribute another window to this point.
         selected = [w for w in windows if w.get('label') == name]
-        if name.startswith('agentx-'):
+        if name.startswith(('agentx-', 'w2-')):
             selected = windows
         if not selected and len(windows) == 1 and not name.startswith('rq1-'):
             selected = windows
@@ -741,7 +732,7 @@ def figure_numbers(report, history=()):
     def comparison(row):
         point = row['point']
         rq1 = re.match(r'rq1-(?:large-)?(?:count|rate|slo)-[\d_]+', point)
-        return (rq1[0] if rq1 else point.split('-')[0], Path(row.get('corpus') or '').name,
+        return (rq1[0] if rq1 else point if point.startswith('w2-') else point.split('-')[0], Path(row.get('corpus') or '').name,
                 (row.get('slo') or {}).get('scale'))
 
     for row in numbers:
@@ -868,7 +859,11 @@ def main():
     if args.part:
         part, seconds = BATCHES[args.part]
         items = jobs[part]
-        if part == 'RQ1':
+        pending = [j for j in items if j.get('vendor') and not (ONCE/(j['names'][0]+'.json')).exists()]
+        if pending:
+            items = pending[:1]
+            seconds = max(seconds, items[0]['limit_s']+60)
+        elif part == 'RQ1':
             cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
             if args.part == 'RQ1-small':
                 point = cycle % len(items[0]['names'])
@@ -877,15 +872,16 @@ def main():
                               rotating_points=[j['names'] for j in items[:2]],
                               limit_s=sum(j['limit_s'] for j in items[:2]), window_s=8, timing=timing(names, receipts(history)))]
             else:
-                items = items[2:]
+                items = [j for j in items[2:] if not j.get('vendor')]
                 names = items[0]['names']
                 items[0] = dict(items[0], names=[names[cycle % len(names)]], rotating_points=names,
                                 limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
                                 timing=timing([names[cycle % len(names)]], receipts(history)))
-        items = [j for j in items if runnable(j['names'][0])]
-        pending = [j for j in items if j.get('vendor')]
-        if pending:
-            items = pending[:1]  # One frozen baseline fits a runner's existing hourly allowance.
+        if os.environ.get('RUNNER_NAME') == 'modelos-lab':
+            items = [j for j in items if 'flash' not in j['names'][0]
+                and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
+        if not pending:
+            items = [j for j in items if not j.get('vendor')]
         jobs, selected = {part: items}, {part: seconds}
     for part, items in jobs.items():
         if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
@@ -904,21 +900,23 @@ def main():
                   runner=os.environ.get('RUNNER_NAME'), time=datetime.now(timezone.utc).isoformat(),
                   run_url=(f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
                            if os.environ.get('GITHUB_RUN_ID') else None), receipt=str(args.out),
-                  unavailable=["RQ3 LithOS: no bench scene",
-                               "RQ4 KTransformers: no bench scene",
+                  unavailable=["RQ3 LithOS: no full artifact; released libsmctrl TMD0000/CUDA13040 masking refusal",
+                               "RQ4 KTransformers: installed 0.7.2 lacks the full Flash qwen4exp GGUF server",
                                "RQ3 TLB miss collection: runtime backend incomplete"])
-    for part, baseline, filename, key, kind in (
-        ('RQ3', 'LithOS', 'libsmctrl-function-r2.json', 'native_function_pass', 'recorded_native_function_failure'),
-        ('RQ4', 'KTransformers', 'ktransformers-v0.7.2-architecture.json', 'supported', 'recorded_source_support_limitation')):
+    for part, baseline, filename, key, outcome, kind in (
+        ('RQ3', 'LithOS', 'libsmctrl-function-r2.json', 'native_function_pass', False, 'recorded_native_function_failure'),
+        ('RQ4', 'KTransformers', 'ktransformers-v0.7.2-architecture.json', 'supported', False, 'recorded_source_support_limitation'),
+        ('RQ3', 'XSched', 'xsched-function-r3.json', 'exit', 1, 'recorded_native_function_failure')):
         path = ROOT/'eval/bench/evidence'/filename
         evidence = json.loads(path.read_text())
-        if evidence[key] is False:
+        if evidence[key] == outcome:
             reused.append(dict(part=part, baseline=baseline, receipt=str(path.relative_to(ROOT)), commit=report['commit'], kind=kind,
                 performance_measurement=False, pass_=False,
                 boundary=evidence.get('scope', evidence.get('boundary')),
                 raw_data=[str(path.relative_to(ROOT)), *evidence.get('raw_receipts', []),
                     *(test['log'] for test in evidence.get('tests', {}).values()),
-                    *(str(Path(evidence['source_root'])/row['file']) for row in evidence.get('evidence', []))]))
+                    *(str(Path(evidence['source_root'])/row['file']) for row in evidence.get('evidence', [])),
+                    *([evidence['job']] if evidence.get('job') else [])]))
     report['unavailable'] = [v for v in report['unavailable'] if v.split()[0] in selected]
     report['reused'][:] = [r for r in report['reused'] if r['part'] in selected]
     from eval.bench.inputs import provision

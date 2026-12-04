@@ -166,9 +166,9 @@ def run_client(job, cfg, activation):
     first = []
     measured, tokens = measure(activation["base"], [case], 128, 1,
         job / "cold-harness.jsonl", "cold-start", backend=backend,
-        model_name=activation["served_model"], token_ids=engine != "llamacpp",
+        model_name=activation["served_model"], token_ids=engine not in ("llamacpp", "strata", "sllm"),
         cache_policy="preflushed", on_first_token=first.append,
-        endpoint_override=cfg.get("http_endpoint"))
+        endpoint_override=cfg.get("http_endpoint"), headers=cfg.get("headers"))
     complete = time.monotonic_ns()
     resources=None
     if cfg.get("lifecycle"):
@@ -180,7 +180,8 @@ def run_client(job, cfg, activation):
     # can be frozen as the independent original-worker input to ModelOS.
     if engine not in ("modelos", "modelos-control"):
         reference = dict(case, **original_worker(activation["base"], case,
-            backend=backend, model_name=activation["served_model"], token_ids=engine != "llamacpp"))
+            backend=backend, model_name=activation["served_model"], token_ids=engine not in ("llamacpp", "strata", "sllm"),
+            endpoint_override=cfg.get("http_endpoint"), headers=cfg.get("headers")))
         save(job / "cold-reference.json", reference)
     else:
         reference = case

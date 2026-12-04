@@ -1,0 +1,521 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "sglang-stock",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh"
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-mtp.sh"
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-mtp-hicache-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-1x-27b.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-1x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-1x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-1x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-1x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-1x-rate-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-in2x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-in2x-27b.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-in2x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-in2x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-in2x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-in2x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-in2x-rate-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-out2x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-out2x-27b.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-out2x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-out2x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-out2x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-out2x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-27b-out2x-rate-4.jsonl",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/sglang-27b-nvfp4-mtp-hicache-agent.sh",
+ "disk": "{data:strata_pack}",
+ "request_timeout_ms": 30000,
+ "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
+ "replay_time_scale": 1.0,
+ "closed_clients": false,
+ "think_s": 0,
+ "boundary": "RQ4 W2: 18 labelled windows (1x/in2x/out2x at .125/.25/.5/1/2/4 rps), with exactly the native hourly two-second original source prefix and arrival scaling, complete original texts/lengths and per-model SLO. One existing engine deployment per fresh guest; consecutive windows share boot and cache. Every window keeps its own complete request/SLO receipt. Original precision, MTP/HiCache and request timeout retained.",
+ "lifecycle": {
+  "engine": "sglang-stock",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+  "closed_clients": false,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "sglang-stock",
+    "name": "perf",
+    "model_id": "qwen3.8-27b-nvfp4",
+    "served_model": "perf",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+    "port": 8000,
+    "api": "completions",
+    "argv": [
+     "bash",
+     "bench/scripts/sglang-27b-nvfp4-mtp-hicache-agent.sh"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}"
+    },
+    "headers": {}
+   }
+  ],
+  "slo": {
+   "scale": 1.0,
+   "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+   "models": {
+    "qwen3.8-27b-nvfp4": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    }
+   }
+  },
+  "windows": [
+   {
+    "label": "w2-27b-1x-rate-0.125",
+    "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125
+   },
+   {
+    "label": "w2-27b-1x-rate-0.25",
+    "corpus": "bench/corpora/w2-27b-1x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25
+   },
+   {
+    "label": "w2-27b-1x-rate-0.5",
+    "corpus": "bench/corpora/w2-27b-1x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5
+   },
+   {
+    "label": "w2-27b-1x-rate-1",
+    "corpus": "bench/corpora/w2-27b-1x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1
+   },
+   {
+    "label": "w2-27b-1x-rate-2",
+    "corpus": "bench/corpora/w2-27b-1x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2
+   },
+   {
+    "label": "w2-27b-1x-rate-4",
+    "corpus": "bench/corpora/w2-27b-1x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4
+   },
+   {
+    "label": "w2-27b-in2x-rate-0.125",
+    "corpus": "bench/corpora/w2-27b-in2x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125
+   },
+   {
+    "label": "w2-27b-in2x-rate-0.25",
+    "corpus": "bench/corpora/w2-27b-in2x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25
+   },
+   {
+    "label": "w2-27b-in2x-rate-0.5",
+    "corpus": "bench/corpora/w2-27b-in2x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5
+   },
+   {
+    "label": "w2-27b-in2x-rate-1",
+    "corpus": "bench/corpora/w2-27b-in2x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1
+   },
+   {
+    "label": "w2-27b-in2x-rate-2",
+    "corpus": "bench/corpora/w2-27b-in2x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2
+   },
+   {
+    "label": "w2-27b-in2x-rate-4",
+    "corpus": "bench/corpora/w2-27b-in2x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4
+   },
+   {
+    "label": "w2-27b-out2x-rate-0.125",
+    "corpus": "bench/corpora/w2-27b-out2x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125
+   },
+   {
+    "label": "w2-27b-out2x-rate-0.25",
+    "corpus": "bench/corpora/w2-27b-out2x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25
+   },
+   {
+    "label": "w2-27b-out2x-rate-0.5",
+    "corpus": "bench/corpora/w2-27b-out2x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5
+   },
+   {
+    "label": "w2-27b-out2x-rate-1",
+    "corpus": "bench/corpora/w2-27b-out2x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1
+   },
+   {
+    "label": "w2-27b-out2x-rate-2",
+    "corpus": "bench/corpora/w2-27b-out2x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2
+   },
+   {
+    "label": "w2-27b-out2x-rate-4",
+    "corpus": "bench/corpora/w2-27b-out2x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-27b-nvfp4": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-27b.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4
+   }
+  ]
+ },
+ "oracle_provenance": {
+  "engine": "sglang-mtp-hicache",
+  "diagnostic": true,
+  "boundary": "RQ4 W2: 18 labelled windows (1x/in2x/out2x at .125/.25/.5/1/2/4 rps), with exactly the native hourly two-second original source prefix and arrival scaling, complete original texts/lengths and per-model SLO. One existing engine deployment per fresh guest; consecutive windows share boot and cache. Every window keeps its own complete request/SLO receipt. Original precision, MTP/HiCache and request timeout retained."
+ },
+ "ready_timeout_s": 1020,
+ "whole_run_timeout_s": 1200,
+ "slo": {
+  "scale": 1.0,
+  "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+  "models": {
+   "qwen3.8-27b-nvfp4": {
+    "ttft_ms": 6000,
+    "tpot_ms": 175
+   }
+  }
+ }
+}

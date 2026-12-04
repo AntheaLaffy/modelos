@@ -1,0 +1,151 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "vllm",
+ "python": "{data:venv_vllm}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "port": 8001,
+ "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 1800000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "Completion and per-model SLO fractions reported; text differences report-only.",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+  "replay_time_scale": 1.0,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "rq3-chat-06b",
+    "model_id": "rq3-chat-06b",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8001,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8001",
+     "--gpu-memory-utilization",
+     "0.1"
+    ],
+    "env": {
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-shared-8001",
+     "MPS_START_DAEMON": "1",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps",
+     "CUDA_MPS_CLIENT_PRIORITY": "0"
+    },
+    "gpu_memory_utilization": 0.1
+   },
+   {
+    "engine": "vllm",
+    "name": "rq3-agent-27b",
+    "model_id": "rq3-agent-27b",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "port": 8101,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen38-27b-nvfp4}",
+     "--port",
+     "8101",
+     "--gpu-memory-utilization",
+     "0.85",
+     "--max-model-len",
+     "262144",
+     "--max-num-seqs",
+     "16",
+     "--max-cudagraph-capture-size",
+     "16",
+     "--speculative-config",
+     "{\"method\":\"mtp\",\"num_speculative_tokens\":2}",
+     "--limit-mm-per-prompt",
+     "{\"image\":0,\"video\":0}"
+    ],
+    "env": {
+     "VLLM_PORT": "9101",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-shared-8101",
+     "MPS_START_DAEMON": "0",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps",
+     "CUDA_MPS_CLIENT_PRIORITY": "1"
+    },
+    "gpu_memory_utilization": 0.85
+   }
+  ]
+ },
+ "artifacts": [
+  {
+   "path": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:nvidia_mps}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-timeslice.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-mps.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-mps.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:nvidia_mps}",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "mps-priority",
+  "diagnostic": true,
+  "boundary": "RQ3 original XSched 0.6B chat/27B AgentX corpus, requests, arrivals, private 0.10/0.85 shares and MTP2/262144 agent deployment. Stock driver MPS client priorities: chat Normal (0), agent Below Normal (1); a scheduling hint, no guaranteed preemption. This is a matched Linux control for rq3-xsched-chat-agent, not the native Flash/27B pair. Full original lengths retained; admission refusal and incomplete requests remain in the receipt. One scheduled attempt, no truncated-context substitute."
+ },
+ "boundary": "RQ3 original XSched 0.6B chat/27B AgentX corpus, requests, arrivals, private 0.10/0.85 shares and MTP2/262144 agent deployment. Stock driver MPS client priorities: chat Normal (0), agent Below Normal (1); a scheduling hint, no guaranteed preemption. This is a matched Linux control for rq3-xsched-chat-agent, not the native Flash/27B pair. Full original lengths retained; admission refusal and incomplete requests remain in the receipt. One scheduled attempt, no truncated-context substitute.",
+ "whole_run_timeout_s": 840
+}

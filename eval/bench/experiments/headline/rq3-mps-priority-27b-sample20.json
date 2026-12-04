@@ -1,0 +1,235 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/rq3-chat-agent-27b-sample20.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "vllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sample20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/strata-flash-agentx.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash-sample20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/strata-flash-agentx-sample20.sh",
+   "immutable": true
+  },
+  {
+   "path": "/local-nvme/assets/offload-original-worker-r2",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq3-chat-agent-27b-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq3-chat-agent-27b-sample20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-mps.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:nvidia_mps}",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 160000,
+ "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
+ "replay_time_scale": 1.0,
+ "closed_clients": true,
+ "think_s": 0,
+ "boundary": "RQ3 27b agent: exact rq3-chat-27b-on-sample20 texts, lengths, model roles, closed-client pacing and SLO, on installed vLLM MTP and Strata Flash. MPS Normal chat (0), Below Normal agent (1); a driver hint, not guaranteed preemption. Existing deployments/context limits retained. The 32 GB concurrent model fit is an observation, not asserted by host preparation. Refusal/partial output stays in the receipt; no smaller checkpoint or truncated request substituted.",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq3-chat-agent-27b-sample20.jsonl",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "perf",
+    "model_id": "rq3-agent",
+    "served_model": "perf",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "corpus": "bench/corpora/rq3-chat-agent-27b-sample20.jsonl",
+    "port": 8101,
+    "api": "completions",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen38-27b-nvfp4}",
+     "--port",
+     "8101",
+     "--gpu-memory-utilization",
+     "0.85",
+     "--max-model-len",
+     "262144",
+     "--max-num-seqs",
+     "16",
+     "--max-cudagraph-capture-size",
+     "16",
+     "--speculative-config",
+     "{\"method\":\"mtp\",\"num_speculative_tokens\":2}",
+     "--limit-mm-per-prompt",
+     "{\"image\":0,\"video\":0}"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}",
+     "VLLM_PORT": "9101",
+     "VLLM_RPC_BASE_PATH": "/run/rq3-agent",
+     "MPS_START_DAEMON": "1",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps",
+     "CUDA_MPS_PIPE_DIRECTORY": "/run/modelos-baseline-mps",
+     "CUDA_MPS_CLIENT_PRIORITY": "1"
+    },
+    "headers": {}
+   },
+   {
+    "engine": "strata",
+    "name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "model_id": "rq3-chat",
+    "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "path": "/local-nvme/assets/offload-original-worker-r2",
+    "corpus": "bench/corpora/rq3-chat-agent-27b-sample20.jsonl",
+    "port": 8000,
+    "api": "chat",
+    "argv": [
+     "bash",
+     "bench/scripts/strata-flash-agentx-sample20.sh"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}",
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/rq3-chat",
+     "CUDA_MPS_PIPE_DIRECTORY": "/run/modelos-baseline-mps",
+     "CUDA_MPS_CLIENT_PRIORITY": "0"
+    },
+    "headers": {
+     "Authorization": "Bearer modelos-local-benchmark"
+    }
+   }
+  ],
+  "slo": {
+   "scale": 1.0,
+   "source": "Existing chat TTFT 2 s / TPOT 100 ms and large-agent TTFT 6 s / TPOT 175 ms",
+   "models": {
+    "rq3-chat": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq3-agent": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    }
+   }
+  }
+ },
+ "oracle_provenance": {
+  "engine": "mps-priority",
+  "diagnostic": true,
+  "boundary": "RQ3 27b agent: exact rq3-chat-27b-on-sample20 texts, lengths, model roles, closed-client pacing and SLO, on installed vLLM MTP and Strata Flash. MPS Normal chat (0), Below Normal agent (1); a driver hint, not guaranteed preemption. Existing deployments/context limits retained. The 32 GB concurrent model fit is an observation, not asserted by host preparation. Refusal/partial output stays in the receipt; no smaller checkpoint or truncated request substituted."
+ },
+ "whole_run_timeout_s": 840,
+ "slo": {
+  "scale": 1.0,
+  "source": "Existing chat TTFT 2 s / TPOT 100 ms and large-agent TTFT 6 s / TPOT 175 ms",
+  "models": {
+   "rq3-chat": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq3-agent": {
+    "ttft_ms": 6000,
+    "tpot_ms": 175
+   }
+  }
+ },
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}",
+   "mount": "/model",
+   "device": "vdb"
+  }
+ ],
+ "headers": {
+  "Authorization": "Bearer modelos-local-benchmark"
+ }
+}

@@ -1,0 +1,540 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+ "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-flash-agentx.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-flash-agentx-sample20.sh",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-1x-flash.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-1x-rate-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-in2x-flash.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-in2x-rate-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-0.125.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/sharegpt-out2x-flash.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-0.25.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-0.5.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/w2-flash-out2x-rate-4.jsonl",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/llamacpp-flash-agentx-sample20.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 30000,
+ "replay_time_scale": 1.0,
+ "closed_clients": false,
+ "think_s": 0,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}",
+   "mount": "/model",
+   "device": "vdb"
+  }
+ ],
+ "headers": {
+  "Authorization": "Bearer modelos-local-benchmark"
+ },
+ "http_endpoint": "/v1/chat/completions",
+ "boundary": "RQ4 W2: 18 labelled windows (1x/in2x/out2x at .125/.25/.5/1/2/4 rps), with exactly the native hourly two-second original source prefix and arrival scaling, complete original texts/lengths and per-model SLO. One existing engine deployment per fresh guest; consecutive windows share boot and cache. Every window keeps its own complete request/SLO receipt. Original precision, MTP/HiCache and request timeout retained.",
+ "lifecycle": {
+  "engine": "llamacpp",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+  "closed_clients": false,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "llamacpp",
+    "name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "model_id": "qwen3.8-flash-next-iq3_s",
+    "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "path": "{data:llamacpp}",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+    "port": 8000,
+    "api": "chat",
+    "argv": [
+     "bash",
+     "bench/scripts/llamacpp-flash-agentx-sample20.sh"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}",
+     "MODELOS_LLAMA_SLOTS": "1"
+    },
+    "headers": {
+     "Authorization": "Bearer modelos-local-benchmark"
+    }
+   }
+  ],
+  "slo": {
+   "scale": 1.0,
+   "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+   "models": {
+    "qwen3.8-flash-next-iq3_s": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    }
+   }
+  },
+  "windows": [
+   {
+    "label": "w2-flash-1x-rate-0.125",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125
+   },
+   {
+    "label": "w2-flash-1x-rate-0.25",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25
+   },
+   {
+    "label": "w2-flash-1x-rate-0.5",
+    "corpus": "bench/corpora/w2-flash-1x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5
+   },
+   {
+    "label": "w2-flash-1x-rate-1",
+    "corpus": "bench/corpora/w2-flash-1x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1
+   },
+   {
+    "label": "w2-flash-1x-rate-2",
+    "corpus": "bench/corpora/w2-flash-1x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2
+   },
+   {
+    "label": "w2-flash-1x-rate-4",
+    "corpus": "bench/corpora/w2-flash-1x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-1x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4
+   },
+   {
+    "label": "w2-flash-in2x-rate-0.125",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125
+   },
+   {
+    "label": "w2-flash-in2x-rate-0.25",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25
+   },
+   {
+    "label": "w2-flash-in2x-rate-0.5",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5
+   },
+   {
+    "label": "w2-flash-in2x-rate-1",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1
+   },
+   {
+    "label": "w2-flash-in2x-rate-2",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2
+   },
+   {
+    "label": "w2-flash-in2x-rate-4",
+    "corpus": "bench/corpora/w2-flash-in2x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-in2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4
+   },
+   {
+    "label": "w2-flash-out2x-rate-0.125",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-0.125.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.125
+   },
+   {
+    "label": "w2-flash-out2x-rate-0.25",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-0.25.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.25
+   },
+   {
+    "label": "w2-flash-out2x-rate-0.5",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-0.5.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 0.5
+   },
+   {
+    "label": "w2-flash-out2x-rate-1",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-1.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 1
+   },
+   {
+    "label": "w2-flash-out2x-rate-2",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-2.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 2
+   },
+   {
+    "label": "w2-flash-out2x-rate-4",
+    "corpus": "bench/corpora/w2-flash-out2x-rate-4.jsonl",
+    "slo": {
+     "scale": 1.0,
+     "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+     "models": {
+      "qwen3.8-flash-next-iq3_s": {
+       "ttft_ms": 6000,
+       "tpot_ms": 175
+      }
+     }
+    },
+    "source_corpus": "bench/corpora/sharegpt-out2x-flash.jsonl",
+    "source_window_s": 2,
+    "poisson_rate": 4
+   }
+  ]
+ },
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "RQ4 W2: 18 labelled windows (1x/in2x/out2x at .125/.25/.5/1/2/4 rps), with exactly the native hourly two-second original source prefix and arrival scaling, complete original texts/lengths and per-model SLO. One existing engine deployment per fresh guest; consecutive windows share boot and cache. Every window keeps its own complete request/SLO receipt. Original precision, MTP/HiCache and request timeout retained."
+ },
+ "gguf_provenance": {
+  "checkpoint": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO",
+  "gguf": "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf and -00002-of-00002.gguf",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "storage": "{data:strata_pack} read-only ext4 /model/gguf; existing rawpack reused, no weight copy or conversion",
+  "quantization": "IQ3_S existing same GSQ-RCO checkpoint as ModelOS/Strata; q8_0 KV, all routed experts in host RAM via cpu-moe; remaining layers CUDA, fit may offload more if needed",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ],
+  "files": {
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf": 54817524224,
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf": 28800138432
+  },
+  "bytes": 83617662656
+ },
+ "whole_run_timeout_s": 1200,
+ "slo": {
+  "scale": 1.0,
+  "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+  "models": {
+   "qwen3.8-flash-next-iq3_s": {
+    "ttft_ms": 6000,
+    "tpot_ms": 175
+   }
+  }
+ }
+}

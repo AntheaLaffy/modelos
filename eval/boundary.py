@@ -87,11 +87,13 @@ def parse_stream(lines, streams, output_len, backend, token_ids=True):
         if not isinstance(data, dict):
             continue
         if backend == "vllm":
+            if not token_ids and streams == 1 and isinstance(usage := (data.get("usage") or {}).get("completion_tokens"), int):
+                counts[0] = usage
             for choice in data.get("choices", []):
                 index = choice.get("index", 0)
                 if not isinstance(index, int) or not 0 <= index < streams:
                     continue
-                texts[index] += choice.get("text", "")
+                texts[index] += choice.get("text", (choice.get("delta") or {}).get("content")) or ""
                 if choice.get("token_ids") is not None:
                     outputs[index].extend(choice["token_ids"])
                     counts[index] = len(outputs[index])
@@ -132,7 +134,7 @@ def measure(
     backend="sglang",
     endpoint_override=None,
     model_name="perf",
-    token_ids=True,
+    token_ids=True, headers=None,
     strict_gate=False,
     cache_policy="flush",
     on_first_token=None,
@@ -174,6 +176,7 @@ def measure(
         if endpoint_override and kind:
             endpoint = str(endpoint)[: -len("/v1/completions" if kind == "completions"
                                             else "/generate")] + endpoint_override
+        kwargs["headers"] = dict(kwargs.get("headers") or {}, **(headers or {}))
         payload = kwargs.get("json")
         generation = kind is not None
         if kind == "completions" and payload:
@@ -187,6 +190,8 @@ def measure(
                 payload.update(return_token_ids=True, stream_interval=1)
             elif cache_policy != "cache-prompt-disabled":
                 payload["detokenize"] = True
+            if endpoint_override and endpoint_override.endswith('/chat/completions'):
+                payload['messages'] = [dict(role='user', content=payload.pop('prompt')[0])]
             kwargs["json"] = payload
         if kind == "generate" and payload and "input_ids" in payload:
             payload = dict(payload)
@@ -218,7 +223,7 @@ def measure(
                             payload = line[5:].strip()
                             if payload != b"[DONE]":
                                 data = json.loads(payload)
-                                positive = (any(c.get("token_ids") or (not token_ids and c.get("text")) for c in data.get("choices", [])) if backend == "vllm" else data.get("meta_info", {}).get("completion_tokens", 0) > 0)
+                                positive = (any(c.get("token_ids") or (not token_ids and c.get("text", (c.get("delta") or {}).get("content"))) for c in data.get("choices", [])) if backend == "vllm" else data.get("meta_info", {}).get("completion_tokens", 0) > 0)
                                 if positive:
                                     first_seen = True
                                     on_first_token(arrival)
@@ -303,7 +308,7 @@ def measure(
 
 
 def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=120,
-                    endpoint_override=None):
+                    endpoint_override=None, headers=None):
     """Untimed B1 final-output oracle; SSE cadence belongs to the timed replay.
 
     Use the engine's own normal non-streaming API. Never reconstruct response
@@ -335,7 +340,7 @@ def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=1
             body.pop("prompt", None)
             body["messages"] = [{"role": "user", "content": case["text"]}]
     request = urllib.request.Request(
-        url + endpoint, json.dumps(body).encode(), {"Content-Type": "application/json"}
+        url + endpoint, json.dumps(body).encode(), {"Content-Type": "application/json", **(headers or {})}
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=timeout) as response:
@@ -347,7 +352,7 @@ def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=1
     else:
         choice = data["choices"][0]
         count, reason = data["usage"]["completion_tokens"], choice["finish_reason"]
-        text, tokens = choice["text"], choice.get("token_ids")
+        text, tokens = choice.get("text", (choice.get("message") or {}).get("content", "")), choice.get("token_ids")
     if isinstance(reason, dict):
         reason = reason.get("type")
     if reason not in ("length", "stop") or count != budget or not isinstance(text, str):

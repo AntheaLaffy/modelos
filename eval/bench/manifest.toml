@@ -263,6 +263,7 @@ backs = "docs/osdi/single-model-floor.md (Flash row)"
 baseline = "Strata 0.1.45.3: strata-sharegpt-4clients"
 
 [experiment.strata-sharegpt-1client]
+baseline_part = "RQ4"
 claim = "Single-model floor"
 kind = "gpu"
 case = "strata-sharegpt-1client"
@@ -272,6 +273,7 @@ backs = "docs/osdi/single-model-floor.md (Strata column)"
 baseline = "none: this is the baseline"
 
 [experiment.strata-sharegpt-4clients]
+baseline_part = "RQ4"
 claim = "Single-model floor"
 kind = "gpu"
 case = "strata-sharegpt-4clients"
@@ -531,6 +533,7 @@ backs = "docs/osdi/plan.md line 64: ModelOS 6.83 s, guest resume to first token 
 baseline = "cold-start-criu, cold-start-sglang"
 
 [experiment.cold-start-criu]
+baseline_part = "RQ2"
 claim = "Cold start"
 kind = "gpu"
 case = "bench-cold-start-criu"
@@ -540,6 +543,7 @@ backs = "docs/osdi/plan.md line 64: CRIU restore 22.36 s and 19.04 s"
 baseline = "none: this is a baseline"
 
 [experiment.cold-start-sglang]
+baseline_part = "RQ2"
 claim = "Cold start"
 kind = "perf"
 case = "bench-cold-start-sglang"
@@ -586,6 +590,7 @@ baseline = "none: this is the 8B's own first measurement"
 note = "Five unload-then-load samples from disk of Qwen3-8B, each followed by one 128/1 request; needs the canonical carrier rebuilt from kernels/capture/image/inputs-qwen3-8b.json, which names the existing qwen3-8b-native-image-runtime-v3-r1 (16.4 GB, catalog key 3, 36 layers), so no new Image has to be produced, only the carrier's disk replaced"
 
 [experiment.activation-vllm-sleep1]
+baseline_part = "RQ2"
 claim = "Activation and idle cost"
 kind = "gpu"
 case = "bench-activation-vllm-sleep1"
@@ -595,6 +600,7 @@ backs = "docs/osdi/plan.md line 40 (idle cost) and line 79 (activation baselines
 baseline = "none: this is a baseline"
 
 [experiment.activation-strata-fresh]
+baseline_part = "RQ2"
 claim = "Activation and idle cost"
 kind = "gpu"
 case = "bench-activation-strata-fresh"
@@ -775,6 +781,7 @@ backs = "docs/osdi/overhead-ladder.md (operator quote 360)"
 baseline = "same protocol as cold-start-sglang; the timeline split is the addition"
 
 [experiment.qwen38-27b-nvfp4-sglang-mtp]
+baseline_part = "RQ4"
 claim = "Single-model floor"
 kind = "perf"
 case = "bench-floor-qwen38-27b-nvfp4-sglang-mtp"
@@ -784,6 +791,7 @@ backs = "Operator quote357: documented 27B MTP baseline"
 baseline = "Same-checkpoint original sglang; same three closed shapes and five repeats"
 
 [experiment.qwen38-27b-nvfp4-vllm-mtp]
+baseline_part = "RQ4"
 claim = "Single-model floor"
 kind = "perf"
 case = "bench-floor-qwen38-27b-nvfp4-vllm-mtp"
@@ -1057,6 +1065,7 @@ backs = "docs/osdi/experiments.md RQ3 priority row, quote445"
 baseline = "XSchedv1.2.0 HPF/Lv1, ShareGPT0.6B priority1 beside full-context27B AgentX priority0; CUDA graphs unchanged. Installed build; realpriority1queues created butvLLM0.32 segfaults atgraphcapture underr2preloadandr3documentedCUDAalias. No functioningpair/RQ3 result; receipt eval/bench/evidence/xsched-function-r3.json. Arrival-only control still lacks closed-session tool-gap enforcement."
 
 [experiment.rq1-count-2-aegaeon]
+baseline_part = "RQ1"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
 case = "bench-rq1-count-2-aegaeon"
@@ -1067,6 +1076,7 @@ baseline = "Aegaeon's policy, reimplemented on vLLM 0.30 with kvcached 0.1.6"
 note = "Single GPU serial logical prefill/decode phases. Startup retains raw native step, KV and weights restore observations; singleton decode/switch costs are constant estimates, prefill scales from the observed prompt. Host preparation only; scheduled RQ1 device batch supplies function and replay results."
 
 [experiment.rq1-count-2-kvcached]
+baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
@@ -1078,6 +1088,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-resident-timeslice]
+baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
@@ -1089,6 +1100,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-mps]
+baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
@@ -1100,6 +1112,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-sleep1]
+baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
@@ -1111,6 +1124,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-sleep2]
+baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
@@ -1694,6 +1708,7 @@ baseline = "rq1-count-16-modelos"
 note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-2-sllm-native]
+baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
 kind = "perf"
@@ -1891,6 +1906,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
 
 [experiment.agentx-27b-sglang-mtp-sample20]
+baseline_part = "RQ4"
 claim = "RQ4: independent AgentX context-stratified sample"
 kind = "perf"
 case = "agentx-27b-sglang-mtp-sample20"
@@ -1900,6 +1916,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-27b-vllm-mtp-sample20]
+baseline_part = "RQ4"
 claim = "RQ4: independent AgentX context-stratified sample"
 kind = "perf"
 case = "agentx-27b-vllm-mtp-sample20"
@@ -1909,6 +1926,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-27b-sglang-mtp-hicache-sample20]
+baseline_part = "RQ4"
 claim = "RQ4: independent AgentX context-stratified sample"
 kind = "perf"
 case = "agentx-27b-sglang-mtp-hicache-sample20"
@@ -1918,6 +1936,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-flash-strata-sample20]
+baseline_part = "RQ4"
 claim = "RQ4: independent AgentX context-stratified sample"
 kind = "perf"
 case = "agentx-flash-strata-sample20"
@@ -1927,6 +1946,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-flash-llamacpp-sample20]
+baseline_part = "RQ4"
 claim = "RQ4: independent AgentX context-stratified sample"
 kind = "perf"
 case = "agentx-flash-llamacpp-sample20"
@@ -1963,6 +1983,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470, 473 and 485"
 note = "5 fresh guests; 128/1 cold boundary on Flash; ModelOS twin of cold-start-flash-llamacpp-sample20, the Image carries Qwen3-0.6B beside Flash."
 
 [experiment.cold-start-27b-sglang-sample20]
+baseline_part = "RQ2"
 claim = "RQ2: 27B cold start"
 kind = "perf"
 case = "cold-start-27b-sglang-sample20"
@@ -1972,6 +1993,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.cold-start-27b-vllm-sample20]
+baseline_part = "RQ2"
 claim = "RQ2: 27B cold start"
 kind = "perf"
 case = "cold-start-27b-vllm-sample20"
@@ -2017,6 +2039,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Count8:one27B plus7FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained."
 
 [experiment.activation-27b-vllm-sleep1-sample20]
+baseline_part = "RQ2"
 claim = "RQ2: 27B actual vLLM sleep/wake"
 kind = "perf"
 case = "activation-27b-vllm-sleep1-sample20"
@@ -2026,6 +2049,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "ActualvLLMsleeplevel1, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. DirectFlash-predecessor lifecycle twin, onepark/wake and128/1proof. Thetarget starts beforeFlash is started by/begin; this failure alone cannotattribute the available KV budget to simultaneouslyresidentFlash. Theassociatedlongcompanion keeps alloriginal strata and reports requestsabove73600 separately."
 
 [experiment.activation-27b-vllm-sleep1-long-sample20]
+baseline_part = "RQ2"
 claim = "RQ2: 27B sleep/wake with long context"
 kind = "perf"
 case = "activation-27b-vllm-sleep1-long-sample20"
@@ -2035,6 +2059,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "ActualvLLMsleeplevel1, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. One27Bbackend, noFlashresident in this companion; initialized,parked,thenrealwake beforefive unchanged AgentXrequests448/27648/48064/75520/156224tokens. The75520and156224 prompts exceed73600 and are retained as offered context-cap refusals, notomitted orshortened; checkactualHTTP/response receipts. Onlyfirstrequest includeswake."
 
 [experiment.activation-27b-vllm-sleep2-sample20]
+baseline_part = "RQ2"
 claim = "RQ2: 27B actual vLLM sleep/wake"
 kind = "perf"
 case = "activation-27b-vllm-sleep2-sample20"
@@ -2044,6 +2069,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "ActualvLLMsleeplevel2, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. DirectFlash-predecessor lifecycle twin, onepark/wake and128/1proof. Thetarget starts beforeFlash is started by/begin; this failure alone cannotattribute the available KV budget to simultaneouslyresidentFlash. Theassociatedlongcompanion keeps alloriginal strata and reports requestsabove73600 separately."
 
 [experiment.activation-27b-vllm-sleep2-long-sample20]
+baseline_part = "RQ2"
 claim = "RQ2: 27B sleep/wake with long context"
 kind = "perf"
 case = "activation-27b-vllm-sleep2-long-sample20"
@@ -2062,6 +2088,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
 
 [experiment.rq5-27b-vllm-sample20]
+baseline_part = "RQ5-M1"
 claim = "RQ5: OS cost on27B andFlash"
 kind = "perf"
 case = "rq5-27b-vllm-sample20"
@@ -2080,6 +2107,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
 
 [experiment.rq5-flash-strata-sample20]
+baseline_part = "RQ5-M1"
 claim = "RQ5: OS cost on27B andFlash"
 kind = "perf"
 case = "rq5-flash-strata-sample20"
@@ -2089,6 +2117,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-27b-vllm-stages-sample20]
+baseline_part = "RQ5-M1"
 claim = "M1: large-model startup and new-shape stages"
 kind = "perf"
 case = "m1-27b-vllm-stages-sample20"
@@ -2098,6 +2127,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-27b-sglang-stages-sample20]
+baseline_part = "RQ5-M1"
 claim = "M1: large-model startup and new-shape stages"
 kind = "perf"
 case = "m1-27b-sglang-stages-sample20"
@@ -2107,6 +2137,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-flash-strata-stages-sample20]
+baseline_part = "RQ5-M1"
 claim = "M1: large-model startup and new-shape stages"
 kind = "perf"
 case = "m1-flash-strata-stages-sample20"
@@ -2233,6 +2264,7 @@ backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
 
 [experiment.agentx-27b-sglang-mtp-sessions20]
+baseline_part = "RQ4"
 claim = "RQ4: whole-session AgentX 27b"
 kind = "perf"
 case = "agentx-27b-sglang-mtp-sessions20"
@@ -2242,6 +2274,7 @@ backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
 
 [experiment.agentx-27b-sglang-mtp-hicache-sessions20]
+baseline_part = "RQ4"
 claim = "RQ4: whole-session AgentX 27b"
 kind = "perf"
 case = "agentx-27b-sglang-mtp-hicache-sessions20"
@@ -2251,6 +2284,7 @@ backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
 
 [experiment.agentx-27b-vllm-mtp-sessions20]
+baseline_part = "RQ4"
 claim = "RQ4: whole-session AgentX 27b"
 kind = "perf"
 case = "agentx-27b-vllm-mtp-sessions20"
@@ -2269,6 +2303,7 @@ backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
 
 [experiment.agentx-flash-strata-sessions20]
+baseline_part = "RQ2"
 claim = "RQ4: whole-session AgentX flash"
 kind = "perf"
 case = "agentx-flash-strata-sessions20"
@@ -2278,6 +2313,7 @@ backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
 
 [experiment.agentx-flash-llamacpp-sessions20]
+baseline_part = "RQ4"
 claim = "RQ4: whole-session AgentX flash"
 kind = "perf"
 case = "agentx-flash-llamacpp-sessions20"
@@ -2296,6 +2332,7 @@ backs = "operator quotes485/492; same qwen3-06b-b128-modelos corpus/concurrency"
 note = "BF16 GGUF1198182848bytes, officialCUDA SM120,128slots, flash attention; cache_prompt=false for flushed-floor parity. Preparation only."
 
 [experiment.agentx-27b-llamacpp-sessions20]
+baseline_part = "RQ4"
 claim = "llama.cpp matched model comparison"
 kind = "perf"
 case = "agentx-27b-llamacpp-sessions20"
@@ -2314,6 +2351,7 @@ backs = "docs/osdi/experiments.md; operator quotes485/492/473"
 note = "Official CUDA/FA and GGUF source/bytes/precision caveats in scene; same workload, no prompt truncation. Coordinator caps entire guest lifecycle1200s."
 
 [experiment.cold-start-27b-llamacpp-sample20]
+baseline_part = "RQ2"
 claim = "llama.cpp matched model comparison"
 kind = "perf"
 case = "cold-start-27b-llamacpp-sample20"
@@ -2323,6 +2361,7 @@ backs = "docs/osdi/experiments.md; operator quotes485/492/473"
 note = "Official CUDA/FA and GGUF source/bytes/precision caveats in scene; same workload, no prompt truncation. Coordinator caps entire guest lifecycle1200s."
 
 [experiment.cold-start-flash-llamacpp-sample20]
+baseline_part = "RQ2"
 claim = "llama.cpp matched model comparison"
 kind = "perf"
 case = "cold-start-flash-llamacpp-sample20"
@@ -2380,6 +2419,7 @@ tolerance = "report completion, timing, placement and replay receipts"
 backs = "docs/osdi/experiments.md RQ3"
 
 [experiment.rq5-27b-linux-image-sample20]
+baseline_part = "RQ5-M1"
 claim = "RQ5: OS cost on27B andFlash"
 kind = "gpu"
 case = "rq5-27b-linux-image-sample20"
@@ -2438,6 +2478,7 @@ tolerance = "report completion, timing, counter samples and block COPY/remap rec
 backs = "docs/osdi/experiments.md RQ3"
 
 [experiment.rq5-flash-linux-image-sample20]
+baseline_part = "RQ5-M1"
 claim = "RQ5: OS cost on27B andFlash"
 kind = "gpu"
 case = "rq5-flash-linux-image-sample20"
@@ -2445,3 +2486,101 @@ runtime = "RQ5-M1 shared 900 second budget; 180 second job cap"
 tolerance = "report original complete request lengths, token timings and missing observations"
 backs = "docs/osdi/experiments.md"
 note = "Read the same Flash parts Image and its read-only source pack on Linux/CUDA; shared Request/Step/Commit, original graph/composer, CPU Walk/Join and production kernels."
+
+[experiment.rq3-mps-priority-chat-agent]
+claim = "RQ3: frozen-plan Linux baseline"
+kind = "perf"
+case = "rq3-mps-priority-chat-agent"
+baseline_part = "RQ3"
+backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq3-resident-timeslice-chat-agent]
+claim = "RQ3: frozen-plan Linux baseline"
+kind = "perf"
+case = "rq3-resident-timeslice-chat-agent"
+baseline_part = "RQ3"
+backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.cold-start-flash-strata-sample20]
+claim = "RQ2: Flash cold start on Strata"
+kind = "perf"
+case = "cold-start-flash-strata-sample20"
+baseline_part = "RQ2"
+backs = "docs/osdi/experiments.md RQ2"
+
+[experiment.activation-sllm-native]
+claim = "RQ2: native ServerlessLLM loading"
+kind = "perf"
+case = "activation-sllm-native"
+baseline_part = "RQ2"
+backs = "docs/osdi/experiments.md RQ2"
+
+[experiment.cold-start-sllm-native]
+claim = "RQ2: native ServerlessLLM loading"
+kind = "perf"
+case = "cold-start-sllm-native"
+baseline_part = "RQ2"
+backs = "docs/osdi/experiments.md RQ2"
+
+[experiment.w2-27b-vllm-mtp]
+claim = "RQ4: W2 Linux baseline rates and SLO"
+kind = "perf"
+case = "w2-27b-vllm-mtp"
+baseline_part = "RQ4"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.w2-27b-sglang-mtp]
+claim = "RQ4: W2 Linux baseline rates and SLO"
+kind = "perf"
+case = "w2-27b-sglang-mtp"
+baseline_part = "RQ4"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.w2-27b-sglang-mtp-hicache]
+claim = "RQ4: W2 Linux baseline rates and SLO"
+kind = "perf"
+case = "w2-27b-sglang-mtp-hicache"
+baseline_part = "RQ4"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.w2-flash-strata]
+claim = "RQ4: W2 Linux baseline rates and SLO"
+kind = "perf"
+case = "w2-flash-strata"
+baseline_part = "RQ4"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.w2-flash-llamacpp]
+claim = "RQ4: W2 Linux baseline rates and SLO"
+kind = "perf"
+case = "w2-flash-llamacpp"
+baseline_part = "RQ4"
+backs = "docs/osdi/experiments.md RQ4"
+
+[experiment.rq3-mps-priority-27b-sample20]
+claim = "RQ3: matched chat and agent Linux control"
+kind = "perf"
+case = "rq3-mps-priority-27b-sample20"
+baseline_part = "RQ3"
+backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq3-resident-timeslice-27b-sample20]
+claim = "RQ3: matched chat and agent Linux control"
+kind = "perf"
+case = "rq3-resident-timeslice-27b-sample20"
+baseline_part = "RQ3"
+backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq3-mps-priority-flash-sample20]
+claim = "RQ3: matched chat and agent Linux control"
+kind = "perf"
+case = "rq3-mps-priority-flash-sample20"
+baseline_part = "RQ3"
+backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq3-resident-timeslice-flash-sample20]
+claim = "RQ3: matched chat and agent Linux control"
+kind = "perf"
+case = "rq3-resident-timeslice-flash-sample20"
+baseline_part = "RQ3"
+backs = "docs/osdi/experiments.md RQ3"

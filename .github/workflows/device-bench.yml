@@ -33,6 +33,7 @@ jobs:
       CARGO_BUILD_JOBS: 4
       DEVICE: ${{ inputs.device }}
       PART: ${{ inputs.part || 'hourly' }}
+      MODELOS_BASELINE_CAMPAIGN: remaining-20261204
     steps:
       - name: Respect the lab's avoided intervals
         id: avoid

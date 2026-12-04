@@ -426,68 +426,24 @@ def recorded_together(job,cfg,activation):
         allow_missing_reference=True,diagnostic=True,timeout_ms=cfg.get('request_timeout_ms',120000),
         qemu_pids=activation.get('qemu_pids',[]),launcher_manifest=activation.get('launcher'),
         headers=cfg.get('headers',{}),output=str(job/'requests.json'),raw_output=str(job/'requests-observed.jsonl'))
-    save(job/'requests-config.json',config)
     controller=f"http://{host}:{mode.get('control_port',8002)}"
+    windows=[]
     before=control(controller,'/counters')
-    with (job/'requests.log').open('w')as log:
-        rc=subprocess.run([str(job/'loadgen'),str(job/'requests-config.json')],stdout=log,stderr=subprocess.STDOUT).returncode
-    if rc:raise RuntimeError('Recorded mixed replay client failed; see requests.log')
-    measured=json.loads((job/'requests.json').read_text())
-    result=dict(pass_=measured['complete']==measured['requests'],diagnostic=True,measurements=measured,
+    for n, window in enumerate(mode.get('windows') or [dict(corpus=mode['corpus'])]):
+        stem=f'window-{n}' if mode.get('windows') else 'requests'
+        current=dict(config, replay=window['corpus'], slo=window.get('slo', config['slo']),
+            output=str(job/(stem+'.json')), raw_output=str(job/(stem+'-observed.jsonl')))
+        save(job/(stem+'-config.json'),current)
+        with (job/(stem+'.log')).open('w') as log:
+            rc=subprocess.run([str(job/'loadgen'),str(job/(stem+'-config.json'))],stdout=log,stderr=subprocess.STDOUT).returncode
+        if rc:raise RuntimeError('Recorded mixed replay client failed; see '+stem+'.log')
+        measured=json.loads((job/(stem+'.json')).read_text())
+        windows.append(dict(label=window.get('label',stem),measurements=measured))
+        if mode.get('windows'):(job/'window-results.json').write_text(json.dumps(windows)+'\n')
+    result=dict(pass_=all(w['measurements']['complete']==w['measurements']['requests'] for w in windows),diagnostic=True,
+        measurements=dict(windows=windows) if mode.get('windows') else measured,
         resources=control(controller,'/resources'),block_reads_before=before,block_reads_after=control(controller,'/counters'),
-        deployment_models=mode['models'],boundary='Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.')
-    save(job/'lifecycle/together.json',result)
-    return result
-
-
-def together(job,cfg,activation):
-    """Replay one corpus across the engines serving together. Rows route by
-    model_id; each request is OpenAI streaming HTTP through SGLang's client
-    (chat for a chat-only engine, else completions of the raw text)."""
-    if cfg['lifecycle'].get('recorded_replay'):return recorded_together(job,cfg,activation)
-    import asyncio
-    from urllib.parse import urlsplit
-    from eval.result import save
-    from eval.strata.http_client import upstream
-    mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
-    scale=float(mode.get('replay_time_scale',1))
-    route={m['model_id']:m for m in mode['models']}
-    rows=[json.loads(line) for line in Path(mode['corpus']).read_text().split('\n') if line.strip()]
-    sampling={'temperature':0,'seed':42,'presence_penalty':0,'frequency_penalty':0,'repetition_penalty':1}
-    # The upstream completions reader indexes choices[0] of every chunk, so the
-    # usage-only final chunk is requested from chat engines only.
-    chat={'reasoning_effort':'none','chat_template_kwargs':{'enable_thinking':False},
-          'stream_options':{'include_usage':True}}
-    async def one(row,begin):
-        m=route[row['model_id']];base=f"http://{host}:{m['port']}"
-        delay=begin+row['arrival_ns']/1e9*scale-time.monotonic()
-        if delay>0:await asyncio.sleep(delay)
-        is_chat=m.get('api','completions')=='chat'
-        request=upstream.RequestFuncInput(prompt=row['text'],
-            api_url=base+('/v1/chat/completions' if is_chat else '/v1/completions'),
-            prompt_len=row['input_tokens'],output_len=row['output_tokens'],model=m['served_model'],
-            lora_name='',image_data=None,extra_request_body=dict(sampling,**(chat if is_chat else {})))
-        due=time.monotonic()
-        result=await (upstream.async_request_openai_chat_completions if is_chat else upstream.async_request_openai_completions)(request)
-        return dict(case_id=row['case_id'],model_id=row['model_id'],engine=m['engine'],arrival_s=row['arrival_ns']/1e9*scale,
-            due_s=due-begin,success=result.success,error=result.error,output_tokens=result.output_len,
-            ttft_ms=result.ttft*1e3 if result.ttft else None,latency_ms=result.latency*1e3,
-            tpot_ms=(result.latency-result.ttft)*1e3/(result.output_len-1) if result.success and result.output_len>1 else None,
-            itl_ms=[x*1e3 for x in result.itl],text=result.generated_text)
-    async def replay():
-        begin=time.monotonic()+.5
-        return await asyncio.gather(*(one(row,begin) for row in rows))
-    controller=f"http://{host}:{mode.get('control_port',8002)}"
-    before=control(controller,'/counters')
-    measured=asyncio.run(replay())
-    after=control(controller,'/counters')
-    resources=control(controller,'/resources')
-    result=dict(pass_=all(r['success'] and r['output_tokens']==row['output_tokens'] for r,row in zip(measured,rows)),
-        diagnostic=True,requests=measured,resources=resources,block_reads_before=before,block_reads_after=after,
-        models=[dict(name=m['name'],engine=m['engine'],model_id=m['model_id'],gpu_memory_utilization=m.get('gpu_memory_utilization')) for m in mode['models']],
-        boundary='Engines serving together in one guest on one GPU, each its own process and static GPU share; OpenAI '
-                 'streaming HTTP/SSE over the tap TCP through SGLang\'s Python client on the host; arrivals replayed '
-                 'from the corpus; each model\'s own server logs keep its counters.')
+        deployment_models=mode['models'],boundary='Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion. Consecutive windows share the boot and cache state.')
     save(job/'lifecycle/together.json',result)
     return result
 
@@ -576,7 +532,8 @@ def target_request(job, base, model, case, index):
     backend='sglang' if model['engine'].startswith('sglang') else 'vllm'
     result,ids=measure(base,[case],len(case['input_ids']),1,job/'lifecycle/harness.jsonl',
         'activation-'+str(index),backend=backend,model_name=model.get('served_model','perf'),
-        cache_policy='preflushed',on_first_token=first.append)
+        cache_policy='preflushed',on_first_token=first.append, token_ids=model['engine'] != 'sllm',
+        endpoint_override='/v1/chat/completions' if model['engine'] == 'sllm' else None)
     return result,ids[0],first[0] if first else None
 
 
@@ -585,8 +542,7 @@ def run(job,cfg,activation):
     from eval.cold import evict
     from eval.result import save
     from urllib.parse import urlsplit
-    if cfg['lifecycle'].get('together'):return together(job,cfg,activation)
-    if cfg['lifecycle'].get('recorded_replay'):return recorded_together(job,cfg,activation)
+    if cfg['lifecycle'].get('together') or cfg['lifecycle'].get('recorded_replay'):return recorded_together(job,cfg,activation)
     mode=cfg['lifecycle'];active,target=mode['models'];samples=mode.get('samples',5)
     backend='sglang' if target['engine'].startswith('sglang') else 'vllm'
     host=urlsplit(activation['base']).hostname
@@ -604,7 +560,8 @@ def run(job,cfg,activation):
             measured,ids,_=target_request(job,target_base,target,case,'reference-'+str(index))
             references.append(dict(case,output_ids=ids,output_text=measured['output_texts'][0]))
     else:
-        references=[dict(case,**original_worker(target_base,case,backend=backend,model_name=target.get('served_model','perf'))) for case in cases]
+        references=[dict(case,**original_worker(target_base,case,backend=backend,model_name=target.get('served_model','perf'),
+            token_ids=target['engine'] != 'sllm', endpoint_override='/v1/chat/completions' if target['engine'] == 'sllm' else None)) for case in cases]
     control(controller,'/begin')
     rows=[]
     with Path(active['corpus']).open() as corpus:active_case=json.loads(next(corpus))

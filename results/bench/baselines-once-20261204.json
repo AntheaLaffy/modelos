@@ -6,7 +6,7 @@
   "gpu_started": false,
   "new_measurements": false,
   "complete": false,
-  "scope": "Existing observations and once-only scheduling inventory; no new device run.",
+  "scope": "Quote 667 coverage and one supplemental scheduled attempt per runnable scene; complete successful receipts are reused, old failures/missing fields do not suppress the supplement. No device run in this change.",
   "plan": "docs/osdi/experiments.md",
   "figure_numbers": [],
   "baselines": [
@@ -1952,37 +1952,5152 @@
   "pending_baselines": [
     {
       "part": "RQ4",
+      "scene": "strata-sharegpt-1client",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-4clients",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-sglang-mtp",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-aegaeon",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-resident-timeslice",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-mps",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep1",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep2",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sllm-native",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-vllm-mtp-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-llamacpp-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-sglang-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-vllm-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep1-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep1-long-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep2-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep2-long-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-27b-vllm-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "m1-27b-vllm-stages-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "m1-27b-sglang-stages-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "m1-flash-strata-stages-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
       "scene": "agentx-27b-sglang-mtp-sessions20",
       "limit_s": 1200,
-      "status": "missing; scheduled once on the existing g485 hourly rotation",
+      "status": "queued_once",
       "n": null
     },
     {
       "part": "RQ4",
       "scene": "agentx-27b-sglang-mtp-hicache-sessions20",
       "limit_s": 1200,
-      "status": "missing; scheduled once on the existing g485 hourly rotation",
+      "status": "queued_once",
       "n": null
     },
     {
       "part": "RQ4",
       "scene": "agentx-27b-vllm-mtp-sessions20",
       "limit_s": 1200,
-      "status": "missing; scheduled once on the existing g485 hourly rotation",
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "agentx-flash-strata-sessions20",
+      "limit_s": 1200,
+      "status": "queued_once",
       "n": null
     },
     {
       "part": "RQ4",
       "scene": "agentx-flash-llamacpp-sessions20",
       "limit_s": 1200,
-      "status": "missing; scheduled once on the existing g485 hourly rotation",
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-llamacpp-sessions20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-27b-linux-image-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-flash-linux-image-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-mps-priority-chat-agent",
+      "limit_s": 840,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-resident-timeslice-chat-agent",
+      "limit_s": 840,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-flash-strata-sample20",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-sllm-native",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-sllm-native",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-vllm-mtp",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-sglang-mtp",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-sglang-mtp-hicache",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-strata",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-llamacpp",
+      "limit_s": 1200,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-mps-priority-27b-sample20",
+      "limit_s": 840,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-resident-timeslice-27b-sample20",
+      "limit_s": 840,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-mps-priority-flash-sample20",
+      "limit_s": 840,
+      "status": "queued_once",
+      "n": null
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-resident-timeslice-flash-sample20",
+      "limit_s": 840,
+      "status": "queued_once",
       "n": null
     }
   ],
   "unavailable": [
-    "RQ2 ServerlessLLM activation/cold-start and 27B/Flash CRIU: no corresponding frozen scene",
-    "RQ3 LithOS and matched MPS-priority/time-slicing chat-agent controls: no corresponding frozen scene",
-    "RQ4 KTransformers Flash qwen4exp: no corresponding frozen scene; pinned distribution support evidence retained",
-    "RQ4 W2 per-rate matched baselines and RQ1 large/count/rate/SLO points beyond existing baseline receipts: original records retained, no substituted number"
+    {
+      "part": "RQ2",
+      "baseline": "activation-27b-sllm-native",
+      "status": "unavailable",
+      "missing_components": "Installed Transformers/ServerlessLLM has no loader + canonical store for the existing ModelOpt MIXED_PRECISION/FP8+NVFP4 checkpoint; quantizer registry lacks modelopt and its NVFP4 quantizer rejects pre-quantized checkpoints.",
+      "installation": "ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint.",
+      "alternative": "Use the separately named 27B vLLM cold/sleep controls already queued.",
+      "evidence": [
+        "/local-nvme/models/qwen3.8-27b-nvfp4/config.json",
+        "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/auto.py",
+        "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/quantizer_nvfp4.py",
+        "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "cold-start-27b-sllm-native",
+      "status": "unavailable",
+      "missing_components": "Installed Transformers/ServerlessLLM has no loader + canonical store for the existing ModelOpt MIXED_PRECISION/FP8+NVFP4 checkpoint; quantizer registry lacks modelopt and its NVFP4 quantizer rejects pre-quantized checkpoints.",
+      "installation": "ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint.",
+      "alternative": "Use the separately named 27B vLLM cold/sleep controls already queued.",
+      "evidence": [
+        "/local-nvme/models/qwen3.8-27b-nvfp4/config.json",
+        "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/auto.py",
+        "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/quantizers/quantizer_nvfp4.py",
+        "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "activation-flash-sllm-native",
+      "status": "unavailable",
+      "missing_components": "No ServerlessLLM canonical store/loader for the existing split qwen4exp IQ3_S/IQ4_NL GGUF and PLE. Transformers Qwen4Exp model code is present, but that does not load this quantized pack.",
+      "installation": "ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint.",
+      "alternative": "Use the existing Flash llama.cpp cold receipt and the queued Strata cold scene; neither is labelled ServerlessLLM.",
+      "evidence": [
+        "eval/bench/scripts/sllm_runtime.py",
+        "eval/bench/scripts/sllm-rq1-server.py",
+        "eval/bench/data.toml"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "cold-start-flash-sllm-native",
+      "status": "unavailable",
+      "missing_components": "No ServerlessLLM canonical store/loader for the existing split qwen4exp IQ3_S/IQ4_NL GGUF and PLE. Transformers Qwen4Exp model code is present, but that does not load this quantized pack.",
+      "installation": "ServerlessLLM 0.8 and its store are already installed. Installing kernels alone does not add the missing loader/store representation. Requires compatible upstream mixed-quantization/GGUF support, without dequantizing to a larger checkpoint.",
+      "alternative": "Use the existing Flash llama.cpp cold receipt and the queued Strata cold scene; neither is labelled ServerlessLLM.",
+      "evidence": [
+        "eval/bench/scripts/sllm_runtime.py",
+        "eval/bench/scripts/sllm-rq1-server.py",
+        "eval/bench/data.toml"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "activation-27b-criu",
+      "status": "unavailable",
+      "missing_components": "No matching 27b process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.",
+      "installation": "CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture.",
+      "alternative": "Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.",
+      "evidence": [
+        "eval/bench/experiments/cold-start/cold-start-criu.json",
+        "/workspaces/multi/criu-activate/original-worker.json",
+        "/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "cold-start-27b-criu",
+      "status": "unavailable",
+      "missing_components": "No matching 27b process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.",
+      "installation": "CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture.",
+      "alternative": "Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.",
+      "evidence": [
+        "eval/bench/experiments/cold-start/cold-start-criu.json",
+        "/workspaces/multi/criu-activate/original-worker.json",
+        "/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "activation-flash-criu",
+      "status": "unavailable",
+      "missing_components": "No matching flash process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.",
+      "installation": "CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture.",
+      "alternative": "Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.",
+      "evidence": [
+        "eval/bench/experiments/cold-start/cold-start-criu.json",
+        "/workspaces/multi/criu-activate/original-worker.json",
+        "/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "cold-start-flash-criu",
+      "status": "unavailable",
+      "missing_components": "No matching flash process/CUDA checkpoint, mount map and stdio capture. The only existing restorable capture is Qwen3-0.6B under /workspaces/multi/criu-activate/checkpoint.",
+      "installation": "CRIU 4.1.1 and cuda_plugin.so are installed. A package install cannot create a model-specific capture; the original rotation must first capture the exact engine/model on its passed-through GPU, preserving the 0.6B raw capture.",
+      "alternative": "Retain 0.6B CRIU 28.539123161 s as 0.6B only. Use separate native engine cold controls for large models until a matched capture exists.",
+      "evidence": [
+        "eval/bench/experiments/cold-start/cold-start-criu.json",
+        "/workspaces/multi/criu-activate/original-worker.json",
+        "/workspaces/modelos/tools/criu/root/usr/libexec/criu/cuda_plugin.so"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "cold-start-flash-sglang",
+      "status": "unavailable",
+      "missing_components": "Stock SGLang has Qwen4Exp model code and generic GGUF support, but installed gguf.MODEL_ARCH_NAMES has no qwen4exp and GGUF_HF_NAME_MAP_BUILDERS has only muse_glimmer. No Flash HF checkpoint/config or qwen4exp split-GGUF/PLE map is installed.",
+      "installation": "Installing the existing gguf package again does not supply the missing architecture/name/config map. Requires an upstream compatible split-pack loader, or a separately approved HF checkpoint/precision and offload deployment.",
+      "alternative": "Flash Strata cold is newly queued; Flash llama.cpp 50.713741506 s is retained. They are not relabelled SGLang.",
+      "evidence": [
+        "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/models/qwen4_exp.py",
+        "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/model_loader/gguf_name_maps.py",
+        "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/model_loader/loader.py",
+        "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/gguf/constants.py"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "activation-flash-vllm-sleep1",
+      "status": "unavailable",
+      "missing_components": "No installed vLLM serving/weight mapping for this same Flash qwen4exp split GGUF/PLE pack, hence no matching process on which to invoke the original sleep APIs.",
+      "installation": "vLLM is installed; a newer compatible full-model GGUF/PLE loader is required. Installing the same wheel or renaming the architecture does not supply it.",
+      "alternative": "Use the existing fresh-Strata Flash activation receipt for its own start/stop mechanism; it is not a vLLM sleep observation.",
+      "evidence": [
+        "eval/bench/experiments/activation/activation-strata-fresh.json",
+        "eval/bench/data.toml",
+        "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "baseline": "activation-flash-vllm-sleep2",
+      "status": "unavailable",
+      "missing_components": "No installed vLLM serving/weight mapping for this same Flash qwen4exp split GGUF/PLE pack, hence no matching process on which to invoke the original sleep APIs.",
+      "installation": "vLLM is installed; a newer compatible full-model GGUF/PLE loader is required. Installing the same wheel or renaming the architecture does not supply it.",
+      "alternative": "Use the existing fresh-Strata Flash activation receipt for its own start/stop mechanism; it is not a vLLM sleep observation.",
+      "evidence": [
+        "eval/bench/experiments/activation/activation-strata-fresh.json",
+        "eval/bench/data.toml",
+        "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/models"
+      ]
+    },
+    {
+      "part": "RQ3",
+      "baseline": "XSched",
+      "status": "unavailable",
+      "missing_components": "Released XSched 1.2.0 HPF/GLB/Lv1 with vLLM 0.32 reaches weight warmup but segfaults in cuLaunchKernel/CudaQueueLv1 during the first piecewise graph capture on RTX5090 sm_120; no ready inference process.",
+      "installation": "The library/server and CUDA alias are already installed. Needs a compatible released fix for this graph path, not another unchanged attempt or disabling graphs.",
+      "alternative": "Queue native MPS priority and ordinary time-slicing controls on the original 0.6B/27B workload and both native 27B/Flash sample20 role assignments.",
+      "evidence": [
+        "eval/bench/evidence/xsched-function-r3.json"
+      ]
+    },
+    {
+      "part": "RQ3",
+      "baseline": "LithOS",
+      "status": "unavailable",
+      "missing_components": "No full LithOS inference artifact is installed. Its related released libsmctrl function tests report TMD version 0000 and unsupported CUDA 13040 stream masking in this exact stack.",
+      "installation": "libsmctrl is already built. Reinstalling it does not resolve the observed descriptor/masking interface or supply the full LithOS system; requires a compatible artifact/runtime.",
+      "alternative": "Use the separately named MPS/time-slicing controls. The released-library function record remains a function record, not a LithOS serving result.",
+      "evidence": [
+        "eval/bench/evidence/libsmctrl-function-r2.json",
+        "/workspaces/modelos/assets/libsmctrl/source"
+      ]
+    },
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers Flash W1",
+      "status": "unavailable",
+      "missing_components": "Pinned KTransformers/sglang-kt 0.7.2 and its archived server have no full qwen4exp GGUF model/rule for this pack. Qwen3Next and the generic Transformers fallback do not supply it.",
+      "installation": "KTransformers, kt-kernel, sglang-kt and gguf are installed. Requires an upstream full-model implementation and exact GGUF/PLE support; installing the same packages adds neither.",
+      "alternative": "Keep separate Strata and llama.cpp W1/session controls and new W2 controls. No alternative checkpoint or architecture alias is registered as KTransformers.",
+      "evidence": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json"
+      ]
+    },
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers Flash W2",
+      "status": "unavailable",
+      "missing_components": "Pinned KTransformers/sglang-kt 0.7.2 and its archived server have no full qwen4exp GGUF model/rule for this pack. Qwen3Next and the generic Transformers fallback do not supply it.",
+      "installation": "KTransformers, kt-kernel, sglang-kt and gguf are installed. Requires an upstream full-model implementation and exact GGUF/PLE support; installing the same packages adds neither.",
+      "alternative": "Keep separate Strata and llama.cpp W1/session controls and new W2 controls. No alternative checkpoint or architecture alias is registered as KTransformers.",
+      "evidence": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json"
+      ]
+    }
+  ],
+  "reviewed_commit": "1c39a95fd8fc32b70cda95acf949eba9755399a6",
+  "campaign": "remaining-20261204",
+  "coverage": [
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-1client",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794505583082734856",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506812885986421",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794506922438780963",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794507244346307270",
+          "commit": "e29de2c35d303f548f129324c6c398481b5ed53c",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-1client-1794508298223340298",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-4clients",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794505584124052193",
+          "commit": "3ef8d9d7fc94eedc7ba876a0978f1dc00435b50c",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506830441484958",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794506923997868172",
+          "commit": "cb74afee5a4dfc3c062c81412318eb50d81274bc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794507411271814752",
+          "commit": "1454ec352bb94f8340cc4cc8ffc591f49f0f4a8f",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-strata-sharegpt-4clients-1794508388794707979",
+          "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-criu",
+      "status": "passed",
+      "receipt": "bench-cold-start-criu-1794495212022526566",
+      "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+      "prior_receipts": [
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492310499197356",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794492983176886421",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493031764755066",
+          "commit": "d26425aaddc3431027e41cd56160d04bb411f42e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493373375169785",
+          "commit": "04f639c521bdfe8836c77de9d10aadf3fc96d531",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794493505539925226",
+          "commit": "04eba4e4746cfe5fb63f6769c18bec72a494b0e5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494160572801702",
+          "commit": "2c4312b9a64bf72565e377a228b3afafa9ddcd57",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494443993489842",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494645278052600",
+          "commit": "932597c7661bc1eee6f7eb72161a66853a89e75a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794494798509460330",
+          "commit": "57d4f82046a4a3cd4b589c0d79f5a656ec3a6506",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-criu-1794495212022526566",
+          "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-sglang",
+      "status": "passed",
+      "receipt": "bench-cold-start-sglang-1794495766669804514",
+      "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+      "prior_receipts": [
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492312450605268",
+          "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794492983412119869",
+          "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-cold-start-sglang-1794495766669804514",
+          "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-vllm-sleep1",
+      "status": "passed",
+      "receipt": "bench-activation-vllm-sleep1-1794497825108927189",
+      "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+      "prior_receipts": [
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497508007629527",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497671123930778",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497810030618576",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497825108927189",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496377877534027",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496789254959273",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794496982559304100",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497118446907268",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497229175185243",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-vllm-sleep1-1794497332433343847",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-strata-fresh",
+      "status": "passed",
+      "receipt": "bench-activation-strata-fresh-1794498516703628567",
+      "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+      "prior_receipts": [
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496379861890715",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496804120245274",
+          "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794496985340934340",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497119297481605",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497230629492083",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497334413507430",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497509488611087",
+          "commit": "42cfdea4c91e45a1a8f71ff27514a6bb063ef6a7",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794497672271768287",
+          "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1794498516703628567",
+          "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-strata-fresh-1795846630558232327",
+          "commit": "07212a81f694b2afc03df36899179e00b8a6dcfc",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-sglang-mtp",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-qwen38-27b-nvfp4-sglang-mtp-standard-r1",
+          "commit": "6e81f29469f974998ae47f4aa6a7e36d11ebba27",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-vllm-mtp",
+      "status": "passed",
+      "receipt": "bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1",
+      "commit": "12b2fb63d3c92d53bf08be7a197812ebaaa68337",
+      "prior_receipts": [
+        {
+          "job": "bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1",
+          "commit": "12b2fb63d3c92d53bf08be7a197812ebaaa68337",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-aegaeon",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-aegaeon-1796303804550111276",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl'",
+            "requests: every planned request observation",
+            "requests.scaled_slo.attainment",
+            "requests.scaled_slo.requests"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-kvcached",
+      "status": "passed",
+      "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-kvcached-1795846634628536876",
+          "commit": "9d71cddba82eb410d3b55dc772e5ae841ee940fb",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-rq1-count-2-kvcached-1795849099005890445",
+          "commit": "d062f1ca1459a687d49a02991d915479ff677ca3",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-rq1-count-2-kvcached-1795863550465501413",
+          "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-resident-timeslice",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-resident-timeslice-1796303719945583564",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl'",
+            "requests: every planned request observation",
+            "requests.scaled_slo.attainment",
+            "requests.scaled_slo.requests"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-mps",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-mps-1796303635734029075",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl'",
+            "requests: every planned request observation",
+            "requests.scaled_slo.attainment",
+            "requests.scaled_slo.requests"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep1",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-sleep1-1795848194465876906",
+          "commit": "d7b56ecbaee8085f8e2a48f9bdfdae64364fbb62",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-rq1-count-2-sleep1-1795850094730331021",
+          "commit": "02f79b14614e30cd3d0af3de64a56563fbf374d3",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-rq1-count-2-sleep1-1795867547222721558",
+          "commit": "9025f0e3e6a10d57f12e8689f9767d86f9bfecc0",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep2",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-sleep2-1796303467775251731",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl'",
+            "requests: every planned request observation",
+            "requests.scaled_slo.attainment",
+            "requests.scaled_slo.requests"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sllm-native",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq1-count-2-sllm-native-1796303551880188477",
+          "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl'",
+            "requests: every planned request observation",
+            "requests.scaled_slo.attainment",
+            "requests.scaled_slo.requests"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-27b-sglang-mtp-sample20-1795857563862253206",
+          "commit": "f03c7aa090741632f62a32fcdce23d5d19c15ce6",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+          "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-vllm-mtp-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-27b-vllm-mtp-sample20-1795859913560685499",
+          "commit": "d2c20bce5c7064a567f3bb873696e88e6a2c2301",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-27b-sglang-mtp-hicache-sample20-1795863016426955209",
+          "commit": "d45581448412bd4ca92ca8f3c3ba4d442bb57c60",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158",
+          "commit": "4b53dbfb0efc3abe1691c88a607ad64f948a7206",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219",
+          "commit": "f128409f17b25f42949bb99f9e5f673b48bf4aa5",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-strata-sample20",
+      "status": "passed",
+      "receipt": "bench-agentx-flash-strata-sample20-1795872335198779068",
+      "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-flash-strata-sample20-1795872335198779068",
+          "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-llamacpp-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-flash-llamacpp-sample20-1795881214002555539",
+          "commit": "a007fcd3d4a86ae315407a8aff281ef762bc0c18",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-sglang-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-cold-start-27b-sglang-sample20-1795859329754407984",
+          "commit": "bafe784199d855c2e08aa303aa885ef8d2cf6086",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-vllm-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-cold-start-27b-vllm-sample20-1796289906670356405",
+          "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289906670356405/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289906670356405/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289906670356405/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289906670356405/cold-start.json'",
+            "cold_start: every fresh guest sample"
+          ]
+        },
+        {
+          "job": "bench-cold-start-27b-vllm-sample20-1796289508261868391",
+          "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/cold-start.json'",
+            "cold_start: every fresh guest sample"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep1-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-activation-27b-vllm-sleep1-sample20-1795871700857695717",
+          "commit": "fdb8a1c96d5e2e38d7dcd4f4544c4762ff130c7e",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-activation-27b-vllm-sleep1-sample20-1795872552592009252",
+          "commit": "6852f2115b9ccb092c526acbddd8c538dcb5c7a1",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep1-long-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510",
+          "commit": "4c6c2747e64f1c95ce7d8207cd00d2345b67d72f",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510/observed.jsonl'",
+            "requests: every planned request observation"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep2-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-activation-27b-vllm-sleep2-sample20-1796289960576963085",
+          "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289960576963085/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289960576963085/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289960576963085/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289960576963085/observed.jsonl'",
+            "requests: every planned request observation"
+          ]
+        },
+        {
+          "job": "bench-activation-27b-vllm-sleep2-sample20-1796289508639882214",
+          "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/observed.jsonl'",
+            "requests: every planned request observation"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep2-long-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471",
+          "commit": "4c6c2747e64f1c95ce7d8207cd00d2345b67d72f",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471/observed.jsonl'",
+            "requests: every planned request observation"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-27b-vllm-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq5-27b-vllm-sample20-1795859579977228175",
+          "commit": "82d1954a45701b90930f6db88ef557d0df9f5ed1",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-flash-strata-sample20",
+      "status": "passed",
+      "receipt": "bench-rq5-flash-strata-sample20-1795862822792142784",
+      "commit": "c5a59a48d7ec53446e7c7e776095cb3189952e29",
+      "prior_receipts": [
+        {
+          "job": "bench-rq5-flash-strata-sample20-1795862822792142784",
+          "commit": "c5a59a48d7ec53446e7c7e776095cb3189952e29",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "m1-27b-vllm-stages-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-m1-27b-vllm-stages-sample20-1796295616532075036",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.driver_init_s",
+            "M1.stages.weight_load_s",
+            "M1.stages.pinned_staging_s",
+            "M1.stages.graph_capture_s",
+            "M1.stages.first_token_s",
+            "M1.stages.graph_count",
+            "M1.stages.graph_memory_bytes",
+            "M1: every captured graph"
+          ]
+        },
+        {
+          "job": "bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+          "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.first_token_s"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "m1-27b-sglang-stages-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-m1-27b-sglang-stages-sample20-1796295791086378596",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.driver_init_s",
+            "M1.stages.weight_load_s",
+            "M1.stages.pinned_staging_s",
+            "M1.stages.graph_capture_s",
+            "M1.stages.first_token_s",
+            "M1.stages.graph_count",
+            "M1.stages.graph_memory_bytes",
+            "M1: every captured graph"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "m1-flash-strata-stages-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-m1-flash-strata-stages-sample20-1796295964949602531",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/observed.jsonl'",
+            "requests: every planned request observation",
+            "M1.stages.driver_init_s",
+            "M1.stages.weight_load_s",
+            "M1.stages.pinned_staging_s",
+            "M1.stages.graph_capture_s",
+            "M1.stages.first_token_s",
+            "M1.stages.graph_count",
+            "M1.stages.graph_memory_bytes",
+            "M1: every captured graph"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-sessions20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-hicache-sessions20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-vllm-mtp-sessions20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "agentx-flash-strata-sessions20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-flash-strata-sessions20-1796332336376320328",
+          "commit": "4c6c2747e64f1c95ce7d8207cd00d2345b67d72f",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/observed.jsonl'",
+            "requests: every planned request observation",
+            "requests.jobs.jobs_per_hour_per_user",
+            "requests.jobs.jobs_per_hour_per_gpu",
+            "requests: every planned session",
+            "requests: per-turn session timings"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-llamacpp-sessions20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-llamacpp-sessions20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-agentx-27b-llamacpp-sessions20-1795899814459319935",
+          "commit": "d7314f4b876eee53e7a47a7851dfb2ce456d4b9a",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        },
+        {
+          "job": "bench-agentx-27b-llamacpp-sessions20-1795903175282688747",
+          "commit": "4d1dc8eb0e182af13f4809c948a3ab9d8dcb12e1",
+          "passed": false,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-llamacpp-sample20",
+      "status": "passed",
+      "receipt": "bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+      "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+      "prior_receipts": [
+        {
+          "job": "bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-flash-llamacpp-sample20",
+      "status": "passed",
+      "receipt": "bench-cold-start-flash-llamacpp-sample20-1795904296590405891",
+      "commit": "82047f3d87fa3b3538b5fceb1e11c878e5bcaf32",
+      "prior_receipts": [
+        {
+          "job": "bench-cold-start-flash-llamacpp-sample20-1795904296590405891",
+          "commit": "82047f3d87fa3b3538b5fceb1e11c878e5bcaf32",
+          "passed": true,
+          "censored": null,
+          "missing_outputs": null
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-27b-linux-image-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq5-27b-linux-image-sample20-1796295616124384493",
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796295616124384493/source-control/data/done.json'",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ]
+        },
+        {
+          "job": "bench-rq5-27b-linux-image-sample20-1796297412737420241",
+          "commit": "a58a37004f82215778e14d1822166e6cbf234007",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796297412737420241/source-control/data/done.json'",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ]
+        },
+        {
+          "job": "bench-rq5-27b-linux-image-sample20-1796338812341180814",
+          "commit": "eace7d1f2a7c5dc60b527f5aee9edd4f203b186c",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796338812341180814/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796338812341180814/source-control/data/done.json'",
+            "RQ5.Linux.tpot_ns",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ]
+        },
+        {
+          "job": "bench-rq5-27b-linux-image-sample20-1796340612067124379",
+          "commit": "94cf51ea0b6567f86d92880752dca6b73474b0d8",
+          "passed": false,
+          "censored": false,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379/source-control/data/done.json'",
+            "RQ5.Linux.tpot_ns",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-flash-linux-image-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [
+        {
+          "job": "bench-rq5-flash-linux-image-sample20-1796339225979422292",
+          "commit": "eace7d1f2a7c5dc60b527f5aee9edd4f203b186c",
+          "passed": false,
+          "censored": true,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292/source-control/data/done.json'",
+            "RQ5.Linux.tpot_ns",
+            "RQ5.Linux.cpu_cycles",
+            "RQ5.Linux.threads",
+            "RQ5.Linux.interrupts",
+            "RQ5.Linux.same_image_linux",
+            "RQ5.Linux.kernel_text_bytes",
+            "RQ5.Linux.kernel_modules_text_bytes",
+            "RQ5.Linux: complete original requests",
+            "RQ5.Linux: every original request"
+          ]
+        }
+      ],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-mps-priority-chat-agent",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 840
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-resident-timeslice-chat-agent",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 840
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-flash-strata-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-sllm-native",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-sllm-native",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-vllm-mtp",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [
+        "w2-27b-1x-rate-0.125",
+        "w2-27b-1x-rate-0.25",
+        "w2-27b-1x-rate-0.5",
+        "w2-27b-1x-rate-1",
+        "w2-27b-1x-rate-2",
+        "w2-27b-1x-rate-4",
+        "w2-27b-in2x-rate-0.125",
+        "w2-27b-in2x-rate-0.25",
+        "w2-27b-in2x-rate-0.5",
+        "w2-27b-in2x-rate-1",
+        "w2-27b-in2x-rate-2",
+        "w2-27b-in2x-rate-4",
+        "w2-27b-out2x-rate-0.125",
+        "w2-27b-out2x-rate-0.25",
+        "w2-27b-out2x-rate-0.5",
+        "w2-27b-out2x-rate-1",
+        "w2-27b-out2x-rate-2",
+        "w2-27b-out2x-rate-4"
+      ],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-sglang-mtp",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [
+        "w2-27b-1x-rate-0.125",
+        "w2-27b-1x-rate-0.25",
+        "w2-27b-1x-rate-0.5",
+        "w2-27b-1x-rate-1",
+        "w2-27b-1x-rate-2",
+        "w2-27b-1x-rate-4",
+        "w2-27b-in2x-rate-0.125",
+        "w2-27b-in2x-rate-0.25",
+        "w2-27b-in2x-rate-0.5",
+        "w2-27b-in2x-rate-1",
+        "w2-27b-in2x-rate-2",
+        "w2-27b-in2x-rate-4",
+        "w2-27b-out2x-rate-0.125",
+        "w2-27b-out2x-rate-0.25",
+        "w2-27b-out2x-rate-0.5",
+        "w2-27b-out2x-rate-1",
+        "w2-27b-out2x-rate-2",
+        "w2-27b-out2x-rate-4"
+      ],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-sglang-mtp-hicache",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [
+        "w2-27b-1x-rate-0.125",
+        "w2-27b-1x-rate-0.25",
+        "w2-27b-1x-rate-0.5",
+        "w2-27b-1x-rate-1",
+        "w2-27b-1x-rate-2",
+        "w2-27b-1x-rate-4",
+        "w2-27b-in2x-rate-0.125",
+        "w2-27b-in2x-rate-0.25",
+        "w2-27b-in2x-rate-0.5",
+        "w2-27b-in2x-rate-1",
+        "w2-27b-in2x-rate-2",
+        "w2-27b-in2x-rate-4",
+        "w2-27b-out2x-rate-0.125",
+        "w2-27b-out2x-rate-0.25",
+        "w2-27b-out2x-rate-0.5",
+        "w2-27b-out2x-rate-1",
+        "w2-27b-out2x-rate-2",
+        "w2-27b-out2x-rate-4"
+      ],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-strata",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [
+        "w2-flash-1x-rate-0.125",
+        "w2-flash-1x-rate-0.25",
+        "w2-flash-1x-rate-0.5",
+        "w2-flash-1x-rate-1",
+        "w2-flash-1x-rate-2",
+        "w2-flash-1x-rate-4",
+        "w2-flash-in2x-rate-0.125",
+        "w2-flash-in2x-rate-0.25",
+        "w2-flash-in2x-rate-0.5",
+        "w2-flash-in2x-rate-1",
+        "w2-flash-in2x-rate-2",
+        "w2-flash-in2x-rate-4",
+        "w2-flash-out2x-rate-0.125",
+        "w2-flash-out2x-rate-0.25",
+        "w2-flash-out2x-rate-0.5",
+        "w2-flash-out2x-rate-1",
+        "w2-flash-out2x-rate-2",
+        "w2-flash-out2x-rate-4"
+      ],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-llamacpp",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [
+        "w2-flash-1x-rate-0.125",
+        "w2-flash-1x-rate-0.25",
+        "w2-flash-1x-rate-0.5",
+        "w2-flash-1x-rate-1",
+        "w2-flash-1x-rate-2",
+        "w2-flash-1x-rate-4",
+        "w2-flash-in2x-rate-0.125",
+        "w2-flash-in2x-rate-0.25",
+        "w2-flash-in2x-rate-0.5",
+        "w2-flash-in2x-rate-1",
+        "w2-flash-in2x-rate-2",
+        "w2-flash-in2x-rate-4",
+        "w2-flash-out2x-rate-0.125",
+        "w2-flash-out2x-rate-0.25",
+        "w2-flash-out2x-rate-0.5",
+        "w2-flash-out2x-rate-1",
+        "w2-flash-out2x-rate-2",
+        "w2-flash-out2x-rate-4"
+      ],
+      "limit_s": 1200
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-mps-priority-27b-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 840
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-resident-timeslice-27b-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 840
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-mps-priority-flash-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 840
+    },
+    {
+      "part": "RQ3",
+      "scene": "rq3-resident-timeslice-flash-sample20",
+      "status": "queued_once",
+      "receipt": null,
+      "commit": null,
+      "prior_receipts": [],
+      "windows": [],
+      "limit_s": 840
+    }
+  ],
+  "counts": {
+    "queued_once": 45,
+    "passed": 10,
+    "unavailable": 15
+  },
+  "additional_controls": [
+    {
+      "baseline": "MIG",
+      "status": "unavailable; not a separately required frozen-plan baseline",
+      "missing_components": "RTX5090 is absent from the NVIDIA supported MIG product list; driver/software installation cannot add this hardware product capability.",
+      "installation": "Requires a supported GPU product, not another software package.",
+      "alternative": "Use the named fixed-share, MPS and time-slicing controls.",
+      "evidence": [
+        "https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-gpus.html"
+      ]
+    }
   ]
 }

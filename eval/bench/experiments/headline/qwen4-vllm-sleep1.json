@@ -122,7 +122,8 @@
      "served_model": "perf"
     }
    ],
-   "together": true
+   "together": true,
+   "recorded_replay": true
   },
   "loadgen_provenance": {
    "boundary": "host client only; carrier Image retains the build's commit",

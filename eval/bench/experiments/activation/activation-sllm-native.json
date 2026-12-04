@@ -1,0 +1,317 @@
+{
+ "engine": "sllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "served_model": "rq1-m00",
+ "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+ "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+ "open_rates": [
+  32,
+  64,
+  96,
+  128,
+  160,
+  192,
+  224
+ ],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "open_shapes": [
+  "128/128",
+  "mixed"
+ ],
+ "oracle_provenance": {
+  "engine": "sllm",
+  "diagnostic": true,
+  "boundary": "RQ2 native ServerlessLLM 0.8 0.6B: same original 128/1 lifecycle corpus, preceding Flash request, upstream controller/store/Transformers backend and prepared rq1-m00 canonical checkpoint. Chat HTTP/SSE with actual usage counts; no output ID equality claim. Process restart includes controller/store startup; original timings and components remain separate."
+ },
+ "artifacts": [
+  {
+   "path": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/vocab.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/config.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+   "immutable": true
+  },
+  {
+   "path": "/local-nvme/assets/offload-original-worker-r2",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-2.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:sllm_source}",
+   "immutable": true
+  },
+  {
+   "path": "{data:sllm_rq1_store}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm-rq1-server.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm-native-server.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm-transformers-server.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_runtime.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_native_observer.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_rq1_observer.py",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-vllm",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  }
+ ],
+ "closed_shapes": [],
+ "component_profiles": false,
+ "closed_repeats": 5,
+ "disk": "{data:strata_pack}",
+ "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
+ "open_repeats": 3,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "Updated host client only; carrier Image retains build repo commit"
+ },
+ "port": 18000,
+ "lifecycle": {
+  "engine": "sllm",
+  "level": 1,
+  "samples": 1,
+  "disk_mount": true,
+  "models": [
+   {
+    "name": "Qwen3.8-Flash-Next",
+    "engine": "strata",
+    "path": "/local-nvme/assets/offload-original-worker-r2",
+    "port": 8001,
+    "health": "/health",
+    "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "corpus": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+    "headers": {
+     "Authorization": "Bearer modelos-local-benchmark"
+    },
+    "argv": [
+     "/workspaces/venvs/perf-sglang/bin/python",
+     "-m",
+     "serve.server",
+     "--engine",
+     "strata",
+     "--config",
+     "{job}/lifecycle/active/server.json",
+     "--host",
+     "0.0.0.0",
+     "--port",
+     "8001"
+    ],
+    "env": {
+     "PYTHONPATH": "/local-nvme/assets/offload-original-worker-r2/state/source:/local-nvme/assets/offload-original-worker-r2/state/source/tools",
+     "STRATA_OFFLINE": "1",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "exe": "/local-nvme/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata",
+     "args": [
+      "--pack",
+      "{model_disk}/pack",
+      "--native",
+      "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+      "--expert-profile",
+      "/local-nvme/assets/offload-original-worker-r2/state/source/data/expert-profile.bin",
+      "--expert-cache",
+      "auto",
+      "--prefill",
+      "512",
+      "--spec",
+      "6",
+      "--spec-min-p",
+      "0.7",
+      "--mtp",
+      "{model_disk}/mtp/rt",
+      "--max-context",
+      "8192",
+      "--kv",
+      "int8",
+      "--ple-gguf",
+      "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+      "--batch",
+      "4",
+      "--batch-max-context",
+      "8192",
+      "--batch-mtp",
+      "--no-low-ram",
+      "--resident-experts",
+      "--eos-ids",
+      "2147483647"
+     ],
+     "cwd": "{job}/lifecycle/active",
+     "log": "{job}/lifecycle/active/engine.log",
+     "tokenizer": "{model_disk}/pack/tokenizer",
+     "model_name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+     "arch": null,
+     "api_key": "modelos-local-benchmark",
+     "sampling": {
+      "temperature": 0,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "repetition_penalty": 1
+     },
+     "env": {
+      "LD_LIBRARY_PATH": "/local-nvme/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13:/usr/lib",
+      "STRATA_OFFLINE": "1",
+      "STRATA_SLOT_COPY_DIRECT": "1",
+      "STRATA_SLOT_COPY_BATCHSYNC": "1",
+      "STRATA_SLOT_CKPT_MOVE": "1",
+      "STRATA_QSA_SLOTS": "1",
+      "STRATA_ROUTE_TAIL_SKIP": "0",
+      "STRATA_RESIDENT_HEADROOM_GIB": "3"
+     }
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m00",
+    "model_id": "rq1-m00",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18000,
+    "served_model": "rq1-m00",
+    "api": "chat",
+    "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18000",
+     "--start-cluster"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:{repository}/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m00",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install",
+     "cluster_models": [
+      {
+       "name": "rq1-m00",
+       "path": "{data:qwen3-0_6b_hf}",
+       "canonical_name": "qwen3-0.6b-half"
+      }
+     ],
+     "mem_pool_size": "20GB",
+     "ray_head_cpus": 8,
+     "ray_control_slots": 1
+    }
+   }
+  ]
+ },
+ "bench": null,
+ "ready_timeout_s": 1020,
+ "http_endpoint": "/v1/chat/completions",
+ "whole_run_timeout_s": 1200,
+ "boundary": "RQ2 native ServerlessLLM 0.8 0.6B: same original 128/1 lifecycle corpus, preceding Flash request, upstream controller/store/Transformers backend and prepared rq1-m00 canonical checkpoint. Chat HTTP/SSE with actual usage counts; no output ID equality claim. Process restart includes controller/store startup; original timings and components remain separate."
+}
