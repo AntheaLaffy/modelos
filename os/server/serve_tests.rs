@@ -43,10 +43,10 @@ fn waiting_for_output_does_not_poll_tcp_again_after_serving() {
 }
 
 #[test]
-fn idle_reads_keep_the_connection_buffer_until_the_connection_retires() {
+fn idle_reads_keep_buffers_and_a_reset_does_not_delay_another_connection() {
     let mut p = Peer::new(4);
     let (client, _) = p.connect();
-    let mut connections = [Connection::EMPTY];
+    let mut connections = [Connection::EMPTY; 2];
     connections[0] = Connection { used: true, unsent: Vec::with_capacity(512), ..Connection::EMPTY };
     assert_eq!(read(&mut connections, 1), Ok(0));
     assert_eq!(connections[0].input.len(), 1024);
@@ -55,8 +55,7 @@ fn idle_reads_keep_the_connection_buffer_until_the_connection_retires() {
         assert_eq!(read(&mut connections, now), Ok(0));
         assert_eq!(connections[0].input.len(), 1024);
         assert_eq!(connections[0].input.as_ptr(), buffer.0);
-        assert_eq!(connections[0].have, 0);
-        assert!(!connections[0].read_eof);
+        assert_eq!((connections[0].have, connections[0].read_eof), (0, false));
     }
 
     p.send(client, b"GET /server_info HTTP/1.1\r\n");
@@ -72,19 +71,20 @@ fn idle_reads_keep_the_connection_buffer_until_the_connection_retires() {
     assert_eq!(reply(&mut connections, &mut out), Ok(1));
     assert!(p.received(client).ends_with(b"\r\n\r\n{\"internal_states\":[]}"));
     assert_eq!(connections[0].phase, Phase::Head);
-    assert_eq!(
-        (connections[0].input.as_ptr(), connections[0].input.capacity(), connections[0].unsent.as_ptr(), connections[0].unsent.capacity()),
-        (buffer.0, 1024, buffer.1, 512)
-    );
+    assert_eq!((connections[0].input.as_ptr(), connections[0].input.capacity()), (buffer.0, 1024));
+    assert_eq!((connections[0].unsent.as_ptr(), connections[0].unsent.capacity()), (buffer.1, 512));
     p.abort(client);
-    assert_eq!(read(&mut connections, 13), Err(Error::Engine));
+    let (healthy, index) = p.connect();
+    connections[index as usize].used = true;
+    p.send(healthy, b"GET /server_info HTTP/1.1\r\n\r\n");
+    assert_eq!(read(&mut connections, 13), Ok(2));
+    assert_eq!(connections[index as usize].phase, Phase::Body);
     assert_eq!(retire_connections(
         &mut connections,
         |index, lost| if lost { crate::net::abort(index) } else { crate::net::close(index) },
         crate::net::reclaim_idle,
     ), 1);
-    assert!(!connections[0].used);
-    assert_eq!(connections[0].input.capacity(), 0);
+    assert_eq!((connections[0].used, connections[0].input.capacity()), (false, 0));
 }
 
 #[test]

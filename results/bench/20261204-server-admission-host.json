@@ -1,0 +1,90 @@
+{
+  "baseline_commit": "997b47eb0",
+  "scope": "Host CPU admission table only; no guest or device timing measured.",
+  "conditions": {
+    "cpu_affinity": "20-23",
+    "rust_toolchain": "1.98.1",
+    "optimization": "rustc -O",
+    "instances": 4,
+    "timed_deadlines": "10000 + ((key * 7919) % 1000); now=100",
+    "input_order": "descending connection key",
+    "timing_includes": "Input copy plus table call; one warm-up; 512 repeats",
+    "comparison": "4096 differential tables plus each benchmark input have identical ordering, decisions and late flags",
+    "evidence_script": "/workspaces/.agent-state/coordinator/analysis/t-1158-admission-check.py",
+    "measurements": "/workspaces/.agent-state/coordinator/analysis/t-1158-admission-check.log"
+  },
+  "measurements": [
+    {
+      "rows": 32,
+      "instances": 4,
+      "timed": false,
+      "repeats": 512,
+      "old_ns": 3084,
+      "new_ns": 127,
+      "speedup": 24.28
+    },
+    {
+      "rows": 32,
+      "instances": 4,
+      "timed": true,
+      "repeats": 512,
+      "old_ns": 3308,
+      "new_ns": 366,
+      "speedup": 9.04
+    },
+    {
+      "rows": 128,
+      "instances": 4,
+      "timed": false,
+      "repeats": 512,
+      "old_ns": 49512,
+      "new_ns": 614,
+      "speedup": 80.64
+    },
+    {
+      "rows": 128,
+      "instances": 4,
+      "timed": true,
+      "repeats": 512,
+      "old_ns": 50846,
+      "new_ns": 2072,
+      "speedup": 24.54
+    },
+    {
+      "rows": 512,
+      "instances": 4,
+      "timed": false,
+      "repeats": 512,
+      "old_ns": 799633,
+      "new_ns": 2498,
+      "speedup": 320.11
+    },
+    {
+      "rows": 512,
+      "instances": 4,
+      "timed": true,
+      "repeats": 512,
+      "old_ns": 872409,
+      "new_ns": 10559,
+      "speedup": 82.62
+    },
+    {
+      "rows": 1024,
+      "instances": 4,
+      "timed": false,
+      "repeats": 512,
+      "old_ns": 3157793,
+      "new_ns": 5707,
+      "speedup": 553.32
+    },
+    {
+      "rows": 1024,
+      "instances": 4,
+      "timed": true,
+      "repeats": 512,
+      "old_ns": 3261694,
+      "new_ns": 24576,
+      "speedup": 132.72
+    }
+  ]
+}

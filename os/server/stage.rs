@@ -356,15 +356,17 @@ fn serve(live: &mut Live, now: u64) -> bool {
             }
         };
         let deadline = connections[index].request_deadline;
-        rows.push(crate::engine::policy::admission::Row::new(
-            crate::engine::policy::admission::Pending {
+        rows.push(crate::engine::policy::admission::Row {
+            pending: crate::engine::policy::admission::Pending {
                 key: index,
                 instance: id,
                 deadline: (deadline != 0).then_some(deadline),
                 parked,
                 wake_ns: instance.budget_measured(now).wake_ns,
             },
-        ));
+            decision: crate::engine::policy::admission::Decision::Admit,
+            late: false,
+        });
     }
     crate::engine::policy::admission::table(now, rows);
     let mut admitted_any = false;

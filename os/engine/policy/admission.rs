@@ -51,17 +51,6 @@ pub struct Row {
     pub late: bool,
 }
 
-impl Row {
-    /// A row the table has not decided yet.
-    pub const fn new(pending: Pending) -> Self {
-        Self {
-            pending,
-            decision: Decision::Admit,
-            late: false,
-        }
-    }
-}
-
 /// The wake a request waits for before its admission: its Instance's
 /// measured wake when parked, none when resident.
 fn wake(p: &Pending) -> u64 {
@@ -135,6 +124,10 @@ pub fn table(now: u64, rows: &mut [Row]) {
         rows[at].decision = decision;
         ahead |= p.deadline.is_some() && !rows[at].late && decision != Decision::Defer;
     }
+    // Resident on-time rows and undated rows already have their local order.
+    if rows.iter().all(|row| row.pending.deadline.is_none() || (!row.pending.parked && !row.late)) {
+        return;
+    }
     // Preserve every Instance's positions in the cross-model order, and each
     // row's already-decided wake/late observation; reorder only its own attempts.
     for at in 0..rows.len() {
@@ -155,13 +148,11 @@ mod tests {
     use super::Decision::{Admit, Defer, Wake};
     use super::*;
     fn row(key: usize, instance: u64, deadline: Option<u64>, parked: bool, wake_ns: u64) -> Row {
-        Row::new(Pending {
-            key,
-            instance,
-            deadline,
-            parked,
-            wake_ns,
-        })
+        Row {
+            pending: Pending { key, instance, deadline, parked, wake_ns },
+            decision: Admit,
+            late: false,
+        }
     }
     fn decided<const N: usize>(now: u64, mut rows: [Row; N]) -> [(usize, Decision, bool); N] {
         table(now, &mut rows);
@@ -254,6 +245,7 @@ mod tests {
             decided(100, [parked, resident, overdue]),
             [(3, Admit, true), (0, Admit, false), (2, Wake, false)]
         );
+        assert_eq!(decided(100, [parked, resident]), [(0, Admit, false), (2, Wake, false)]);
     }
     #[test]
     fn rows_of_one_parked_instance_share_its_wake() {

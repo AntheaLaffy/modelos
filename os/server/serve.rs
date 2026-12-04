@@ -68,9 +68,10 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
                         continue;
                     }
                 }
-                Err(error) => {
+                Err(_) => {
                     connection.phase = Phase::Lost;
-                    return Err(error);
+                    moved += 1;
+                    continue;
                 }
             }
         }

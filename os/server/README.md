@@ -97,6 +97,10 @@ ready Instance directly. Growth reserves all tables and grows the same NIC stack
 before committing new logical sizes, retaining sessions, partial bodies and
 terminal releases. Accepted socket indices select the same input and response.
 CPU transport tests cover fragmented unequal bodies, accept order and growth.
+A failed socket read retires that connection while the same pass keeps reading
+the others. Resident on-time and undated admission rows keep their already
+sorted local order without a quadratic suffix scan; missed deadlines and timed
+wakes retain the cross-model positions and per-Instance deadline repair.
 An accepted socket keeps its input buffer across polls with no incoming bytes.
 Request restart retains input and drained output capacity, moves pipelined bytes
 in place and resets their actual received extent; connection retirement releases both buffers.
