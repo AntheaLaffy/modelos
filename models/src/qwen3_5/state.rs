@@ -232,7 +232,8 @@ impl Layout {
 }
 impl Model<'_, Schema<'_>> {
     /// The Program selects the accepted convolution, recurrent and true-hidden
-    /// columns with the original PyTorch BF16 index-select. Recurrent state
+    /// columns across all layers with the original PyTorch rank-three BF16
+    /// index-select. Recurrent state
     /// is copied as raw pairs of 16-bit storage words, preserving its FP32 bits.
     /// `indices` contains the zero-based column and the physical recurrent slot;
     /// the declared peer publishes both before the GPU acquires its release.
@@ -241,28 +242,26 @@ impl Model<'_, Schema<'_>> {
         layout: Layout,
         state: MappedRange<'_>,
         lease: u32,
-        indices: [MappedRange<'_>; 2],
+        indices: [MappedRange<'_>; 2], cores: u32,
         mut sink: impl FnMut(modelos_core::gpu::program::Step<'_>, &mut dyn Iterator<Item = usize>) -> Result<()>,
     ) -> Result<()> {
-        let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows: u32, index: usize| {
-            self.schema().recipe.stage(b"promote", 0, |name| Ok(match name {
-                b"columns" => (destination.bytes() / 2) as i64,
-                b"vocab" => rows.into(), _ => return Err(modelos_core::gpu::Error::Unsupported),
-            }), &[destination.address(), source.address(), indices[index].address()],
-                &mut sink)
-        };
-        let slot = layout.canonical_slot(lease);
-        for rank in 0..layout.gdn_layers {
-            let (conv, recurrent) = layout.gdn(rank, state);
-            let history = layout.convolution_histories(rank, state);
-            select(history.sub(u64::from(slot * layout.columns) * layout.conv_cell,
-                    u64::from(layout.columns) * layout.conv_cell),
-                conv.sub(u64::from(slot) * layout.conv_cell, layout.conv_cell), layout.columns, 0)?;
-            select(recurrent, recurrent.sub(u64::from(slot) * layout.recurrent_cell, layout.recurrent_cell),
-                layout.recurrent_slots, 1)?;
-        }
+        let slot = u64::from(layout.canonical_slot(lease));
         let hidden = layout.mtp_hidden(state, lease, 0);
-        select(state.sub(hidden.address() - state.address(), u64::from(layout.columns) * layout.hidden_row),
-            hidden, layout.columns, 0)
+        for (source, destination, cell, rows, index, layers, source_stride, destination_stride) in [
+            (state.address() + layout.history_offset + slot * u64::from(layout.columns) * layout.conv_cell,
+                state.address() + slot * layout.conv_cell, layout.conv_cell, layout.columns, 0, layout.gdn_layers, layout.history_layer, layout.conv_layer),
+            (state.address() + layout.recurrent_offset,
+                state.address() + layout.recurrent_offset + slot * layout.recurrent_cell, layout.recurrent_cell,
+                layout.recurrent_slots, 1, layout.gdn_layers, layout.recurrent_layer, layout.recurrent_layer),
+            (hidden.address(), hidden.address(), layout.hidden_row, layout.columns, 0, 1, 0, 0),
+        ] {
+            self.schema().recipe.stage(b"promote", 0, |name| Ok(match name {
+                b"columns" => (cell / 2) as i64, b"vocab" => rows.into(), b"layers" => layers.into(), b"cores" => cores.into(),
+                b"source_layer_stride" => (source_stride / 2) as i64,
+                b"destination_layer_stride" => (destination_stride / 2) as i64,
+                _ => return Err(modelos_core::gpu::Error::Unsupported),
+            }), &[destination, source, indices[index].address()], &mut sink)?;
+        }
+        Ok(())
     }
 }

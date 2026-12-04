@@ -17,7 +17,11 @@ restoring all prior selections before replacing histories. Original parameter
 banks are compared through the public `Recipe::launch_frame` evaluator. The GDN
 fixture retains only consumed ABI values, without a production metadata type.
 Verification saves each convolution column, then runs the fused recurrence;
-accepted-column promotion supplies canonical state before draft priming.
+accepted-column promotion supplies canonical state before draft priming. The
+original PyTorch rank-three index-select traverses every GDN layer in one
+convolution launch and one recurrent launch, followed by the hidden selection.
+Its layer strides preserve the existing State layout and FP32 storage bits;
+the original caller's grid uses the slice size and eight blocks per GPU core.
 
 Each wave binds its dynamic COPY operands once: fresh state clears, convolution
 history ports, saved target hidden rows and prompt head gathers. Verification

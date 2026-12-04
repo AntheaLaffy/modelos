@@ -311,7 +311,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together() {
-    use modelos_models::qwen3_5::{Op};
+    use modelos_models::qwen3_5::Op;
     use modelos_core::image::NativeBinding;
     let (p, d, s) = hybrid_input::input();
     let h = InputHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
@@ -324,21 +324,21 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     let indices = owner.map_in(Tier::Ram, 0x5000000000, 16);
     let columns = [MappedRange::new(&indices, 0, 8), MappedRange::new(&indices, 8, 8)];
     let [conv_bytes, recurrent_bytes] = layout.cell_bytes();
-    let slot = layout.canonical_slot(2);
-    for keep in 1..=3 {
-        let mut selected = Vec::new();
-        model.promote_mtp(layout, state, 2, columns, |command, _| {
-            let Step::Kernel { role, parameters, .. } = command else { panic!("original indexed copy") };
+    for (keep, lease) in (1..=3).flat_map(|keep| [0, 2, 15].map(move |lease| (keep, lease))) {
+        let slot = layout.canonical_slot(lease);
+        let (mut selected, mut calls) = (Vec::new(), 0);
+        model.promote_mtp(layout, state, lease, columns, 132, |command, _| {
+            let Step::Kernel { role, parameters, grid, block, .. } = command else { panic!("original indexed copy") };
             assert_eq!(hybrid_input::tag(role).1, Op::Embedding);
             let wide = |at| u64::from_le_bytes(parameters[at..at + 8].try_into().unwrap());
             let word = |at| u32::from_le_bytes(parameters[at..at + 4].try_into().unwrap());
             let column = if wide(432) == columns[0].address() { keep - 1 } else {
                 assert_eq!(wide(432), columns[1].address());
-                layout.recurrent_slot(2, keep - 1)
+                layout.recurrent_slot(lease, keep - 1)
             };
-            let bytes = u64::from(word(656)) * 2;
-            assert_eq!(u64::from(word(324)) * 2, bytes);
-            selected.push((wide(216) + u64::from(column) * bytes, wide(0), bytes));
+            let bytes = u64::from(word(16)) * 2; calls += 1;
+            assert_eq!((word(232), word(656), word(648), word(652), grid, block), (word(16), word(8) * word(16), 1, 1, [(word(8) * word(16)).div_ceil(128).min(132 * 8), 1, 1], [128, 1, 1]));
+            for layer in 0..u64::from(word(8)) { selected.push((wide(216) + layer * u64::from(word(324)) * 2 + u64::from(column) * bytes, wide(0) + layer * u64::from(word(108)) * 2, bytes)); }
             Ok(())
         }).unwrap();
         let mut expected = Vec::new();
@@ -348,12 +348,12 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
             let history = layout.convolution_histories(layer - layer / 4, state);
             expected.push((history.address() + u64::from(slot * layout.mtp_columns() + keep - 1) * conv_bytes,
                 conv.address() + u64::from(slot) * conv_bytes, conv_bytes));
-            expected.push((rec.address() + u64::from(layout.recurrent_slot(2, keep - 1)) * recurrent_bytes,
+            expected.push((rec.address() + u64::from(layout.recurrent_slot(lease, keep - 1)) * recurrent_bytes,
                 rec.address() + u64::from(slot) * recurrent_bytes, recurrent_bytes));
         }
-        expected.push((layout.mtp_hidden(state, 2, keep - 1).address(),
-            layout.mtp_hidden(state, 2, 0).address(), layout.hidden_row_bytes()));
-        assert_eq!(selected, expected);
+        expected.push((layout.mtp_hidden(state, lease, keep - 1).address(),
+            layout.mtp_hidden(state, lease, 0).address(), layout.hidden_row_bytes()));
+        selected.sort_unstable(); expected.sort_unstable(); assert_eq!((calls, selected), (3, expected));
     }
     owner.retire(indices);
     owner.retire(map);

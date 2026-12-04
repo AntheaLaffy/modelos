@@ -97,6 +97,10 @@ Dense, hybrid and Flash producers publish these declarations with their graph;
 the runtime retains no per-family shape arrays or layer-count capacity formulas.
 Publish hybrid `modelos.arch`, `modelos.recipe`, `modelos.program` and
 `modelos.qwen3_5` together through `with_records` in `publish.py`.
+Hybrid publication names the existing PyTorch rank-three index-select in its
+shared original module extent as `state/promote`. Its Recipe selects the
+accepted convolution and recurrence across all GDN layers, plus true hidden,
+with three launches, retaining the State layout and original kernel bytes.
 Hybrid prefill target and shifted MTP priming passes advertise the maximum
 prompt rows already reserved by the scratch layout (2,048 for the 27B). The
 GDN chunk length is a kernel recurrence tile, not the Step row budget. Decode

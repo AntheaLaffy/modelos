@@ -908,6 +908,26 @@ fn embedding() -> Frame {
     f.slots = vec![(0, 0), (1, 216), (2, 432)];
     f
 }
+/// Original PyTorch rank-three index-select over layers, selected row and words.
+/// Arguments: words, rows, blocks, source row stride, layers, destination/source
+/// layer strides. The selected dimension is reduced before linear traversal.
+fn promotion() -> Frame {
+    let mut p = Prog::new(7, 0, 0);
+    let (one, three, threads, zero) = (p.k(1), p.k(3), p.k(128), p.k(0));
+    let elements = p.mul(R::A(0), R::A(4));
+    let mut f = frame(672, p, [R::A(2), one, one], [threads, one, one], zero);
+    for (at, layer_stride, row_stride) in [(0, R::A(5), R::A(0)), (216, R::A(6), R::A(3))] {
+        for (offset, value) in [(8, R::A(4)), (12, one), (16, R::A(0)),
+            (108, layer_stride), (112, row_stride), (116, one), (208, three)] {
+            put(&mut f, at + offset, 4, value);
+        }
+    }
+    for offset in [440, 540, 640] { put(&mut f, offset, 4, one); }
+    put(&mut f, 648, 4, one); put(&mut f, 652, 4, one);
+    put(&mut f, 656, 4, elements); put(&mut f, 664, 8, R::A(1));
+    f.slots = vec![(0, 0), (1, 216), (2, 432)];
+    f
+}
 /// The PyTorch BF16 to FP32 copy of the logits, 44 bytes. Arguments: rows vocab.
 /// Operands: BF16 logits, FP32 logits.
 fn cast() -> Frame {

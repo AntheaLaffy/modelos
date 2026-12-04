@@ -662,8 +662,8 @@ impl<'a> Binding<'a> {
                                     }
                                     "prime_state" => {
                                         let mut selected = 0;
-                                        rounds.model.promote_mtp(rounds.layout, rounds.state, input.handle.slot, [column,recurrent], &mut |c: gpu::program::Step<'_>, pointers: &mut dyn Iterator<Item = usize>| {
-                                            let hidden = selected == 2 * rounds.layout.layer_counts()[0];
+                                        rounds.model.promote_mtp(rounds.layout, rounds.state, input.handle.slot, [column,recurrent], target.device.compute_units, &mut |c: gpu::program::Step<'_>, pointers: &mut dyn Iterator<Item = usize>| {
+                                            let hidden = selected == 2;
                                             let destination = ARGUMENTS*i + if hidden { 3 } else if selected % 2 == 0 { 0 } else { 2 };
                                             let source = ARGUMENTS*i + if hidden { 3 } else { 1 };
                                             let patches = [(0, destination), (216, source)];

@@ -30,7 +30,7 @@ pub struct View {
 pub struct Schema<'a> {
     data: &'a [u8],
     header: [u32; 16],
-    directory: NativeDirectory<'a>,
+    pub directory: NativeDirectory<'a>,
     mtp: super::mtp::Descriptor<'a>,
     pub recipe: modelos_core::gpu::program::Recipe<'a>,
     pub program: modelos_core::model::graph::Graph<'a>,

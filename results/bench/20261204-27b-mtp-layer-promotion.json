@@ -1,0 +1,159 @@
+{
+  "date": "2026-12-04",
+  "base_commit": "1c5748f4c",
+  "scope": "Batch accepted-column promotion across the fixed GDN layer prefix using the unchanged PyTorch rank-three index-select already present in the existing original CUBIN.",
+  "source_latency": {
+    "reference": "Task quote 674; existing 4c788f374 / 71a4bcc34 receipts",
+    "modelos_tpot_ms": [
+      13.42,
+      14.07
+    ],
+    "sglang_mtp_tpot_ms": 3.68
+  },
+  "cost": {
+    "before": "For each Request, 48 separate convolution and 48 recurrent index-select launches, then one true-hidden selection.",
+    "after": "Three original index-select launches: convolution across all layers, recurrence across all layers, then true hidden.",
+    "launches_before": 97,
+    "launches_after": 3,
+    "original_launch_rule": "min(ceil(slice_words/128), compute_units*8); previous promotion capped every size at the captured embedding grid of 40 blocks.",
+    "example_grid_before": 40,
+    "example_grid_after": 1056
+  },
+  "command_counts": [
+    {
+      "before": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2384512,
+        "push_words": 13863,
+        "kernels": 1198,
+        "compute_roots": 294,
+        "copies": 396
+      },
+      "after": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2167936,
+        "push_words": 13863,
+        "kernels": 1104,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    },
+    {
+      "before": {
+        "target_rows": 2,
+        "previous": 1,
+        "descriptor_bytes": 2310784,
+        "push_words": 13863,
+        "kernels": 1150,
+        "compute_roots": 294,
+        "copies": 396
+      },
+      "after": {
+        "target_rows": 2,
+        "previous": 1,
+        "descriptor_bytes": 2094208,
+        "push_words": 13863,
+        "kernels": 1056,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    },
+    {
+      "before": {
+        "target_rows": 3,
+        "previous": 2,
+        "descriptor_bytes": 2384512,
+        "push_words": 15735,
+        "kernels": 1198,
+        "compute_roots": 342,
+        "copies": 444
+      },
+      "after": {
+        "target_rows": 3,
+        "previous": 2,
+        "descriptor_bytes": 2167936,
+        "push_words": 15735,
+        "kernels": 1104,
+        "compute_roots": 342,
+        "copies": 444
+      }
+    },
+    {
+      "before": {
+        "target_rows": 2,
+        "previous": 3,
+        "descriptor_bytes": 2310784,
+        "push_words": 13863,
+        "kernels": 1150,
+        "compute_roots": 294,
+        "copies": 396
+      },
+      "after": {
+        "target_rows": 2,
+        "previous": 3,
+        "descriptor_bytes": 2094208,
+        "push_words": 13863,
+        "kernels": 1056,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    },
+    {
+      "before": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2384512,
+        "push_words": 13863,
+        "kernels": 1198,
+        "compute_roots": 294,
+        "copies": 396
+      },
+      "after": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2167936,
+        "push_words": 13863,
+        "kernels": 1104,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    }
+  ],
+  "conditions": "Production recorder, original sole 27B Image CUBINs; current-ABI metadata rebuilt from retained producer source. MMU, upload and completion emulated. No GPU arithmetic or guest execution.",
+  "bytes": {
+    "state_transfer_change": 0,
+    "descriptor_reduction_per_three_candidate_two_draft_program": 216576
+  },
+  "kernel": {
+    "entry": "PyTorch indexSelectSmallIndex<BFloat16,int64_t,uint32_t,3,3,-2>",
+    "module": "Same original module extent as the rank-two embedding; no new CUBIN, payload copy or device code.",
+    "primary_sources": [
+      "https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/cuda/Indexing.cu",
+      "https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/cuda/detail/TensorInfo.cuh"
+    ]
+  },
+  "correctness": "Existing range regression checks all accepted counts 1/2/3, Request leases 0/2/15, every layer source/destination interval, exactly three launches, reduced select dimensions, 128-thread blocks and source caller grid. Existing actual-CUBIN recording covers both Step slots, Request leases 0/1, two/three candidates, prior counts 0/1/2/3, cancellation and successor preparation. Original state layout, FP32 storage bits, prefix codec, promotion order, speculative depth, kernels and hardware mechanisms retained.",
+  "publication": "Standard paired record publication appends state/promote at a new stable Program ordinal referencing the existing module extent; repeated publication retains it. Publisher regression preserves bank bytes and the sole image inode.",
+  "validation": {
+    "crate_no_run": "os/models ordinary/kernel --lib --tests: four configurations pass",
+    "role": "Actual release x86_64-unknown-none build passes",
+    "focused": "36 checks per feature, 72 total, all pass; the strengthened grid/range case also passes separately in both features.",
+    "publisher": "Two existing Python tests pass; no net test lines added.",
+    "known_baseline_failures": [
+      "Two ignored state fixtures expect older capacity/initialization; both fail on unchanged 1c5748f4c and are excluded from the final focused run.",
+      "The ignored full-reservation row-distribution byte comparison fails on unchanged 1c5748f4c for Decode (2,[1,1]); no passing full fresh/replay byte-comparison claim.",
+      "The existing MTP recorder fixture had an advice/count assertion failure before this change; its target-only budget cases now explicitly supply zero proposals and the complete test passes."
+    ],
+    "production_lines": {
+      "os_and_models": -1,
+      "build_time_rust_and_python": 38,
+      "total": 37,
+      "test_lines": 0
+    },
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1419-lab-perf-27b-agentx-tpot-next/evidence"
+  },
+  "post_change_device_tpot_ms": null,
+  "remaining_device_coverage": "Next existing frozen AgentX 27B MTP sessions20 slot: refresh paired records, confirm coherent output, accepted one/two/three-token prefixes, target-only tails, both slots, park/wake and TPOT/throughput. No additional benchmark setting, GPU slot or guest requested."
+}

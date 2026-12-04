@@ -100,6 +100,8 @@ fn stage(name: &'static str, rows: u32) -> Stage {
 impl<'a, 'b> Builder<'a, 'b> {
     fn new(schema: &'b Schema<'a>, source: &'b Source<'a>, frames: &mut Vec<Frame>, entries: &'b mut Vec<Entry>) -> Self {
         let compiled = &source.table;
+        entries.push(Entry { name: "promote_layers", frame: frames.len() as u32, consts: vec![] });
+        frames.push(promotion());
         for (op, name, base) in [(Op::RmsNorm,"hybrid_rms_norm","rms_norm"), (Op::ResidualNorm,"hybrid_add_rms_norm","add_rms_norm")] {
             let spec = compiled.unique(op).unwrap();
             let (_,block,shared) = spec.launch_witness();
@@ -461,13 +463,21 @@ impl<'a, 'b> Builder<'a, 'b> {
         let spec = self.compiled.unique(Op::Embedding).unwrap();
         let columns = s.input("columns"); let vocab = s.input("vocab");
         let one = s.prog.k(1); let cap = s.prog.k(spec.launch_witness().0[0].into());
-        let (rows, blocks, stride) = if promotion {
-            let blocks = s.prog.divck(columns, spec.launch_witness().1[0].into());
-            (one, blocks, columns)
-        } else { (s.input("rows"), s.input("blocks"), s.input("stride")) };
-        let blocks = s.prog.min(blocks, cap);
         let addresses = [s.o(0), s.o(1), s.o(2)];
-        self.leaf(&mut s, one, "embedding", &[rows,columns,vocab,blocks,stride], &addresses, None, spec.program, Op::Embedding);
+        if promotion {
+            let layers = s.input("layers"); let words = s.prog.mul(columns, layers);
+            let blocks = s.prog.divck(words, spec.launch_witness().1[0].into());
+            let cores = s.input("cores"); let capacity = s.prog.mulk(cores, 8);
+            let blocks = s.prog.min(blocks, capacity);
+            let source = s.input("source_layer_stride"); let destination = s.input("destination_layer_stride");
+            let program = self.schema.directory.programs().position(|p| p.role == b"state/promote")
+                .unwrap_or(self.schema.facts().program_count as usize) as u32;
+            self.leaf(&mut s, one, "promote_layers", &[columns,vocab,blocks,columns,layers,destination,source], &addresses, None, program, Op::Embedding);
+        } else {
+            let (rows, blocks, stride) = (s.input("rows"), s.input("blocks"), s.input("stride"));
+            let blocks = s.prog.min(blocks, cap);
+            self.leaf(&mut s, one, "embedding", &[rows,columns,vocab,blocks,stride], &addresses, None, spec.program, Op::Embedding);
+        }
         s
     }
     fn outer(&self, rows: u32, name: &'static str) -> Stage {

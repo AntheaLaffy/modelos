@@ -45,6 +45,14 @@ def publish(source, output, records):
             new["layout"]["tensors"][index] = row
         else:
             new["layout"]["tensors"].append(row)
+    if old.get("architecture") == "qwen3_5" and "modelos.recipe" in records:
+        programs = new["layout"]["programs"]
+        if not any(p["role"] == "state/promote" for p in programs):
+            original = next(p for p in programs if "indexSelectSmallIndexIN3c108BFloat16EljLi2ELi2ELin2E" in p["entry"])
+            programs.append(dict(original, role="state/promote",
+                entry=original["entry"].replace("Li2ELi2ELin2E", "Li3ELi3ELin2E")))
+            sources = new.get("inputs", {}).get("program_sources", [])
+            if sources: sources.append(dict(entry=programs[-1]["entry"], module=next(p["module"] for p in sources if p["entry"] == original["entry"])))
     body = native_image.align(layout["programs_offset"] + layout["programs_bytes"])
     base = dict(new, layout=dict(new["layout"], bytes=body))
     page, directory, info = native_descriptor.publication(base, native_image.transport_header(base))

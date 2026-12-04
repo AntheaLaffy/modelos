@@ -40,7 +40,7 @@ class HybridImage(unittest.TestCase):
         tensors.append(dict(name=META_NAME,offset=meta_at,bytes=len(data),dtype='RAW',inline_bytes=data.hex()))
         blob=b'\x7fELFHOST RECORD ONLY; NO GPU CODE'
         layout=dict(weights_offset=4096,weights_bytes=8192,rope_offset=12288,rope_bytes=64,programs_offset=16384,programs_bytes=4096,bytes=20480,
-            tensors=tensors,programs=[dict(role='metadata',entry='not_executable',offset=16384,bytes=len(blob))])
+            tensors=tensors,programs=[dict(role='metadata',entry='indexSelectSmallIndexIN3c108BFloat16EljLi2ELi2ELin2E',offset=16384,bytes=len(blob))])
         manifest=dict(architecture='qwen3_5',layout=layout,configuration=dict(config,vocab_size=16,num_hidden_layers=2,hidden_size=16,intermediate_size=32,num_attention_heads=2,num_key_value_heads=1),
             catalog=dict(key=4,name='host metadata'),serving=dict(context=8,batch=1,kv_tokens=16,prefill_rows=8),
             numerical=dict(max_kv_splits=1),payload=dict(file='image.bin',bytes=20480),hybrid_metadata=dict(offset=meta_at,bytes=len(data)),boundary='inert host records')
@@ -72,7 +72,7 @@ class HybridImage(unittest.TestCase):
             self.assertEqual(deployed[4100:4164],raw[:64]);self.assertEqual(deployed[12288:12352],raw[64:])
             self.assertEqual(deployed[16384:16384+len(blob)],blob)
             self.assertEqual((out/'hybrid-source.bin').read_bytes(),data)
-            self.assertEqual(updated['hybrid_metadata'],repeated['hybrid_metadata'])
+            self.assertEqual((updated['hybrid_metadata'],len(updated['layout']['programs'])),(repeated['hybrid_metadata'],2));self.assertEqual(updated['layout']['programs'][1],dict(layout['programs'][0],role='state/promote',entry='indexSelectSmallIndexIN3c108BFloat16EljLi3ELi3ELin2E'))
             self.assertEqual(updated['hybrid_metadata']['bytes'],len(compact))
             self.assertEqual(len(list(out.glob('image*.bin'))),1)
             with (out/'image.bin').open('rb') as stream:native_descriptor.read_published(repeated,stream)
