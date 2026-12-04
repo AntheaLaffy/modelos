@@ -247,10 +247,10 @@ pub fn hybrid(model: &Model<'_, Schema<'_>>) -> Vec<u8> {
     let staging = hybrid_staging(model, maximum.bytes()).unwrap();
     let slots = 16;
     let has_mtp = modelos_models::qwen3_5::state::Layout::for_tokens(model.schema(), 1).unwrap().has_mtp();
-    for (class, rows, mtp) in [(1, slots, true), (2, slots, false), (3, model.schema().facts().rows.min(64), true), (4, model.schema().facts().rows.min(64), false)] {
+    for (class, rows, mtp) in [(1, slots, true), (2, slots, false), (3, maximum.rows(), true), (4, maximum.rows(), false)] {
         if mtp && !has_mtp { continue; }
         let passes = [PassShape { id: 0, rows, segments: 1 },
-            PassShape { id: 1, rows: 64, segments: 1 }, PassShape { id: 2, rows: 1, segments: 1 }];
+            PassShape { id: 1, rows: rows.max(64), segments: 1 }, PassShape { id: 2, rows: 1, segments: 1 }];
         w.shape(ShapeClassId(class), slots, if has_mtp { 3 } else { 1 }, staging, &passes[..if mtp { 3 } else { 1 }]).unwrap();
     }
     let n = w.finish(&mut out).unwrap();

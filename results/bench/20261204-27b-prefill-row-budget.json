@@ -1,0 +1,138 @@
+{
+  "source_commit": "997b47eb07298ec37036f0890f5b59463a20a14d",
+  "base_commit": "7b2511cbefcc317ab2dbbd17df039e8b17210a95",
+  "source_receipt": "results/bench/20261204T120009Z-997b47eb0-modelos-g485.json",
+  "source_run_id": "47330173691",
+  "source_job": "bench-agentx-27b-modelos-sample20-1796386506438598905",
+  "source_accounting": {
+    "requests": 5,
+    "complete": 4,
+    "prefill_samples": 4,
+    "prefill_median_s": 46.8048096805,
+    "last_request": "ax-38-2229: 156224 input tokens, no first token before 180-second timeout"
+  },
+  "source_requests": [
+    {
+      "case_id": "ax-25-2208",
+      "input_tokens": 448,
+      "output_tokens": 24,
+      "complete": true,
+      "ttft_ms": 254.30162,
+      "error": null,
+      "queue_ns": 7887868,
+      "prefill_ns": 223450982,
+      "decode_ns": 307120886
+    },
+    {
+      "case_id": "ax-11-897",
+      "input_tokens": 27648,
+      "output_tokens": 94,
+      "complete": true,
+      "ttft_ms": 44993.112994,
+      "error": null,
+      "queue_ns": 31362659,
+      "prefill_ns": 44944487921,
+      "decode_ns": 1799317241
+    },
+    {
+      "case_id": "ax-11-1084",
+      "input_tokens": 48064,
+      "output_tokens": 119,
+      "complete": true,
+      "ttft_ms": 48742.960187,
+      "error": null,
+      "queue_ns": 67807701,
+      "prefill_ns": 48665131440,
+      "decode_ns": 1585089828
+    },
+    {
+      "case_id": "ax-1-3195",
+      "input_tokens": 75520,
+      "output_tokens": 110,
+      "complete": true,
+      "ttft_ms": 100547.289549,
+      "error": null,
+      "queue_ns": 81715864,
+      "prefill_ns": 100396618242,
+      "decode_ns": 1851381338
+    },
+    {
+      "case_id": "ax-38-2229",
+      "input_tokens": 156224,
+      "output_tokens": 0,
+      "complete": false,
+      "ttft_ms": null,
+      "error": "TimeoutError('timed out')",
+      "queue_ns": 175570789,
+      "prefill_ns": null,
+      "decode_ns": null
+    }
+  ],
+  "observed_execution": {
+    "prefill_rows": 64,
+    "first_actual_prompt_tokens": 447,
+    "second_actual_prompt_tokens": 27647,
+    "first_demand_fault_position": 8192,
+    "head_log_fault_packets": 1602,
+    "log_archive_scope": "Captured first/last log slices; intermediate 17.76 MB is not included in this artifact. No per-request breakdown of total fault time is inferred."
+  },
+  "repair": {
+    "file": "tools/arch/graph.rs",
+    "before": "Prefill target min(rows,64); shifted MTP prime 64.",
+    "after": "Prefill target and shifted MTP prime use the existing maximum prompt scratch rows (2048).",
+    "unchanged": "Decode target 16/prime 64; original kernels, recipes, GDN chunk boundaries, state Commit and checkpoints, all hardware mechanisms; descriptor and pushbuffer capacity.",
+    "publication": "The ordinary build refreshes the same model Image records; this host run generated metadata only."
+  },
+  "row_budget_effect": {
+    "boundary": "CPU calculation of Step counts, not measured device latency; same current-only GDN prefix boundary. Corpus token counts are the client record counts.",
+    "client_length_step_counts": [
+      {
+        "input_tokens": 448,
+        "rows_64": 7,
+        "rows_2048": 2
+      },
+      {
+        "input_tokens": 27648,
+        "rows_64": 432,
+        "rows_2048": 15
+      },
+      {
+        "input_tokens": 48064,
+        "rows_64": 751,
+        "rows_2048": 25
+      },
+      {
+        "input_tokens": 75520,
+        "rows_64": 1180,
+        "rows_2048": 38
+      },
+      {
+        "input_tokens": 156224,
+        "rows_64": 2441,
+        "rows_2048": 78
+      }
+    ],
+    "head_log_actual_first_prompt": {
+      "tokens": 447,
+      "rows_64": 7,
+      "rows_2048": 2
+    },
+    "head_log_actual_second_prompt": {
+      "tokens": 27647,
+      "rows_64": 432,
+      "rows_2048": 15
+    }
+  },
+  "validation": {
+    "four_crate_feature_no_run_configurations": true,
+    "role_release_x86_64_unknown_none": true,
+    "focused_passes_per_feature": 33,
+    "regression": "Original metadata fails 64/64 versus required 2048/2048. Revised metadata passes original-CUBIN recording/replay for 2048 logical rows, both binding slots and relocated wake mappings.",
+    "existing_failure": "qwen35_prompt::original_parallel_whole_prompt_uses_actual_varlen_rows_and_one_tail_head expects an inline draft tail gather from a fragment-only walk; original metadata has the same missing gather. The production recorder regression passes.",
+    "production_rust_line_delta": 0,
+    "test_line_delta": 0,
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1239-lab-perf-27b-agentx-46s-prefill/evidence"
+  },
+  "post_change_device_timing": null,
+  "remaining_device_work": "Existing scheduled frozen 27B AgentX sample20, long-context and multi-turn coverage: compare prefill/TTFT/completion, verify actual 2048-row Steps, prefix restore and GDN continuation, and retain fault accounting after 8192 tokens. No additional scene or GPU run was started."
+}
