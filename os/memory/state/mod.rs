@@ -7,7 +7,7 @@ pub mod layout;
 pub mod prefix;
 
 pub use abi::{Region, SchemaWorkspace, Version};
-pub use commit::{commit_batch, copy_version, initialize, Commit};
+pub use commit::{commit_batch, initialize, Commit};
 pub use kv::KvDemand;
 #[cfg(test)]
 #[path = "tests/commit.rs"]

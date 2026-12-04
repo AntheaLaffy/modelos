@@ -76,23 +76,26 @@ fn a_completed_batch_publishes_each_consumed_prefix() {
     );
 }
 #[test]
-fn clone_preserves_the_complete_published_state() {
+fn restore_preserves_the_complete_published_state() {
+    use crate::memory::{KvBacking, KvPool, ObjectMemory, Range, Tier};
+    let mut memory = ObjectMemory::<8, 16>::new(71);
+    memory.add_range(Tier::Ram, Range { address: 0x100000, bytes: 4096 }).unwrap();
+    let backing = KvBacking::reserve(&mut memory, Tier::Ram, 4096, 4096, 8, 1).unwrap();
+    let mut pool = KvPool::<1>::from_backing(backing).unwrap();
+    let destination = pool.reserve(&mut memory, crate::Handle { slot: 0 }, KvDemand { request: 1, tokens: 3 }).unwrap();
+    // Emulated completion for CPU Version publication, without device copies.
+    let step = crate::engine::Step::new(1, &[], &[]).unwrap();
+    let done = unsafe { step.retirement() }.unwrap();
     let mut source = initial();
     apply(&mut source, &[7, 8, 9], 3, 0);
-    let mut destination = initial();
-    unsafe { copy_version(&mut destination, &source) };
-    assert_eq!(
-        (destination.position, destination.history, destination.valid),
-        (3, [8, 9], 1)
-    );
-    assert_eq!(destination, source);
-    let saved = destination;
-    let p = &mut destination as *mut Version;
-    unsafe { copy_version(p, p) };
-    assert_eq!(destination, saved);
-    destination = Version::default();
-    unsafe { copy_version(&mut destination, &source) };
-    assert_eq!(destination, source);
+    unsafe { destination.restore_after_fence(&done, &source) };
+    assert_eq!(destination.version(), source);
+    let saved = destination.version();
+    unsafe { destination.initialize_after_fence() };
+    unsafe { destination.restore_after_fence(&done, &saved) };
+    assert_eq!(destination.version(), saved);
+    pool.release(&mut memory, destination);
+    pool.retire(&mut memory).ok().unwrap();
 }
 #[test]
 fn empty_batch_and_reinitialization_do_not_replay_prior_state() {

@@ -13,7 +13,7 @@ use crate::memory::{
     Result, Tier,
 };
 use crate::{model::program::CompletedStep, resources::Handle};
-use core::cell::{Cell, UnsafeCell};
+use core::{cell::{Cell, UnsafeCell}, ptr, sync::atomic::{fence, Ordering}};
 
 /// The most physical extents one KV backing holds.
 pub const KV_EXTENTS: usize = 16;
@@ -472,27 +472,6 @@ pub struct KvDemand {
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
 impl KvReservation {
-    /// Project the owner's retained mappings, already ordered by KV extent.
-    pub fn mapped_range<'a>(
-        &self,
-        live: &'a [&'a crate::gpu::page_tables::Mapping],
-    ) -> crate::gpu::Result<super::transfer::MappedRange<'a>> {
-        let locate = |id: ObjectId| {
-            live.iter().position(|m| m.object() == id).ok_or(crate::gpu::Error::Missing)
-        };
-        let mut extents = self.extents();
-        let first = live[locate(extents.next().unwrap())?];
-        let more = match extents.next() {
-            Some(second) => {
-                let start = locate(second)?;
-                &live[start..start + 1 + extents.count()]
-            }
-            None => &[][..],
-        };
-        let bytes = first.bytes() + more.iter().map(|m| m.bytes()).sum::<u64>();
-        Ok(super::transfer::MappedRange::over(first, more, 0, bytes))
-    }
-
     /// The pool's first extent, which names it; every extent is pinned.
     pub fn object(&self) -> ObjectId {
         self.pins[0]
@@ -561,7 +540,8 @@ impl KvReservation {
         _done: &CompletedStep<'_>,
         source: &Version,
     ) {
-        super::copy_version(self.version.get(), source);
+        ptr::write(self.version.get(), *source);
+        fence(Ordering::Release);
     }
     /// Release this exact writer once publication or recovery is settled.
     /// # Safety

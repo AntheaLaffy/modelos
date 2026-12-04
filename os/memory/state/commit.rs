@@ -26,12 +26,6 @@ pub unsafe fn initialize(version: *mut Version) {
     fence(Ordering::Release);
 }
 /// # Safety
-/// Live records serialized by their owner. The actual bank copy has fenced.
-pub unsafe fn copy_version(destination: *mut Version, source: *const Version) {
-    ptr::write(destination, ptr::read(source));
-    fence(Ordering::Release);
-}
-/// # Safety
 /// The owner joined all producer fences. Items and token spans are live,
 /// destinations exclusive and disjoint from inputs, and positions owner-built.
 /// Validate device-returned counts/tokens for the entire batch before publishing.

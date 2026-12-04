@@ -1,7 +1,8 @@
 # Versioned state
 
-`Version`, `initialize`, `copy_version` and `commit_batch` are the canonical
-state publication interface. Initialization directly publishes the fenced empty state;
+`Version`, `initialize` and `commit_batch` are the canonical
+state publication interface. `KvReservation::restore_after_fence` publishes a copied Version.
+Initialization directly publishes the fenced empty state;
 Commit publishes the owner's approved successful append without rechecking position or Step outcome.
 `Commit(n_keep)` tracks consumed input history,
 never generated output. The owner validates device-returned counts and tokens
@@ -19,8 +20,8 @@ commit/abort calls publish or drain that same writer and preserve ownership
 on refusal. This append-only path does not implement arbitrary GDN state,
 COW prefix sharing, GPU initialization or a second cache/allocator.
 
-KV views locate the first retained Mapping and project the owner's existing
-extent order. They do not rescan Object aliases or revalidate that internal layout.
+Owners construct KV views with `MappedRange::over` from their retained Mappings
+in extent order.
 `MappedRange::sub` and `head` project constructed ranges directly, locating
 boundary extents by virtual address without walking prefixes or summing coverage.
 Command views use `sub` to select their first Mapping and relative offset.

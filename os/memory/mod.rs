@@ -1189,6 +1189,6 @@ pub use state::kv::{KvBacking, KvPool, KvReservation};
 /// The state layer's names, at the root a model reads them by: a model
 /// speaks of Regions and Versions, not of the module that holds them.
 pub use state::{
-    commit_batch, copy_version, initialize, Commit, Region,
+    commit_batch, initialize, Commit, Region,
     SchemaWorkspace, Version,
 };

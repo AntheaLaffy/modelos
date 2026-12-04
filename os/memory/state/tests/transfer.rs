@@ -193,7 +193,7 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
     );
 }
 #[test]
-fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
+fn a_kv_range_retains_the_owners_ordered_extents() {
     use crate::memory::state::kv::KvPool;
     let mut world = World::new();
     // VRAM free as three 16 MiB holes: a 40 MiB pool in three extents.
@@ -252,13 +252,8 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     let other = world.map(8, 4096, Tier::Ram);
     // The first extent's Mapping anywhere, the others one after another.
     let live = [&maps[0], &other, &maps[1], &maps[2]];
-    let kv = reservation.mapped_range(&live).unwrap();
+    let kv = MappedRange::over(live[0], &live[2..], 0, 40 << 20);
     assert_eq!((kv.address(), kv.bytes()), (4 << 30, 40 << 20));
-    let twice = [&maps[0], &maps[0], &maps[1], &maps[2]];
-    let repeated = reservation.mapped_range(&twice).unwrap();
-    assert_eq!((repeated.address(), repeated.bytes()), (kv.address(), kv.bytes()));
-    let none = [&other];
-    assert!(matches!(reservation.mapped_range(&none), Err(crate::gpu::Error::Missing)));
     pool.release(&mut world.memory, reservation);
     assert_eq!(kv.more().len(), 2);
 }
@@ -386,7 +381,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     };
     let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand { request: 1, tokens: 5 + 2 }).unwrap();
     let live = [&first, &second, &shifted_first, &shifted_second];
-    let range = lease.mapped_range(&live).unwrap();
+    let range = MappedRange::over(live[0], &live[1..2], 0, 16384);
     assert_eq!(range.address(), base);
     assert_eq!(range.bytes(), 16384);
     assert_eq!(range.sub(8184, 16).mappings().count(), 2);
