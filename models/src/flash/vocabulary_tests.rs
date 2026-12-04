@@ -69,10 +69,14 @@ pub(crate) fn observe(
         assert_eq!((u64::from(word(32)) << 4) | (u64::from(word(33) & 0x1fffff) << 36), entry.program);
         end = qmd + 384;
         let start = bank + entry.parameter_base as usize;
+        let cluster = (((word(4) >> 23) & 7) == 3).then(|| gpu::launch::Cluster {
+            dimensions: core::array::from_fn(|axis| (word(64) >> (axis * 8)) & 63),
+        });
         super::super::runtime::tests::ObservedCall {
             role: key, bytes: program.descriptors[start..start + entry.parameter_bytes as usize].to_vec(),
-            grid: [word(39), word(40) & 0xffff, word(41) & 0xffff],
-            block: [word(34) & 0xffff, word(34) >> 16, word(35) & 0xff], shared: 0, cluster: None,
+            grid: core::array::from_fn(|axis| [word(39), word(40) & 0xffff, word(41) & 0xffff][axis]
+                * cluster.map_or(1, |c| c.dimensions[axis])),
+            block: [word(34) & 0xffff, word(34) >> 16, word(35) & 0xff], shared: 0, cluster,
         }
     }).collect()
 }

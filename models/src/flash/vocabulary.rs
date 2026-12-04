@@ -456,15 +456,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 ]);
                 sink(Command::Kernel { role: (role(super::native_moe::COMBINE_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), rows, 1], block: [128, 1, 1], shared: 0 })
             }
-            "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
-                    inputs: scalar(2),
-                    rows,
-                    input: range(0)?,
-                    output: range(1)?,
-                },
-                role(super::native_mmvq::QUANTIZE_KEY)?,
-                &mut sink,
-            ),
+            "native_quantize" => {
+                let elements = scalar(2) * rows;
+                let args = Recipe::arguments::<20>([
+                    (8, range(0)?.address()), (8, range(1)?.address()), (4, u64::from(elements)),
+                ]);
+                sink(Command::Kernel { role: (role(super::native_mmvq::QUANTIZE_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
+            }
             // The original single-column path consumes plain Q8_1 blocks.
             "native_interleave" if rows == 1 => Ok(()),
             "native_interleave" => {
@@ -495,15 +493,15 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.operands,
                 &mut sink,
             ),
-            "native_greedy" => self.model.native_greedy_calls(self.registry,
-                &super::native_head::Pick {
-                    rows,
-                    logits: range(0)?,
-                    ids: range(1)?,
-                    vocabulary: scalar(2),
-                },
-                &mut sink,
-            ),
+            "native_greedy" => {
+                // The head's actual width may be a draft subset; token mapping is separate.
+                let args = Recipe::arguments::<256>([
+                    (8, range(0)?.address()), (4, u64::from(scalar(2))), (8, range(1)?.address()),
+                ]);
+                sink(Command::Kernel { role: (role(super::native_head::GREEDY_KEY)?, Some(gpu::launch::Cluster {
+                    dimensions: [8, 1, 1],
+                }), &[], &[]), parameters: args.bytes(), grid: [8, rows, 1], block: [1024, 1, 1], shared: 0 })
+            }
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
                 // them. The hidden D2D copy follows the embedding branch.

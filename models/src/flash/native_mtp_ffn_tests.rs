@@ -90,7 +90,6 @@ impl Trace<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
         let registry = self.registry;
         let r = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
-        let role = |key| self.model.entry(registry, key).unwrap();
         let mut sink = |c: Command<'_>| {
             let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
             assert_eq!(shared, 0);
@@ -99,15 +98,6 @@ impl Trace<'_, '_, '_> {
             Ok(())
         };
         let result = match op {
-            "native_quantize" => self.model.native_quantize_calls(&native_mmvq::QuantizeInput {
-                    inputs: o[2].value as u32,
-                    rows,
-                    input: r(0),
-                    output: r(1),
-                },
-                role(native_mmvq::QUANTIZE_KEY),
-                &mut sink,
-            ),
             "native_mmvq" => {
                 assert_eq!(o[4].value, 1);
                 self.model.native_mmvq_calls(registry,
@@ -159,8 +149,9 @@ impl Trace<'_, '_, '_> {
                 self.maps,
                 &mut sink,
             ),
-            "native_shared_swiglu" | "native_shared_scale" | "native_router" | "native_combine" => {
+            "native_quantize" | "native_shared_swiglu" | "native_shared_scale" | "native_router" | "native_combine" => {
                 let key = match op {
+                    "native_quantize" => native_mmvq::QUANTIZE_KEY,
                     "native_shared_swiglu" => native_moe::SWIGLU_KEY,
                     "native_shared_scale" => native_moe::SCALE_KEY,
                     "native_router" => native_moe::router_key(rows).unwrap(),

@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::flash::{
-    self, arch,
+    self, arch, Model, program::Command, vocabulary as V,
     linear::WeightId,
     native_hc, native_mmvq,
 };
@@ -75,15 +75,6 @@ impl Slice<'_, '_, '_> {
         let result = match op {
             "native_head_mix" => self.model.ordinary_calls(registry, op, 0, rows,
                 &o.iter().map(|v| v.value).collect::<Vec<_>>(), self.maps, &mut sink),
-            "native_quantize" => self.model.native_quantize_calls(&native_mmvq::QuantizeInput {
-                    rows,
-                    inputs: o[2].value as u32,
-                    input: range(0),
-                    output: range(1),
-                },
-                role(native_mmvq::QUANTIZE_KEY),
-                &mut sink,
-            ),
             "native_interleave" if rows == 1 => Ok(()),
             "native_interleave" => native_mmvq::Interleave::new(
                 range(0).address(), range(1).address(),
@@ -108,15 +99,14 @@ impl Slice<'_, '_, '_> {
                     &mut sink,
                 )
             }
-            "native_greedy" => self.model.native_greedy_calls(registry,
-                &Pick {
-                    rows,
-                    logits: range(0),
-                    ids: range(1),
-                    vocabulary: o[2].value as u32,
-                },
-                &mut sink,
-            ),
+            "native_quantize" | "native_greedy" => {
+                let key = if op == "native_quantize" { native_mmvq::QUANTIZE_KEY } else { GREEDY_KEY };
+                self.calls.borrow_mut().extend(V::tests::observe(&V::Vocabulary {
+                    model: self.model, registry, operands: self.maps,
+                    banks: V::BankGroups::new(&[], rows), plans: &[], positions: None, input: None, patch_copies: false,
+                }, op, 0, rows, o, key));
+                Ok(())
+            }
             _ => unreachable!(),
         };
         result.map_err(|_| modelos_core::Error::Invalid)
@@ -214,16 +204,18 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                             arena.virtual_address() + offsets[B::MIXED as usize] + i as u64 * 2560 * 4
                         );
                     }
-                    let pick = unsafe { modelos_core::image::record::<Greedy>(&calls.last().unwrap().bytes, 0) }.unwrap();
+                    let pick = &calls.last().unwrap().bytes;
                     assert_eq!(
-                        (pick.vocabulary, pick.logits, pick.ids),
+                        (u32::from_le_bytes(pick[8..12].try_into().unwrap()),
+                         u64::from_le_bytes(pick[..8].try_into().unwrap()),
+                         u64::from_le_bytes(pick[16..24].try_into().unwrap())),
                         (
                             248320,
                             arena.virtual_address() + offsets[B::LOGITS as usize],
                             targets.virtual_address()
                         )
                     );
-                    assert_eq!(calls.last().unwrap().cluster.unwrap().dimensions, [8, 1, 1]);
+                    assert_eq!((calls.last().unwrap().grid, calls.last().unwrap().cluster.unwrap().dimensions), ([8, rows, 1], [8, 1, 1]));
                     if [1, 2, 4, 5, 6].contains(&rows) {
                         let expected: Vec<_> = source()
                             .as_array()

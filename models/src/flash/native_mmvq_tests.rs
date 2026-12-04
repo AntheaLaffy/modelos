@@ -69,17 +69,13 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS),var
         padded.resize(48, 0);
         let rows = call["rows"].as_u64().unwrap() as u32;
         let (parameters, grid, block) = if name.contains(crate::flash::runtime::tests::kernel_name(QUANTIZE_KEY)) {
-            let q = unsafe { modelos_core::image::record::<Quantize>(&padded, 0) }.unwrap();
-            assert_eq!(q.elements % rows, 0);
-            assert_eq!(
-                q8_bytes(q.elements),
-                u64::from(q.elements / 32) * 36
-            );
-            (
-                q.parameters().bytes().to_vec(),
-                [q.elements.div_ceil(256), 1, 1],
-                [256, 1, 1],
-            )
+            let elements = u32::from_le_bytes(raw[16..20].try_into().unwrap());
+            assert_eq!(raw.len(), 20);
+            assert_eq!(elements % rows, 0);
+            assert_eq!(q8_bytes(elements), u64::from(elements / 32) * 36);
+            assert_eq!(call["grid"], serde_json::json!([elements.div_ceil(256), 1, 1]));
+            assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
+            continue;
         } else if name.contains(crate::flash::runtime::tests::kernel_name(INTERLEAVE_KEY)) {
             let i = unsafe { modelos_core::image::record::<Interleave>(&padded, 0) }.unwrap();
             let original = Interleave::new(i.input, i.block_major, i.blocks * 32, rows).unwrap();

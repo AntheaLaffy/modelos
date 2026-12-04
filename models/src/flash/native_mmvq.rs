@@ -22,19 +22,6 @@ pub fn q8_bytes(elements: u32) -> u64 {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Quantize {
-    pub input: u64,
-    pub output: u64,
-    pub elements: u32,
-}
-impl Quantize {
-    pub fn parameters(&self) -> Launch<20> {
-        Recipe::arguments::<20>([(8, self.input), (8, self.output), (4, (self.elements) as u64)])
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub struct Interleave {
     pub input: u64,
     pub block_major: u64,
@@ -128,24 +115,6 @@ pub(in crate::flash) struct Projection<'a> {
     pub output: MappedRange<'a>,
 }
 impl Model<'_> {
-    pub(in crate::flash) fn native_quantize_calls(
-        &self,
-        p: &QuantizeInput<'_>,
-        role: &crate::flash::program::Entry<'_>,
-        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let elements = p.inputs * p.rows;
-        let input = p.input.head(u64::from(elements) * 4);
-        let output = p.output.head(q8_bytes(elements));
-
-        let args = Quantize {
-            input: input.address(),
-            output: output.address(),
-            elements,
-        }
-        .parameters();
-        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
-    }
     pub(in crate::flash) fn native_mmvq_calls(
         &self,
         registry: crate::flash::program::Registry<'_>,
