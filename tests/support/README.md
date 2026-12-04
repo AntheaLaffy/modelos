@@ -13,6 +13,9 @@ an asset names the one it wanted instead of returning quietly on a host
 without it; `flash_parts` honours `MODELOS_FLASH_PARTS` as the Flash tests
 already did.
 
+`hybrid_input.rs` reads the published Image's final-sector directory and borrows
+its native Live metadata; the transport page supplies only the source extents.
+
 `flash_image.py` encodes a Flash Image: `encode`, `source_catalog`,
 `programs` and `tensors` produce the catalogue, Program and tensor bytes the
 Rust readers are tested against. `checkpoint.py` builds a placement object

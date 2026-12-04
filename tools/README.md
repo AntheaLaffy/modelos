@@ -12,6 +12,7 @@ receipt, a report or an artifact.
 |---|---|
 | `build.py` | The one build: the kernel, the Image, and the `runtime-build.json` receipt |
 | `test_runtime.py` | `./modelos test unit` — all discovered Rust targets and Python framework checks; failures are combined in `unit.json` |
+| `native_input.rs` | Read the retained version-2 transport extents; published metadata is located by `image::Directory` from the final sector |
 | `paths.py` | `paths`, the host roots from `paths.toml` |
 | `runtime.py` | Partial-link a `staticlib` down to its own ABI roots |
 | `audit.py` | Engineering candidates over the tree (no thresholds, no gate) |

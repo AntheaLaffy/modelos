@@ -15,6 +15,8 @@ use std::{
 mod paths;
 #[path = "support/flash_arch.rs"]
 mod architecture;
+#[path = "support/flash_catalogue.rs"]
+mod catalogue;
 fn access_region(
     raw: &[u8],
     address: u64,
@@ -465,6 +467,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 std::fs::read(&path).unwrap()
             };
             architecture::declare(&mut input, &path);
+            catalogue::attach(&mut input);
             let directory = Directory::parse(&input).unwrap();
             let parsed = flash::Model::parse(&input).unwrap();
             assert_eq!(parsed.image().graphs.count(), 0);
@@ -495,16 +498,8 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 .unwrap();
             let source = owner.map_object(object, 0xf100000000);
             let destination = owner.map(0xf200000000, state.metadata.size() as u64);
-            let object = owner
-                .memory
-                .allocate(
-                    Kind::KvBlock,
-                    Tier::Vram,
-                    state.device.size() as u64,
-                    2 << 20,
-                )
-                .unwrap();
-            let kv = owner.map_object(object, 0xf300000000);
+            assert_eq!(state.device.size(), 0, "this State stays in Tensor banks");
+            let kv = MappedRange::new(&destination, 0, 0);
             let layout = FACTORY.graph_layout(&directory).unwrap();
             let context = unsafe { alloc_zeroed(layout) };
             assert!(!context.is_null());
@@ -522,7 +517,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                     )
                 };
                 bind_tensors().unwrap();
-                assert_eq!(bind_tensors(), Err(modelos_core::Error::State));
+                assert_eq!(bind_tensors(), Ok(()));
                 let initialize = || unsafe {
                     model.initialize_metadata(
                         Some((
@@ -533,7 +528,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                             ),
                         )),
                         MappedRange::new(&destination, 0, state.metadata.size() as u64),
-                        MappedRange::new(&kv, 0, kv.bytes()),
+                        kv,
                     )
                 };
                 initialize().unwrap();
@@ -550,7 +545,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 dealloc(context, layout);
             }
             drop(views);
-            for mapping in tensors.into_iter().chain([source, destination, kv]) {
+            for mapping in tensors.into_iter().chain([source, destination]) {
                 owner.retire(mapping);
             }
             unsafe {

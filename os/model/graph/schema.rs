@@ -418,9 +418,9 @@ impl<'a> Graph<'a> {
     pub fn name(&self, offset: u32) -> &'a str {
         self.names[offset as usize..].split('\0').next().unwrap()
     }
-    /// A buffer's bytes for a round of `rows`.
+    /// A buffer's bytes for `rows`, or Invalid when the record is absent.
     pub fn buffer_bytes(&self, index: u32, rows: u32) -> Result<u64> {
-        self.size_buffer(self.buffer(index), rows)
+        self.size_buffer(self.buffers.get(index as usize).map(read).ok_or(Error::Invalid)?, rows)
     }
 
     fn size_buffer(&self, b: BufferSpec, rows: u32) -> Result<u64> {

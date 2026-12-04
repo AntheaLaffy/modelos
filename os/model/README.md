@@ -18,6 +18,8 @@ Reactivation refusal returns the original mutable runtime reference.
 Step serials come directly from `program::next_id`; retained Programs use their
 disjoint command ranges without another serial.
 Recorders use the model's architecture and the shared composer directly.
+`graph::Graph::buffer_bytes` reports `Invalid` for an absent buffer record;
+valid records keep their declared layout calculation.
 
 Dependencies are the shared Image, Memory, Work, Version, Step and GPU ports.
 There is no architecture import, allocator, global factory table, transport or

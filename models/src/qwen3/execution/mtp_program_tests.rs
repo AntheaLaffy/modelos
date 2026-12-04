@@ -29,7 +29,9 @@ pub(super) fn current_image() -> (u64, [modelos_core::image::FileRange; 3], Vec<
         bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
         let header = support::source_input::InputHeader::parse(&page, bytes).unwrap();
         ranges = [header.weights(), header.rotary(), header.programs()];
-        directory = std::fs::read(root.join("directory.bin")).unwrap();
+        let suffix = std::fs::read(root.join("directory.bin")).unwrap();
+        let graph = modelos_core::image::Directory::from_suffix(&suffix, bytes).unwrap();
+        directory = graph.part(modelos_core::image::Part::Live).unwrap().unwrap().to_vec();
     }
     (bytes, ranges, directory, payload)
 }

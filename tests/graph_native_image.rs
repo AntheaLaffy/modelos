@@ -5,11 +5,8 @@
 use modelos_core::{image::Directory, model::Factory};
 use std::{io::{Read, Seek, SeekFrom}, path::PathBuf};
 
-fn staged() -> Option<PathBuf> {
-    let path = std::env::var_os("MODELOS_GRAPH_NATIVE_IMAGE")
-        .map_or_else(|| "/local-nvme/staging/qwen3-0.6b/image.bin".into(), PathBuf::from);
-    path.exists().then_some(path)
-}
+#[path = "support/paths.rs"]
+mod paths;
 
 #[test]
 fn a_native_model_binds_from_a_graph_directory_before_its_banks_are_mapped() {
@@ -23,7 +20,10 @@ fn a_native_model_binds_from_a_graph_directory_before_its_banks_are_mapped() {
 }
 
 fn bind() {
-    let Some(path) = staged() else { return };
+    let path = std::env::var_os("MODELOS_GRAPH_NATIVE_IMAGE")
+        .map_or_else(|| paths::native_image("0.6b"), PathBuf::from);
+    if !path.exists() { return; }
+    let _lease = paths::image_lease();
     let mut file = std::fs::File::open(path).unwrap();
     let total = file.metadata().unwrap().len();
     file.seek(SeekFrom::End(-512)).unwrap();

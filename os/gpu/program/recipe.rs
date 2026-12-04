@@ -219,14 +219,14 @@ impl<'a> Recipe<'a> {
 
     /// Evaluate directly into a frame sized for the caller's original ABI.
     pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
-        let e = &self.entries[entry as usize];
+        let e = self.entries.get(entry as usize).ok_or(Error::Invalid)?;
         let f = &self.frames[e.word(2) as usize];
         let (bytes, constants, instructions) = (f.word(1) as usize, f.word(4), f.word(5));
         let (fields, slots, requires) = (f.word(6), f.word(7), f.word(8));
-        let own = e.word(3);
+        if args.len() != f.word(2) as usize || bytes > N { return Err(Error::Invalid); }
         let mut regs = [0i128; REGISTERS];
         for (i, value) in args.iter().map(|v| i128::from(*v))
-            .chain((0..own as usize).map(|i| i128::from(e.value(4 + 2 * i))))
+            .chain((0..e.word(3) as usize).map(|i| i128::from(e.value(4 + 2 * i))))
             .chain((0..constants as usize).map(|i| i128::from(f.value(18 + 2 * i))))
             .enumerate() {
             regs[i] = value;
@@ -253,14 +253,14 @@ impl<'a> Recipe<'a> {
         }
         for _ in 0..slots {
             let (operand, offset) = (f.word(at) as usize, f.word(at + 1) as usize);
-            launch.field(offset, 8, i128::from(addresses[operand]));
+            launch.field(offset, 8, i128::from(*addresses.get(operand).ok_or(Error::Invalid)?));
             at += 2;
         }
         for i in 0..3 {
-            launch.grid[i] = regs[f.word(9 + i) as usize] as u32;
-            launch.block[i] = regs[f.word(12 + i) as usize] as u32;
+            launch.grid[i] = u32::try_from(regs[f.word(9 + i) as usize]).map_err(|_| Error::Bounds)?;
+            launch.block[i] = u32::try_from(regs[f.word(12 + i) as usize]).map_err(|_| Error::Bounds)?;
         }
-        launch.shared = regs[f.word(15) as usize] as u32;
+        launch.shared = u32::try_from(regs[f.word(15) as usize]).map_err(|_| Error::Bounds)?;
         for (slot, field) in [(16, &mut launch.workspace_bytes), (17, &mut launch.semaphore_bytes)] {
             let index = f.word(slot);
             if index != NONE {

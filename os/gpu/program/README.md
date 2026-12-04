@@ -13,7 +13,8 @@ Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
 Worker ports borrow the retained `CoherentFlag` slice in declaration order and
 resolve by Mapping address and flag value, including rebuilt flags. Recipe launches
-use the constructed arguments and ABI directly, retaining scalar bit patterns.
+check the entry, argument count, pointer slots and GPU dimensions while retaining
+each scalar field's original bit pattern.
 Recipe parsing retains bounded record, launch and input-name slices; evaluation
 reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
