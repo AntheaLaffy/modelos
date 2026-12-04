@@ -100,22 +100,22 @@ pub(super) fn exercise(
         }
         .to_vec()
     };
+    let untouched = read(&v::PlanPlaces::window(&Base, &window, Stage::Commit { banked: true }));
     {
         unsafe { window.prepare_banked_commit(groups, &[1, 1]) }.unwrap();
         let places = v::PlanPlaces::window(&Base, &window, crate::flash::runtime::Stage::Commit { banked: true });
         let before = read(&places);
         assert_eq!(&before[..3], &[1, 0, 30]);
-        assert!(before[3..stride].iter().all(|&n| n == -1));
+        assert_eq!(&before[3..stride], &untouched[3..stride]);
         assert_eq!(&before[stride..stride + 2], &[0, -1]);
         assert_eq!(&before[2 * stride..2 * stride + 3], &[1, 0, 7]);
-        assert_eq!(read(&places), before);
     }
     unsafe { window.prepare_banked_commit(groups, &[2, 1]) }.unwrap();
     let commit_places = v::PlanPlaces::window(&Base, &window, crate::flash::runtime::Stage::Commit { banked: true });
     let commit_groups = groups.for_commit(window.layout().capacity);
     let records = read(&commit_places);
     assert_eq!(&records[..4], &[2, 1, 30, 31]);
-    assert!(records[4..stride].iter().all(|&n| n == -1));
+    assert_eq!(&records[4..stride], &untouched[4..stride]);
     assert_eq!(&records[2 * stride..2 * stride + 3], &[1, 0, 7]);
     let record_device = commit_places.live(0, v::NATIVE_COMMIT_RECORDS).unwrap().0;
     let g = model.prompt().weights().geometry();

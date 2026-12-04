@@ -329,9 +329,7 @@ impl<'a> NativeWindowFrame<'a> {
                 let record = &self.commit_cpu[row as usize * stride..][..stride];
                 record[0].get().write(keep as i32);
                 record[1].get().write(keep as i32 - 1);
-                for (i, value) in record[2..].iter().enumerate() {
-                    value.get().write(if i < keep as usize { positions.words()[(row as usize + i) * 4] } else { -1 });
-                }
+                for i in 0..keep as usize { record[2 + i].get().write(positions.words()[(row as usize + i) * 4]); }
             }
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
