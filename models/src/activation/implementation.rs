@@ -21,7 +21,7 @@ use modelos_core::{
     memory::{KvPool, ObjectMemory},
     platform::objects,
     model::{
-        graph::{Graph, ShapeClass, ShapeClassId},
+        graph::ShapeClassId,
         HistoryWrites, StateContract,
     },
     Error, Result,
@@ -443,16 +443,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             })
         }
     }
-    fn execution_graph(&self, class: ShapeClassId) -> Option<(Graph<'a>, ShapeClass<'a>)> {
-        self.model.graph.shape_class(class).map(|shape| (self.model.graph, shape))
-    }
     fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
         self.model.graph.shape_classes().next().map(|shape| shape.id)
     }
     fn preparation_layout(
         &self, shape: ShapeClassId, _: modelos_core::model::StateLayout, bank: usize,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        let Some((_, shape)) = self.execution_graph(shape) else { return Ok(None); };
+        let Some(shape) = self.model.graph.shape_class(shape) else { return Ok(None); };
         flash::runtime::NativeExecutionLayout::preparation_layout(
             shape.staging_layout(bank),
         ).map(Some)
@@ -745,19 +742,16 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             workspace_bytes: p.workspace_bytes,
         })
     }
-    fn execution_graph(&self, class: ShapeClassId) -> Option<(Graph<'a>, ShapeClass<'a>)> {
-        let graph = match unsafe { &*self.model.get() } {
-            Live::Dense { model, .. } => model.architecture(), Live::Hybrid { model, .. } => model.architecture(),
-        };
-        graph.shape_class(class).map(|shape| (graph, shape))
-    }
     fn preparation_layout(
         &self,
         shape: ShapeClassId,
         state: modelos_core::model::StateLayout,
         bank: usize,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        let Some((_, shape)) = self.execution_graph(shape) else { return Ok(None); };
+        let graph = match unsafe { &*self.model.get() } {
+            Live::Dense { model, .. } => model.architecture(), Live::Hybrid { model, .. } => model.architecture(),
+        };
+        let Some(shape) = graph.shape_class(shape) else { return Ok(None); };
         match unsafe { &*self.model.get() } {
             Live::Hybrid { model: m, .. } => m.preparation_layout(shape, state, bank).map(Some),
             Live::Dense { .. } => crate::activation::preparation::preparation_layout(

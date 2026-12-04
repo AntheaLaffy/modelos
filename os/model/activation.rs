@@ -2,7 +2,7 @@
 //! Architecture-independent activation ports over the Image owner's charged
 //! storage. A factory is supplied by the executable's composition root; the OS
 //! neither selects an architecture by name nor allocates model-private views.
-use super::{graph::{Graph, ShapeClass, ShapeClassId}, runtime::Runtime};
+use super::runtime::Runtime;
 use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::{
@@ -208,8 +208,6 @@ pub trait Model<'a> {
     ) -> Result<Option<PreparationLayout>> {
         Ok(None)
     }
-    /// Borrow the Image graph declaring this supported physical shape.
-    fn execution_graph(&self, _class: ShapeClassId) -> Option<(Graph<'a>, ShapeClass<'a>)> { None }
     /// One fixed shape this admitted model chooses to prepare before its first
     /// binding becomes Ready. This is a model/graph declaration, not a C7
     /// inference from a name or from the scheduler's unrelated capacity
@@ -433,31 +431,6 @@ pub trait Model<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn layout(size: usize) -> Layout {
-        Layout::from_size_align(size, 8).unwrap()
-    }
-    fn slot(extra: usize) -> PreparationSlotLayout {
-        PreparationSlotLayout {
-            rows: layout(8),
-            descriptor_source: layout(8),
-            descriptors: layout(8),
-            push: layout(8),
-            readback: layout(8),
-            signal: layout(8),
-            relocations: layout(8),
-            extra: layout(extra),
-        }
-    }
-    fn preparation(copies: usize, slots: [Option<PreparationSlotLayout>; PREPARATION_SLOTS]) -> PreparationLayout {
-        PreparationLayout {
-            template_descriptors: layout(8),
-            template_push: layout(8),
-            template_relocations: layout(8),
-            slots,
-            worker_copy_max: copies,
-        }
-    }
 
     #[test]
     fn worker_copy_bytes_is_zero_without_copies_and_counts_the_batch_plus_a_completion_word() {

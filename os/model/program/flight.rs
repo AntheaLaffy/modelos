@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Device submission, ticket ownership and completion proofs.
-use super::binding::{BoundProgram, SlotLease};
+use super::binding::{BoundProgram, Commands};
 use crate::{
     step::{Status, Step},
     Device, Error, Result, Work,
@@ -11,7 +11,7 @@ use core::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-impl<'s: 'd, 'a, 'd> ProgramBinding<'s, 'a, 'd> {
+impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// Seal the owner's already appended Step, which holds exactly one
     /// compute submission.
     /// # Safety
@@ -31,11 +31,8 @@ impl<'s: 'd, 'a, 'd> ProgramBinding<'s, 'a, 'd> {
         self,
         mut step: Step<'d>,
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> StepTicket<'d, ProgramBinding<'s, 'a, 'd>> {
-        let image = match &self {
-            Self::Native(bound) => Some(&bound.slot.slot.image),
-            Self::Vendor(_) => None,
-        };
+    ) -> StepTicket<'d, Self> {
+        let image = (!matches!(self.commands, Commands::Vendor)).then_some(&self.slot.slot.image);
         step.seal();
         StepTicket {
             step,
@@ -47,14 +44,8 @@ impl<'s: 'd, 'a, 'd> ProgramBinding<'s, 'a, 'd> {
 }
 
 /// One bound compute Program and its declared worker or copy peers.
-pub type ProgramStep<'a> = StepTicket<'a, ProgramBinding<'a, 'a, 'a>>;
+pub type ProgramStep<'a> = StepTicket<'a, BoundProgram<'a, 'a, 'a>>;
 
-/// A device's retained Program storage. Vendor drivers retain their own command
-/// image; both backends hold the same exclusive slot through Step retirement.
-pub enum ProgramBinding<'s, 'a, 'd> {
-    Native(BoundProgram<'s, 'a, 'd>),
-    Vendor(SlotLease<'s, 'a>),
-}
 /// Reserve a unique Step serial after the owner's last serial.
 pub fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);

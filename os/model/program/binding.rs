@@ -151,16 +151,22 @@ pub unsafe fn bind<'s, 'a, 'd>(
 #[must_use]
 pub struct BoundProgram<'s, 'a, 'd> {
     pub(super) slot: SlotLease<'s, 'a>,
-    commands: Commands<'d>,
+    pub(super) commands: Commands<'d>,
     _workers: &'d [&'d CoherentFlag<'d>],
 }
 
-enum Commands<'a> {
+pub(super) enum Commands<'a> {
+    Vendor,
     Recording(Storage<'a>, Recording),
     Image(MappedRange<'a>, &'a UnsafeCell<u32>, u32),
 }
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
+    /// Vendor-owned commands retain the same charged writable slot.
+    pub fn vendor(slot: SlotLease<'s, 'a>) -> Self {
+        Self { slot, commands: Commands::Vendor, _workers: &[] }
+    }
+
     /// Bind an Image's already linked commands in the same charged slot.
     /// # Safety
     /// Commands, operands and coherent release satisfy `Submission::new`;
@@ -172,11 +178,12 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     }
 
     /// # Safety
-    /// The original GPU/CPU aliases and dependency ordering meet
+    /// The native binding's GPU/CPU aliases and dependency ordering meet
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Submission<'d> {
         match &self.commands {
+            Commands::Vendor => unreachable!(),
             Commands::Image(push, release, value) => Submission::new(*push, release, *value, mappings),
             Commands::Recording(storage, recording) => {
                 let mut submission = Submission::new(

@@ -49,7 +49,7 @@ Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
 `qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.
 Dense and hybrid pass budgets borrow the Image graph's shape declarations.
 The same records carry batch slots, pass rows and command staging capacity;
-activation queries them through `Model::execution_graph(class)`. Code adds
+activation reads the selected shape directly from the architecture graph. Code adds
 its actual constant-bank stride to the published `StagingLayout`.
 Regenerate the Image graph record before booting this revision. Native host
 fixtures can select current metadata through `MODELOS_NATIVE_IMAGE_<model>`

@@ -344,9 +344,8 @@ impl Source {
     /// The request is served: its slots stay as referenced, or, after a
     /// failed read, the slots it was reading hold nothing.
     fn release(&self, count: u32, failed: bool) {
-        let fills = self;
         let need = unsafe { &*self.need.get() };
-        let slots = &fills.slots[..count as usize];
+        let slots = &self.slots[..count as usize];
         self.tier.release(slots, &[], false);
         if failed {
             for &k in &need[..self.need_count.get() as usize] {
@@ -361,10 +360,9 @@ impl Source {
         mut parts_of: impl FnMut(u32, u32) -> Result<[crate::memory::tier::resident::CachePart; 3]>,
         reader: &mut impl crate::memory::tier::resident::SlotReads,
     ) -> Result<()> {
-        let fills = self;
         if self.serving.get() == 0 {
-            let requested = fills.requested.load(Ordering::Acquire);
-            if requested == fills.filled.load(Ordering::Relaxed) {
+            let requested = self.requested.load(Ordering::Acquire);
+            if requested == self.filled.load(Ordering::Relaxed) {
                 return Ok(());
             }
             self.serving.set(requested);
@@ -375,15 +373,15 @@ impl Source {
             // larger than the tier must not lose every key it just
             // filled (see `victim`).
             self.tier.reshuffle(requested);
-            let count = fills.count.load(Ordering::Relaxed);
+            let count = self.count.load(Ordering::Relaxed);
             let need = unsafe { &mut *self.need.get() };
             let needed = self
                 .tier
                 .assign(
-                    fills.entries[..count as usize]
+                    self.entries[..count as usize]
                         .iter()
                         .map(|entry| entry.load(Ordering::Relaxed)),
-                    &fills.slots[..count as usize],
+                    &self.slots[..count as usize],
                     need,
                 )?;
             self.need_count.set(needed as u32);
@@ -398,8 +396,8 @@ impl Source {
         while self.cursor.get() < parts && reader.free() {
             let cursor = self.cursor.get();
             let k = (*self.need.get())[(cursor / 3) as usize];
-            let key = fills.entries[k].load(Ordering::Relaxed);
-            let slot = fills.slots[k].load(Ordering::Relaxed);
+            let key = self.entries[k].load(Ordering::Relaxed);
+            let slot = self.slots[k].load(Ordering::Relaxed);
             let expert_parts = parts_of(key / self.tier.experts(), key % self.tier.experts())?;
             let (to, offset) = self.tier.slot_buffer(slot).unwrap();
             for p in &expert_parts[(cursor % 3) as usize..] {
@@ -420,9 +418,9 @@ impl Source {
         if self.landed.get() < parts {
             return Ok(());
         }
-        self.release(fills.count.load(Ordering::Relaxed), false);
+        self.release(self.count.load(Ordering::Relaxed), false);
         fence(Ordering::SeqCst);
-        fills.filled.store(self.serving.get(), Ordering::Release);
+        self.filled.store(self.serving.get(), Ordering::Release);
         self.serving.set(0);
         Ok(())
     }
@@ -466,21 +464,20 @@ impl Source {
             crate::log::note(b"ROLE_GRAPH_SOURCE_ERROR code=", &[(b"", error as u64)]);
         }
         let busy = reader.busy();
-        let fills = self;
         if result.is_err() {
-            fills.failed.store(1, Ordering::Release);
-            fills
+            self.failed.store(1, Ordering::Release);
+            self
                 .filled
-                .store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+                .store(self.requested.load(Ordering::Acquire), Ordering::Release);
         }
         if !busy {
-            if fills.failed.load(Ordering::Acquire) != 0 && self.serving.get() != 0 {
-                self.release(fills.count.load(Ordering::Relaxed), true);
+            if self.failed.load(Ordering::Acquire) != 0 && self.serving.get() != 0 {
+                self.release(self.count.load(Ordering::Relaxed), true);
                 self.serving.set(0);
             }
-            fills
+            self
                 .quiet
-                .store(fills.filled.load(Ordering::Acquire), Ordering::Release);
+                .store(self.filled.load(Ordering::Acquire), Ordering::Release);
         }
 
         result

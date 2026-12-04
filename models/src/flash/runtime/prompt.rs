@@ -114,7 +114,7 @@ impl<'a> FlashSlot<'a> {
     pub(super) fn seal_round(
         &mut self, step: &mut Step<'a>, slot: os_model::program::SlotLease<'a, 'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
+    ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         use modelos_core::engine::policy::StepRound;
         let cpu = unsafe { slot.aliases().extra.as_mut_ptr().cast::<u8>() };
         let PreparedRound { mut plan, draft, captured, round } = unsafe {
@@ -307,7 +307,7 @@ impl<'a> FlashSlot<'a> {
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
+    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let c = self.composition;
         let (copied, _) = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
@@ -572,13 +572,13 @@ impl<'a> FlashSlot<'a> {
                     unsafe { self.vendor.as_mut().unwrap().patch(binding.stream_index(), *copy) }?;
                 }
             }
-            return Ok(os_model::program::ProgramBinding::Vendor(slot));
+            return Ok(os_model::program::BoundProgram::vendor(slot));
         }
         let bound = unsafe {
             modelos_core::model::program::bind(installed.unwrap(), slot, commands, (copies, &arguments), workers)
         }?;
         self.device.as_mut().ok_or(Error::State)?.prepare(unsafe { bound.submission(round.operands) })?;
-        Ok(os_model::program::ProgramBinding::Native(bound))
+        Ok(bound)
     }
     fn prompt_program(
         &mut self,

@@ -3,7 +3,7 @@ use super::*;
 use crate::engine::objects::tests::host::{areas, bound, channel_fifo, slots};
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    next_id, test_support, ProgramBinding, StepTicket,
+    next_id, test_support, StepTicket,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Producer, Release, Rows, Status};
@@ -196,7 +196,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         let serial = next_id(0).unwrap();
         let mut open = crate::step::Step::open(serial, &[]);
         open.append(nodes[0]).unwrap();
-        let mut step = unsafe { ProgramBinding::Native(bound).prepare_step(open, None) };
+        let mut step = unsafe { bound.prepare_step(open, None) };
         assert_eq!(step.step.post_ready(&mut [&mut gpu]), Ok(1));
         assert_eq!(unsafe { fifo.add(round % 2).read() }, areas.push.address() + (skip * 4) as u64
             | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
@@ -210,7 +210,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
         assert_eq!(slots.first.image.get(), if cancel { 1 } else { 3 });
         gpu.clear_prepared().unwrap();
-        let crate::model::program::ProgramBinding::Native(BoundProgram { slot, commands: Commands::Recording(returned, _), .. }) = step.retire().ok().unwrap() else { unreachable!() };
+        let BoundProgram { slot, commands: Commands::Recording(returned, _), .. } = step.retire().ok().unwrap() else { unreachable!() };
         drop(slot);
         storage = Storage { descriptors: areas.descriptors, descriptor_source: areas.descriptor_source, push: areas.push,
             descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(descriptor_cpu, 8192) },
@@ -374,7 +374,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         let serial = next_id(0).unwrap();
         let mut open = crate::step::Step::open(serial, &[]);
         open.append(nodes[0]).unwrap();
-        let step = unsafe { ProgramBinding::Native(bound).prepare_step(open, None) };
+        let step = unsafe { bound.prepare_step(open, None) };
         let mut flight = step;
         assert_eq!(flight.step.post_ready(&mut [&mut gpu]), Ok(1));
         unsafe { flight.poll(&mut [&mut gpu]) }.unwrap();
@@ -408,6 +408,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
 
 #[test]
 fn only_a_completed_program_keeps_its_slot_device_image() {
+    for vendor in [false, true] {
     for (gpu_accepts, cancel, fails) in [
         (false, true, false), (true, true, false),
         (true, false, true), (true, false, false),
@@ -428,7 +429,9 @@ fn only_a_completed_program_keeps_its_slot_device_image() {
         let mut cpu = Queue { ready: &ready, accepts: 0, busy_posts: 0,
             result: Ok(()), ticket: None };
         let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
-        let mut step = unsafe { ProgramBinding::Native(bound(slots.reserve().unwrap())).prepare_step(
+        let binding = bound(slots.reserve().unwrap());
+        let binding = if vendor { BoundProgram::vendor(binding.slot) } else { binding };
+        let mut step = unsafe { binding.prepare_step(
             crate::step::Step::new(next_id(0).unwrap(), &nodes, &[]).unwrap(), None) };
         assert_eq!(step.step.post_ready(&mut devices), Ok(1 + usize::from(gpu_accepts)));
         assert_eq!(image.get(), 1, "a peer acceptance does not complete the Program upload");
@@ -436,6 +439,7 @@ fn only_a_completed_program_keeps_its_slot_device_image() {
         unsafe { step.poll(&mut devices) }.unwrap();
         let done = unsafe { step.retirement() }.unwrap();
         assert_eq!(done.succeeded(), !cancel && !fails);
-        assert_eq!(image.get(), if done.succeeded() { 3 } else { 1 });
+        assert_eq!(image.get(), if done.succeeded() && !vendor { 3 } else { 1 });
     }
+}
 }
