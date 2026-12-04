@@ -440,14 +440,12 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "native_combine" => {
-                let p = super::native_moe::CombineInput {
-                    rows,
-                    parts: range(0)?,
-                    weights: range(1)?,
-                    shared: range(2)?,
-                    output: range(3)?,
-                };
-                self.model.native_combine_calls(self.registry, &p, &mut sink)
+                let g = self.model.prompt().weights().geometry();
+                let args = Recipe::arguments::<256>([
+                    (8, range(0)?.address()), (8, range(1)?.address()),
+                    (8, range(2)?.address()), (8, range(3)?.address()), (8, u64::from(g.n / 4)),
+                ]);
+                sink(Command::Kernel { role: (role(super::native_moe::COMBINE_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), rows, 1], block: [128, 1, 1], shared: 0 })
             }
             "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
                     inputs: scalar(2),
@@ -582,14 +580,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "resident_plan" => {
                 let g = self.model.prompt().weights().geometry();
                 let live = self.model.live();
-                let args = super::native_moe::ResidentPlan {
-                    ids: range(0)?.address(), entries: rows * g.top_k, top_k: g.top_k,
-                    residency: live.residency.va + u64::from(layer) * u64::from(g.experts) * 4,
-                    experts: g.experts, cache_base: live.plan.cache_base,
-                    offsets: live.residency.offsets_va(), blob: live.plan.cache_blob,
-                    plan: live.roles.plan.va, capacity: u64::from(live.plan.cap),
-                    plan_err: live.roles.plan_err.va,
-                }.parameters();
+                let args = Recipe::arguments::<96>([
+                    (8, range(0)?.address()), (4, u64::from(rows * g.top_k)), (4, u64::from(g.top_k)),
+                    (8, live.residency.va + u64::from(layer) * u64::from(g.experts) * 4),
+                    (4, u64::from(g.experts)), (8, live.plan.cache_base), (8, live.residency.offsets_va()),
+                    (8, live.plan.cache_blob), (8, live.roles.plan.va), (8, u64::from(live.plan.cap)),
+                    (8, 0), (4, 0), (8, live.roles.plan_err.va),
+                ]);
                 sink(Command::Kernel { role: (role(super::native_moe::RESIDENT_PLAN_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [1, 1, 1], block: [128, 1, 1], shared: 0 })
             }
             "native_qsa_index_projection" => self.model.native_mmvf_calls(self.registry,
@@ -715,7 +712,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .native_ple_banked_commit_calls(&input, self.banks, roles, &mut sink)
             }
             "native_gdn_phase" => {
-                use crate::flash::native_gdn::{self as gdn, Ab, Conv, Groups, Step, MAX_ROWS};
+                use crate::flash::native_gdn::{self as gdn, Groups, MAX_ROWS, AB_BYTES, CONV_BYTES, STEP_BYTES};
                 use crate::flash::program::{RowPatch, RowValue::*};
                 use gpu::Error;
                 let model = self.model;
@@ -751,28 +748,25 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                                 RowPatch { offset: 24, row, value: First, scale: u64::from(channels) * 4 },
                                 RowPatch { offset: 40, row, value: Local, scale: 1 << 32 },
                             ];
-                            let conv = Conv {
-                                history: state.address() + at,
-                                qkv: qkv.address() + u64::from(group.first) * u64::from(channels) * 4,
-                                weight: conv_weight.address(),
-                                output: convolved.address() + u64::from(group.first) * u64::from(channels) * 4,
-                                channels, qk_heads: 2 * g.hk, eps: g.eps.to_bits(),
-                                first: row - group.first, commit: o[3].bytes != 0,
-                            }.parameters();
+                            let conv = Recipe::arguments::<CONV_BYTES>([
+                                (8, state.address() + at),
+                                (8, qkv.address() + u64::from(group.first) * u64::from(channels) * 4),
+                                (8, conv_weight.address()),
+                                (8, convolved.address() + u64::from(group.first) * u64::from(channels) * 4),
+                                (4, u64::from(channels)), (4, u64::from(2 * g.hk)), (4, u64::from(g.eps.to_bits())),
+                                (4, u64::from(row - group.first)), (1, u64::from(o[3].bytes != 0)),
+                            ]);
                             sink(Command::Kernel { role: (role, None, &[(group.bank, row, 0, &[0])], &patches), parameters: conv.bytes(), grid: [channels / 128, 1, 1], block: [128, 1, 1], shared: 0 })?;
                         }
                     }
                     1 => {
                         let role = role(gdn::ab_key(rows)?)?;
-                        let ab = Ab {
-                            mixed: range(0)?.address(),
-                            alpha_weight: tensor(11, g.n, g.hv, 30)?.address(),
-                            beta_weight: tensor(12, g.n, g.hv, 30)?.address(),
-                            dt: tensor(15, g.hv, 1, 0)?.address(),
-                            ssm_a: tensor(16, g.hv, 1, 0)?.address(),
-                            gate: range(5)?.address(), beta: range(6)?.address(),
-                            hidden: g.n, heads: g.hv, rows,
-                        }.parameters();
+                        let ab = Recipe::arguments::<AB_BYTES>([
+                            (8, range(0)?.address()), (8, tensor(11, g.n, g.hv, 30)?.address()),
+                            (8, tensor(12, g.n, g.hv, 30)?.address()), (8, tensor(15, g.hv, 1, 0)?.address()),
+                            (8, tensor(16, g.hv, 1, 0)?.address()), (8, range(5)?.address()), (8, range(6)?.address()),
+                            (4, u64::from(g.n)), (4, u64::from(g.hv)), (4, u64::from(rows)),
+                        ]);
                         sink(Command::Kernel { role: (role, None, &[], &[]), parameters: ab.bytes(), grid: [g.hv, 1, 1], block: [64, 1, 1], shared: 0 })?;
                     }
                     2 => {
@@ -800,13 +794,16 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                                 patches[row as usize / 2] = RowPatch { offset: 272 + row as usize * 4, row, value: PairRows, scale: 1 };
                             }
                         }
-                        let step = Step {
-                            state: state.address(), convolved: range(4)?.address(), channels,
-                            gate: range(5)?.address(), beta: range(6)?.address(), z: range(2)?.address(),
-                            gamma: tensor(14, g.s, 1, 0)?.address(), eps: g.eps.to_bits(), output: range(7)?.address(),
-                            key_heads: g.hk, value_heads: g.hv, rows,
-                            keep: keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
-                        }.parameters();
+                        let step = Recipe::arguments::<STEP_BYTES>([
+                            (8, state.address()), (8, range(4)?.address()), (4, u64::from(channels)),
+                            (8, range(5)?.address()), (8, range(6)?.address()), (8, range(2)?.address()),
+                            (8, tensor(14, g.s, 1, 0)?.address()), (4, u64::from(g.eps.to_bits())), (8, range(7)?.address()),
+                            (4, u64::from(g.hk)), (4, u64::from(g.hv)), (4, u64::from(rows)),
+                            (8, keep.map_or(0, |r| r.address())), (4, 0), (8, 0),
+                        ].into_iter()
+                            .chain(table.state.into_iter().chain(table.keep).map(|v| (8, v)))
+                            .chain(table.first.into_iter().chain(table.rows).map(|v| (4, u64::from(v as u32))))
+                            .chain([(4, u64::from(table.count as u32)), (4, 0)]));
                         sink(Command::Kernel { role: (role, None, &bindings, &patches[..rows.div_ceil(2) as usize]), parameters: step.bytes(), grid: [g.hv, rows, 1], block: [128, 4, 1], shared: 0 })?;
                     }
                     _ => return Err(Error::Invalid),

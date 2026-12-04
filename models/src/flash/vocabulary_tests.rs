@@ -44,3 +44,35 @@ pub(crate) fn record_graph<'a, 'p, 'image: 'p>(
     }
     Ok(copies)
 }
+
+/// Observe real vocabulary launches after native descriptor encoding.
+pub(crate) fn observe(
+    vocabulary: &Vocabulary<'_, '_, '_>, op: &str, layer: u32, rows: u32,
+    operands: &[Resolved], key: u32,
+) -> Vec<super::super::runtime::tests::ObservedCall> {
+    use gpu::{entry::DriverWindows, launch::LocalStorage, program::RelocationSlot};
+    let entry = vocabulary.model.entry(vocabulary.registry, key).unwrap().resources();
+    let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+    let local = LocalStorage { address: 0x6000000000, bytes: 1 << 30, bytes_per_thread: 1 << 20, tpc_slots: 512 };
+    let mut bytes = std::vec![0; 1 << 20];
+    let mut push = [0; 1024];
+    let mut slots = [core::mem::MaybeUninit::uninit(); 128];
+    let mut sequence = Sequence::new(&mut bytes, 0x4000000000, &mut push, &windows, &local,
+        0x4100000000, 1, false, RelocationSlot::initialize(&mut slots), &[], None, None);
+    vocabulary.emit(&mut sequence, op, layer, rows, operands, &mut Vec::new()).unwrap();
+    let program = sequence.finish_template().unwrap();
+    let mut end: usize = 0;
+    (0..program.recording.kernels).map(|_| {
+        let bank = end.next_multiple_of(256);
+        let qmd = (bank + entry.constant0_bytes).next_multiple_of(256);
+        let word = |i: usize| u32::from_le_bytes(program.descriptors[qmd + i * 4..qmd + i * 4 + 4].try_into().unwrap());
+        assert_eq!((u64::from(word(32)) << 4) | (u64::from(word(33) & 0x1fffff) << 36), entry.program);
+        end = qmd + 384;
+        let start = bank + entry.parameter_base as usize;
+        super::super::runtime::tests::ObservedCall {
+            role: key, bytes: program.descriptors[start..start + entry.parameter_bytes as usize].to_vec(),
+            grid: [word(39), word(40) & 0xffff, word(41) & 0xffff],
+            block: [word(34) & 0xffff, word(34) >> 16, word(35) & 0xff], shared: 0, cluster: None,
+        }
+    }).collect()
+}

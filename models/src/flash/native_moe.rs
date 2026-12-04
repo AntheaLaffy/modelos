@@ -17,20 +17,6 @@ pub(crate) fn router_key(rows: u32) -> Result<u32> {
     })
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Route {
-    pub logits: u64,
-    pub ids: u64,
-    pub weights: u64,
-    pub rows: u32,
-}
-impl Route {
-    pub(crate) fn parameters(&self) -> Launch<256> {
-        Recipe::arguments([(8, self.logits), (8, self.ids), (8, self.weights)].into_iter()
-            .chain((self.rows > 1).then_some((4, u64::from(self.rows)))))
-    }
-}
 /// Strata's verify window plan (`resident_plan`, `verify_kernels.cu`): when
 /// every routed Expert of a layer is in the residency table, the layer's
 /// group tables (counts, starts, destinations, tokens, pointers) are written
@@ -38,30 +24,6 @@ impl Route {
 /// empty and `plan_err` is set, and the host plans the layer.
 pub const RESIDENT_PLAN_KEY: u32 = 301;
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct ResidentPlan {
-    pub ids: u64,
-    pub entries: u32,
-    pub top_k: u32,
-    pub residency: u64,
-    pub experts: u32,
-    pub cache_base: u64,
-    pub offsets: u64,
-    pub blob: u64,
-    pub plan: u64,
-    pub capacity: u64,
-    pub plan_err: u64,
-}
-impl ResidentPlan {
-    pub(crate) fn parameters(&self) -> Launch<96> {
-        Recipe::arguments::<96>([
-            (8, self.ids), (4, (self.entries) as u64), (4, (self.top_k) as u64), (8, self.residency),
-            (4, (self.experts) as u64), (8, self.cache_base), (8, self.offsets), (8, self.blob),
-            (8, self.plan), (8, self.capacity), (8, 0), (4, (0) as u64), (8, self.plan_err),
-        ])
-    }
-}
 pub(in crate::flash) struct RouterInput<'a> {
     pub rows: u32,
     pub logits: MappedRange<'a>,
@@ -77,13 +39,9 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let key = router_key(p.rows)?;
         let role = self.entry(registry, key)?;
-        let args = Route {
-            logits: p.logits.address(),
-            ids: p.ids.address(),
-            weights: p.weights.address(),
-            rows: p.rows,
-        }
-        .parameters();
+        let args = Recipe::arguments::<256>([
+            (8, p.logits.address()), (8, p.ids.address()), (8, p.weights.address()),
+        ].into_iter().chain((p.rows > 1).then_some((4, u64::from(p.rows)))));
         sink(
             Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [p.rows.div_ceil(8), 1, 1], block: [32, 8, 1], shared: 0 },
         )
@@ -95,31 +53,6 @@ mod tests;
 
 pub const SWIGLU_KEY: u32 = 265;
 pub(crate) const SCALE_KEY: u32 = 266;
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct SwigluQuantize {
-    pub gate: u64,
-    pub up: u64,
-    pub output: u64,
-    pub elements: u32,
-}
-impl SwigluQuantize {
-    pub(crate) fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.gate), (8, self.up), (8, self.output), (4, (self.elements) as u64)])
-    }
-}
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct SigmoidScale {
-    pub output: u64,
-    pub scalar: u64,
-    pub vectors: u32,
-}
-impl SigmoidScale {
-    pub(crate) fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.output), (8, self.scalar), (4, (self.vectors) as u64)])
-    }
-}
 pub(in crate::flash) struct SwigluInput<'a> {
     pub rows: u32,
     pub gate: MappedRange<'a>,
@@ -142,13 +75,9 @@ impl super::Model<'_> {
         let elements = p.rows * g.ff;
 
         let role = self.entry(registry, SWIGLU_KEY)?;
-        let args = SwigluQuantize {
-            gate: p.gate.address(),
-            up: p.up.address(),
-            output: p.output.address(),
-            elements,
-        }
-        .parameters();
+        let args = Recipe::arguments::<256>([
+            (8, p.gate.address()), (8, p.up.address()), (8, p.output.address()), (4, u64::from(elements)),
+        ]);
         sink(
             Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 },
         )
@@ -162,12 +91,9 @@ impl super::Model<'_> {
         let g = self.prompt().weights().geometry();
 
         let role = self.entry(registry, SCALE_KEY)?;
-        let args = SigmoidScale {
-            output: p.output.address(),
-            scalar: p.scalar.address(),
-            vectors: g.n / 4,
-        }
-        .parameters();
+        let args = Recipe::arguments::<256>([
+            (8, p.output.address()), (8, p.scalar.address()), (4, u64::from(g.n / 4)),
+        ]);
         sink(
             Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), p.rows, 1], block: [128, 1, 1], shared: 0 },
         )
@@ -262,23 +188,8 @@ pub(crate) fn grouped_down_key(kind: u32, sub16: bool) -> Result<u32> {
 #[path = "native_grouped_tests.rs"]
 mod grouped_tests;
 
-#[path = "native_combine.rs"]
-mod combine;
-pub(in crate::flash) use combine::CombineInput;
-
+pub(crate) const COMBINE_KEY: u32 = 279;
 pub(crate) const EXPERT_QUANTIZE_KEY: u32 = 287;
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct ExpertQuantize {
-    pub input: u64,
-    pub output: u64,
-    pub elements: u64,
-}
-impl ExpertQuantize {
-    pub(crate) fn parameters(&self) -> Launch<256> {
-        Recipe::arguments::<256>([(8, self.input), (8, self.output), (8, self.elements)])
-    }
-}
 impl super::Model<'_> {
     pub(in crate::flash) fn native_expert_quantize_calls(
         &self,
@@ -291,12 +202,9 @@ impl super::Model<'_> {
         let output = p.output.head(super::native_mmvq::q8_bytes(elements));
 
         let role = self.entry(registry, EXPERT_QUANTIZE_KEY)?;
-        let args = ExpertQuantize {
-            input: input.address(),
-            output: output.address(),
-            elements: u64::from(elements),
-        }
-        .parameters();
+        let args = Recipe::arguments::<256>([
+            (8, input.address()), (8, output.address()), (8, u64::from(elements)),
+        ]);
         sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
     }
 }

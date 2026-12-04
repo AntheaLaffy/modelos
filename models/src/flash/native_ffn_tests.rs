@@ -16,7 +16,6 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
         .filter(|c| c["kind"] == "expert_quantize")
         .collect();
     assert_eq!(calls.len(), 5);
-    assert_eq!(core::mem::size_of::<ExpertQuantize>(), 24);
     for call in calls {
         let raw: Vec<u8> = call["parameters"]
             .as_array()
@@ -24,16 +23,16 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
             .iter()
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
-        let args = unsafe { modelos_core::image::record::<ExpertQuantize>(&raw, 0) }.unwrap();
-        assert_eq!(args.parameters().bytes(), raw);
-        assert_eq!(args.elements, call["rows"].as_u64().unwrap() * 2560);
+        let args = unsafe { modelos_core::image::record::<[u64; 3]>(&raw, 0) }.unwrap();
+        assert_eq!(raw.len(), 24);
+        assert_eq!(args[2], call["rows"].as_u64().unwrap() * 2560);
         assert!(call["name"]
             .as_str()
             .unwrap()
             .ends_with(crate::flash::runtime::tests::kernel_name(EXPERT_QUANTIZE_KEY)));
         assert_eq!(
             call["grid"],
-            serde_json::json!([args.elements.div_ceil(256), 1, 1])
+            serde_json::json!([args[2].div_ceil(256), 1, 1])
         );
         assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
     }
@@ -58,10 +57,10 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                     model
                         .native_expert_quantize_calls(registry, &p, &mut |c| {
             let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
-                            let args = unsafe { modelos_core::image::record::<ExpertQuantize>(parameters, 0) }.unwrap();
-                            assert_eq!(args.input, input.virtual_address());
-                            assert_eq!(args.output, output.virtual_address());
-                            assert_eq!(args.elements, u64::from(rows) * 2560);
+                            let args = unsafe { modelos_core::image::record::<[u64; 3]>(parameters, 0) }.unwrap();
+                            assert_eq!(args[0], input.virtual_address());
+                            assert_eq!(args[1], output.virtual_address());
+                            assert_eq!(args[2], u64::from(rows) * 2560);
                             assert_eq!(grid, [rows * 10, 1, 1]);
                             assert_eq!(block, [256, 1, 1]);
                             assert_eq!(
