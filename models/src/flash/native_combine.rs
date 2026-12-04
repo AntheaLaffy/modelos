@@ -37,9 +37,6 @@ impl super::super::Model<'_> {
         sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
-        if (g.n, g.top_k) != (2560, 10) {
-            return Err(Error::Unsupported);
-        }
         let combine_role = self.entry(registry, COMBINE_KEY)?;
         let args = Combine {
             parts: p.parts.address(),

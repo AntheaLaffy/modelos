@@ -165,12 +165,6 @@ impl<'a> Experts<'a> {
     pub fn format(&self, layer: u32) -> Result<Format> {
         self.layers.get(layer as usize).map(|layer| layer.0).ok_or(Error::Invalid)
     }
-    pub fn pcie(&self, layer: u32) -> Result<u32> {
-        unsafe { record(
-            self.data,
-            u64::from(self.header.pcie) + u64::from(layer) * 4,
-        ) }.map_err(Into::into)
-    }
     pub fn initial(&self, layer: u32, expert: u32) -> Result<Initial> {
         unsafe { record(
             self.data,

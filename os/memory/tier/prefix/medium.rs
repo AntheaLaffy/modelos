@@ -16,7 +16,7 @@ use core::pin::Pin;
 pub(crate) struct Medium<Q> {
     namespace: Range,
     io: Pin<Box<Migration<Q>>>,
-    active: Option<(ObjectId, u64)>,
+    active: Option<u64>,
     /// Last bound Store, the original transport's round-robin cursor.
     pub(crate) instance: u64,
 }
@@ -78,9 +78,7 @@ impl<Q: BlockQueue> Medium<Q> {
         store.set_capacity(Tier::Disk, self.namespace_bytes());
         let started = crate::platform::envelope::now_ns();
         let result = store.begin_spill(self.io.as_mut(), memory, slot, pin, self.namespace, step);
-        if store.moving.is_some() {
-            self.active = Some((store.owner, started));
-        }
+        self.active = store.moving.as_ref().map(|_| started);
         result
     }
     /// Use the exact pending disk lookup reader; no second lookup or new
@@ -97,9 +95,7 @@ impl<Q: BlockQueue> Medium<Q> {
         self.available()?;
         let started = crate::platform::envelope::now_ns();
         let result = store.begin_readback(self.io.as_mut(), memory, within, step);
-        if store.moving.is_some() {
-            self.active = Some((store.owner, started));
-        }
+        self.active = store.moving.as_ref().map(|_| started);
         result
     }
     /// One pass of the existing Image owner. A different Store cannot poll,
@@ -111,7 +107,7 @@ impl<Q: BlockQueue> Medium<Q> {
         store: &mut Store,
         memory: &mut ObjectMemory<O, R>,
     ) -> Result<MoveStatus> {
-        let (_, started) = self.active.ok_or(Error::State)?;
+        let started = self.active.ok_or(Error::State)?;
         let moving = store.moving.as_ref().ok_or(Error::State)?;
         let frame = &store.frames[moving.slot];
         let object = frame.snapshot.as_ref().ok_or(Error::State)?.object();
@@ -121,9 +117,7 @@ impl<Q: BlockQueue> Medium<Q> {
         if status == MoveStatus::Committed {
             record_move(self.instance, object, bytes, readback, started);
         }
-        if store.moving.is_none() {
-            self.active = None;
-        }
+        self.active = store.moving.as_ref().map(|_| started);
         Ok(status)
     }
 }fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: u64) {
@@ -232,7 +226,7 @@ mod tests {
                 .unwrap();
             assert!(pin.is_none());
             assert!(!medium.can_lend(&store));
-            assert_eq!(medium.active.unwrap().0, store.owner);
+            assert!(medium.active.is_some());
             assert!(!medium.can_lend(&store), "pending flush retains the queue");
             assert_eq!(
                 medium.namespace,
@@ -257,7 +251,7 @@ mod tests {
                 );
             }
             assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
-            assert_eq!(medium.active.unwrap().0, store.owner);
+            assert!(medium.active.is_some());
             // Move the containing handle while original pinned Step metadata lives.
             let mut holders = Vec::new();
             holders.push(medium);

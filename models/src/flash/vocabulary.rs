@@ -1056,9 +1056,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "mtp_hc" => {
                 let g = self.model.prompt().weights().geometry();
-                if (g.n, g.hc, g.lr) != (2560, 4, 320) {
-                    return Err(gpu::Error::Unsupported);
-                }
                 let n = u64::from(g.n);
                 let hc = u64::from(g.hc);
                 let d = n * hc;
@@ -1228,7 +1225,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let bank = self.banks.primary();
                 let mut addresses = [0; 16];
                 let count = if op == "ple" {
-                    if (g.n, g.hc) != (2560, 4) { return Err(gpu::Error::Unsupported); }
                     let d = u64::from(g.n) * u64::from(g.hc);
                     let (canonical, bytes) = self.model.state().map_err(|_| gpu::Error::Invalid)?.ple_history();
                     addresses[13] = bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?.address();
@@ -1489,12 +1485,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 );
 
                 let g = model.prompt().weights().geometry();
-                let f = model.experts()
-                    .format(layer)
-                    .map_err(|_| gpu::Error::Invalid)?;
-                if [g.n, g.hc, g.top_k] != [2560, 4, 10] || f.tail != 0 {
-                    return Err(gpu::Error::Unsupported);
-                } // original combine binary contract
                 let rows = u64::from(rows);
                 let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
 

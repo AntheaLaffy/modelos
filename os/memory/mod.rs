@@ -459,9 +459,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn act_for(&mut self, owner: u64) -> u64 {
         core::mem::replace(&mut self.acting, owner)
     }
-    pub fn acting(&self) -> u64 {
-        self.acting
-    }
     /// The Instance that holds this Object (0: the system).
     pub fn owner(&self, id: ObjectId) -> Result<u64> {
         Ok(u64::from(self.entries[self.index(id)?].owner))

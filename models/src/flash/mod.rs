@@ -217,6 +217,13 @@ impl<'a> Model<'a> {
         {
             return Err(Error::Invalid);
         }
+        // The Image uses the original fixed PLE, MTP HC and combine binaries.
+        if (geometry.n, geometry.hc, geometry.top_k) != (2560, 4, 10)
+            || (prompt.weights().draft_options().is_some() && geometry.lr != 320)
+            || (0..experts.layers()).any(|layer| experts.format(layer).unwrap().tail != 0)
+        {
+            return Err(Error::Invalid);
+        }
         let extra = &declaration[shape.raw.len()..];
         let storage: [u64; 2] = unsafe { modelos_core::image::record(extra, 0) }?;
         let bank = modelos_core::image::bank_binding::Bank::new(&extra[16..], live.slots.count, 0)?;
