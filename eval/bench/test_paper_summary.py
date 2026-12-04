@@ -104,11 +104,63 @@ class PaperSummaryTests(unittest.TestCase):
             self.assertEqual(park['value'], .057952823)
             self.assertEqual(park['commit'], original['commit'])
             document, _ = render(root)
-            self.assertIn('| RQ2 stage CDF | 10 | 0 | 20 |', document)
+            self.assertIn('| RQ2 stage CDF | 12 | 0 | 24 |', document)
+            for action in ('park', 'wake'):
+                total = next(line for line in document.splitlines()
+                    if line.startswith(f'| RQ2 stage CDF | activation-modelos-27b | {action}_s:p99 |'))
+                metric = original['figure_numbers'][1]['metrics'][action+'_s']
+                self.assertIn(f"{metric['p99']} s; n={metric['n']}; commit="+original['commit'], total)
             fence = next(line for line in document.splitlines()
                 if line.startswith('| RQ2 stage CDF | activation-modelos-27b | park_fence_s:p99 |'))
             self.assertIn('0.0 s; n=1; commit='+original['commit'], fence)
             self.assertIn('report=results/bench/'+source, fence)
+
+    def test_rq3_ablation_receipt_preserves_controls_and_matching_conditions(self):
+        source = '20261204T073009Z-7121d4fac-modelos-lab.json'
+        original = json.loads((Path(__file__).resolve().parents[2]/'results/bench'/source).read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write(root, source, original)
+            records, _ = collect(root)
+            document, _ = render(root)
+            for mechanism in ('copy', 'pages', 'faults', 'counters'):
+                point = f'rq3-{mechanism}-27b-on-sample20'
+                row = next(line for line in document.splitlines()
+                    if line.startswith(f'| RQ3 {mechanism} | {point} | tpot_ms:p50 |'))
+                receipt = next(r for r in original['figure_numbers'] if r['point'] == point)
+                metric = receipt['metrics']['tpot_ms']
+                self.assertIn(f"{metric['p50']} ms; n={metric['n']}; commit="+receipt['commit'], row)
+                self.assertIn('report=results/bench/'+source, row)
+                control = next(r for r in records if r['point'] == point.replace('-on-', '-off-')
+                    and r['metric'] == 'tpot_ms' and r['statistic'] == 'p50')
+                self.assertTrue(control['baseline'])
+                self.assertTrue(control['partial'])
+                if mechanism == 'faults':
+                    self.assertTrue(row.endswith('| same-cohort strongest_baseline |'))
+                else:
+                    self.assertIn(control['point'], row)
+                    self.assertTrue(row.endswith('| none |'))
+            tlb = next(line for line in document.splitlines()
+                if line.startswith('| RQ3 pages | rq3-pages-27b-on-sample20 | weight_tlb_misses:value |'))
+            self.assertIn('| missing | missing |', tlb)
+
+    def test_rq1_large_budget_lifecycle_keeps_its_original_coordinate(self):
+        source = '20261204T070010Z-7bb5482ed-modelos-g485.json'
+        original = json.loads((Path(__file__).resolve().parents[2]/'results/bench'/source).read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write(root, source, original)
+            records, _ = collect(root)
+            park = next(r for r in records if r['metric'] == 'park_s' and r['statistic'] == 'p99')
+            receipt = original['figure_numbers'][0]
+            self.assertEqual(park['value'], receipt['metrics']['park_s']['p99'])
+            self.assertEqual(park['n'], 2)
+            self.assertEqual(park['commit'], receipt['commit'])
+            self.assertEqual(park['point'], 'rq3-budget-large-on-sample20')
+            document, _ = render(root)
+            self.assertIn('| RQ1 large | 0 | 0 | 8 |', document)
+            self.assertIn('| RQ1 breakdown | 0 | 0 | 8 |', document)
+            self.assertIn('park_s:p99 | 0.418418137 s; n=2; commit='+receipt['commit'], document)
 
     def test_m3_layout_constants_and_session_fraction_have_distinct_sample_bases(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -264,7 +264,8 @@ def inventory():
         add('RQ1 large', f'rq1-large-count-{n}-modelos-sample20', ('slo_attainment', 'slo_models_at_90pct'))
     for model in ('27b', 'flash'):
         for action in ('park', 'wake'):
-            add('RQ2 stage CDF', f'activation-modelos-{model}', tuple(f'{action}_{stage}_s:p99' for stage in ('submit', 'copy', 'map', 'fence', 'ready')))
+            add('RQ2 stage CDF', f'activation-modelos-{model}',
+                (f'{action}_s:p99', *(f'{action}_{stage}_s:p99' for stage in ('submit', 'copy', 'map', 'fence', 'ready'))))
         add('RQ2 activation', f'activation-modelos-{model}', ('activate_to_ready_s:p50', 'activate_to_first_token_s:p50', 'deactivate_to_inactive_s:p50'))
         add('RQ2 cold', f'cold-start-{model}-modelos-sample20', ('qemu_to_first_s:p50',))
         for mechanism in ('copy', 'pages', 'faults', 'counters'):
@@ -361,7 +362,10 @@ def render(root):
         'M3 layout constants have no sampling n; sessions_over_room uses the recorded session count. '
         'M4 UVM retains n=5 but lacks its original measurement commit; M4 copy lacks both n and the original commit. '
         'M1 named sleep modes and actions remain separate from stage receipts without those labels. '
-        'RQ1 rate 0.5 and SLO 1 reuse the count-eight point. RQ3 controls are baseline candidates.', '',
+        'RQ1 rate 0.5 and SLO 1 reuse the count-eight point. RQ3 controls are baseline candidates. '
+        'RQ2 stage CDF includes the recorded park_s/wake_s totals and each stage separately; '
+        'overlapping stage intervals are not summed. RQ1-load lifecycle observations retain their original points '
+        'in the receipt inventory; a budget-large receipt does not fill RQ1-large count or per-model coordinates.', '',
         'Latest means latest recorded measurement by original job timestamp, not a later summary reusing it. '
         'Best means the lowest latency/cost or highest throughput/attainment within the latest recorded cohort. '
         'strongest_baseline uses the same direction and matches model, point family, corpus basename, SLO targets, '
