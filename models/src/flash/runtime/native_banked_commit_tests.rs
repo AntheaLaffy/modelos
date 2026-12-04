@@ -188,13 +188,7 @@ pub(super) fn exercise(
         let mut maps = state.to_vec();
         maps.extend(weights.iter());
         maps.extend(code.iter());
-        maps.extend([
-            native.host.mapping(),
-            native.workspace.mapping(),
-            &command,
-            &local,
-            &seed,
-        ]);
+        maps.extend([native.host.mapping(), native.workspace.mapping(), &command, &local, &seed]);
         // The production prompt QSA keeps its TC scorer for >8 rows and its
         // complete recording unchanged when the coherent positions advance.
         for rows in [3, 257] {
@@ -223,7 +217,15 @@ pub(super) fn exercise(
                 if let Some(first) = &first { assert_eq!(&calls, first); } else { first = Some(calls); }
             }
         }
-        let arguments = |groups: v::BankGroups<'_, '_>, port| groups.argument(model, port);
+        let schema = model.slot_schema(0);
+        let ranges = schema.ranges() as usize;
+        let arguments = |groups: v::BankGroups<'_, '_>, port: usize| {
+            if port & 0x8000 != 0 {
+                use crate::flash::program::RowValue::*;
+                return groups.row_value(((port & 0x7fff) / 8) as u32, [First, Local, ActiveRows, PairRows, Active][port % 8]);
+            }
+            schema.select(groups.row((port / ranges) as u32).bank.selected()).range((port % ranges) as u32).1
+        };
         let mut calls = Vec::new();
         let role = |name| model.entry(registry, name).unwrap();
         let mut sink = |call: crate::flash::program::Call<'_>| {
@@ -398,12 +400,7 @@ pub(super) fn exercise(
                 p.input,
                 window.ple_arena().sub(window.ple_offsets()[ple::decode_ple_buffer::SNAPSHOTS as usize], window.ple().buffer_bytes(ple::decode_ple_buffer::SNAPSHOTS, window.inputs().rows()).unwrap()).address() + u64::from(group.first) * history
             );
-            assert_eq!(
-                p.output,
-                group.bank.range(canonical, history)
-                    .unwrap()
-                    .address()
-            );
+            assert_eq!(p.output, group.bank.range(canonical, history).unwrap().address());
         }
         for part in 0..4 {
             let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,

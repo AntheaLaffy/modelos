@@ -309,7 +309,15 @@ impl<'a> FlashSlot<'a> {
             };
         }
         let banks = BankGroups::new(&group_table[..count], round.inputs.rows());
-        let arguments = |port| banks.argument(self.model, port);
+        let schema = self.model.slot_schema(0);
+        let ranges = schema.ranges() as usize;
+        let arguments = |port: usize| {
+            if port & 0x8000 != 0 {
+                use crate::flash::program::RowValue::*;
+                return banks.row_value(((port & 0x7fff) / 8) as u32, [First, Local, ActiveRows, PairRows, Active][port % 8]);
+            }
+            schema.select(banks.row((port / ranges) as u32).bank.selected()).range((port % ranges) as u32).1
+        };
         if let Some(window) = round.window {
             let known = round.native_tail.as_ref().map(|tail| tail.known);
             let seeds = core::array::from_fn(|row| round.fronts[row].as_ref().map(|front| (front.1.token, front.3)));

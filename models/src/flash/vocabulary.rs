@@ -271,15 +271,6 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             Active => u64::from(self.row(row).first == row),
         }
     }
-    pub(super) fn argument(self, model: &Model<'_>, port: usize) -> u64 {
-        if port & 0x8000 != 0 {
-            use super::program::RowValue::*;
-            return self.row_value(((port & 0x7fff) / 8) as u32, [First, Local, ActiveRows, PairRows, Active][port % 8]);
-        }
-        let schema = model.slot_schema(0);
-        let ranges = schema.ranges() as usize;
-        schema.select(self.row((port / ranges) as u32).bank.selected()).range((port % ranges) as u32).1
-    }
     fn primary(self) -> &'a BankBinding<'a> {
         self.groups[0].bank
     }
