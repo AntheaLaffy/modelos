@@ -86,7 +86,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         .iter()
         .map(|r| {
             let mut v = vec![0; r.capacity() as usize];
-            r.write_slots(&mut v).unwrap();
+            r.write_slots(&mut v);
             v
         })
         .collect();
@@ -234,7 +234,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         .iter()
         .map(|r| {
             let mut p = vec![0; r.capacity() as usize];
-            r.write_slots(&mut p).unwrap();
+            r.write_slots(&mut p);
             p
         })
         .collect();
@@ -384,7 +384,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     drop(bound);
     drop(assignments);
     for r in reservations {
-        pool.release(&mut owner.memory, r).ok().unwrap();
+        pool.release(&mut owner.memory, r);
     }
     owner.unmap(map);
     pool.retire(&mut owner.memory).ok().unwrap();
@@ -470,7 +470,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             .iter()
             .map(|r| {
                 let mut p = vec![0; r.capacity() as usize];
-                r.write_slots(&mut p).unwrap();
+                r.write_slots(&mut p);
                 p
             })
             .collect();
@@ -586,7 +586,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         drop(bound);
         drop(assignments);
         for r in reservations {
-            pool.release(&mut owner.memory, r).ok().unwrap();
+            pool.release(&mut owner.memory, r);
         }
         owner.unmap(map);
         pool.retire(&mut owner.memory).ok().unwrap();
@@ -635,7 +635,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             support::publish_kv(&reservation, 0, &prefix, position);
         }
         let mut slots = vec![0; reservation.capacity() as usize];
-        reservation.write_slots(&mut slots).unwrap();
+        reservation.write_slots(&mut slots);
         let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
         let work = [Work {
             handle,
@@ -695,7 +695,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         assert!(reservation.writer().is_none());
         drop(bound);
         drop(assignments);
-        pool.release(&mut owner.memory, reservation).ok().unwrap();
+        pool.release(&mut owner.memory, reservation);
         owner.unmap(map);
         pool.retire(&mut owner.memory).ok().unwrap();
         owner.retire(destination);
@@ -753,7 +753,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         .iter()
         .map(|r| {
             let mut slots = vec![0; r.capacity() as usize];
-            r.write_slots(&mut slots).unwrap();
+            r.write_slots(&mut slots);
             slots
         })
         .collect();
@@ -883,7 +883,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     drop(bound);
     drop(assignments);
     for r in reservations {
-        pool.release(&mut owner.memory, r).ok().unwrap();
+        pool.release(&mut owner.memory, r);
     }
     owner.unmap(map);
     pool.retire(&mut owner.memory).ok().unwrap();
@@ -911,7 +911,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         .unwrap();
     unsafe { reservation.initialize_after_fence() };
     let mut slots = vec![0; reservation.capacity() as usize];
-    reservation.write_slots(&mut slots).unwrap();
+    reservation.write_slots(&mut slots);
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
     reservation.begin_write(77, 0);
     let destination = owner.map(0x800000000, layout.bytes());
@@ -987,7 +987,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     assert_eq!(reservation.writer(), Some(77));
     unsafe { reservation.release_writer_after_fence() };
     drop(assignments);
-    pool.release(&mut owner.memory, reservation).ok().unwrap();
+    pool.release(&mut owner.memory, reservation);
     owner.unmap(map);
     pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(destination);
@@ -1046,7 +1046,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     let prefix = vec![101; 262141];
     support::publish_kv(&reservation, 0, &prefix, 262141);
     let mut slots = vec![0; reservation.capacity() as usize];
-    reservation.write_slots(&mut slots).unwrap();
+    reservation.write_slots(&mut slots);
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
     let work = [Work {
         handle,
@@ -1142,7 +1142,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     reservation.begin_write(78, 262141);
     unsafe { reservation.release_writer_after_fence() };
     drop(assignments);
-    pool.release(&mut owner.memory, reservation).ok().unwrap();
+    pool.release(&mut owner.memory, reservation);
     owner.unmap(map);
     pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(destination);

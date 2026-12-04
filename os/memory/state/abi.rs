@@ -26,7 +26,6 @@ pub struct SchemaWorkspace {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameLayout {
-    pub space: SchemaWorkspace,
     pub maps: u64,
     pub copies: u64,
     pub commands: u64,

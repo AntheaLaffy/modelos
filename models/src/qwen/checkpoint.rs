@@ -63,7 +63,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         copy: StateCopy,
         prompt: &[u32],
     ) -> Result<Self> {
-        let first = reservation.slot(0).map_err(|_| Error::Invalid)?;
+        let first = reservation.slot(0);
         let slot = geometry.canonical_slot(reservation.handle().slot);
         Self::new(
             range,
@@ -174,7 +174,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             Source::Dense { layers, row_bytes } => {
                 let layer = &layers[index / 2];
                 let base = if index % 2 == 0 { layer.k } else { layer.v };
-                let first = self.reservation.slot(0).map_err(|_| Error::Invalid)?;
+                let first = self.reservation.slot(0);
                 let bytes = self.layout.version.position * row_bytes;
                 Ok(Region {
                     address: base + u64::from(first) * row_bytes,

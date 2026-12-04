@@ -31,9 +31,9 @@ The Engine's charged radix/Snapshot ownership now serves real RAM reuse:
 park/reactivation and completes both original Requests exactly. Disk-tier
 serving and actual disk store/readback remain unfinished.
 
-The caller computes the backend frame layout from the model schema and passes
-that exact `FrameLayout` to `Snapshot::prepare_save`. Memory retains its opaque
-offsets, byte charge, schema and Version; it never calls a GPU frame encoder.
+The Store computes the backend frame layout from the model schema and retains
+its offsets and byte charge. `Snapshot::prepare_save` copies the schema and
+retains only the Object and Version; it never calls a GPU frame encoder.
 Version, backing-tier and lease checks remain in this same preparation path.
 
 Selected append snapshots retain both the saved prefix Version and the

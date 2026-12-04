@@ -389,9 +389,7 @@ impl RamTier {
         }
         for slot in first..have {
             if keys[slot] != 0 {
-                if let Some(held) = map.get_mut(keys[slot] - 1) {
-                    *held = 0;
-                }
+                map[keys[slot] - 1] = 0;
                 keys[slot] = 0;
             }
             clock[slot] = 3;
@@ -695,14 +693,12 @@ impl RamTier {
         };
         for slot in slots {
             let slot = slot.load(Ordering::Relaxed) as usize;
-            if slot < MAX_POOL {
-                clock[slot] = (clock[slot] & KEPT) | 1;
-            }
+            clock[slot] = (clock[slot] & KEPT) | 1;
         }
         if failed {
             for &k in need {
-                let slot = slots.get(k).map_or(0, |slot| slot.load(Ordering::Relaxed)) as usize;
-                if slot < MAX_POOL && keys[slot] != 0 {
+                let slot = slots[k].load(Ordering::Relaxed) as usize;
+                if keys[slot] != 0 {
                     clock[slot] = 0;
                     self.publish_source(keys[slot], false);
                     map[keys[slot] - 1] = 0;

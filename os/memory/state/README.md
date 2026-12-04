@@ -11,7 +11,9 @@ them. The model owns schema decoding; the prefix Store writes COPY operands from
 the prefix snapshot retains the declared frame and its exact Object pin.
 
 `kv::KvPool` owns one ObjectMemory KV allocation. Its private Request spans
-reuse AddressReservations and real Object pins. `KvReservation::begin_write`
+reuse AddressReservations and retain the original extent pins directly. Slot
+projection and drained release consume that constructed ownership without a
+second fallible adapter. `KvReservation::begin_write`
 records one append Step without publishing Version. Explicit unsafe fenced
 commit/abort calls publish or drain that same writer and preserve ownership
 on refusal. This append-only path does not implement arbitrary GDN state,

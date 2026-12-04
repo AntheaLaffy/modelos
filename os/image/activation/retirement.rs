@@ -267,7 +267,7 @@ mod backing_tests {
                     Err(memory::Error::Busy)
                 );
             }
-            pool.release(&mut memory, request).ok().unwrap();
+            pool.release(&mut memory, request);
             for (slot, extent) in slots.iter_mut().zip(&extents) {
                 slot.release_backing(*extent, |id| memory.free(id)).unwrap();
             }
@@ -404,9 +404,7 @@ mod backing_tests {
             unmaps.push(pending);
         }
         if !mixed {
-            pool.release(&mut memory, request.take().unwrap())
-                .ok()
-                .unwrap();
+            pool.release(&mut memory, request.take().unwrap());
         }
         for (slot, extent) in slots.iter_mut().zip(&extents) {
             assert_eq!(
@@ -435,7 +433,7 @@ mod backing_tests {
                 assert_eq!(slot.id, Some(extent.id));
                 assert!(slot.owns_object);
             }
-            pool.release(&mut memory, request).ok().unwrap();
+            pool.release(&mut memory, request);
         }
         let held_records = memory.occupancy();
         let held_vram_free = memory.stats(Tier::Vram).free_bytes;

@@ -780,7 +780,7 @@ impl Store {
                     )?;
                     f.entry.slot = op.slot;
                     let save = match objects::with_memory(|m| {
-                        Snapshot::prepare_save(m, object, f.layout.version, &f.schema, f.frame, prefix)
+                        Snapshot::prepare_save(m, object, f.layout.version, &f.schema, prefix)
                     }) {
                         Ok(save) => save,
                         Err(_) => {
@@ -818,7 +818,7 @@ impl Store {
             Status::Failed(_) => Err(Error::Engine),
             Status::Complete if op.kind == Kind::Restore && !op.cancelled => {
                 native.restore(op.work, &f.layout.version, &done).map(|()| {
-                    Self::record(b"restored", op.work, f.layout.version.position, f.frame.space.payload_bytes);
+                    Self::record(b"restored", op.work, f.layout.version.position, f.layout.space.payload_bytes);
                 })
             }
             _ => Ok(()),
@@ -839,7 +839,7 @@ impl Store {
             if published { b"saved" } else { b"save_cancelled" },
             op.work,
             f.layout.version.position,
-            f.frame.space.payload_bytes,
+            f.layout.space.payload_bytes,
         );
         op.done = true;
         adoption.map(|()| true)
@@ -1130,7 +1130,7 @@ mod tests {
                 .unwrap();
             let schema = alloc::vec![5;32];
             let mut prefix = [0; 32];
-            let (snapshot, lease) = Snapshot::prepare_save(memory, object, version, &schema, frame, &mut prefix)
+            let (snapshot, lease) = Snapshot::prepare_save(memory, object, version, &schema, &mut prefix)
                 .unwrap();
             memory.unpin(lease);
             let mut f = Box::new(Frame {

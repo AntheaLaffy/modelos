@@ -99,7 +99,6 @@ pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout
     let payload = (release + 4).next_multiple_of(4096);
     let bytes = (payload + space.payload_bytes).next_multiple_of(4096);
     Ok(FrameLayout {
-        space,
         maps,
         copies: copy_at,
         commands,

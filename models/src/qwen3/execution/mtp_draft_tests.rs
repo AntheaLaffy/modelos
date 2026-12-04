@@ -47,7 +47,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     ).unwrap();
     unsafe { lease.initialize_after_fence() };
     let mut slots = vec![0; lease.capacity() as usize];
-    lease.write_slots(&mut slots).unwrap();
+    lease.write_slots(&mut slots);
     let assignments = [KvAssignment::from_memory(&lease, &slots, whole(&state))];
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 512).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x5000000000, metadata_layout.bytes());
@@ -205,7 +205,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     assert_eq!(flight.round.states[1].draft_count, 0);
     drop(flight);
     drop(assignments);
-    pool.release(&mut owner.memory, lease).ok().unwrap();
+    pool.release(&mut owner.memory, lease);
     owner.retire(output);
     owner.retire(workspace);
     owner.retire(metadata_map);

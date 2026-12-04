@@ -372,7 +372,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let (pool, memory) = self.workers.reservations.get();
         let reservation = unsafe { &mut *pool }.reserve(unsafe { &mut *memory },
             work.handle, KvDemand { request: work.request, tokens })?;
-        let bank = (reservation.slot(0).unwrap() - 1) as usize / context as usize;
+        let bank = (reservation.slot(0) - 1) as usize / context as usize;
         let copy = unsafe { self.native_execution.request_sequence(index) };
         copy[..prompt.len()].copy_from_slice(prompt);
         self.requests[index] = Some(Request {
@@ -414,13 +414,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let index = work.handle.slot as usize;
         let request = self.requests[index].take().ok_or(Error::State)?;
         let (pool, memory) = self.workers.reservations.get();
-        match unsafe { &mut *pool }.release(unsafe { &mut *memory }, request.reservation) {
-            Ok(()) => Ok(()),
-            Err((error, reservation)) => {
-                self.requests[index] = Some(Request { reservation, ..request });
-                Err(error.into())
-            }
-        }
+        unsafe { &mut *pool }.release(unsafe { &mut *memory }, request.reservation);
+        Ok(())
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
         self.prefill = table.prefill != 0;

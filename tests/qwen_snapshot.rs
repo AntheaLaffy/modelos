@@ -87,7 +87,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
     let ticket = Ticket { step: 51, op: 0 };
     let mut prefix = vec![0u8; 32];
     let save = unsafe {
-        Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &schema, frame, &mut prefix)
+        Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &schema, &mut prefix)
     }
     .unwrap();
     assert_eq!((regions.iter().map(|r| r.bytes).sum::<u64>(), regions.len()), (2048, 4));
@@ -154,8 +154,8 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
     drop(view);
     owner.retire(frame_map);
     owner.unmap(mapped);
-    pool.release(&mut owner.memory, source).ok().unwrap();
-    pool.release(&mut owner.memory, target).ok().unwrap();
+    pool.release(&mut owner.memory, source);
+    pool.release(&mut owner.memory, target);
     pool.retire(&mut owner.memory).ok().unwrap();
 }
 #[test]
@@ -190,7 +190,7 @@ fn short_buffers_leave_checkpoint_outputs_untouched() {
     ).unwrap().layout(), view.layout());
     drop(view);
     owner.unmap(mapped);
-    pool.release(&mut owner.memory, source).ok().unwrap();
+    pool.release(&mut owner.memory, source);
     pool.retire(&mut owner.memory).ok().unwrap();
 }
 
@@ -229,7 +229,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
         .unwrap();
     let mut prefix = [0; 32];
     let save = unsafe {
-        Snapshot::prepare_save(&mut owner.memory, object, layout.version, &schema, frame, &mut prefix)
+        Snapshot::prepare_save(&mut owner.memory, object, layout.version, &schema, &mut prefix)
     }
     .unwrap();
     let (snapshot, lease) = save;
@@ -238,6 +238,6 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     owner.memory.free(snapshot.object()).unwrap();
     drop(view);
     owner.unmap(mapped);
-    pool.release(&mut owner.memory, source).ok().unwrap();
+    pool.release(&mut owner.memory, source);
     pool.retire(&mut owner.memory).ok().unwrap();
 }

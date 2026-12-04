@@ -160,7 +160,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         target_regions[0].address,
         target_range.address() + u64::from(grown.canonical_slot(11)) * 61440
     );
-    assert_ne!(source.slot(0).unwrap(), target.slot(0).unwrap());
+    assert_ne!(source.slot(0), target.slot(0));
     let mut offset = 0;
     let mut roles = [0; 7];
     for r in &regions {
@@ -216,7 +216,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         let ticket = Ticket { step: 51, op: 0 };
         let mut prefix = vec![0; l.schema_bytes];
         let save = unsafe {
-            Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &header, frame, &mut prefix)
+            Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &header, &mut prefix)
         }
         .unwrap();
         assert_eq!((regions.len(), regions.iter().map(|r| r.bytes).sum::<u64>()), (copy_count as usize, payload_bytes));
@@ -282,12 +282,9 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     drop(view);
     owner.unmap(mapped);
     owner.unmap(target_map);
-    source_pool.release(&mut owner.memory, source).ok().unwrap();
-    target_pool.release(&mut owner.memory, target).ok().unwrap();
-    target_pool
-        .release(&mut owner.memory, unrelated)
-        .ok()
-        .unwrap();
+    source_pool.release(&mut owner.memory, source);
+    target_pool.release(&mut owner.memory, target);
+    target_pool.release(&mut owner.memory, unrelated);
     source_pool.retire(&mut owner.memory).ok().unwrap();
     target_pool.retire(&mut owner.memory).ok().unwrap();
 }
@@ -494,7 +491,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 assert_eq!(
                     (part.address, part.bytes),
                     (
-                        bank.address() + source.slot(0).unwrap() as u64 * 1024,
+                        bank.address() + source.slot(0) as u64 * 1024,
                         (tokens as u64 - 1) * 1024
                     )
                 );
@@ -553,12 +550,9 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         }
         owner.unmap(map);
         owner.unmap(target_map);
-        source_pool.release(&mut owner.memory, source).ok().unwrap();
-        target_pool.release(&mut owner.memory, target).ok().unwrap();
-        target_pool
-            .release(&mut owner.memory, unrelated)
-            .ok()
-            .unwrap();
+        source_pool.release(&mut owner.memory, source);
+        target_pool.release(&mut owner.memory, target);
+        target_pool.release(&mut owner.memory, unrelated);
         source_pool.retire(&mut owner.memory).ok().unwrap();
         target_pool.retire(&mut owner.memory).ok().unwrap();
         owner.retire(mirror);

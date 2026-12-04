@@ -3,13 +3,11 @@
 //! Snapshot Object. Its Version and data move together across tiers. Private
 //! writers restore into their own pages before appending. The owner invalidates
 //! prepared copies when its state changes and collects completion before retirement.
-use crate::memory::{state, Error, Lease, ObjectId, ObjectMemory};
-use state::abi::{FrameLayout, Version};
+use crate::memory::{state::Version, Error, Lease, ObjectId, ObjectMemory};
 #[must_use = "Keep the frame Object until the radix entry and all readers retire"]
 pub struct Snapshot {
     object: ObjectId,
     version: Version,
-    payload_bytes: u64,
 }
 impl Snapshot {
     /// Prepare a SAVE in the owner's constructed RAM frame.
@@ -21,16 +19,14 @@ impl Snapshot {
         object: ObjectId,
         version: Version,
         schema: &[u8],
-        frame: FrameLayout,
         prefix: &mut [u8],
     ) -> Result<(Self, Lease), Error> {
         let lease = memory.pin(object)?;
         prefix[..schema.len()].copy_from_slice(schema);
-        Ok((Self { object, version, payload_bytes: frame.space.payload_bytes }, lease))
+        Ok((Self { object, version }, lease))
     }
     pub fn object(&self) -> ObjectId { self.object }
     pub fn version(&self) -> Version { self.version }
-    pub fn payload_bytes(&self) -> u64 { self.payload_bytes }
 }
 #[cfg(test)]
 mod tests {
@@ -50,17 +46,9 @@ mod tests {
         let object = memory.allocate(Kind::Tensor, Tier::Ram, 512, 1).unwrap();
         (memory, object)
     }
-    fn frame(payload_bytes: u64) -> FrameLayout {
-        let mut space = state::abi::SchemaWorkspace::default();
-        space.payload_bytes = payload_bytes;
-        FrameLayout {
-            space, maps: 0, copies: 0, commands: 0, release: 0, payload: 0,
-            bytes: 0, copy_capacity: 0, command_capacity: 0,
-        }
-    }
     fn save(memory: &mut Memory, object: ObjectId, prefix: &mut [u8]) -> (Snapshot, Lease) {
         let version = Version { position: 9, ..Version::default() };
-        unsafe { Snapshot::prepare_save(memory, object, version, &[1, 2, 3], frame(77), prefix) }.unwrap()
+        unsafe { Snapshot::prepare_save(memory, object, version, &[1, 2, 3], prefix) }.unwrap()
     }
     struct CopyDevice {
         completion: Option<Completion>,
@@ -85,7 +73,6 @@ mod tests {
         assert_eq!(prefix, [1, 2, 3, 0, 0, 0, 0, 0]);
         assert_eq!(snapshot.object(), object);
         assert_eq!(snapshot.version().position, 9);
-        assert_eq!(snapshot.payload_bytes(), 77);
         assert_eq!(memory.free(object), Err(Error::Busy));
         memory.unpin(lease);
         memory.free(object).unwrap();
@@ -96,7 +83,7 @@ mod tests {
         memory.free(object).unwrap();
         let mut prefix = [9u8; 4];
         let result = unsafe {
-            Snapshot::prepare_save(&mut memory, object, Version::default(), &[1, 2], frame(0), &mut prefix)
+            Snapshot::prepare_save(&mut memory, object, Version::default(), &[1, 2], &mut prefix)
         };
         assert!(matches!(result, Err(Error::Missing)));
         assert_eq!(prefix, [9; 4]);
@@ -127,7 +114,6 @@ mod tests {
                 assert!(done.was_accepted());
                 let (snapshot, lease) = ticket.retire().ok().unwrap();
                 assert_eq!(snapshot.object(), object);
-                assert_eq!(snapshot.payload_bytes(), 77);
                 memory.unpin(lease);
                 memory.free(object).unwrap();
             }

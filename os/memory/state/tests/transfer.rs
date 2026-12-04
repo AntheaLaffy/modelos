@@ -259,7 +259,7 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     assert_eq!((repeated.address(), repeated.bytes()), (kv.address(), kv.bytes()));
     let none = [&other];
     assert!(matches!(reservation.mapped_range(&none), Err(crate::gpu::Error::Missing)));
-    pool.release(&mut world.memory, reservation).ok().unwrap();
+    pool.release(&mut world.memory, reservation);
     assert_eq!(kv.more().len(), 2);
 }
 
@@ -390,8 +390,8 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     assert_eq!(range.address(), base);
     assert_eq!(range.bytes(), 16384);
     assert_eq!(range.sub(8184, 16).mappings().count(), 2);
-    assert_eq!(lease.slot(0), Ok(1));
-    assert_eq!(lease.slot(6), Ok(7));
+    assert_eq!(lease.slot(0), 1);
+    assert_eq!(lease.slot(6), 7);
 
     let private = pool
         .reserve(
@@ -402,9 +402,9 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
             crate::memory::state::KvDemand { request: 2, tokens: 5 + 2 },
         )
         .unwrap();
-    assert!(private.slot(0).unwrap() > lease.slot(6).unwrap());
-    pool.release(&mut world.memory, private).ok().unwrap();
-    pool.release(&mut world.memory, lease).ok().unwrap();
+    assert!(private.slot(0) > lease.slot(6));
+    pool.release(&mut world.memory, private);
+    pool.release(&mut world.memory, lease);
     for mapping in [shifted_first, shifted_second, first, second] {
         world
             .tables

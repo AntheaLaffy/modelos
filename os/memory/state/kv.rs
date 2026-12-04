@@ -172,43 +172,6 @@ pub(crate) fn reserve_extents<const O: usize, const A: usize>(
     Ok((ids, extents.count))
 }
 
-/// One pin per extent, held by a live Request reservation.
-struct Pins {
-    leases: [Option<Lease>; KV_EXTENTS],
-}
-impl Pins {
-    fn take<const O: usize, const A: usize>(
-        memory: &mut ObjectMemory<O, A>,
-        extents: &Extents,
-    ) -> Result<Self> {
-        let mut pins = Self {
-            leases: [const { None }; KV_EXTENTS],
-        };
-        for (k, object) in extents.as_slice().iter().enumerate() {
-            match memory.pin(object.id) {
-                Ok(lease) => pins.leases[k] = Some(lease),
-                Err(error) => {
-                    // This call's own pins only; no user saw them.
-                    pins.release(memory);
-                    return Err(error);
-                }
-            }
-        }
-        Ok(pins)
-    }
-    /// Consume the reservation's original pins, last extent first.
-    fn release<const O: usize, const A: usize>(
-        &mut self,
-        memory: &mut ObjectMemory<O, A>,
-    ) {
-        for slot in self.leases.iter_mut().rev() {
-            if let Some(lease) = slot.take() {
-                memory.unpin(lease);
-            }
-        }
-    }
-}
-
 /// Reserved physical KV bytes, with no logical users or initialization claim.
 /// Growth holds this capability while the original active pool drains. It is
 /// turned into the same KvPool only during the next fenced activation.
@@ -427,22 +390,21 @@ impl<const R: usize> KvPool<R> {
             .checked_next_multiple_of(u64::from(self.granule))
             .ok_or(Error::Capacity)?;
         // Live spans and released holes are granule multiples from zero.
-        let span = match self.ranges.reserve(rounded, 1) {
-            Ok(span) => span,
-            Err(error) => {
-                return Err(error);
+        let span = self.ranges.reserve(rounded, 1)?;
+        let mut pins = [const { None }; KV_EXTENTS];
+        for (k, object) in self.extents.as_slice().iter().enumerate() {
+            match memory.pin(object.id) {
+                Ok(lease) => pins[k] = Some(lease),
+                Err(error) => {
+                    // Nothing was posted: return only this reservation's pins and span.
+                    for lease in pins.into_iter().rev().flatten() {
+                        memory.unpin(lease);
+                    }
+                    self.ranges.release(span.ticket).unwrap();
+                    return Err(error);
+                }
             }
-        };
-        let pins = match Pins::take(memory, &self.extents) {
-            Ok(pins) => pins,
-            Err(error) => {
-                // Serialized metadata only: no GPU Op was submitted or accepted.
-                self.ranges
-                    .release(span.ticket)
-                    .expect("new private KV span must remain owned");
-                return Err(error);
-            }
-        };
+        }
         Ok(KvReservation {
             span,
             pins,
@@ -453,18 +415,18 @@ impl<const R: usize> KvPool<R> {
             writer: Cell::new(None),
         })
     }
-    /// Return a drained Request reservation. Pending writers retain the exact
-    /// owner on error; a timeout supplies neither drain proof nor reusable KV.
+    /// Return the original pins and span after the owner drains every user.
     pub fn release<const O: usize, const A: usize>(
         &mut self,
         memory: &mut ObjectMemory<O, A>,
-        mut reservation: KvReservation,
-    ) -> core::result::Result<(), (Error, KvReservation)> {
-        reservation.pins.release(memory);
+        reservation: KvReservation,
+    ) {
+        for lease in reservation.pins.into_iter().rev().flatten() {
+            memory.unpin(lease);
+        }
         self.ranges
             .release(reservation.span.ticket)
             .expect("validated private KV span must remain owned");
-        Ok(())
     }
     /// Retire after all logical users and all actual mappings have drained.
     /// Busy returns this owner with the entire backing.
@@ -493,7 +455,7 @@ struct Writer {
 #[must_use = "Return these exact pins to KvPool only after all accepted users drain"]
 pub struct KvReservation {
     span: AddressLease,
-    pins: Pins,
+    pins: [Option<Lease>; KV_EXTENTS],
     handle: Handle,
     request: u32,
     demand: u32,
@@ -533,7 +495,7 @@ impl KvReservation {
 
     /// The pool's first extent, which names it; every extent is pinned.
     pub fn object(&self) -> ObjectId {
-        self.pins.leases[0]
+        self.pins[0]
             .as_ref()
             .expect("a live reservation holds its first extent")
             .object()
@@ -541,7 +503,7 @@ impl KvReservation {
     /// The pool's extents in VA order, each pinned by this reservation; the
     /// first names the pool.
     pub fn extents(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        self.pins.leases.iter().flatten().map(Lease::object)
+        self.pins.iter().flatten().map(Lease::object)
     }
     /// Exact Request capability for which this private span was reserved.
     pub fn handle(&self) -> Handle {
@@ -556,24 +518,15 @@ impl KvReservation {
         self.demand
     }
     /// One actual reserved logical token, not a device/physical address.
-    pub fn slot(&self, position: u32) -> Result<u32> {
-        self.span
-            .range
-            .address
-            .checked_add(1)
-            .and_then(|n| n.checked_add(u64::from(position)))
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or(Error::Capacity)
+    pub fn slot(&self, position: u32) -> u32 {
+        self.span.range.address as u32 + 1 + position
     }
-    /// Copy only the admitted token IDs into caller-charged metadata. All
-    /// validation precedes writes; zero is never emitted as a native slot.
-    pub fn write_slots(&self, out: &mut [u32]) -> Result<()> {
-        let last = self.demand - 1;
-        let start = self.slot(last)? - last;
+    /// Project the admitted token IDs into caller-charged metadata.
+    pub fn write_slots(&self, out: &mut [u32]) {
+        let start = self.slot(0);
         for (i, slot) in out.iter_mut().enumerate() {
             *slot = start + i as u32;
         }
-        Ok(())
     }
     /// Borrow-free metadata observation, never a live checkpoint/data lease.
     pub fn version(&self) -> Version {
@@ -765,7 +718,7 @@ mod extent_tests {
         }
         let (error, mut pool) = pool.retire(&mut memory).err().unwrap();
         assert_eq!(error, Error::Busy);
-        pool.release(&mut memory, reservation).ok().unwrap();
+        pool.release(&mut memory, reservation);
 
         // A pin on the first extent can outlive the logical users. Failed
         // retirement leaves even the unpinned tail in the original layout.
@@ -829,9 +782,7 @@ mod reservation_wait_tests {
             Some(Error::NoSpace)
         );
         for slot in [0, 2] {
-            pool.release(&mut m, leases[slot].take().unwrap())
-                .ok()
-                .unwrap();
+            pool.release(&mut m, leases[slot].take().unwrap());
         }
         let logical = pool.ranges.stats();
         assert_eq!((logical.free_bytes, logical.largest_free), (16, 8));
@@ -845,15 +796,11 @@ mod reservation_wait_tests {
             assert_eq!((m.stats(Tier::Ram), m.occupancy()), physical);
         }
         assert_eq!(leases[1].as_ref().unwrap().version(), version);
-        pool.release(&mut m, leases[1].take().unwrap())
-            .ok()
-            .unwrap();
+        pool.release(&mut m, leases[1].take().unwrap());
         let admitted = pool.reserve(&mut m, handle(4), KvDemand { request: 5, tokens: 6 + 6 }).unwrap();
         assert_eq!(admitted.capacity(), 12);
-        pool.release(&mut m, admitted).ok().unwrap();
-        pool.release(&mut m, leases[3].take().unwrap())
-            .ok()
-            .unwrap();
+        pool.release(&mut m, admitted);
+        pool.release(&mut m, leases[3].take().unwrap());
         pool.retire(&mut m).ok().unwrap();
         assert_eq!(m.stats(Tier::Ram).free_bytes, 65536);
     }

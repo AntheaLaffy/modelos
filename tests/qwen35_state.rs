@@ -437,7 +437,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         maps.push(m);
     }
     let mut slots = vec![0; r.capacity() as usize];
-    r.write_slots(&mut slots).unwrap();
+    r.write_slots(&mut slots);
     let destination = owner.map(0x800000000, layout.bytes());
     let source = owner.map_in(Tier::Ram, 0xc00000000, layout.bytes());
     {
@@ -484,7 +484,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     }
     owner.retire(destination);
     owner.retire(source);
-    pool.release(&mut owner.memory, r).ok().unwrap();
+    pool.release(&mut owner.memory, r);
     for m in maps {
         owner.unmap(m);
     }

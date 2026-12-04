@@ -58,7 +58,7 @@ fn advance(r: &KvReservation, n: u32) {
 }
 fn ids(r: &KvReservation) -> Vec<u32> {
     let mut s = vec![0; r.capacity() as usize];
-    r.write_slots(&mut s).unwrap();
+    r.write_slots(&mut s);
     s
 }
 #[test]
@@ -127,8 +127,8 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     );
     drop(m);
     drop(assignments);
-    broker.release(&mut owner.memory, a).ok().unwrap();
-    broker.release(&mut owner.memory, b).ok().unwrap();
+    broker.release(&mut owner.memory, a);
+    broker.release(&mut owner.memory, b);
     owner.unmap(pool);
     broker.retire(&mut owner.memory).ok().unwrap();
 }
@@ -171,7 +171,7 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     drop(metadata);
     drop(assignments);
     for r in reservations {
-        broker.release(&mut owner.memory, r).ok().unwrap();
+        broker.release(&mut owner.memory, r);
     }
     owner.unmap(pool);
     broker.retire(&mut owner.memory).ok().unwrap();
@@ -233,7 +233,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     assert!(output[bytes..].iter().all(|&b| b == 0xa5));
     drop(metadata);
     drop(assignments);
-    broker.release(&mut owner.memory, reservation).ok().unwrap();
+    broker.release(&mut owner.memory, reservation);
     owner.unmap(mapped);
     broker.retire(&mut owner.memory).ok().unwrap();
 }

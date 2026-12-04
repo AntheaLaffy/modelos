@@ -375,7 +375,6 @@ impl Cached {
             object,
             version,
             &schema,
-            frame,
             &mut prefix,
         )
         .unwrap();

@@ -165,9 +165,7 @@ impl<'a> Inputs<'a> {
                 reservation.capacity() as usize,
             )
         };
-        reservation
-            .write_slots(ids)
-            .expect("Memory reservation demand fits the admitted context");
+        reservation.write_slots(ids);
         for (n, &id) in ids.iter().enumerate() {
             unsafe { self.cpu.add(self.layout.wide).cast::<u64>().add(i * self.layout.sequence + n).write(u64::from(id)); }
         }
@@ -246,16 +244,9 @@ impl<'a> Inputs<'a> {
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
         self.index_table.set(None);
         let r = self.slot_mut(w.handle.slot as usize).reservation.take().unwrap();
-        match unsafe { &mut *self.pool }.release(unsafe { &mut *self.memory }, r) {
-            Ok(()) => {
-                *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
-                Ok(())
-            },
-            Err((error, r)) => {
-                self.slot_mut(w.handle.slot as usize).reservation = Some(r);
-                Err(error.into())
-            }
-        }
+        unsafe { &mut *self.pool }.release(unsafe { &mut *self.memory }, r);
+        *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
+        Ok(())
     }
     pub(super) unsafe fn slot_ids(&self, w: Work) -> &'a [u32] {
         unsafe { slice::from_raw_parts(

@@ -248,7 +248,7 @@ mod pressure_tests {
             )
             .unwrap();
         assert_eq!(reservation.capacity(), 16384);
-        pool.release(&mut memory, reservation).ok().unwrap();
+        pool.release(&mut memory, reservation);
         pool.retire(&mut memory).ok().unwrap();
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 22 << 20);
     }
