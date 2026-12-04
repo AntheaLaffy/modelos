@@ -460,37 +460,29 @@ impl<'a> Graph<'a> {
     pub fn facts(&self) -> u32 {
         self.facts.len() as u32
     }
-    pub fn fact(&self, index: u32) -> Result<u32> {
-        self.facts
-            .get(index as usize)
-            .map(|&bytes| u32::from_le_bytes(bytes))
-            .ok_or(Error::Invalid)
+    pub fn fact(&self, index: u32) -> u32 {
+        u32::from_le_bytes(self.facts[index as usize])
     }
     pub fn buffers(&self) -> u32 {
         self.buffers.len() as u32
     }
-    pub fn buffer(&self, index: u32) -> Result<BufferSpec> {
-        self.buffers.get(index as usize).map(read).ok_or(Error::Invalid)
+    pub fn buffer(&self, index: u32) -> BufferSpec {
+        read(&self.buffers[index as usize])
     }
     pub fn stages(&self) -> u32 {
         (self.stages.len() / self.stage_bytes) as u32
     }
-    pub fn stage(&self, index: u32) -> Result<StageSpec> {
-        self.stage_records().nth(index as usize).ok_or(Error::Invalid)
+    pub fn stage(&self, index: u32) -> StageSpec {
+        let start = index as usize * self.stage_bytes;
+        let bytes = &self.stages[start..start + self.stage_bytes];
+        let mut stage = StageSpec::default();
+        // The parser bounded this integer record by StageSpec's capacity.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), (&mut stage as *mut StageSpec).cast::<u8>(), bytes.len()); }
+        stage
     }
 
     pub(super) fn stage_records(&self) -> impl Iterator<Item = StageSpec> + '_ {
-        self.stages.chunks_exact(self.stage_bytes).map(|bytes| {
-            let mut stage = StageSpec::default();
-            // The parser bounded this integer record by StageSpec's capacity.
-            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), (&mut stage as *mut StageSpec).cast::<u8>(), bytes.len()); }
-            stage
-        })
-    }
-
-    /// The graph reader already admitted the index in this operand or term.
-    pub(super) fn fact_value(&self, index: u32) -> u32 {
-        u32::from_le_bytes(self.facts[index as usize])
+        (0..self.stages()).map(|index| self.stage(index))
     }
     /// Borrow a name at an offset admitted by the graph parser.
     pub fn name(&self, offset: u32) -> &'a str {
@@ -498,7 +490,7 @@ impl<'a> Graph<'a> {
     }
     /// A buffer's bytes for a round of `rows`.
     pub fn buffer_bytes(&self, index: u32, rows: u32) -> Result<u64> {
-        self.size_buffer(self.buffer(index)?, rows)
+        self.size_buffer(self.buffer(index), rows)
     }
 
     fn size_buffer(&self, b: BufferSpec, rows: u32) -> Result<u64> {
@@ -508,7 +500,7 @@ impl<'a> Graph<'a> {
                 Term::CONSTANT => t.value,
                 Term::ROWS => rows,
                 Term::BLOCKS => rows.div_ceil(t.value),
-                _ => self.fact_value(t.value),
+                _ => self.fact(t.value),
             };
             bytes = bytes
                 .checked_mul(u64::from(factor))

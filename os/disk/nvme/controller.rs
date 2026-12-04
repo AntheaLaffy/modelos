@@ -29,7 +29,7 @@ pub enum Progress {
 pub struct Controller<'a, R: ControllerRegisters> {
     registers: R,
     admin: Queue<'a>,
-    io: Queue<'a>,
+    pub(in crate::disk) io: Queue<'a>,
     identify: MemoryRegion<CoherentRam>,
     namespace_id: u32,
     stage: Stage,
@@ -94,9 +94,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             return Err(Error::Uncertain);
         }
         Ok((&mut self.io, &mut self.registers))
-    }
-    pub fn io_depth(&self) -> usize {
-        self.io.depth()
     }
     fn write64(&mut self, offset: u64, value: u64) -> Result<()> {
         self.registers.write32(offset, value as u32)?;

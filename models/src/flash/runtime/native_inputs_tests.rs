@@ -101,7 +101,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         let mut offsets = [0; MAX_BUFFERS];
                         frame.graph().layout(active_capacity, &mut offsets).unwrap();
                         assert_eq!(frame.offsets(), &offsets[..]);
-                        assert_eq!((frame.rows(), layout.capacity, frame.graph().fact(0).unwrap()), (rows, active_capacity, active_capacity));
+                        assert_eq!((frame.rows(), layout.capacity, frame.graph().fact(0)), (rows, active_capacity, active_capacity));
                         assert_eq!(unsafe { cpu.add(layout.ple.offset as usize).read() }, 0x7b);
                         let ple = frame.live(crate::flash::vocabulary::PLE_INPUT).unwrap().unwrap();
                         unsafe { frame.bind_ple_alias(ple.alias(0xd500000000)) };

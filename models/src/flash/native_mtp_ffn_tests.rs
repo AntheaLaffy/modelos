@@ -260,7 +260,7 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
             assert!(groups>0);std::println!("Original complete MTP FFN sequences: {groups}");
             assert!(offsets[15]>offsets[14]);
             assert_ne!(offsets[3],offsets[6]);
-            assert_eq!(graph.buffer(11).unwrap().element,4);
+            assert_eq!(graph.buffer(11).element,4);
         });
     }).unwrap().join().unwrap();
 }

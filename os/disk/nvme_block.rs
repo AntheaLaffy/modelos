@@ -72,7 +72,7 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
     // The SQ retains one empty entry to distinguish full from empty. The
     // corresponding PRP/command records were already admitted at construction.
     fn max_in_flight(&self) -> usize {
-        self.controller.io_depth().saturating_sub(1)
+        self.controller.io.depth().saturating_sub(1)
     }
     fn max_bytes(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
         let n = self.namespace.limit(disk, self.address.max_bytes(memory, bytes));

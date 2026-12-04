@@ -25,16 +25,16 @@ mod recipe;
 fn describe(bytes: &[u8], geometry: Value, rows: u32) -> Value {
     let g = Graph::parse(bytes).unwrap();
     let buffers:Vec<_>=(0..g.buffers()).map(|i|{
-        let b=g.buffer(i).unwrap();
+        let b=g.buffer(i);
         json!({"name":g.name(b.name),"element":b.element,"dims":b.dims.map(|t|[t.kind,t.value])})
     }).collect();
     let stages:Vec<_>=(0..g.stages()).map(|i|{
-        let s=g.stage(i).unwrap();
+        let s=g.stage(i);
         json!({"op":g.name(s.op),"first":s.first,"last":s.last,"every":s.every,
             "residues":s.residues,"segment":s.segment,
             "operands":s.operands[..s.count as usize].iter().map(|o|[o.kind,o.index]).collect::<Vec<_>>()})
     }).collect();
-    json!({"geometry":geometry,"rows":rows,"facts":(0..g.facts()).map(|i|g.fact(i).unwrap()).collect::<Vec<_>>(),
+    json!({"geometry":geometry,"rows":rows,"facts":(0..g.facts()).map(|i|g.fact(i)).collect::<Vec<_>>(),
         "buffers":buffers,"stages":stages,
         "shapes":g.shape_classes().map(|shape| json!({"id":shape.id.0,"batch_slots":shape.batch_slots,"candidates":shape.candidates,
             "staging":{"descriptors":shape.staging.descriptors,"push_words":shape.staging.push_words,"kernels":shape.staging.kernels},

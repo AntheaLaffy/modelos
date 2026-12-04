@@ -1026,7 +1026,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
                 core::iter::once(262144),
                 f.query_heads,
                 f.kv_heads,
-                schema.program.fact(3).unwrap(),
+                schema.program.fact(3),
                 170,
             )
         ),
@@ -1079,7 +1079,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         core::iter::once(262142),
         f.query_heads,
         f.kv_heads,
-        schema.program.fact(2).unwrap(),
+        schema.program.fact(2),
         170,
     );
     let ordinary = Round {

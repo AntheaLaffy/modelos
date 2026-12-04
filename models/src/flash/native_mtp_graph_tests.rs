@@ -680,7 +680,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             // slot and updating the chain's token/row records.
             let original = *mtp.graph();
             let stages: Vec<_> = (0..original.stages())
-                .map(|index| original.stage(index).unwrap())
+                .map(|index| original.stage(index))
                 .collect();
             let mut mtp = unsafe {
                 mtp.advance(
@@ -693,7 +693,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(input_row(&mtp, cpu, &mtp_host)[1], work.position + 1);
             assert_eq!(
                 (0..original.stages())
-                    .map(|index| original.stage(index).unwrap())
+                    .map(|index| original.stage(index))
                     .collect::<Vec<_>>(),
                 stages,
                 "advance must not rewrite any retained pass graph"
@@ -701,7 +701,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let mut mtp = unsafe { mtp.advance(work) };
             assert_eq!(
                 (0..mtp.graph().stages())
-                    .map(|index| mtp.graph().stage(index).unwrap())
+                    .map(|index| mtp.graph().stage(index))
                     .collect::<Vec<_>>(),
                 stages
             );
@@ -722,7 +722,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(input_row(&rebound, cpu, &mtp_host)[0], 11);
             assert_eq!(
                 (0..original.stages())
-                    .map(|index| original.stage(index).unwrap())
+                    .map(|index| original.stage(index))
                     .collect::<Vec<_>>(),
                 stages,
                 "a new Step must preserve the activation's immutable graphs"

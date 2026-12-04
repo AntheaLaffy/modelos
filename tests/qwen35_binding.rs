@@ -56,7 +56,7 @@ fn bind_all() {
         );
         let graph = model.architecture();
         for stage in 0..graph.stages() {
-            let stage = graph.stage(stage).unwrap();
+            let stage = graph.stage(stage);
             for operand in &stage.operands[..stage.count as usize] {
                 if operand.kind == modelos_core::model::graph::Operand::WEIGHT {
                     model.binding.mapped(d.tensor(operand.index)).unwrap();

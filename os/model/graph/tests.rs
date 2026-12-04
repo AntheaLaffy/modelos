@@ -139,8 +139,8 @@ fn graph_names_round_trip_without_truncation() {
     let suffix = b"next\0";
     bytes[used..used + suffix.len()].copy_from_slice(suffix);
     let graph = Graph::parse(&bytes[..used + suffix.len()]).unwrap();
-    assert_eq!(graph.name(graph.buffer(0).unwrap().name), "résidual");
-    assert_eq!(graph.name(graph.stage(0).unwrap().op), "copy");
+    assert_eq!(graph.name(graph.buffer(0).name), "résidual");
+    assert_eq!(graph.name(graph.stage(0).op), "copy");
     assert!(Graph::parse(&bytes[..used - 1]).is_err());
     let mut non_utf8 = bytes;
     non_utf8[used - 4] = 0xff;
@@ -210,7 +210,7 @@ fn with_facts_replaces_values_but_not_structure() {
     let graph = Graph::parse(&bytes).unwrap();
     let facts = [[7, 0, 0, 0], [8, 0, 0, 0]];
     let changed = graph.with_facts(&facts);
-    assert_eq!((changed.fact(0).unwrap(), changed.fact(1).unwrap()), (7, 8));
+    assert_eq!((changed.fact(0), changed.fact(1)), (7, 8));
     assert_eq!(changed.stages(), graph.stages());
     assert_eq!(graph.layout(1, &mut [0; MAX_BUFFERS]), Ok(0));
 }
@@ -230,7 +230,6 @@ fn a_buffer_is_the_product_of_its_element_and_three_terms() {
     assert_eq!(graph.buffer_bytes(1, 7), Ok(56));
     assert_eq!(graph.buffer_bytes(2, u32::MAX), Err(Error::Capacity));
     assert_eq!(graph.layout(u32::MAX, &mut [0; MAX_BUFFERS]), Err(Error::Capacity));
-    assert_eq!(graph.buffer_bytes(3, 1), Err(Error::Invalid));
     // A zero block size has no meaning and is refused when the graph is read.
     let mut zero = Writer::<0, 1, 0, 8>::new([]);
     zero.buffer(0, "x", 1, [Term::blocks(0), Term::constant(1), Term::constant(1)]).unwrap();
@@ -340,11 +339,8 @@ fn facts_and_records_are_read_by_index_and_the_sizes_of_the_layout_follow_the_ro
     let bytes = finish(b);
     let graph = Graph::parse(&bytes).unwrap();
     assert_eq!((graph.facts(), graph.buffers(), graph.stages()), (2, 2, 1));
-    assert_eq!((graph.fact(0), graph.fact(1)), (Ok(3), Ok(9)));
-    assert_eq!(graph.fact(2), Err(Error::Invalid));
-    assert_eq!(graph.buffer(2), Err(Error::Invalid));
-    assert_eq!(graph.stage(1), Err(Error::Invalid));
-    assert_eq!(graph.stage(0).unwrap().count, 2);
+    assert_eq!((graph.fact(0), graph.fact(1)), (3, 9));
+    assert_eq!(graph.stage(0).count, 2);
     let mut offsets = [0; MAX_BUFFERS];
     // 5 rows * 3 facts * 4 bytes = 60, then the next buffer starts at 256.
     assert_eq!(graph.layout(5, &mut offsets), Ok(256 + 10));

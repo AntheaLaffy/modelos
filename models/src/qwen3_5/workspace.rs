@@ -98,7 +98,7 @@ impl Layout {
     /// particular drained round never create another Mapping or allocation.
     pub fn maximum(schema: &Schema<'_>, graph: &Graph<'_>) -> Result<Self> {
         let f = schema.facts();
-        let chunk = schema.program.fact(0)?;
+        let chunk = schema.program.fact(0);
         Self::for_shape(schema, graph, f.rows.min(PROMPT_WAVE_ROWS),
             Some((f.batch, f.rows.min(PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1)))
     }

@@ -68,7 +68,7 @@ pub fn compose<E>(
                     Operand::STATE => places.state(o.index).map_err(&graph_error)?,
                     Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
                     Operand::CONSTANT => (u64::from(o.index), 0),
-                    _ => (u64::from(graph.fact_value(o.index)), 0),
+                    _ => (u64::from(graph.fact(o.index)), 0),
                 };
                 *r = Resolved {
                     kind: o.kind,

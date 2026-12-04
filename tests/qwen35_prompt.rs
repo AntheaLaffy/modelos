@@ -31,7 +31,7 @@ mod support;
 /// model arithmetic is emulated. Its consumer must see zero in every block
 /// that that original producer deliberately leaves unwritten.
 fn verify_prompt_copies(recipe: &Wave<'_, '_>, requests: &[Request]) {
-    let chunk = recipe.model.schema().program.fact(0).unwrap() as usize;
+    let chunk = recipe.model.schema().program.fact(0) as usize;
     let heads = recipe.model.schema().linear_geometry()[1] as usize;
     let a = recipe.scratch.get(B::PromptA);
     let zeros = recipe.scratch.get(B::Zeros);
@@ -348,7 +348,7 @@ fn exercise(record: bool, whole: bool) {
         let summary = attention_plan::Configuration {
             query_heads: model.schema().facts().query_heads,
             kv_heads: model.schema().facts().kv_heads,
-            query_tile: model.schema().program.fact(3).unwrap(),
+            query_tile: model.schema().program.fact(3),
             page_size: 1,
             kv_chunk: None,
         }

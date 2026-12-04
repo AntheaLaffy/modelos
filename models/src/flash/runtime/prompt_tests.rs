@@ -209,7 +209,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 let copy = *copies.last().unwrap();
                 let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
                 frame.graph().layout(1, &mut offsets).unwrap();
-                let counter = model.native_mtp_graph.unwrap().fact(4).unwrap();
+                let counter = model.native_mtp_graph.unwrap().fact(4);
                 assert_eq!((copy.bytes, copy.destination), (4, frame.arena().address() + offsets[counter as usize]));
                 assert_eq!(unsafe { cpu.add((copy.source - host.virtual_address()) as usize).cast::<u32>().read() }, 0);
             }

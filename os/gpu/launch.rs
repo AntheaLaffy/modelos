@@ -309,14 +309,11 @@ impl LocalStorage {
         let bytes = (tpc * u64::from(tpc_slots) + 0x1ffff) & !0x1ffff;
         Ok((u32::try_from(tpc).map_err(|_| Error::Bounds)?, bytes))
     }
-    pub fn layout(&self) -> Result<(u32, u64)> {
-        Self::requirements(self.bytes_per_thread, self.tpc_slots)
-    }
 }
 /// Bind backing before dispatch on an exclusively owned, idle/fenced CEC0
 /// channel. Its owner must retain this storage through the last local user.
 pub fn local_pushbuffer(local: &LocalStorage) -> Result<[u32; 7]> {
-    let (per_tpc, _) = local.layout()?;
+    let (per_tpc, _) = LocalStorage::requirements(local.bytes_per_thread, local.tpc_slots)?;
     Ok([
         0x20022000 | (0x790 / 4),
         (local.address >> 32) as u32,

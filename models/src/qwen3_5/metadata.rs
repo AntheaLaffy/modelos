@@ -58,9 +58,9 @@ impl Layout {
         let f = schema.facts();
         let rows = f.rows.min(workspace::PROMPT_WAVE_ROWS);
         let state = state::Layout::for_tokens(schema, tokens)?;
-        let chunk = schema.program.fact(0)?;
-        let conv_tokens = schema.program.fact(1)?;
-        let attention_tiles = [schema.program.fact(2)?, schema.program.fact(3)?];
+        let chunk = schema.program.fact(0);
+        let conv_tokens = schema.program.fact(1);
+        let attention_tiles = [schema.program.fact(2), schema.program.fact(3)];
         if f.batch == 0
             || f.batch > 16
             || f.query_heads == 0

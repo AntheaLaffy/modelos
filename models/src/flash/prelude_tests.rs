@@ -99,7 +99,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                     }
                     let rows = reference.rows();
                     let graph = Graph::parse(model.architecture(5).unwrap()).unwrap();
-                    let facts = [model.live().max_tokens, graph.fact(1).unwrap(), graph.fact(2).unwrap(), graph.fact(3).unwrap()].map(u32::to_le_bytes);
+                    let facts = [model.live().max_tokens, graph.fact(1), graph.fact(2), graph.fact(3)].map(u32::to_le_bytes);
                     let graph = graph.with_facts(&facts);
                     let mut offsets = [0; MAX_BUFFERS];
                     let extent = graph.layout(rows, &mut offsets).unwrap();

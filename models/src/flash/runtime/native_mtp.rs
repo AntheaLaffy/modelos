@@ -57,7 +57,7 @@ impl NativeMtpLayout {
         }
         let g = model.prompt().weights().geometry();
         let declaration = model.native_mtp_graph?;
-        let counter = declaration.fact(4)?;
+        let counter = declaration.fact(4);
         let values = facts(model, units, capacity)?;
         let graph_data = declaration.with_facts(&values);
         let mut offsets = [0; MAX_BUFFERS];

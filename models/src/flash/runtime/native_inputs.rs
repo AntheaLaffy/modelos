@@ -63,7 +63,7 @@ impl<'a> NativeInputLayout<'a> {
             )?.align_to(4096).map_err(|_| Error::Capacity)?.pad_to_align(),
         )?;
         let graph = Graph::parse(model.architecture(5)?)?;
-        let values = [capacity, graph.fact(1)?, graph.fact(2)?, graph.fact(3)?].map(u32::to_le_bytes);
+        let values = [capacity, graph.fact(1), graph.fact(2), graph.fact(3)].map(u32::to_le_bytes);
         let graph_data = graph.with_facts(&values);
         let mut offsets = [0; MAX_BUFFERS];
         let device = Layout::from_size_align(
