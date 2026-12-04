@@ -238,7 +238,7 @@ pub unsafe fn attribute<'a>(
     event: Event,
     binding: &Binding,
     granule: u64,
-    mappings: &[&'a Mapping],
+    mappings: impl IntoIterator<Item = &'a Mapping>,
 ) -> Result<Option<&'a Mapping>> {
     let Some((start, end)) = sampled(event, binding, granule) else {
         return Ok(None);
@@ -250,7 +250,7 @@ pub unsafe fn attribute<'a>(
             if selected.is_some() || start < map.virtual_address() || end > map_end {
                 return Err(Error::Invalid);
             }
-            selected = Some(*map);
+            selected = Some(map);
         }
     }
     Ok(selected)

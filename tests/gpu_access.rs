@@ -113,13 +113,13 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             engine: 0,
             peer: 0,
         };
-        let hit = attribute(event, &binding, 65536, &mappings)
+        let hit = attribute(event, &binding, 65536, mappings)
             .unwrap()
             .unwrap();
         assert_eq!(hit.object(), second);
         let published = modelos_core::memory::access::observe(
             &mut memory,
-            &second_map,
+            mappings,
             event,
             &binding,
             65536,
@@ -137,7 +137,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
         let mut foreign_memory = ObjectMemory::<32, 32>::new(58);
         assert!(modelos_core::memory::access::observe(
             &mut foreign_memory,
-            &second_map,
+            mappings,
             event,
             &binding,
             65536
@@ -145,13 +145,13 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
         .is_err());
         let mut alien = event;
         alien.instance += 4096;
-        assert!(attribute(alien, &binding, 65536, &mappings)
+        assert!(attribute(alien, &binding, 65536, mappings)
             .unwrap()
             .is_none());
         assert_eq!(
             modelos_core::memory::access::observe(
                 &mut memory,
-                &second_map,
+                mappings,
                 alien,
                 &binding,
                 65536
@@ -160,7 +160,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             None
         );
         assert!(matches!(
-            attribute(event, &binding, 0x400000, &mappings),
+            attribute(event, &binding, 0x400000, mappings),
             Err(Error::Invalid)
         ));
         assert_eq!(
@@ -169,7 +169,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
         );
         let continued = modelos_core::memory::access::observe(
             &mut memory,
-            &second_map,
+            mappings,
             Event {
                 count: 7,
                 subregions: 8,
@@ -208,7 +208,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .unwrap();
         let next = modelos_core::memory::access::observe(
             &mut memory,
-            &changed,
+            [&changed],
             Event {
                 count: 11,
                 subregions: 2,

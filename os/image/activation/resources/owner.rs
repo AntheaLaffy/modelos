@@ -1809,25 +1809,19 @@ impl<'c> Resources<'c> {
         if !self.access_channel(binding) {
             return Ok(None);
         }
-        // Each KV extent's own Mapping; the one holding the event records it.
-        for mapping in self.kv_mapped()?.mappings() {
-            // NVIDIA's UVM GPU notification path clears these entries as MIMC;
-            // use that observed CONFIG field, not a fixed 64 KiB/2 MiB assumption.
-            let usage = objects::with_memory(|memory| {
-                crate::memory::access::observe(
-                    memory,
-                    mapping,
-                    event,
-                    binding,
-                    configuration.mimc_granule_bytes(),
-                )
-            })
-            .map_err(|_| Error::Invalid)?;
-            if usage.is_some() {
-                return Ok(usage);
-            }
-        }
-        Ok(None)
+        let mappings = self.kv_mapped()?.mappings();
+        // NVIDIA's UVM GPU notification path clears these entries as MIMC;
+        // use that observed CONFIG field, not a fixed 64 KiB/2 MiB assumption.
+        objects::with_memory(|memory| {
+            crate::memory::access::observe(
+                memory,
+                mappings,
+                event,
+                binding,
+                configuration.mimc_granule_bytes(),
+            )
+        })
+        .map_err(|_| Error::Invalid)
     }
     /// Select and charge growth from actual pending demand and free Memory.
     /// NoSpace leaves the initialized pool untouched and names what it

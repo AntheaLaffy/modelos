@@ -58,31 +58,31 @@ pub struct Usage {
 /// # Safety
 /// Same channel/PDB and active clear/drain as access::attribute, which the owner invalidates on a mapping change;
 /// all mapping owners stay retained through the enclosing owner callback.
-pub unsafe fn observe<const O: usize, const R: usize>(
+pub unsafe fn observe<'a, const O: usize, const R: usize>(
     memory: &mut crate::memory::ObjectMemory<O, R>,
-    mapping: &crate::gpu::page_tables::Mapping,
+    mappings: impl IntoIterator<Item = &'a crate::gpu::page_tables::Mapping>,
     event: crate::gpu::access::Event,
     binding: &crate::gpu::fault::Binding,
     granule: u64,
 ) -> Result<Option<Usage>> {
-    let Some(mapping) = crate::gpu::access::attribute(event, binding, granule, &[mapping])?
+    let Some(mapping) = crate::gpu::access::attribute(event, binding, granule, mappings)?
     else {
         return Ok(None);
     };
-    let object = memory.get(mapping.owner().object())?;
+    let entry = &mut memory.entries[memory.index(mapping.owner().object())?];
+    let object = entry.object.unwrap();
     if object.kind != Kind::KvBlock {
         return Ok(None);
     }
-    let at = memory.index(object.id)?;
-    let counts = &mut memory.entries[at].counts;
+    let counts = &mut entry.counts;
     counts.notifications = counts.notifications.saturating_add(1);
     counts.accesses = counts.accesses.saturating_add(u64::from(event.count));
     counts.subregions |= event.subregions;
-    memory.entries[at].heat.observe(u64::from(event.count), crate::platform::envelope::now_ns());
+    entry.heat.observe(u64::from(event.count), crate::platform::envelope::now_ns());
     Ok(Some(Usage {
         object: object.id,
         version: object.version,
-        counts: memory.entries[at].counts,
+        counts: *counts,
     }))
 }
 
@@ -332,12 +332,12 @@ mod tests {
     fn kv_observations_sum_notifications_accesses_and_subregions() {
         let (mut memory, mapping) = mapped(Kind::KvBlock);
         let id = mapping.object();
-        let first = unsafe { observe(&mut memory, &mapping, event(VA + 5, 3, 0b01), &binding(), PAGE) }
+        let first = unsafe { observe(&mut memory, [&mapping], event(VA + 5, 3, 0b01), &binding(), PAGE) }
             .unwrap()
             .unwrap();
         assert_eq!(first.object, id);
         assert_eq!(first.counts, Counts { notifications: 1, accesses: 3, subregions: 1 });
-        let second = unsafe { observe(&mut memory, &mapping, event(VA + PAGE, 4, 0b10), &binding(), PAGE) }
+        let second = unsafe { observe(&mut memory, [&mapping], event(VA + PAGE, 4, 0b10), &binding(), PAGE) }
             .unwrap()
             .unwrap();
         assert_eq!(second.version, first.version);
@@ -351,11 +351,11 @@ mod tests {
         let other_instance = Event { instance: 0x78, ..event(VA, 1, 1) };
         let other_aperture = Event { instance_aperture: 0, ..event(VA, 1, 1) };
         for sample in [physical, other_instance, other_aperture, event(VA - PAGE, 1, 1)] {
-            assert_eq!(unsafe { observe(&mut memory, &mapping, sample, &binding(), PAGE) }, Ok(None));
+            assert_eq!(unsafe { observe(&mut memory, [&mapping], sample, &binding(), PAGE) }, Ok(None));
         }
         let unbound = Binding { roots: 0, ..binding() };
-        assert_eq!(unsafe { observe(&mut memory, &mapping, event(VA, 1, 1), &unbound, PAGE) }, Ok(None));
-        let first = unsafe { observe(&mut memory, &mapping, event(VA, 1, 1), &binding(), PAGE) }
+        assert_eq!(unsafe { observe(&mut memory, [&mapping], event(VA, 1, 1), &unbound, PAGE) }, Ok(None));
+        let first = unsafe { observe(&mut memory, [&mapping], event(VA, 1, 1), &binding(), PAGE) }
             .unwrap()
             .unwrap();
         assert_eq!(first.counts.notifications, 1);
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn an_object_that_is_not_kv_is_not_counted() {
         let (mut memory, mapping) = mapped(Kind::Tensor);
-        assert_eq!(unsafe { observe(&mut memory, &mapping, event(VA, 1, 1), &binding(), PAGE) }, Ok(None));
+        assert_eq!(unsafe { observe(&mut memory, [&mapping], event(VA, 1, 1), &binding(), PAGE) }, Ok(None));
     }
 
     #[test]
