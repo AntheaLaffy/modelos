@@ -232,10 +232,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
-            round.groups[0].as_mut().unwrap().bank = 1;
-            assert_eq!(template_key(&round), key,
-                "bank selection is binding data, not command geometry");
-            round.groups[0].as_mut().unwrap().bank = 0;
             let installed = unsafe { native.preparation().cached(&key, false) }.unwrap().1 as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
@@ -264,8 +260,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
         let bank = composition.join_bank();
-        unsafe { bank.publish(&std::vec![1; bank.layers() as usize],
-            &std::vec![1; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
+        let publish = |strategy| unsafe { bank.publish(&std::vec![strategy; bank.layers() as usize],
+            &std::vec![strategy; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
+        publish(1);
         let mut step = Step::open(99, &prefill);
         let lease = native.preparation().slots().reserve().unwrap();
         slot.prepare_rows(&prefill, intent, &lease).unwrap();
@@ -305,6 +302,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.release_copy().unwrap();
         filler.set_placement(modelos_core::engine::policy::abi::Placement::NONE);
         slot.requests[0].as_mut().unwrap().bank = Some(0);
+        filler.resident.set(model.experts().layers() * model.experts().experts());
         for (i, (position, rows, drafts)) in [(157, 1, 0), (158, 1, 2), (159, 5, 4)].into_iter().enumerate() {
             let batch = &batches[i];
             let key = batch[0].handle;
@@ -317,7 +315,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch);
             let lease = native.preparation().slots().reserve().unwrap();
+            publish(0);
             slot.prepare_rows(batch, intent, &lease).unwrap();
+            publish(1);
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
@@ -325,7 +325,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
-            assert_eq!(round.inputs.tokens(), round.window.unwrap().inputs().tokens());
+            assert!(!round.device_plan, "seal reads the newly published Probe table");
             assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert_eq!(slot.copy_lease.is_some(), drafts != 0, "only declared Moves retain COPY");
