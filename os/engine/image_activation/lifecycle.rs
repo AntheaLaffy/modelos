@@ -51,7 +51,7 @@ const RECORD_RESERVE: usize = 64;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Down {
     Draining,
-    Pressure,
+    Pressure(crate::memory::Tier),
     Evicting,
     Retiring,
 }
@@ -181,7 +181,7 @@ impl Resident {
         let host = instance.accounting().host;
         let progress = instance.service_prefix(
             space,
-            matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
+            matches!(self.down, Some(Down::Pressure(_) | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
             &mut |space, regions| match self.resources.as_mut() {
                 Some(resources) => resources.back_restore(space, regions),
                 None => Ok(true),
@@ -194,7 +194,7 @@ impl Resident {
                 && !instance.holds_requests()
             {
                 instance.park()?;
-                self.down = Some(Down::Pressure);
+                self.down = Some(Down::Pressure(crate::memory::Tier::Vram));
             } else if instance.state() == crate::InstanceState::Retired {
                 self.down = None;
             }
@@ -370,7 +370,7 @@ impl Resident {
             });
             self.code.as_ref().ok_or(Error::State)?.model()?.retire();
         }
-        if !self.retire_stages(space, !matches!(self.down, Some(Down::Pressure | Down::Evicting)))? {
+        if !self.retire_stages(space, !matches!(self.down, Some(Down::Pressure(_) | Down::Evicting)))? {
             return Ok((true, budget));
         }
         // These immutable backings are already charged and pinned in
@@ -383,8 +383,14 @@ impl Resident {
         timing.collect();
         timing.finish(self.instance, true, false, now, now.saturating_sub(ready_begin));
         self.operation = None;
-        if self.down == Some(Down::Pressure) { self.down = Some(Down::Evicting); }
         self.log(b"ROLE_IMAGE parked instance=");
+        // VRAM pressure ends at the GPU retirement fence. Only a RAM ask
+        // evicts the retained Body; a later wake reuses its parsed staging.
+        self.down = match self.down {
+            Some(Down::Pressure(crate::memory::Tier::Ram)) => Some(Down::Evicting),
+            Some(Down::Pressure(_)) => None,
+            other => other,
+        };
         Ok((true, true))
     }
     /// Map the model's RAM tier pool for the GPU in place, one MMU step a
@@ -508,9 +514,7 @@ impl Resident {
         // sheds anything; an eviction spans passes.
         if self.wake_ram == 0 {
             self.wake_ram = self.body.as_ref().map_or(0, Body::retained_ram)
-                .saturating_add(self.resources.as_ref().map_or(0, Resources::retained_state_bytes))
-                .saturating_add(self.code.as_ref()
-                    .and_then(|code| code.resident_module_bytes().ok()).unwrap_or(0));
+                .saturating_add(self.resources.as_ref().map_or(0, Resources::retained_state_bytes));
         }
         // A refused cold Code constructor left the original joined Body
         // Step open. Drain that exact work before retiring any tensor or RAM.
@@ -609,7 +613,7 @@ impl Resident {
             }
             self.upload = None;
         }
-        if matches!(self.down, Some(Down::Pressure | Down::Evicting)) {
+        if matches!(self.down, Some(Down::Pressure(_) | Down::Evicting)) {
             if let Some(body) = self.body.as_mut() {
                 // The drained model drops its aliases before their original maps retire.
                 if !body.is_native() && body.banks.pool_published {
@@ -636,7 +640,7 @@ impl Resident {
                 (b"", self.instance),
                 (b" next_step=", self.next),
                 (b" state_tokens=", u64::from(self.state_tokens)),
-                (b" pressure=", u64::from(matches!(self.down, Some(Down::Pressure | Down::Evicting)))),
+                (b" pressure=", u64::from(matches!(self.down, Some(Down::Pressure(_) | Down::Evicting)))),
                 (b" reserved_state_bytes=", self.growth.as_ref().map_or(0, |growth| growth.bytes())),
                 (b" vram_free=", free(crate::memory::Tier::Vram)),
                 (b" ram_free=", free(crate::memory::Tier::Ram)),
@@ -698,7 +702,7 @@ impl Retained {
     /// placement decided before then sees a part of what it frees.
     pub fn settling(&self, exclude: u64) -> bool {
         self.slots.iter().any(|owner| {
-            owner.instance != exclude && matches!(owner.down, Some(Down::Pressure | Down::Evicting | Down::Draining))
+            owner.instance != exclude && matches!(owner.down, Some(Down::Pressure(_) | Down::Evicting | Down::Draining))
         })
     }
     /// The same owner pass services park and retirement for retained Images.
@@ -746,7 +750,7 @@ impl Retained {
                     && owner.operation.is_none()
                     && matches!(owner.down, None | Some(Down::Draining));
                 (
-                    !matches!(owner.down, Some(Down::Pressure | Down::Evicting))
+                    !matches!(owner.down, Some(Down::Pressure(_) | Down::Evicting))
                         && !owner.growing && owner.acceptance.is_none()
                         && owner.operation.is_some_and(|request| !request.resident)
                         && owner.body.is_some()
@@ -1026,7 +1030,7 @@ impl Retained {
         if waiting { return false; }
         self.slots.iter_mut().any(|owner| {
             if owner.suspended.is_some() || owner.instance == exclude
-                || matches!(owner.down, Some(Down::Pressure | Down::Evicting | Down::Retiring))
+                || matches!(owner.down, Some(Down::Pressure(_) | Down::Evicting | Down::Retiring))
                 || owner.growing
                 || owner.operation.is_some()
             {
@@ -1052,12 +1056,9 @@ impl Retained {
             true
         })
     }
-    /// `Reclaim::IdleNeighbour`: one idle Image yields its original VRAM
-    /// and RAM, the one whose VRAM is worth least per byte and whose KV is
-    /// coldest first: a parked one's RAM eviction starts, else a Ready one
-    /// parks. A neighbour's park or eviction under way finishes before
-    /// another victim is chosen. Live Requests, pending copies and the
-    /// asker are excluded.
+    /// Reclaim only the requested tier, least valuable and coldest first.
+    /// A RAM wake needs a cover before any neighbour is displaced; parked
+    /// bodies keep the same value ordering as Ready Instances.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
     unsafe fn yield_idle(&mut self, exclude: u64, tier: crate::memory::Tier) -> bool {
@@ -1099,9 +1100,9 @@ impl Retained {
             if !instance.engine.prefix.is_idle() {
                 continue;
             }
-            // Live and buffered demand may borrow unused dynamic shares.
-            // Setup, fixed shares and peers with live/queued work keep the floor.
-            let borrow_idle = demanded && !instance.holds_requests()
+            // RAM allocation pressure may borrow idle dynamic shares during
+            // creation too; explicit shares and live/queued work keep the floor.
+            let borrow_idle = (demanded || tier == crate::memory::Tier::Ram) && !instance.holds_requests()
                 && instance.pending_state_tokens() == 0
                 && crate::engine::owner::registry::explicit_vram_share(owner.instance)
                     .is_ok_and(|share| share.is_none());
@@ -1112,16 +1113,6 @@ impl Retained {
             };
             if !crate::engine::policy::budget::may_displace(tier, held, share, records_short, borrow_idle) {
                 continue;
-            }
-            // A parked Image stands at its Step boundary for good: its RAM
-            // eviction starts now, in its own pass (`evict_ram`).
-            if instance.state() == crate::InstanceState::Retained
-                && !instance.step_in_flight()
-                && owner.upload.is_none()
-                && owner.stages_parked()
-            {
-                owner.down = Some(Down::Evicting);
-                return true;
             }
             if let Some(c) = idle.get_mut(found) {
                 *c = crate::engine::policy::budget::Candidate {
@@ -1136,16 +1127,25 @@ impl Retained {
                 found += 1;
             }
         }
+        if tier == crate::memory::Tier::Ram {
+            let need = self.slots.iter().find(|o| o.instance == exclude).map_or(0, |o| o.wake_ram);
+            let cover = idle[..found].iter().filter_map(|c| {
+                let id = self.slots[c.slot].instance;
+                let instance = crate::engine::owner::registry::get(id).ok()?;
+                (matches!(instance.state(), crate::InstanceState::Ready | crate::InstanceState::Retained)
+                    && !instance.holds_requests() && instance.pending_state_tokens() == 0)
+                    .then(|| crate::platform::objects::with_memory(|m| m.owned(id, tier).1))
+            }).fold(crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes), u64::saturating_add);
+            // Even returning all eligible bytes cannot fit this wake. Leave
+            // neighbours resident until a change in demand makes a cover.
+            if need > cover { return false; }
+        }
         // The VRAM budget's park order: the idle Instance whose VRAM is
         // worth least per byte yields first, the least recently active one
         // while nothing is measured (`policy::budget`), not the first slot.
         let idle = &mut idle[..found];
         crate::engine::policy::budget::park_order(idle);
-        // The KV hot/cold table (`policy::kv`): a park moves the whole KV
-        // to RAM, so among these the Instance whose KV the access counters
-        // saw least, decayed by owner time, yields first and the hottest
-        // KV stays in VRAM longest. Equal heat, and every Instance while
-        // no counter is armed, keeps the budget's order.
+        // Order the candidates through the existing access-counter heat table.
         let mut heat = [0u64; 32];
         for (h, c) in heat.iter_mut().zip(idle.iter()) {
             *h = crate::engine::owner::registry::get(self.slots[c.slot].instance)
@@ -1157,17 +1157,18 @@ impl Retained {
             let Ok(instance) = crate::engine::owner::registry::get(owner.instance) else {
                 continue;
             };
+            if instance.state() == crate::InstanceState::Retained
+                && !instance.step_in_flight() && owner.upload.is_none() && owner.stages_parked()
+            {
+                owner.down = Some(Down::Evicting);
+                return true;
+            }
             if instance.park_idle().unwrap_or(false) {
-                owner.down = Some(Down::Pressure);
+                owner.down = Some(Down::Pressure(tier));
                 return true;
             }
         }
-        // No idle one parked: the share rule (`policy::budget`). Every
-        // busy candidate holds more than its published share; it closes
-        // admission and parks once drained when the asker is within its own
-        // share, or is worth more than it (`drain_pays`). RQ1 count-6: a
-        // neighbour over its share that never idles otherwise starves a
-        // waiter within its own.
+        // Busy VRAM donors drain their accepted Requests before parking.
         if tier != crate::memory::Tier::Vram {
             return false;
         }
@@ -1386,7 +1387,7 @@ impl Retained {
     ) -> bool {
         if self.slots.iter().any(|owner| owner.suspended.is_none()
             && owner.instance != exclude && owner.image.graph().is_some()
-            && matches!(owner.down, Some(Down::Pressure | Down::Evicting)))
+            && matches!(owner.down, Some(Down::Pressure(_) | Down::Evicting)))
         {
             return true;
         }
@@ -1411,7 +1412,7 @@ impl Retained {
                 continue;
             }
             if instance.park_idle().unwrap_or(false) {
-                owner.down = Some(Down::Pressure);
+                owner.down = Some(Down::Pressure(crate::memory::Tier::Ram));
             }
             // A live neighbour must drain before its captured VAs can move;
             // continue serving it instead of failing a new reservation.

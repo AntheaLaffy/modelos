@@ -234,22 +234,6 @@ impl<'c> Code<'c> {
     pub(crate) fn parked(&self) -> bool {
         self.fence.is_some() && self.model.is_none()
     }
-    /// Bytes of the charged module objects kept in VRAM; shared module slots
-    /// are empty and counted once.
-    pub(crate) unsafe fn resident_module_bytes(&self) -> Result<u64> {
-        if self.fence.is_none() || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        let mut bytes = 0u64;
-        for i in 0..self.layout.modules {
-            if let Some(id) = (*self.slots.add(i)).id {
-                let object = crate::platform::objects::with_memory(|m| m.get(id))
-                    .map_err(|_| Error::Invalid)?;
-                bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
-            }
-        }
-        Ok(bytes)
-    }
     /// New state initialization follows both the retained modules' original
     /// upload and the current tensor upload. Reuse creates no synthetic fence.
     pub(crate) fn next_step_id(&self) -> Result<u64> {

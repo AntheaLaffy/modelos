@@ -1,0 +1,447 @@
+{
+  "base_commit": "6acdec7bedcf502f931e443c4177a4c46542f72e",
+  "receipt": "results/bench/20261204T093009Z-5dc4e352e-modelos-lab.json",
+  "measured_commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+  "point": "rq1-rate-0_125-modelos",
+  "requests": {
+    "offered": 31,
+    "complete": 14
+  },
+  "measurements": {
+    "ttft_p50_ms": 4257.070258,
+    "ttft_p99_ms": null,
+    "tpot_p50_ms": 107.51168941666667,
+    "tpot_p99_ms": 1225.8285229444443,
+    "slo_attainment": 0.16129032258064516,
+    "slo_models_at_90pct": 0
+  },
+  "activation_metrics": {
+    "wake_s": {
+      "median": 0.7161131,
+      "p50": 0.7161131,
+      "p99": 5.624937458,
+      "n": 7,
+      "unit": "s",
+      "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+    },
+    "wake_copy_s": {
+      "median": 0.526575671,
+      "p50": 0.526575671,
+      "p99": 5.075379077,
+      "n": 7,
+      "unit": "s",
+      "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+    },
+    "park_s": {
+      "median": 0.110642128,
+      "p50": 0.110642128,
+      "p99": 0.347207709,
+      "n": 11,
+      "unit": "s",
+      "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+    }
+  },
+  "ram_refusals": [
+    "ROLE_RAM_REFUSED wake instance=0000000000000002 need=00000003d1c067b8 free=00000002a979a520 held=0000000000000000"
+  ],
+  "pressure_parks": [
+    "ROLE_IMAGE parked instance=0000000000000001 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=000000005798c000 ram_free=00000001cf1cff50",
+    "ROLE_IMAGE parked instance=0000000000000002 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=000000053bb2c000 ram_free=00000001966fc7e8",
+    "ROLE_IMAGE parked instance=0000000000000003 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=00000003d3622000 ram_free=000000014bd415e0",
+    "ROLE_IMAGE parked instance=0000000000000006 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=00000004891d7000 ram_free=00000001957b7258",
+    "ROLE_IMAGE parked instance=0000000000000008 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=00000004f7b8c000 ram_free=00000001df22ca58",
+    "ROLE_IMAGE parked instance=0000000000000007 next_step=00000000000002f9 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=0000000575941000 ram_free=0000000261194c48",
+    "ROLE_IMAGE parked instance=0000000000000005 next_step=0000000000000379 state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=000000062b8f6000 ram_free=00000002aafd9380",
+    "ROLE_IMAGE parked instance=0000000000000001 next_step=000000000000048b state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=0000000470822000 ram_free=0000000183ff25e8",
+    "ROLE_IMAGE parked instance=0000000000000007 next_step=00000000000004de state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=00000004df5d7000 ram_free=00000001cde67de8",
+    "ROLE_IMAGE parked instance=0000000000000008 next_step=000000000000068e state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=000000054df8c000 ram_free=0000000217d8da70",
+    "ROLE_IMAGE parked instance=0000000000000004 next_step=000000000000037a state_tokens=0000000000002000 pressure=0000000000000001 reserved_state_bytes=0000000000000000 vram_free=000000068e2e1000 ram_free=0000000260c0e998"
+  ],
+  "ram_evictions": [
+    "ROLE_IMAGE ram_evicted instance=0000000000000001 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=000000005798c000 ram_free=00000002177d5828",
+    "ROLE_IMAGE ram_evicted instance=0000000000000002 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=000000053bb2c000 ram_free=0000000568302fa0",
+    "ROLE_IMAGE ram_evicted instance=0000000000000003 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=00000003d3622000 ram_free=0000000193f46eb8",
+    "ROLE_IMAGE ram_evicted instance=0000000000000006 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=00000004891d7000 ram_free=00000001dd9bcb30",
+    "ROLE_IMAGE ram_evicted instance=0000000000000008 next_step=0000000000000001 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=00000004f7b8c000 ram_free=0000000227432330",
+    "ROLE_IMAGE ram_evicted instance=0000000000000007 next_step=00000000000002f9 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=0000000575941000 ram_free=00000002a979a520",
+    "ROLE_IMAGE ram_evicted instance=0000000000000005 next_step=0000000000000379 state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=000000062b8f6000 ram_free=00000002f35dec58",
+    "ROLE_IMAGE ram_evicted instance=0000000000000001 next_step=000000000000048b state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=0000000470822000 ram_free=00000001cc5f7ec0",
+    "ROLE_IMAGE ram_evicted instance=0000000000000007 next_step=00000000000004de state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=00000004df5d7000 ram_free=000000021646d6c0",
+    "ROLE_IMAGE ram_evicted instance=0000000000000008 next_step=000000000000068e state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=000000054df8c000 ram_free=000000025ff93348",
+    "ROLE_IMAGE ram_evicted instance=0000000000000004 next_step=000000000000037a state_tokens=0000000000002000 pressure=0000000000000000 reserved_state_bytes=0000000000000000 vram_free=000000068e2e1000 ram_free=000000026080e998"
+  ],
+  "request_breakdown": [
+    {
+      "case_id": "rq1-m06-00045",
+      "request_index": 0,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159011607358716,
+      "instance": 7,
+      "queue_ns": 11883434,
+      "activation_ns": 0,
+      "prefill_ns": 30807435,
+      "decode_ns": 2132540352
+    },
+    {
+      "case_id": "rq1-m06-00046",
+      "request_index": 1,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159013426296290,
+      "instance": 7,
+      "queue_ns": 7291158,
+      "activation_ns": 0,
+      "prefill_ns": 7432245,
+      "decode_ns": 651974584
+    },
+    {
+      "case_id": "rq1-m06-00047",
+      "request_index": 2,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159014565990007,
+      "instance": 7,
+      "queue_ns": 1419369,
+      "activation_ns": 0,
+      "prefill_ns": 1953200,
+      "decode_ns": 635653137
+    },
+    {
+      "case_id": "rq1-m03-00074",
+      "request_index": 3,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159014617655232,
+      "instance": 5,
+      "queue_ns": 4802308,
+      "activation_ns": 0,
+      "prefill_ns": 1898372,
+      "decode_ns": 559534109
+    },
+    {
+      "case_id": "rq1-m00-00031",
+      "request_index": 4,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159015412101164,
+      "instance": 1,
+      "queue_ns": 347672233,
+      "activation_ns": 2672805640,
+      "prefill_ns": 1163808688,
+      "decode_ns": 5612863877
+    },
+    {
+      "case_id": "rq1-m01-00062",
+      "request_index": 5,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159016264061128,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m05-00021",
+      "request_index": 6,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159016341094272,
+      "instance": 4,
+      "queue_ns": 11004701,
+      "activation_ns": 0,
+      "prefill_ns": 2056458430,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00063",
+      "request_index": 7,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159017847318589,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m03-00000",
+      "request_index": 8,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159018007485779,
+      "instance": 5,
+      "queue_ns": 1652799276,
+      "activation_ns": 0,
+      "prefill_ns": 2154682,
+      "decode_ns": 181865772
+    },
+    {
+      "case_id": "rq1-m00-00032",
+      "request_index": 9,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159018390838253,
+      "instance": 1,
+      "queue_ns": 16340977,
+      "activation_ns": 67354964,
+      "prefill_ns": 1163810185,
+      "decode_ns": 34943850562
+    },
+    {
+      "case_id": "rq1-m04-00040",
+      "request_index": 10,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159022643290729,
+      "instance": 6,
+      "queue_ns": 5725115,
+      "activation_ns": 663576058,
+      "prefill_ns": 263762476,
+      "decode_ns": 184248795653
+    },
+    {
+      "case_id": "rq1-m00-00033",
+      "request_index": 11,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159023098776201,
+      "instance": 1,
+      "queue_ns": 13454086,
+      "activation_ns": 0,
+      "prefill_ns": 180067661,
+      "decode_ns": 13307070239
+    },
+    {
+      "case_id": "rq1-m05-00022",
+      "request_index": 12,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159024155047329,
+      "instance": 4,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m06-00048",
+      "request_index": 13,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159024830303856,
+      "instance": 7,
+      "queue_ns": 73470817,
+      "activation_ns": 706162788,
+      "prefill_ns": 232096502,
+      "decode_ns": 44135726843
+    },
+    {
+      "case_id": "rq1-m01-00064",
+      "request_index": 14,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159025163060249,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00065",
+      "request_index": 15,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159026418747435,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00066",
+      "request_index": 16,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159026582532320,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00067",
+      "request_index": 17,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159028384170392,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m07-00010",
+      "request_index": 18,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159029853630863,
+      "instance": 8,
+      "queue_ns": 8259556,
+      "activation_ns": 827279425,
+      "prefill_ns": 109551075,
+      "decode_ns": 120207119183
+    },
+    {
+      "case_id": "rq1-m01-00068",
+      "request_index": 19,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159030185808241,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m00-00034",
+      "request_index": 20,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159030207238490,
+      "instance": 1,
+      "queue_ns": 90058876,
+      "activation_ns": 0,
+      "prefill_ns": 155833693,
+      "decode_ns": 10326103481
+    },
+    {
+      "case_id": "rq1-m00-00035",
+      "request_index": 21,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159030290618576,
+      "instance": 1,
+      "queue_ns": 183399393,
+      "activation_ns": 0,
+      "prefill_ns": 161055304,
+      "decode_ns": 2335127408
+    },
+    {
+      "case_id": "rq1-m03-00001",
+      "request_index": 22,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159032183140808,
+      "instance": 5,
+      "queue_ns": 97302549,
+      "activation_ns": 716113100,
+      "prefill_ns": 114585080,
+      "decode_ns": 193361500500
+    },
+    {
+      "case_id": "rq1-m01-00069",
+      "request_index": 23,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159034062059510,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00070",
+      "request_index": 24,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159035153961010,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00071",
+      "request_index": 25,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159035154582111,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m05-00023",
+      "request_index": 26,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159036434117255,
+      "instance": 4,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00072",
+      "request_index": 27,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159037992905593,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m01-00073",
+      "request_index": 28,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159038702641876,
+      "instance": 2,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m02-00028",
+      "request_index": 29,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159039253513784,
+      "instance": 3,
+      "queue_ns": 81529879,
+      "activation_ns": 632171590,
+      "prefill_ns": 560372429,
+      "decode_ns": null
+    },
+    {
+      "case_id": "rq1-m05-00024",
+      "request_index": 30,
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl",
+      "trace_id": 159039783008377,
+      "instance": 4,
+      "queue_ns": null,
+      "activation_ns": null,
+      "prefill_ns": null,
+      "decode_ns": null
+    }
+  ],
+  "count_2_diagnosis": "results/bench/20261204-rq1-count-2-activation-diagnosis.json",
+  "findings": [
+    "Pressure reclamation previously continued from GPU retirement into RAM Body eviction for both requested tiers. A VRAM request now finishes after its actual retirement fence and retains the parsed Body and its charged staging; a RAM request still evicts it.",
+    "RAM wake reclamation previously started successive idle-neighbour evictions before discovering that their total memory could not fit the wake beside live work. Reclamation now compares the wake need with free RAM plus an upper bound on eligible idle donors before displacing one. Prefix and live-pool surplus reclamation retain their earlier precedence. Actual RAM allocation pressure may borrow idle dynamic shares during creation as well as serving, so separating the tiers preserves creation progress; explicit shares and live/queued demand retain their floor.",
+    "The RAM wake estimate included Code::resident_module_bytes, which counts device module allocations. The estimate now counts retained Body RAM and saved state RAM only.",
+    "Parked and Ready donors are ranked together through the existing marginal-value and access-counter tables. Fixed shares, accepted Requests, Steps, real fences and hardware mechanisms retain their ownership."
+  ],
+  "validation_boundary": "Host regressions and builds verify software behavior. No post-change device latency, SLO attainment or throughput is claimed. Request the next existing scheduled frozen RQ1 count-2/rate-0_125 and park/wake coverage.",
+  "raw_sources": [
+    "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json",
+    "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/guest/eval-boot.log",
+    "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0-observed.jsonl"
+  ],
+  "host_validation": {
+    "os_models_plain_kernel_no_run": "passed with --lib --tests",
+    "focused_tests": {
+      "plain": 136,
+      "kernel": 136,
+      "failed": 0
+    },
+    "baseline_activation_tests": 12,
+    "changed_activation_tests": 12,
+    "kernel_role": "x86_64-unknown-none release build passed",
+    "production_delta_lines": -15,
+    "test_delta_lines": 0,
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1039-lab-perf-rq1-thrashing-and-slo/evidence",
+    "ram_initialization_regression": "The fitting RAM-reclaim case failed with the prior demand-only idle borrowing condition and passes after allowing actual RAM allocation pressure to borrow idle dynamic shares."
+  }
+}

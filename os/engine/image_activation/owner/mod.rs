@@ -1500,36 +1500,22 @@ mod cold_tests {
     enum Stage {
         Registered,
         Waking,
+        ReadyRam,
+        ReadyVram,
     }
     /// A registered Instance of Image `source` and the retained owner a
     /// table holds for it: its charged Image frame and a fenced channel.
     unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Resident {
         use crate::engine::owner::registry;
-        let id = registry::prepare({
-            let bounds = crate::Envelope {
-                host: 2590,
-                device: 2590,
-                weights_host: 20,
-                weights_device: 20,
-                request_host: 10,
-                request_device: 10,
-                max_prompt: 32768,
-                max_output: 32768,
-                max_sequence: 65536,
-                vocab: 100,
-                max_batch: 4,
-                prefill_quantum: 16,
-            };
-            let image = Image::candidate(source, bounds);
-            image
-        }, crate::Policy::Deadline, false)
-        .unwrap();
+        let image = Image::candidate(source, crate::Envelope {
+            host: 2590, device: 2590, weights_host: 20, weights_device: 20,
+            request_host: 10, request_device: 10, max_prompt: 32768, max_output: 32768,
+            max_sequence: 65536, vocab: 100, max_batch: 4, prefill_quantum: 16,
+        });
+        let id = registry::prepare(image, crate::Policy::Deadline, false).unwrap();
         entries.0.push(id);
         let instance = registry::get(id).unwrap();
-        let mut request = crate::step::PlacementRequest {
-            ticket: 0,
-            resident: false,
-        };
+        let mut request = crate::step::PlacementRequest { ticket: 0, resident: false };
         if stage != Stage::Registered {
             instance.complete_activation();
         }
@@ -1576,20 +1562,11 @@ mod cold_tests {
                 compute: None,
                 channel,
             }),
-            request,
-            next: 2000 + source,
-            state_tokens: tokens,
-            growth: None,
-            upload: None,
-            body: None,
-            code: None,
-            resources: None,
+            request, next: 2000 + source, state_tokens: tokens,
+            growth: None, upload: None, body: None, code: None, resources: None,
             ..Resident::deferred(image, source, id, 0, 2000 + source)
         }
     }
-
-
-
 
     #[test]
     fn a_runtime_copy_wait_keeps_its_control_operation_while_another_image_wakes() {
@@ -1748,8 +1725,7 @@ mod cold_tests {
         }
         use crate::engine::owner::registry;
         use crate::memory::{Kind, Range, Tier};
-        use std::io::{Read, Seek, SeekFrom};
-        for stage in [Stage::Registered, Stage::Waking] {
+        for stage in [Stage::Registered, Stage::Waking, Stage::ReadyRam, Stage::ReadyVram] {
             unsafe {
                 let _host = crate::platform::objects::HostPool::new(64 << 20);
                 let mut entries = Entries(vec![]);
@@ -1768,7 +1744,7 @@ mod cold_tests {
                 let small = wake(3032, 8192, &mut entries);
                 let small_id = small.instance;
                 let request = registry::get(id).unwrap().placement_request();
-                let body = match image::activation::body::Body::new(image::activation::Parts {
+                let body = image::activation::body::Body::new(image::activation::Parts {
                     disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
                     source: &*source,
                     directory,
@@ -1776,13 +1752,37 @@ mod cold_tests {
                     model: None,
                     next_step: big.next,
                     instance: id,
-                }, 10) {
-                    Ok(body) => body,
-                    Err((error, _)) => panic!("original read table must fit: {error:?}"),
-                };
+                }, 10).unwrap_or_else(|(error, _)| panic!("original read table must fit: {error:?}"));
                 let programs = body.programs().unwrap().as_ptr();
                 let cursor = body.next_step_id().unwrap();
                 big.body = Some(body);
+                if matches!(stage, Stage::ReadyRam | Stage::ReadyVram) {
+                    let held = crate::platform::objects::with_memory(|m| {
+                        m.act_for(id);
+                        m.add_range(Tier::Vram, Range { address: 1 << 30, bytes: 64 << 20 }).unwrap();
+                        let held = [Tier::Ram, Tier::Vram].map(|t| m.allocate(Kind::Tensor, t, 8 << 20, 4096).unwrap());
+                        m.act_for(0); held
+                    });
+                    crate::platform::objects::with_memory(|m| { m.replace_ram_shares(vec![(id, m.owned(id, Tier::Ram).1)]); });
+                    let mut retained = super::super::Retained::evicted_fixture(vec![big, small]);
+                    let free = crate::platform::objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                    retained.slots[1].wake_ram = free + crate::platform::objects::with_memory(|m| m.owned(id, Tier::Ram).1) + 1;
+                    assert!(!retained.request_room(Tier::Ram, small_id));
+                    assert_eq!(registry::get(id).unwrap().state(), crate::InstanceState::Ready);
+                    retained.slots[1].wake_ram = free + 1;
+                    let tier = if stage == Stage::ReadyRam { Tier::Ram } else { Tier::Vram };
+                    assert!(retained.request_room(tier, small_id));
+                    assert!(matches!(retained.slots[0].down, Some(super::super::lifecycle::Down::Pressure(t)) if t == tier));
+                    assert!(retained.settling(small_id));
+                    assert_eq!(registry::get(id).unwrap().state(), crate::InstanceState::Parking);
+                    while !retained.slots[0].body.as_mut().unwrap().retire().unwrap() {}
+                    drop(retained); drop(entries);
+                    crate::platform::objects::with_memory(|m| {
+                        for object in held { m.free(object).unwrap(); }
+                        m.free(neighbour).unwrap(); m.unpin(*Box::from_raw(source));
+                    });
+                    continue;
+                }
                 let channel = big.channel.as_ref().unwrap().id;
                 let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
                 owner.native_catalogue_done = true;
@@ -1817,7 +1817,7 @@ mod cold_tests {
                 assert_eq!(body.next_step_id().unwrap(), cursor);
                 assert!(!body.disk_in_flight());
                 assert!(body.reserve_ram().unwrap());
-                let held = crate::platform::objects::with_memory(|memory| (memory.stats(Tier::Ram), memory.occupancy()));
+                let held = crate::platform::objects::with_memory(|m| (m.stats(Tier::Ram), m.occupancy()));
                 // A fast wake asks for no second set of the held pieces,
                 // even when another allocation consumes the remaining RAM.
                 let peer = crate::platform::objects::with_memory(|memory| {
