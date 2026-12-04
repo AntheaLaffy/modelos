@@ -15,6 +15,8 @@ already did.
 
 `hybrid_input.rs` reads the published Image's final-sector directory and borrows
 its native Live metadata; the transport page supplies only the source extents.
+Retained previews supply the same directory suffix and extract its Live part
+before binding the native schema.
 
 `flash_image.py` encodes a Flash Image: `encode`, `source_catalog`,
 `programs` and `tensors` produce the catalogue, Program and tensor bytes the

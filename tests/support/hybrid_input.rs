@@ -20,11 +20,10 @@ pub fn image() -> PathBuf {
 pub fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     if let Some(root) = std::env::var_os("MODELOS_HYBRID_PREVIEW") {
         let root = PathBuf::from(root);
-        return (
-            std::fs::read(root.join("header.bin")).unwrap(),
-            std::fs::read(root.join("directory.bin")).unwrap(),
-            std::fs::read(root.join("schema.bin")).unwrap(),
-        );
+        let page = std::fs::read(root.join("header.bin")).unwrap();
+        let suffix = std::fs::read(root.join("directory.bin")).unwrap();
+        let image = modelos_core::image::Directory::from_suffix(&suffix, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+        return (page, image.part(Part::Live).unwrap().unwrap().to_vec(), std::fs::read(root.join("schema.bin")).unwrap());
     }
     published_input()
 }

@@ -140,12 +140,19 @@
     ]
   },
   "production_line_delta": -1,
-  "test_line_delta": -2,
+  "test_line_delta": -3,
   "device_timing": "No new device TPOT or throughput measurement; use the next existing frozen 27B/MTP and AgentX check for coherent output, accepted prefixes and TPOT.",
   "validation_evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1319-lab-perf-27b-mtp-decode-speed/evidence",
   "validation": {
     "focused": "21 passing tests per ordinary/kernel configuration; two source-capture GDN cases remain ignored in each. The separately reproduced baseline shape assertion is excluded.",
     "compile": "os and models lib/tests no-run in ordinary/kernel configurations; actual x86_64-unknown-none release role build.",
-    "logs": "validation.json and per-command logs in validation_evidence; final merged-tree verification will be recorded under rebased/."
+    "logs": "Original and successive integration logs are retained. Final ordinary no-run builds are in directory-integration/; final 42 focused tests, kernel no-run builds and role build are in directory-final/."
+  },
+  "integration": {
+    "parent": "edfecdf91",
+    "preview_contract": "Both MTP current_image and hybrid_input::input read the public Directory suffix and extract Part::Live. The shared helper is aligned with the mainline preview change.",
+    "retained_data": "The original t-0958 Native metadata is wrapped byte-for-byte in a public v11 Directory with its original tensor/code extents and a v2 input envelope. No Image, kernel, weight, source record or original evidence is modified.",
+    "input_provenance": "input-directory/provenance.json under validation_evidence",
+    "final_checks": "directory-integration/validation.json contains the final ordinary no-run builds; directory-final/validation.json contains the remaining 15 successful checks."
   }
 }
