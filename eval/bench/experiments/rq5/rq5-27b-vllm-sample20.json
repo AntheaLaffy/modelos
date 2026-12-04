@@ -32,10 +32,6 @@
    "immutable": false
   },
   {
-   "path": "{data:strata_pack}",
-   "immutable": true
-  },
-  {
    "path": "bench/scripts/vllm-27b-nvfp4.sh",
    "immutable": true
   },

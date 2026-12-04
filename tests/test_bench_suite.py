@@ -14,7 +14,7 @@ from eval.bench import suite
 
 
 class HourlySuite(unittest.TestCase):
-    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None):
+    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None, runner='modelos-g485', extra_baselines=()):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
             evidence = root/'eval/bench/evidence'
@@ -24,7 +24,7 @@ class HourlySuite(unittest.TestCase):
                     native_function_pass=True, supported=True, exit=0)))
             jobs = [dict(names=[name], limit_s=60, window_s=None,
                          vendor=name.startswith('baseline'), timing=dict(setup_s=None))
-                    for name in ('independent-a', 'independent-b', 'baseline-a', 'baseline-b')]
+                    for name in ('independent-a', 'independent-b', 'baseline-a', 'baseline-b', *extra_baselines)]
             if caps:
                 for item, cap in zip(jobs, caps):
                     item['limit_s'] = cap
@@ -39,7 +39,7 @@ class HourlySuite(unittest.TestCase):
                     return dict(exitcode=1, censored=failure == 'timeout',
                                 error='timeout' if failure == 'timeout' else 'exit 1',
                                 missing_outputs=['ttft_p50_ms'])
-                return dict(exitcode=0, censored=False, missing_outputs=[])
+                return dict(exitcode=0, censored=False, missing_outputs=[], job=str(root/name))
 
             def provision(repo, configs, out, fetch):
                 return [dict(path='missing.bin', error='absent')] if (
@@ -57,7 +57,7 @@ class HourlySuite(unittest.TestCase):
                 (suite, 'ROOT', root), (suite, 'ONCE', root/'once'),
                 (suite, 'receipts', lambda *args: {}),
                 (suite, 'plan', lambda history: ({'RQ1' if part.startswith('RQ1') else part: jobs}, [])),
-                (suite, 'scene', lambda name: {}),
+                (suite, 'scene', lambda name: {} if name.startswith('baseline') else dict(engine='modelos')),
                 (suite.bench, 'manifest', lambda: {j['names'][0]: {} for j in jobs}),
                 (suite, 'prepare', lambda *args, **kwargs: {}),
                 (suite, 'run_job', run),
@@ -68,7 +68,7 @@ class HourlySuite(unittest.TestCase):
                 stack.enter_context(patch.object(owner, name, replacement))
             stack.enter_context(patch('eval.bench.inputs.provision', provision))
             stack.enter_context(patch.object(suite.subprocess, 'check_output', return_value='fixture-commit'))
-            stack.enter_context(patch.dict(os.environ, RUNNER_NAME='modelos-g485'))
+            stack.enter_context(patch.dict(os.environ, RUNNER_NAME=runner))
             stack.enter_context(patch('builtins.print'))
             if elapsed:
                 stack.enter_context(patch.object(suite.time, 'monotonic', side_effect=[0]+[1800]*50))
@@ -123,6 +123,47 @@ class HourlySuite(unittest.TestCase):
         self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [484, 1200])
         self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['independent-b', 'baseline-b'])
         self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
+
+    def test_rq4_preserves_both_modelos_caps_before_missing_baselines(self):
+        report, launched = self.batch(part='RQ4', caps=[540, 900, 1200, 1200],
+                                      extra_baselines=('baseline-c', 'baseline-d'))
+        part = report['parts']['RQ4']
+        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
+        self.assertEqual([j['limit_s'] for j in part['planned_jobs'][:2]], [540, 900])
+        self.assertEqual(part['hard_bound_s'], 1800)
+        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['baseline-c', 'baseline-d'])
+
+    def test_rq4_dry_run_resolves_native_before_two_controls_without_booting(self):
+        report, launched = self.batch(part='RQ4', dry=True, caps=[540, 900, 1200, 1200],
+                                      extra_baselines=('baseline-c',))
+        self.assertEqual(launched, [])
+        self.assertFalse(report['gpu_started'])
+        self.assertEqual([j['status'] for j in report['parts']['RQ4']['jobs']], ['resolved']*4)
+        self.assertEqual(len(report['parts']['RQ4']['deferred_jobs']), 1)
+
+    def test_rq5_lab_runs_native_before_controls(self):
+        report, launched = self.batch(part='RQ5-M1', runner='modelos-lab')
+        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
+        self.assertTrue(report['gpu_started'])
+        self.assertEqual([Path(p).name for p in report['parts']['RQ5-M1']['native_counter_sources']],
+                         ['independent-a', 'independent-b'])
+
+    def test_rq5_routes_27b_controls_to_lab_and_preserves_flash_on_g485(self):
+        for runner, model in (('modelos-lab', '27b'), ('modelos-g485', 'flash')):
+            with self.subTest(runner=runner), patch.dict(os.environ, RUNNER_NAME=runner), \
+                 patch.object(suite, 'timing', return_value=dict(setup_s=None)):
+                jobs, _ = suite.plan({})
+            controls = [j for j in jobs['RQ5-M1'] if j['vendor']]
+            self.assertTrue(controls)
+            if runner == 'modelos-lab':
+                self.assertTrue(all(model in j['names'][0] for j in controls))
+            else:
+                self.assertNotIn(['m1-27b-sglang-stages-sample20'], [j['names'] for j in controls])
+            linux = next(j for j in controls if 'linux-image' in j['names'][0])
+            self.assertEqual(linux['limit_s'], 180)
+            self.assertTrue(any(j['names'][0] in suite.M1_SCENES for j in controls))
+            self.assertTrue(any(not j['vendor'] for j in jobs['RQ5-M1']))
+            self.assertNotIn(['qwen38-27b-nvfp4-sglang-mtp'], [j['names'] for j in jobs['RQ4']])
 
     def test_exhausted_window_never_submits_a_guest(self):
         report, launched = self.batch(elapsed=True)

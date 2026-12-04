@@ -162,7 +162,8 @@ def plan(history):
             + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
     add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)], 660, window=None)
     for model in ("27b", "flash"):
-        add("RQ4", f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
+        for part in ("RQ4", "RQ5-M1"):
+            add(part, f"agentx-{model}-modelos-sample20", 900 if model == 'flash' else 540, window=None)
         add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
         add("RQ2", f"activation-modelos-{model}", 120, window=None)
     add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
@@ -179,7 +180,9 @@ def plan(history):
         add("RQ3", f"rq3-budget-large-{state}-sample20", 420, window=None)
     for name, entry in bench.manifest().items():
         if part := entry.get('baseline_part'):
-            add(part, name, scene(name).get('whole_run_timeout_s', 1200), window=None, vendor=True)
+            cfg = scene(name)
+            add(part, name, 180 if 'source_control' in cfg else cfg.get('whole_run_timeout_s', 1200),
+                window=None, vendor=True)
     return jobs, reused
 
 
@@ -1045,11 +1048,15 @@ def main():
                     remaining -= cost
                 else:
                     deferred.extend(group)
-        if part not in ('RQ1', 'RQ3'):
-            items = pending + items
-        if part == 'RQ3' and items:
+        if part == 'RQ5-M1':
+            pending.sort(key=lambda j: ('linux-image' not in j['names'][0], j['names'][0] not in M1_SCENES))
+        if part == 'RQ4':
+            deferred = pending[2:]
+            pending = pending[:2]
+        items = items + pending if part in ('RQ1', 'RQ3', 'RQ4', 'RQ5-M1') else pending + items
+        if part in ('RQ3', 'RQ4') and items:
             items[0]['deferred_jobs'] = deferred
-        jobs, selected = {part: items}, {part: seconds}
+        jobs, selected = {part: items}, {part: 1800 if part in ('RQ4', 'RQ5-M1') else seconds}
     for part, items in jobs.items():
         if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
             continue
@@ -1213,7 +1220,7 @@ def main():
                               ('RQ5-M1', 'native_counter_sources', 'RQ4'),
                               ('RQ4', 'session_sources', 'RQ4')):
         if part in report['parts']:
-            report['parts'][part][key] = [j['job'] for j in sources(source)
+            report['parts'][part][key] = [j['job'] for j in (sources(source) + (sources(part) if key == 'native_counter_sources' else []))
                 if (key != 'session_sources' or scene(j['points'][0]).get('engine') == 'modelos')
                 and (key != 'native_counter_sources' or scene(j['points'][0]).get('engine') == 'modelos')]
     if 'RQ2' in report['parts']:

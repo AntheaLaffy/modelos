@@ -781,7 +781,6 @@ backs = "docs/osdi/overhead-ladder.md (operator quote 360)"
 baseline = "same protocol as cold-start-sglang; the timeline split is the addition"
 
 [experiment.qwen38-27b-nvfp4-sglang-mtp]
-baseline_part = "RQ4"
 claim = "Single-model floor"
 kind = "perf"
 case = "bench-floor-qwen38-27b-nvfp4-sglang-mtp"
@@ -2140,6 +2139,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-27b-sglang-stages-sample20]
+baseline_runner = "modelos-lab"
 baseline_part = "RQ5-M1"
 claim = "M1: large-model startup and new-shape stages"
 kind = "perf"
@@ -2433,6 +2433,7 @@ tolerance = "report completion, timing, placement and replay receipts"
 backs = "docs/osdi/experiments.md RQ3"
 
 [experiment.rq5-27b-linux-image-sample20]
+baseline_runner = "modelos-lab"
 baseline_part = "RQ5-M1"
 claim = "RQ5: OS cost on27B andFlash"
 kind = "gpu"
