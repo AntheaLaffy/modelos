@@ -55,6 +55,7 @@ class HourlySuite(unittest.TestCase):
                 (suite, 'receipts', lambda *args: {}),
                 (suite, 'plan', lambda history: ({'RQ1' if part.startswith('RQ1') else part: jobs}, [])),
                 (suite, 'scene', lambda name: {}),
+                (suite.bench, 'manifest', lambda: {j['names'][0]: {} for j in jobs}),
                 (suite, 'prepare', lambda *args, **kwargs: {}),
                 (suite, 'run_job', run),
                 (suite, 'figure_inputs', lambda *args: None),
@@ -205,6 +206,127 @@ class HourlySuite(unittest.TestCase):
             entries = dict(line.split('=', 1) for line in output.read_text().splitlines())
             self.assertEqual(json.loads(Path(entries['result']).read_text()), dict(complete=False))
             self.assertTrue((Path(entries['receipt'])/'suite/suite.json').is_file())
+
+
+    def test_rq3_keeps_pending_baselines_and_native_after_a_failure(self):
+        report, launched = self.batch(part='RQ3', failure='exit')
+        self.assertEqual(launched, ['independent-a', 'independent-b', 'baseline-a', 'baseline-b'])
+        self.assertEqual(len(report['parts']['RQ3']['planned_jobs']), 4)
+
+
+class Rq3Figures(unittest.TestCase):
+    def report(self, root, observations):
+        jobs, planned = [], []
+        for name, data, vendor in observations:
+            folder = root/name
+            folder.mkdir()
+            raw = data.pop('raw', [])
+            (folder/'perf-done.json').write_text(json.dumps(data))
+            if raw:
+                (folder/'observed.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in raw))
+            jobs.append(dict(points=[name], job=str(folder), exitcode=0, censored=False, missing_outputs=[]))
+            planned.append(dict(names=[name], vendor=vendor))
+        return dict(commit='receipt-commit', parts={'RQ3': dict(jobs=jobs, planned_jobs=planned)}, reused=[])
+
+    def extract(self, report):
+        with patch.object(suite, 'receipts', return_value={}):
+            suite.figure_numbers(report)
+        return {r['point']: r for r in report['figure_numbers']}
+
+    def test_chat_tail_and_agent_throughput_keep_their_own_boundaries(self):
+        def replay(chat, total, completed, span):
+            return dict(measurements=dict(requests=10, complete=10, ttft_p50_ms=total,
+                ttft_p99_ms=total, models=[dict(model_id='rq3-chat', requests=5,
+                    due_to_first_p50_ms=chat/2, due_to_first_p99_ms=chat),
+                    dict(model_id='rq3-agent', requests=5, complete=completed)]),
+                raw=[dict(case_id='agent', model_id='rq3-agent', done_offset_ns=span*10**9)])
+        with tempfile.TemporaryDirectory() as temporary:
+            name = 'rq3-chat-flash-on-sample20'
+            report = self.report(Path(temporary), [(name, replay(5, 500, 5, 60), False),
+                ('rq3-mps-priority-flash-sample20', replay(3, 900, 4, 40), True)])
+            row = self.extract(report)[name]
+            self.assertEqual(row['metrics']['chat_ttft_ms']['p99'], 5)
+            self.assertEqual(row['metrics']['agent_requests_per_hour']['value'], 300)
+            selected = row['strongest_baseline']
+            self.assertEqual(selected['chat_ttft_ms']['measurement']['p99'], 3)
+            self.assertEqual(selected['chat_ttft_ms']['selection_statistic'], 'p99')
+            self.assertEqual(selected['agent_requests_per_hour']['measurement']['value'], 360)
+            self.assertEqual(selected['agent_requests_per_hour']['commit'], 'receipt-commit')
+
+    def test_a_partial_window_survives_a_worker_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            name = 'rq3-pages-27b-on-sample20'
+            report = self.report(Path(temporary), [(name, dict(error='worker interrupted'), False)])
+            job = report['parts']['RQ3']['jobs'][0]
+            folder = Path(job['job'])
+            (folder/'inputs.json').write_text(json.dumps(dict(perf=dict(scene=dict(windows=[dict(label=name)])))))
+            (folder/'window-0.json').write_text(json.dumps(dict(requests=5, complete=1,
+                partial=True, tpot_p50_ms=12, tpot_p99_ms=12)))
+            job.update(exitcode=1, censored=True, error='worker interrupted', missing_outputs=['unfinished requests'])
+            row = self.extract(report)[name]
+            self.assertEqual(row['metrics']['tpot_ms']['p50'], 12)
+            self.assertTrue(row['partial'])
+            self.assertTrue(row['censored'])
+            self.assertEqual(row['missing_outputs'], ['unfinished requests'])
+            self.assertEqual(row['metrics']['tpot_ms']['source'], str(folder/'window-0.json'))
+
+    def test_off_controls_do_not_cross_mechanisms(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = self.report(Path(temporary), [(name, dict(measurements=dict(requests=5,
+                complete=5, tpot_p50_ms=value, tpot_p99_ms=value)), False) for name, value in (
+                    ('rq3-copy-27b-off-sample20', 100), ('rq3-copy-27b-on-sample20', 50),
+                    ('rq3-faults-27b-off-sample20', 1))])
+            row = self.extract(report)['rq3-copy-27b-on-sample20']
+            selected = row['strongest_baseline']['tpot_ms']
+            self.assertEqual(selected['point'], 'rq3-copy-27b-off-sample20')
+            self.assertEqual(selected['measurement']['p50'], 100)
+
+    def test_budget_and_physical_memory_keep_their_original_commits(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = self.report(Path(temporary), [])
+            report['runner'] = 'modelos-lab'
+            rows = [dict(part=part, scene=name, point=name, model='27b', commit='measured-commit',
+                job='original-job', source='original-perf.json', corpus='original-corpus.jsonl',
+                boundary='original boundary', metrics={'tpot_ms': dict(p50=12, p99=14, n=5)})
+                for part, name in (('RQ1', 'rq3-budget-large-on-sample20'),
+                                   ('RQ2', 'activation-modelos-27b'))]
+            history = [dict(runner='other-runner', figure_numbers=[dict(rows[0], commit='other')]),
+                       dict(runner='modelos-lab', figure_numbers=rows)]
+            baseline = dict(rows[1], scene='activation-27b-vllm-sleep1-sample20',
+                point='activation-27b-vllm-sleep1-sample20', corpus='other-original-corpus.jsonl',
+                commit='baseline-commit')
+            history[-1]['baselines'] = [baseline]
+            with patch.object(suite, 'receipts', return_value={}):
+                suite.figure_numbers(report, history)
+            related = report['parts']['RQ3']['related_sources']
+            self.assertEqual(len(related), 2)
+            self.assertEqual({r['related_mechanism'] for r in related}, {'vram_budget', 'os_physical_memory'})
+            self.assertTrue(all(r['commit'] == 'measured-commit' for r in related))
+            self.assertTrue(all(r['source'] == 'original-perf.json' for r in related))
+            physical = next(r for r in related if r['related_mechanism'] == 'os_physical_memory')
+            selected = physical['strongest_baseline']['tpot_ms']
+            self.assertEqual(selected['commit'], 'baseline-commit')
+            self.assertFalse(selected['same_corpus'])
+
+    def test_a_repaired_failed_baseline_gets_one_new_attempt_marker(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            name = 'rq3-mps-priority-chat-agent'
+            original = root/(name+'.json')
+            original.write_text(json.dumps(dict(commit='original-attempt')))
+            with patch.object(suite, 'ONCE', root), \
+                    patch.object(suite.subprocess, 'check_output', return_value='scene-fix\n'), \
+                    patch.object(suite.subprocess, 'run', return_value=SimpleNamespace(returncode=1)):
+                repaired = suite.once_marker(name)
+                self.assertEqual(repaired.name, name+'-scene-fix.json')
+                repaired.write_text('{}')
+                self.assertEqual(suite.once_marker(name), repaired)
+                self.assertEqual(json.loads(original.read_text())['commit'], 'original-attempt')
+            with patch.object(suite, 'ONCE', root), \
+                    patch.object(suite.subprocess, 'check_output', return_value='scene-fix\n'), \
+                    patch.object(suite.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
+                self.assertEqual(suite.once_marker(name), original)
 
 
 if __name__ == '__main__':

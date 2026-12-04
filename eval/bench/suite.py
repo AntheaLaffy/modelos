@@ -32,7 +32,15 @@ ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/
 
 
 def once_marker(name):
-    return ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+'.json')
+    marker = ONCE/bench.manifest()[name].get('baseline_campaign', '')/(name+'.json')
+    if name.startswith('rq3-') and marker.is_file():
+        attempted = json.loads(marker.read_text()).get('commit')
+        if attempted:
+            revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%h', '--',
+                str(bench.scene_path(name).relative_to(ROOT))], text=True).strip()
+            if subprocess.run(['git', '-C', str(ROOT), 'merge-base', '--is-ancestor', revision, attempted]).returncode == 1:
+                return marker.with_name(name+'-'+revision+'.json')
+    return marker
 
 
 def receipts(prior=()):
@@ -160,13 +168,13 @@ def plan(history):
         add("RQ2", f"activation-modelos-{model}", 120, window=None)
     add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
     for model in ("27b", "flash"):
-        for state in ("off", "on"):
-            for mechanism in ("copy", "pages", "faults", "counters"):
+        for mechanism in ("copy", "pages", "faults", "counters"):
+            for state in ("off", "on"):
                 add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20",
                     90 if state == 'off' and mechanism == 'copy' and os.environ.get('RUNNER_NAME') != 'modelos-lab' else 70, window=2)
     for model in ("flash", "27b"):
         for state in ("on", "no-priority", "no-preemption"):
-            add("RQ3", f"rq3-chat-{model}-{state}-sample20", 70, window=2)
+            add("RQ3", f"rq3-chat-{model}-{state}-sample20", 240, window=None)
     for name, entry in bench.manifest().items():
         if part := entry.get('baseline_part'):
             add(part, name, scene(name).get('whole_run_timeout_s', 1200), window=None, vendor=True)
@@ -374,6 +382,10 @@ def outputs(cfg, job):
                    label+'/'+str(row.get('case_id')))
             if row.get('complete'):
                 fields(row, ('ttft_ms', 'tpot_ms'), label+'/'+str(row.get('case_id')))
+        if {r.get('model_id') for r in planned} == {'rq3-chat', 'rq3-agent'}:
+            models = {r['model_id']: r for r in measured.get('models') or []}
+            fields(models.get('rq3-chat', {}), ('due_to_first_p99_ms',), label+'.chat')
+            fields(models.get('rq3-agent', {}), ('requests', 'complete'), label+'.agent')
         if window.get('slo'):
             fields(measured.get('scaled_slo') or {}, ('attainment', 'requests'), label+'.scaled_slo')
         if any(r.get('prefix_group') for r in planned):
@@ -600,6 +612,11 @@ def figure_numbers(report, history=()):
         while isinstance(windows, dict) and isinstance(windows.get('measurements'), dict):
             windows = windows['measurements']
         windows = windows.get('windows', []) if isinstance(windows, dict) else windows
+        if not windows:
+            frozen = read(folder/'inputs.json').get('perf') or {}
+            planned = (frozen.get('scene') or frozen.get('lifecycle') or {}).get('windows') or []
+            windows = [dict(label=w['label'], measurements=read(folder/f'window-{n}.json'))
+                       for n, w in enumerate(planned) if (folder/f'window-{n}.json').is_file()]
         # A batched job owns many point labels; never attribute another window to this point.
         selected = [w for w in windows if w.get('label') == name]
         if name.startswith(('agentx-', 'w2-')):
@@ -687,6 +704,19 @@ def figure_numbers(report, history=()):
             samples('cached_input_tokens', [r['cached_input_tokens'] for r in observed
                 if r.get('cached_input_tokens') is not None], 'tokens',
                 'Server-reported prefix cache hits per request; absent is unreported', source)
+            if part == 'RQ3':
+                for model_row in measured.get('models') or []:
+                    role = model_row.get('model_id')
+                    if role == 'rq3-chat':
+                        metrics['chat_ttft_ms'] = dict(median=None,
+                            p50=model_row.get('due_to_first_p50_ms'), p99=model_row.get('due_to_first_p99_ms'),
+                            n=model_row.get('requests'), unit='ms', source=source,
+                            boundary='Chat model due-to-first-token interval; original replay model summary')
+                    span = max((r.get('done_offset_ns') or 0 for r in observed), default=0)
+                    if role == 'rq3-agent' and span and not measured.get('partial'):
+                        scalar('agent_requests_per_hour', model_row['complete']*3600e9/span,
+                            'requests/hour', model_row.get('requests'),
+                            'Completed independent agent requests over the replay arrival window plus response drain; not full sessions', source)
             case_ids = {r.get('case_id') for r in observed}
             for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
                 samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in perf.get('request_breakdown') or []
@@ -742,10 +772,28 @@ def figure_numbers(report, history=()):
                     row.update(run_id=report.get('run_id'), exitcode=job.get('exitcode'), censored=job.get('censored'),
                                missing_outputs=job.get('missing_outputs'))
                 numbers.extend(rows)
+    if 'RQ3' in report['parts']:
+        related = {}
+        for prior in history:
+            if prior.get('runner') != report.get('runner'):
+                continue
+            for row in prior.get('figure_numbers', []):
+                name = row['scene']
+                if row.get('metrics') and (name.startswith('rq3-budget-large-')
+                        or name in ('activation-modelos-27b', 'activation-modelos-flash')):
+                    related[name] = dict(row, related_mechanism='vram_budget' if name.startswith('rq3-budget-') else 'os_physical_memory')
+        numbers.extend(related.values())
+        report['parts']['RQ3']['related_sources'] = list(related.values())
     vendors = [dict(job, scene=job['points'][0], part=part, commit=report['commit'], run_id=report.get('run_id'))
                for part, result in report['parts'].items() for job in result['jobs']
                if job.get('job') and job['points'] in [j['names'] for j in result['planned_jobs'] if j.get('vendor')]]
-    baselines = [row for row in numbers if row['scene'] in [v['scene'] for v in vendors]]
+    baselines = [row for row in numbers if row['scene'] in [v['scene'] for v in vendors]
+                 or row['scene'].startswith('rq3-') and '-off-sample20' in row['scene']]
+    for prior in history:
+        baselines.extend(row for row in prior.get('baselines', []) if row.get('metrics') and any(
+            r.get('related_mechanism') and (row['part'], row['model']) == (r['part'], r['model'])
+            and (row['part'] == 'RQ2' or Path(row.get('corpus') or '').name == Path(r.get('corpus') or '').name)
+            for r in numbers))
     references = [*report.get('reused', []), *vendors]
     if 'RQ4' in report['parts']:
         references.extend(dict(part='RQ4', scene=name) for name, entry in bench.manifest().items()
@@ -783,21 +831,23 @@ def figure_numbers(report, history=()):
             # boundary visible, including the 128/1 and AgentX activation pair.
             return ('sessions-1' if point == 'flash-sessions-1' or point == 'agentx-flash-strata-sessions20'
                     else 'cold-start' if point.startswith('cold-start-') else point.split('-')[0],)
-        return (rq1[0] if rq1 else point if point.startswith('w2-') else point.split('-')[0], Path(row.get('corpus') or '').name,
+        ablation = re.match(r'rq3-(?:copy|pages|faults|counters|budget)-', point)
+        return (rq1[0] if rq1 else ablation[0] if ablation else point if point.startswith('w2-') else point.split('-')[0], Path(row.get('corpus') or '').name,
                 (row.get('slo') or {}).get('scale'))
 
     for row in numbers:
         row['strongest_baseline'] = {}
         for key, metric in row['metrics'].items():
-            field = 'value' if 'value' in metric else 'p99' if row['part'] == 'RQ3' and key == 'ttft_ms' else 'p50'
+            field = 'value' if 'value' in metric else 'p99' if row['part'] == 'RQ3' and key.endswith('ttft_ms') else 'p50'
             candidates = [b for b in baselines if b['part'] == row['part'] and b['model'] == row['model']
                 and b['metrics'].get(key, {}).get(field) is not None
                 and comparison(b) == comparison(row)]
             if candidates:
                 best = sorted(candidates, key=lambda b: b['metrics'][key][field],
-                    reverse=key.startswith(('jobs_per_hour', 'slo_', 'capacity_', 'reused_input')))[0]
+                    reverse=key.startswith(('jobs_per_hour', 'agent_requests_per_hour', 'slo_', 'capacity_', 'reused_input')))[0]
                 row['strongest_baseline'][key] = {k: best.get(k) for k in
-                    ('point', 'model', 'commit', 'job', 'source', 'boundary', 'corpus')}
+                    ('point', 'model', 'commit', 'job', 'source', 'boundary', 'corpus',
+                     'partial', 'exitcode', 'censored', 'missing_outputs')}
                 row['strongest_baseline'][key].update(measurement=best['metrics'][key], selection_statistic=field,
                     same_corpus=Path(best.get('corpus') or '').name == Path(row.get('corpus') or '').name)
         row['baseline_selection'] = ('Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; '
@@ -952,7 +1002,28 @@ def main():
         if os.environ.get('RUNNER_NAME') == 'modelos-lab':
             items = [j for j in items if 'flash' not in j['names'][0]
                 and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
-        items = pending + [j for j in items if not j.get('vendor')]
+        items = [j for j in items if not j.get('vendor')]
+        if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':
+            # Keep whole off/on pairs and scheduling triples at their setup caps.
+            # Remaining points lead the next scheduled batch under the same 900 s bound.
+            previous = next((r['parts']['RQ3'] for r in reversed(prior) if 'RQ3' in r.get('parts', {})), {})
+            deferred = [j['names'] for j in previous.get('deferred_jobs', [])]
+            items.sort(key=lambda j: deferred.index(j['names']) if j['names'] in deferred else len(deferred))
+            groups = {}
+            for item in items:
+                key = re.sub(r'-(?:off|on|no-priority|no-preemption)-sample20$', '', item['names'][0])
+                groups.setdefault(key, []).append(item)
+            items, deferred, remaining = [], [], seconds-60
+            for group in groups.values():
+                cost = sum(j['limit_s'] for j in group)
+                if not deferred and cost <= remaining:
+                    items.extend(group)
+                    remaining -= cost
+                else:
+                    deferred.extend(group)
+        items = items + pending if part == 'RQ3' else pending + items
+        if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab' and items:
+            items[0]['deferred_jobs'] = deferred
         jobs, selected = {part: items}, {part: seconds}
     for part, items in jobs.items():
         if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab':

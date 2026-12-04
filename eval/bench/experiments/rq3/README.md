@@ -115,18 +115,36 @@ ordinary closed-client path within the existing per-point end-to-end cap.
 The source-arrival prefix does not terminate an in-flight response. Each point
 still has its own fresh guest; an external interruption remains partial.
 
-The runner allocates the 840-second point budget after filtering unavailable
-runner inputs: g485 retains all twenty-two points at 38 seconds each (836
-seconds); lab retains its eight single-model 27B points at 105 seconds each
-(840 seconds). Both batches keep the original 900-second hard bound. TERM is
-sent ten seconds before each cap, so execution gets 28 and 95 seconds,
-respectively, with the remainder reserved for cleanup. The two-second source
-arrival prefix is independent of this allocation and is identical on both runners.
-Single-model points run together by boot input and switch; four consecutive
-default arms can reuse one canonical build. Flash chat follows Flash hardware
-with the same boot inputs, then the 27B/Flash mixed-chat group runs last.
-Flash-dependent points, including the 27B/Flash mixed chat, remain g485-only.
-No point or figure is removed and no result from another switch is substituted.
+Lab allocates its 840-second point budget after filtering Flash-dependent
+inputs: its eight single-model 27B points retain 105 seconds each. g485 keeps
+hardware off/on pairs and scheduling triples together, admits whole groups
+within 840 seconds, and puts deferred groups first in its next scheduled RQ3
+batch. The native RQ3 allocation remains 840 seconds within its 900-second
+envelope; main's 1800-second outer batch deadline and failure isolation remain.
+RQ3 native groups precede pending baselines so Linux setup cannot consume their
+whole allocation; queued baseline observations remain present. Hardware caps retain 70 seconds
+(90 for g485 copy-off); each mixed-chat arm gets 240 seconds, covering the
+recorded 122.401/130.730-second setup plus original arrivals through 40 seconds.
+A group that does not fit defers the rest, so smaller hardware groups cannot
+repeatedly displace the scheduling triples. No per-request timeout, input/output
+length, mechanism switch or point is removed. TERM retains ten seconds for cleanup.
+Mixed chat keeps all five chat arrivals and all five agent requests; the two-second
+source-arrival prefix applies only to the independent single-model hardware arms.
+
+Matched Linux controls use the same roles: Flash chat beside a 27B agent, or
+0.6B chat beside a Flash agent. They use the vLLM client environment; Strata's
+server still uses its declared environment. Each MPS control starts one daemon
+before either backend connects, with a shared pipe and priorities 0/1. The
+Strata pack is attached once through data_disks; unused inherited artifacts
+and the duplicate top-level disk are removed.
+
+Figure extraction retains chat P99 TTFT separately from the mixed aggregate,
+and independent agent requests/hour over the raw replay span through the last
+answer. It does not turn these requests into complete-session jobs. Off arms
+are available as controls only for the matching mechanism/model/corpus/SLO;
+matched Linux scheduling controls retain their own original boundaries.
+Interrupted workers can still supply their retained window summaries, labelled
+with their original partial state, exit code, censoring and missing outputs.
 
 The 16:00/16:30 failures and every point's elapsed time are recorded in
 `analysis/rq3-failures-20261203.md`. The allocation repair does not establish
