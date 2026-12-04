@@ -1,0 +1,98 @@
+"""Receipt selection tests; no device or suite runner is needed."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from eval.bench.paper_summary import collect, comparable, inventory, order, render
+
+
+class PaperSummaryTests(unittest.TestCase):
+    def receipt(self, job='1000000000000000000', **changes):
+        row = dict(part='RQ1', scene='rq1-count-2-modelos', point='rq1-count-2-modelos',
+            model='mixed', corpus='bench/corpora/rq1-count-2.jsonl',
+            commit='recorded-commit', job='/jobs/bench-count-'+job,
+            requests=dict(offered=25, complete=25), slo=dict(scale=1),
+            metrics=dict(slo_attainment=dict(value=0, n=25, unit='fraction', boundary='due-time SLO')))
+        row.update(changes)
+        return row
+
+    def write(self, root, name, document):
+        path = root/'results/bench'/name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document))
+
+    def test_original_job_time_orders_reused_receipts(self):
+        old = self.receipt()
+        new = self.receipt('2000000000000000000')
+        old['date'], new['date'] = '2030', '2026'
+        self.assertGreater(order(new), order(old))
+
+    def test_cohort_must_match_denominator_boundary_slo_and_workload(self):
+        base = dict(self.receipt(), metric='slo_attainment', statistic='value', unit='fraction', boundary='due-time SLO')
+        baseline = dict(base, point='rq1-count-2-kvcached')
+        self.assertTrue(comparable(base, baseline))
+        for change in (dict(requests=dict(offered=600)), dict(boundary='dispatch-only'),
+                       dict(slo=dict(scale=.5)), dict(corpus='other.jsonl'),
+                       dict(model='flash'), dict(part='RQ5'), dict(partial=True)):
+            self.assertFalse(comparable(base, dict(baseline, **change)), change)
+
+    def test_zero_failed_receipts_deduplicate_and_keep_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            row = self.receipt(exitcode=1, censored=True)
+            for n in range(2):
+                self.write(root, f'{n}.json', dict(time=f'2026-12-0{n+1}', figure_numbers=[row]))
+            records, _ = collect(root)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]['value'], 0)
+            self.assertEqual(records[0]['commit'], 'recorded-commit')
+            self.assertTrue(records[0]['censored'])
+            document, _ = render(root)
+            self.assertIn('0 fraction; n=25; commit=recorded-commit', document)
+
+    def test_strongest_baseline_and_missing_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ours = self.receipt()
+            bad = self.receipt(scene='rq1-count-2-sleep1', point='rq1-count-2-sleep1', requests=dict(offered=600))
+            good = self.receipt(scene='rq1-count-2-kvcached', point='rq1-count-2-kvcached')
+            good['metrics']['slo_attainment']['value'] = .5
+            self.write(root, 'one.json', dict(figure_numbers=[ours], baselines=[bad, good]))
+            document, (recorded, complete, total) = render(root)
+            row = next(line for line in document.splitlines() if line.startswith('| RQ1 count | rq1-count-2-modelos | slo_attainment:'))
+            self.assertIn('0.5 fraction', row)
+            self.assertNotIn('rq1-count-2-sleep1', row)
+            self.assertEqual((recorded, complete), (1, 1))
+            self.assertGreater(total, recorded)
+            self.assertIn('same-cohort strongest_baseline', document)
+
+    def test_m1_copied_stage_has_original_commit_and_components_stay_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root/'eval/bench/evidence/m1-flash-strata-stages-sample20.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(scene=path.stem, commit='instrumentation-commit',
+                stages=dict(first_token_s=1.5, weight_load_components_s=[dict(seconds=.2), dict(seconds=.9)]),
+                existing_stage_receipts=[dict(commit='original-commit', fields=['first_token_s'],
+                    stages=dict(first_token_s=1.5))])))
+            self.write(root, 'stages.json', dict(parts={'RQ5-M1': dict(baseline_stages=[dict(
+                scene=path.stem, observations=[dict(source='/jobs/instrumentation', commit='instrumentation-commit',
+                    stages=dict(first_token_s=1.5))])])}))
+            records, _ = collect(root)
+            token = next(r for r in records if r['metric'] == 'first_token_s')
+            self.assertEqual(token['commit'], 'original-commit')
+            self.assertEqual(len([r for r in records if r['metric'] == 'first_token_s']), 1)
+            components = next(r for r in records if r['metric'] == 'weight_load_components_s')
+            self.assertEqual(components['value'], [dict(seconds=.2), dict(seconds=.9)])
+            render(root)  # Components are not summed/ranked as scalar startup times.
+
+    def test_frozen_coordinates_include_large_models_and_w2_sweeps(self):
+        points = inventory()
+        self.assertEqual(len([p for p in points if p[0] == 'RQ4 W2']), 2*3*6*5)
+        self.assertTrue(any(p[1] == 'rq1-large-count-8-modelos-sample20' for p in points))
+        self.assertTrue(any(p[1] == 'm1-flash-strata-stages-sample20' and p[0] == 'M1' for p in points))
+
+
+if __name__ == '__main__':
+    unittest.main()

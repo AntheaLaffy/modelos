@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Read committed receipts and write the frozen paper's data/coverage table.
+
+    python3 eval/bench/paper_summary.py
+
+No jobs, device access, imports of the suite runner, or third-party packages.
+The point inventory follows experiments.md; sweep coordinates follow suite.py
+and rq1_plot.py. Unknown measurements and provenance remain explicit gaps.
+"""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import tomllib
+
+
+ROOT = Path(__file__).resolve().parents[2]
+STAGES = ('driver_init_s', 'weight_load_components_s', 'pinned_staging_s',
+          'graph_capture_s', 'first_token_s', 'graph_count', 'graph_memory_bytes')
+HIGH = ('jobs_', 'agent_requests_', 'slo_', 'capacity_', 'reused_', 'cached_')
+
+
+def numeric(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def flatten(value, prefix=''):
+    """Keep recorded distributions' n alongside each statistic, without pooling."""
+    if not isinstance(value, dict):
+        return
+    for key, child in value.items():
+        path = prefix+'.'+key if prefix else key
+        if isinstance(child, dict):
+            yield from flatten(child, path)
+        elif numeric(child) and key != 'n':
+            yield path, child, value.get('n')
+
+
+def collect(root):
+    records, documents = [], []
+    stage_files = {path: json.loads(path.read_text())
+                   for path in sorted((root/'eval/bench/evidence').glob('m1-*.json'))}
+    stage_scenes = {doc['scene']: doc for doc in stage_files.values()}
+
+    def add(row, report, source, date):
+        for key, metric in row.get('metrics', {}).items():
+            for statistic in ('value', 'median', 'p50', 'p99'):
+                value = metric.get(statistic)
+                if numeric(value) or isinstance(value, list) and value:
+                    records.append(dict(row, metric=key, statistic=statistic,
+                        value=value, n=metric.get('n'), unit=metric.get('unit'),
+                        boundary=metric.get('boundary') or row.get('boundary'),
+                        source=metric.get('source') or row.get('source') or row.get('job') or source,
+                        report=report, date=row.get('date') or date))
+
+    for path in sorted((root/'results/bench').glob('*.json')):
+        doc = json.loads(path.read_text())
+        source = str(path.relative_to(root))
+        documents.append((source, doc))
+        # Summary creation time is not a reused measurement's time. Job names
+        # carry the original nanosecond timestamp; order() uses that first.
+        date = doc.get('time', '')
+        baseline_keys = {(r.get('scene'), r.get('point'), r.get('job'))
+                         for r in doc.get('baselines', [])}
+        for row in [*doc.get('figure_numbers', []), *doc.get('baselines', [])]:
+            if row.get('scene', '').startswith('m1-'):
+                continue  # M1 composite stages need per-field original provenance.
+            baseline = (row.get('scene'), row.get('point'), row.get('job')) in baseline_keys
+            baseline |= '-fixed-modelos' in row.get('scene', '')
+            baseline |= bool(re.search(r'rq3-.*-(?:off|no-priority|no-preemption)-', row.get('scene', '')))
+            add(dict(row, baseline=baseline), source, source, date)
+            if row.get('scene') in ('agentx-27b-modelos-sample20', 'agentx-flash-modelos-sample20'):
+                add(dict(row, part='RQ5-M1', point=f"rq5-{row['model']}-modelos-sample20", baseline=False,
+                    metrics={k: v for k, v in row.get('metrics', {}).items()
+                             if k in ('tpot_ms', 'cpu_cycles', 'threads', 'interrupts', 'kernel_text_bytes')}), source, source, date)
+        for part in doc.get('parts', {}).values():
+            for stages in part.get('baseline_stages', []):
+                for observation in stages.get('observations', []):
+                    if str(observation.get('source', '')).startswith('eval/bench/evidence/'):
+                        continue  # Read the original file below, including reused field commits.
+                    values = observation.get('stages') or {}
+                    evidence = stage_scenes.get(stages['scene'], {})
+                    copied = {key for prior in evidence.get('existing_stage_receipts', [])
+                              for key in prior.get('fields', [])
+                              if observation.get('commit') == evidence.get('commit')
+                              and values.get(key) == (prior.get('stages') or {}).get(key)}
+                    row = dict(scene=stages['scene'], point=stages['scene'], part='M1',
+                        model='27b' if '27b' in stages['scene'] else 'flash', baseline=True,
+                        commit=observation.get('commit'), job=observation.get('source'),
+                        metrics={k: dict(value=values[k], n=1,
+                                 unit='s' if k.endswith('_s') else 'bytes' if k.endswith('_bytes') else 'graphs',
+                                 boundary=values.get('boundary'))
+                                 for k in STAGES if values.get(k) is not None and k not in copied})
+                    add(row, source, observation.get('source'), date)
+
+    for path, doc in stage_files.items():
+        source = str(path.relative_to(root))
+        for key in STAGES:
+            # Some stage files include fields copied from earlier receipts.
+            original = next((r for r in doc.get('existing_stage_receipts', [])
+                             if key in r.get('fields', [])), doc)
+            value = (original.get('stages') or {}).get(key)
+            row = dict(scene=doc['scene'], point=doc['scene'], part='M1',
+                model='27b' if '27b' in doc['scene'] else 'flash', baseline=True,
+                commit=original.get('commit'), job=original.get('job'),
+                metrics={key: dict(value=value, n=1,
+                    unit='s' if key.endswith('_s') else 'bytes' if key.endswith('_bytes') else 'graphs',
+                    boundary=original.get('boundary'))})
+            add(row, source, source, '')
+        original = next((r for r in doc.get('existing_stage_receipts', [])
+                         if 'first_token_s' in r.get('fields', [])), doc)
+        for request in (doc.get('stages') or {}).get('requests', []):
+            provenance = request.get('source') or {}
+            add(dict(scene=doc['scene'], point=doc['scene']+'/shape/'+request['shape'], part='M1',
+                model='27b' if '27b' in doc['scene'] else 'flash', baseline=True,
+                commit=original.get('commit'), job=original.get('job'),
+                metrics=dict(first_token_s=dict(value=request.get('first_token_s'), n=1, unit='s',
+                    source=str(provenance.get('file', source))+'#'+str(provenance.get('line', '?')),
+                    boundary='Original request '+request.get('case_id', '')+'; shape='+request['shape']+
+                             '; complete='+str(request.get('complete'))))), source, source, '')
+
+    for name in ('m2-model-idle', 'm3-agentx-state'):
+        path = root/'eval/bench/evidence'/f'{name}.json'
+        if not path.exists():
+            continue
+        doc = json.loads(path.read_text())
+        source = str(path.relative_to(root))
+        for key, value, n in flatten({k: v for k, v in doc.items() if k not in ('recording', 'source')}):
+            add(dict(scene=name, point=name, part='M2' if name.startswith('m2') else 'M3',
+                model='trace', baseline=True, commit=doc.get('recording', {}).get('commit'),
+                metrics={key: dict(value=value, n=n, boundary=doc.get('kv_residency', {}).get('boundary'))}),
+                source, source, '')
+    path = root/'results/m2-m3-cpu-20261204.json'
+    if path.exists():
+        doc = json.loads(path.read_text())
+        source = str(path.relative_to(root))
+        for row in doc.get('azure_burst_source_statistics', []):
+            for key in ('idle_time_fraction', 'fixed_share_vram_time_idle',
+                        'gap_p50_s', 'gap_p99_s', 'gap_max_s'):
+                add(dict(scene=Path(row['trace']).stem, point=Path(row['trace']).stem,
+                    part='M2', model='trace', baseline=True, commit=doc.get('commit'),
+                    metrics={key: dict(value=row.get(key), n=row.get('requests'),
+                        boundary=row.get('method'))}), source, source, doc.get('date', ''))
+    # M4's raw directory is on g485. This committed receipt retains its values
+    # and explicitly says the original measurement commit is unknown.
+    path = root/'results/rq5-m1-host-readiness-20261204.json'
+    if path.exists():
+        doc = json.loads(path.read_text()).get('M4', {})
+        source = str(path.relative_to(root))
+        text = doc.get('observation', '')
+        sizes = re.search(r'(\d+)/(\d+)/(\d+) MiB', text)
+        repeats = 5 if 'five-repeat' in text else None
+        for label, key in [('fault migration', 'fault_migrate_ms'), ('prefetch', 'prefetch_hint_ms'),
+                           ('pinned copy', 'pinned_copy_ms'), ('resident read', 'resident_read_ms')]:
+            match = re.search(label+r' ([\d.]+)/([\d.]+)/([\d.]+) ms', text)
+            if sizes and match:
+                for size, value in zip(sizes.groups(), match.groups()):
+                    add(dict(scene='m4-uvm', point=f'm4-uvm-{size}MiB', part='M4', model='micro', baseline=True,
+                        commit=doc.get('original_measurement_commit'), job=doc.get('original_job'),
+                        metrics={key: dict(value=float(value), n=repeats, unit='ms',
+                            boundary='Retained five-repeat medians; original raw receipt on g485; recording document commit '+str(doc.get('source_document_commit')))}),
+                        source, source, '')
+        for key in ('together_ms', 'separate_ms'):
+            add(dict(scene='m4-copy', point='m4-copy', part='M4', model='micro', baseline=True,
+                metrics={key: dict(value=doc.get('copy_overlap', {}).get(key), n=None, unit='ms',
+                    boundary='Existing copy/compute microbenchmark; '+doc.get('copy_overlap', {}).get('source', ''))}), source, source, '')
+    # Reused rows can appear in many suite summaries; never count them as repeats.
+    unique = {}
+    for r in records:
+        identity = (r.get('scene'), r.get('point'), r['metric'], r['statistic'], r.get('commit'),
+                    r.get('job'), r.get('source'), json.dumps(r['value'], sort_keys=True))
+        unique.setdefault(identity, r)
+    return list(unique.values()), documents
+
+
+def order(row):
+    match = re.search(r'-(\d{19})(?:/|$)', row.get('job') or row.get('source') or '')
+    return (match[1] if match else '', str(row.get('date') or ''), str(row.get('commit') or ''))
+
+
+def family(point):
+    if point.startswith('rq5-'):
+        return 'same-image'
+    for pattern in (r'rq1-(?:large-)?(?:count|rate|slo)-[\d_]+',
+                    r'rq3-(?:copy|pages|faults|counters|budget)-(?:large|27b|flash)',
+                    r'rq3-chat-(?:27b|flash)'):
+        if match := re.match(pattern, point):
+            return match[0]
+    if point.startswith('cold-start-'):
+        return 'cold-start'
+    if point.startswith('activation-'):
+        return 'activation'
+    if point in ('flash-sessions-1', 'agentx-flash-strata-sessions20'):
+        return 'flash-sessions-1'
+    if point.startswith('w2-'):
+        return point
+    if point.startswith('agentx-'):
+        return 'agentx-sessions20' if point.endswith('sessions20') else 'agentx-sample20'
+    return point
+
+
+def comparable(a, b):
+    """Compare recorded cohorts/boundaries; do not use the suite's loose RQ2 match."""
+    corpus_a, corpus_b = (Path(r.get('corpus') or '').name for r in (a, b))
+    return (a.get('part') == b.get('part')
+        and a.get('model') == b.get('model') and family(a['point']) == family(b['point'])
+        and corpus_a and corpus_a == corpus_b and a['metric'] == b['metric']
+        and a['statistic'] == b['statistic'] and a.get('unit') == b.get('unit')
+        and a.get('boundary') and a.get('boundary') == b.get('boundary')
+        and a.get('slo') == b.get('slo')
+        and (a.get('requests') or {}).get('offered') == (b.get('requests') or {}).get('offered')
+        and a.get('partial', False) == b.get('partial', False))
+
+
+def inventory():
+    """Each row is a figure coordinate and a required metric/statistic."""
+    points = []
+
+    def add(figure, point, metrics, side='ours'):
+        for metric in metrics:
+            key, _, statistic = metric.partition(':')
+            points.append((figure, point, key, statistic or 'value', side))
+
+    for model in ('0.6b', '27b', 'flash'):
+        for engine in ('vllm-sleep1', 'vllm-sleep2', 'sglang', 'strata'):
+            for action in ('cold-start', 'switch', 'new-shape'):
+                # Existing instrumented scenes measure startup. Sleep levels
+                # retain separate missing points; no sleep mode is inferred.
+                point = f'm1-{model}-{engine}-{action}'
+                if action == 'cold-start' and (model, engine) in (('27b', 'sglang'), ('flash', 'strata')):
+                    point = f'm1-{model}-{engine}-stages-sample20'
+                add('M1', point, STAGES, 'baseline')
+    # Actual stage receipts have no sleep level in their scene identity.
+    for scene in ('m1-27b-vllm-stages-sample20',):
+        add('M1 recorded startup', scene, STAGES, 'baseline')
+    for trace in ('azure-code', 'azure-conv', 'burst'):
+        add('M2 idle', trace, ('idle_time_fraction',), 'baseline')
+        for n in (2, 4, 6, 8, 12, 16):
+            add('M2 idle VRAM', f'{trace}-count-{n}', ('idle_vram_bytes',), 'baseline')
+    for key in ('gap_s.main', 'gap_s.sub', 'prompt_tokens', 'session_peak_tokens', 'kv_27b.session_peak_bytes'):
+        add('M3', 'm3-agentx-state', tuple(key+'.'+p for p in ('p50', 'p90', 'p99', 'max')), 'baseline')
+    add('M3', 'm3-agentx-state', ('kv_27b.full_context_bytes', 'kv_27b.instance_state_at_full_context_bytes',
+        'kv_27b.room_bytes', 'kv_27b.sessions_over_room'), 'baseline')
+    for size in (256, 1024, 4096):
+        add('M4 UVM', f'm4-uvm-{size}MiB', ('fault_migrate_ms', 'prefetch_hint_ms', 'pinned_copy_ms', 'resident_read_ms'), 'baseline')
+    add('M4 copy', 'm4-copy', ('together_ms', 'separate_ms'), 'baseline')
+    for sweep, coords in [('count', ('2', '4', '6', '8', '12', '16')),
+                          ('rate', ('0_125', '0_25', '0_5', '1', '2', '4')),
+                          ('slo', ('1', '0_5', '0_3'))]:
+        for x in coords:
+            point = 'rq1-count-8-modelos' if (sweep, x) in (('rate', '0_5'), ('slo', '1')) else f'rq1-{sweep}-{x}-modelos'
+            add('RQ1 '+sweep, point, ('slo_attainment', 'slo_models_at_90pct'))
+    for n in (2, 4, 6, 8):
+        add('RQ1 large', f'rq1-large-count-{n}-modelos-sample20', ('slo_attainment', 'slo_models_at_90pct'))
+    for model in ('27b', 'flash'):
+        for action in ('park', 'wake'):
+            add('RQ2 stage CDF', f'activation-modelos-{model}', tuple(f'{action}_{stage}_s:p99' for stage in ('submit', 'copy', 'map', 'fence', 'ready')))
+        add('RQ2 activation', f'activation-modelos-{model}', ('activate_to_ready_s:p50', 'activate_to_first_token_s:p50', 'deactivate_to_inactive_s:p50'))
+        add('RQ2 cold', f'cold-start-{model}-modelos-sample20', ('qemu_to_first_s:p50',))
+        for mechanism in ('copy', 'pages', 'faults', 'counters'):
+            add('RQ3 '+mechanism, f'rq3-{mechanism}-{model}-on-sample20', ('tpot_ms:p50',))
+        add('RQ3 pages', f'rq3-pages-{model}-on-sample20', ('weight_tlb_misses',))
+        add('RQ3 chat', f'rq3-chat-{model}-on-sample20', ('chat_ttft_ms:p99', 'agent_requests_per_hour'))
+        add('RQ3 physical memory', f'activation-modelos-{model}', ('activate_to_ready_s:p50',))
+        for corpus in ('sample20', 'sessions20'):
+            add('RQ4 W1', f'agentx-{model}-modelos-{corpus}',
+                ('jobs_per_hour_per_user', 'jobs_per_hour_per_gpu', 'ttft_ms:p50', 'ttft_ms:p99', 'tpot_ms:p50', 'tpot_ms:p99', 'cached_input_tokens:p50'))
+        for variant in ('1x', 'in2x', 'out2x'):
+            for rate in ('0.125', '0.25', '0.5', '1', '2', '4'):
+                add('RQ4 W2', f'w2-{model}-{variant}-rate-{rate}', ('slo_attainment', 'ttft_ms:p50', 'ttft_ms:p99', 'tpot_ms:p50', 'tpot_ms:p99'))
+        add('RQ5', f'rq5-{model}-modelos-sample20', ('tpot_ms:p50', 'cpu_cycles', 'threads', 'interrupts', 'kernel_text_bytes'))
+    for model, shapes in [('27b', ('128/128-c1', '2048/128-c1', '128/128-c16')),
+                          ('flash', ('sharegpt-c1', 'sharegpt-c4'))]:
+        for shape in shapes:
+            add('RQ4 concurrency', f'rq4-{model}-{shape}', ('jobs_per_hour_per_user', 'jobs_per_hour_per_gpu',
+                'ttft_ms:p50', 'ttft_ms:p99', 'tpot_ms:p50', 'tpot_ms:p99'))
+    add('RQ3 budget', 'rq3-budget-large-on-sample20', ('slo_attainment',))
+    for n in (1, 2, 4):
+        add('RQ2 shapes', f'flash-sessions-{n}', ('ttft_ms:p50', 'jobs_per_hour_per_gpu'))
+    # Plan requirements with no single numeric coordinate in the suite stay
+    # named gaps instead of silently disappearing from the denominator.
+    for model in ('27b', 'flash'):
+        add('RQ1 breakdown', f'rq1-large-count-2-{model}', tuple(f'{s}_s:p99' for s in ('queue', 'activation', 'prefill', 'decode')))
+    for model in ('dense', 'hybrid', 'moe'):
+        add('RQ5 generality', model, ('lines_per_model',))
+    return points
+
+
+def choose(records, point, metric, statistic, side):
+    return [r for r in records if r.get('point') == point and r['metric'] == metric
+            and r['statistic'] == statistic and (side == 'baseline' or not r.get('baseline'))]
+
+
+def cell(row):
+    if row is None:
+        return 'missing'
+    value = json.dumps(row['value'], separators=(',', ':'))
+    return (f"{value} {row.get('unit') or ''}; n={row.get('n') if row.get('n') is not None else '?'}; "
+            f"commit={row.get('commit') or '?'}; {row.get('point')}; source={row.get('source')}; report={row['report']}")
+
+
+def table(lines, headers, rows):
+    lines += ['| '+' | '.join(headers)+' |', '| '+' | '.join('---' for _ in headers)+' |']
+    for row in rows:
+        lines.append('| '+' | '.join(str(v).replace('|', '\\|').replace('\n', ' ') for v in row)+' |')
+    lines.append('')
+
+
+def render(root):
+    records, documents = collect(root)
+    rows, counts = [], Counter()
+    for figure, point, metric, statistic, side in inventory():
+        candidates = choose(records, point, metric, statistic, side)
+        latest = max(candidates, key=order) if candidates else None
+        cohort = [r for r in candidates if r is latest or comparable(latest, r)] if latest else []
+        maximize = metric.startswith(HIGH)
+        # Weight components are distinct stages, not comparable scalar totals.
+        best = (latest if isinstance(latest['value'], list) else
+                sorted(cohort, key=lambda r: r['value'], reverse=maximize)[0]) if cohort else None
+        baselines = [r for r in records if latest and r.get('baseline') and comparable(latest, r)
+                     and (figure != 'RQ5' or r.get('same_image_linux'))] if side == 'ours' else []
+        strongest = sorted(baselines, key=lambda r: r['value'], reverse=maximize)[0] if baselines else None
+        missing = []
+        if latest is None:
+            missing.append('measurement')
+        else:
+            if latest.get('commit') is None:
+                missing.append('measurement commit')
+            if latest.get('n') is None:
+                missing.append('n')
+            if figure == 'RQ2 cold' and numeric(latest.get('n')) and latest['n'] < 5:
+                missing.append(f"fresh-guest samples: {latest['n']}/5 required by frozen plan")
+        if side == 'ours' and strongest is None:
+            missing.append('same-cohort strongest_baseline')
+        counts[(figure, 'total')] += 1
+        counts[(figure, 'recorded')] += latest is not None
+        counts[(figure, 'complete')] += not missing
+        rows.append((figure, point, metric+':'+statistic, cell(latest), cell(best),
+                     cell(strongest) if side == 'ours' else 'baseline-only motivation', ', '.join(missing) or 'none'))
+    total = sum(v for (f, k), v in counts.items() if k == 'total')
+    recorded = sum(v for (f, k), v in counts.items() if k == 'recorded')
+    complete = sum(v for (f, k), v in counts.items() if k == 'complete')
+    lines = ['# Paper data summary — 2026-12-04', '',
+        'Generated by `python3 eval/bench/paper_summary.py` from committed receipts only. Frozen plan: `docs/osdi/experiments.md`.', '',
+        f'Coverage: recorded {recorded}/{total} ({recorded/total:.2%}); with required provenance and matching comparison {complete}/{total} ({complete/total:.2%}).', '',
+        'The denominator is the explicit figure-coordinate × metric/statistic inventory below, including missing points. '
+        'It is not a percentage of completed experiments. Baseline-only motivation has no ModelOS requirement. '
+        'M1 named sleep modes and actions remain separate from stage receipts without those labels. '
+        'RQ1 rate 0.5 and SLO 1 reuse the count-eight point. RQ3 controls are baseline candidates.', '',
+        'Latest means latest recorded measurement by original job timestamp, not a later summary reusing it. '
+        'Best means the lowest latency/cost or highest throughput/attainment within the latest recorded cohort. '
+        'strongest_baseline uses the same direction and matches model, point family, corpus basename, SLO targets, '
+        'offered requests, partial-window status, statistic, unit and recorded timing boundary. '
+        'Different repeated-sample n is retained, never pooled. Existing broader suite selections are not copied. '
+        'No matched comparator is inferred from a different workload. Unreported matching conditions remain visible in the source inventory.', '',
+        'All numeric observations, including zeroes, failed and interrupted runs, are retained. '
+        'A missing value is never zero. Coverage reports availability only. Original receipt commit is kept; '
+        'a document recording an older number is not its measurement commit. Unknown n/commit is `?`.', '',
+        '## Coverage by figure', '']
+    table(lines, ('Figure', 'Recorded', 'Provenance and comparison', 'Required'),
+          [(f, counts[f, 'recorded'], counts[f, 'complete'], counts[f, 'total']) for f in sorted({f for f, _ in counts})])
+    lines += ['## Figure points and missing items', '']
+    table(lines, ('Figure', 'Point', 'Metric:statistic', 'Latest (ours for RQs)', 'Best same cohort', 'strongest_baseline', 'Missing'), rows)
+    lines += ['## Receipt inventory', '',
+        'All extracted metrics, including unmatched baselines and auxiliary trace statistics. '
+        'M2 `m2-model-idle` is the recorded Functions trace; it does not fill the Azure/BurstGPT idle fractions. '
+        'M4 values below come from the committed host-readiness receipt, whose raw job is on g485.', '']
+    table(lines, ('Part', 'Point', 'Metric:statistic', 'Value and provenance', 'Cohort / observation conditions'),
+        [(r.get('part'), r.get('point'), r['metric']+':'+r['statistic'], cell(r),
+          json.dumps({k: r.get(k) for k in ('model', 'corpus', 'requests', 'slo', 'partial', 'censored', 'exitcode', 'boundary')}, sort_keys=True))
+         for r in sorted(records, key=lambda r: (str(r.get('part')), str(r.get('point')), r['metric'], r['statistic'], order(r)))])
+    lines += ['## Baseline scene coverage', '',
+        'Every baseline scene named by the manifest or the input reports is listed, including attempts with no numeric fields. '
+        'A measured baseline is not automatically a matched comparator for another point.', '']
+    manifest = root/'eval/bench/manifest.toml'
+    expected = {name: entry['baseline_part'] for name, entry in
+                tomllib.loads(manifest.read_text()).get('experiment', {}).items()
+                if entry.get('baseline_part')} if manifest.exists() else {}
+    for _, doc in documents:
+        expected.update({r['scene']: r.get('part') for r in doc.get('baselines', []) if r.get('scene')})
+    table(lines, ('Part', 'Baseline scene', 'Measured fields', 'Missing'),
+          [(part, name, ', '.join(sorted({r['metric']+':'+r['statistic'] for r in records
+                if r.get('scene') == name and r.get('baseline')})) or 'none',
+            'numeric receipt' if not any(r.get('scene') == name for r in records) else
+            'see point table for required fields and matching cohort') for name, part in sorted(expected.items())])
+    lines += ['## Input reports and remaining receipt fields', '',
+        'These are recorded report fields; they do not replace the per-point coverage inventory.', '']
+    table(lines, ('Report', 'Commit', 'Recorded missing outputs'),
+          [(name, doc.get('commit', '?'), json.dumps(doc.get('missing_outputs', []))) for name, doc in documents])
+    return '\n'.join(lines).rstrip(), (recorded, complete, total)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=ROOT)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    output = args.output or args.root/'results/paper-summary-20261204.md'
+    document, (recorded, complete, total) = render(args.root)
+    output.write_text(document+'\n')
+    print(f'{output}: recorded {recorded}/{total}; provenance and comparison {complete}/{total}')
+
+
+if __name__ == '__main__':
+    main()

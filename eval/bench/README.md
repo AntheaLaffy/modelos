@@ -13,7 +13,18 @@ directory whose rows the tables read back.
 ./modelos bench run <scene>             # dry-run first with --dry
 ./modelos bench index                   # add finished jobs to results/index.jsonl
 ./modelos bench report <table>          # render a table from the rows
+python3 eval/bench/paper_summary.py      # committed paper receipts and coverage
 ```
+
+`paper_summary.py` reads `results/bench/*.json` (including the baseline campaign),
+the M1–M3 evidence and the committed M4 host-readiness receipt. It writes
+`results/paper-summary-20261204.md` with each frozen figure coordinate's latest
+and best recorded values, matching strongest baseline, original commit, sample
+count and missing fields. It never runs a benchmark. Receipt inventory and
+baseline scene coverage keep unmatched observations visible. Coverage counts
+available coordinate/metric pairs; unknown values, commits and sample counts
+stay missing. Run its selection tests with
+`python3 -m unittest eval.bench.test_paper_summary`.
 
 | Path | What it holds |
 |---|---|
