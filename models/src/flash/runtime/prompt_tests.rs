@@ -134,18 +134,20 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             core::ptr::null_mut(), &composition, native).unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         filler.fills.source.failed.store(1, core::sync::atomic::Ordering::Release);
-        for (kernel, args) in [(crate::flash::walk::ROUND, 1 << 16 | u64::from(model.experts().layers())),
+        for (kernel, args) in [(crate::flash::walk::ROUND, u64::MAX - 3),
             (crate::flash::walk::PROMPT, unsafe { composition.host_pointer(HostBuffer::MtpBatch) } as u64)] {
             for flag in native.flags.get() { unsafe { &*flag }.store(0, core::sync::atomic::Ordering::Release); }
             filler.open_round(false, false);
             assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, kernel, args,
-                Rows { first: 0, count: 1 }), core::task::Poll::Ready(Err(Error::Engine)));
+                Rows { first: model.experts().layers(), count: 1 }), core::task::Poll::Ready(Err(Error::Engine)));
             assert!(native.flags.get()[1..].iter().all(|&flag|
                 unsafe { &*flag }.load(core::sync::atomic::Ordering::Acquire) == model.experts().layers()));
             assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, crate::flash::walk::ASSIST,
-                2 << 16, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
+                u64::MAX - 3, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
         }
         filler.fills.source.failed.store(0, core::sync::atomic::Ordering::Release);
+        assert_eq!(modelos_core::engine::CpuKernels::run(&mut walk, crate::flash::walk::ROUND, u64::MAX - 2, Rows { first: 0, count: 1 }), core::task::Poll::Ready(Ok(())));
+        assert_eq!(filler.fills.completed.load(core::sync::atomic::Ordering::Acquire), u64::MAX - 2);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries };
         slot.windows = windows;
@@ -282,7 +284,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let publish = |strategy| unsafe { bank.publish(&std::vec![strategy; bank.layers() as usize],
             &std::vec![strategy; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
         publish(1);
-        let mut step = Step::open(99, &prefill);
+        let mut step = Step::open(u64::MAX - 1, &prefill);
         let lease = native.preparation().slots().reserve().unwrap();
         slot.prepare_rows(&prefill, intent, &lease).unwrap();
         let bound = slot.seal_round(&mut step, lease, &mut || unsafe { pool.take(false) }).unwrap();
@@ -301,17 +303,17 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, producer: Producer::NONE, .. }, .. }));
         assert_eq!(nodes.len(), 2 + helpers);
         assert!(nodes[2..].iter().enumerate().all(|(j, node)| matches!(node,
-            Node { device: 1, op: Op::Cpu { kernel: crate::flash::walk::ASSIST, args, .. }, .. }
-                if *args == (j as u64) << 48 | u64::from(slot.walk_round) << 16 | layers as u64)));
+            Node { device: 1, op: Op::Cpu { kernel: crate::flash::walk::ASSIST, args, rows, .. }, .. }
+                if *args == u64::MAX - 1 && rows.first == j as u32)));
         assert!(slot.devices_mut().2.is_none(), "only the worker can access the leased device");
-        filler.fills.walked.fetch_max(u64::from(slot.walk_round) << 16 | layers as u64, core::sync::atomic::Ordering::Release);
+        filler.fills.walked.store(layers as u32, core::sync::atomic::Ordering::Release);
         slot.release_copy().unwrap();
         let round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
-        let mut step = Step::open(100, &prefill);
+        let mut step = Step::open(u64::MAX, &prefill);
         let (layers, _, flag) = slot.prompt_program(&mut step, &mut || unsafe { pool.take(false) }).unwrap();
         slot.prompt_body(round.inputs.rows(), &mut step, layers, flag, &mut || unsafe { pool.take(false) }).unwrap();
-        assert_eq!((filler.fills.walked.load(core::sync::atomic::Ordering::Acquire), body.layers), (u64::from(slot.walk_round) << 16, layers as u32));
+        assert_eq!((filler.fills.walked.load(core::sync::atomic::Ordering::Acquire), body.ticket.get().step, body.layers), (0, u64::MAX, layers as u32));
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
         assert_eq!(nodes.len(), 2 + helpers);

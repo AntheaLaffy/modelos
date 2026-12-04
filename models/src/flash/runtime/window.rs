@@ -12,15 +12,15 @@ pub(super) struct NativeTail<'a> {
 }
 impl<'a> FlashSlot<'a> {
     /// Prompt and window rounds use the same retained helper queues and fence.
-    pub(super) fn assist(&self, step: &mut Step<'a>, args: u64) -> Result<()> {
+    pub(super) fn assist(&self, step: &mut Step<'a>) -> Result<()> {
         use modelos_core::resources::{Producer, Release, Rows};
         for j in 0..self.cpu.as_ref().map_or(0, CpuRings::helpers) {
             step.append(Node {
                 device: 1,
                 op: Op::Cpu {
                     kernel: crate::flash::walk::ASSIST,
-                    args: (j as u64) << 48 | args,
-                    rows: Rows { first: 0, count: 1 },
+                    args: step.id(),
+                    rows: Rows { first: j as u32, count: 1 },
                     producer: Producer::NONE,
                     release: Release::NONE,
                 },

@@ -39,19 +39,18 @@ pub(crate) struct PromptBody<'a> {
     rows: Cell<u32>,
     pub(crate) layers: u32,
     pcie: Cell<bool>,
-    walked: &'a core::sync::atomic::AtomicU64,
     // The owner lends its original device before posting, and takes it back
     // only after the worker Op (including every COPY completion) drains.
     pub(in crate::flash::runtime) copy: UnsafeCell<Option<modelos_core::gpu::device::mover::Mover<'a, 'a>>>,
     #[cfg(target_os = "linux")]
     pub(in crate::flash::runtime) vendor_copy: UnsafeCell<Option<crate::linux::VendorCopy<'a>>>,
-    ticket: Cell<Ticket>,
+    pub(crate) ticket: Cell<Ticket>,
     groups: Cell<Option<(Summary, u32)>>,
 }
 
 impl<'a> PromptBody<'a> {
     /// Bind once in the pinned frame, before any Step can read its worker.
-    pub(in crate::flash::runtime) unsafe fn bind(model: &'a Model<'a>, c: &'a Composition<'a>, resident: ResidentSources<'a>, filler: &'a crate::flash::walk::Filler) {
+    pub(in crate::flash::runtime) unsafe fn bind(model: &'a Model<'a>, c: &'a Composition<'a>, resident: ResidentSources<'a>) {
         let pointer = c.host_pointer(HostBuffer::MtpBatch).cast::<Self>();
         core::ptr::addr_of_mut!((*pointer).composition).write(c);
         core::ptr::addr_of_mut!((*pointer).model).write(model);
@@ -59,7 +58,6 @@ impl<'a> PromptBody<'a> {
         core::ptr::addr_of_mut!((*pointer).rows).write(Cell::new(0));
         core::ptr::addr_of_mut!((*pointer).layers).write(model.experts().layers());
         core::ptr::addr_of_mut!((*pointer).pcie).write(Cell::new(false));
-        core::ptr::addr_of_mut!((*pointer).walked).write(&filler.fills.walked);
         core::ptr::addr_of_mut!((*pointer).copy).write(UnsafeCell::new(None));
         #[cfg(target_os = "linux")]
         core::ptr::addr_of_mut!((*pointer).vendor_copy).write(UnsafeCell::new(None));
@@ -214,9 +212,6 @@ impl<'a> FlashSlot<'a> {
         body.groups.set(None);
         body.rows.set(rows);
         body.pcie.set(pcie);
-        self.walk_round = self.walk_round.wrapping_add(1);
-        let args = u64::from(self.walk_round) << 16 | layers as u64;
-        body.walked.store(args & !0xffff, Ordering::Release);
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         if pcie {
@@ -235,7 +230,7 @@ impl<'a> FlashSlot<'a> {
             },
             after: 0,
         })?;
-        self.assist(step, args)?;
+        self.assist(step)?;
         Ok(())
     }
 }

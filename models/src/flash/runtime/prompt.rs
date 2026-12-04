@@ -205,7 +205,6 @@ impl<'a> FlashSlot<'a> {
         }
         let filler = self.filler;
         let decode = plan.groups.iter().flatten().any(|g| !g.known);
-        self.serial = serial;
         let mut fronts = [const { None }; MAX_WINDOW];
         if let Some(window) = window {
             let residual = window.inputs().residual()?;
@@ -262,21 +261,19 @@ impl<'a> FlashSlot<'a> {
                     if r.window.is_some() {
                         // The walk waits for layer 0 and releases the last layer;
                         // it raises each intermediate layer's flag itself.
-                        let rows = modelos_core::resources::Rows { first: 0, count: r.inputs.rows() };
+                        let rows = modelos_core::resources::Rows { first: if r.device_plan { 0 } else { layers as u32 }, count: r.inputs.rows() };
                         let producer = if r.device_plan { Producer::NONE } else {
                             unsafe { Producer::after_prepare(seq, 1) }
                         };
                         let release = unsafe {
                             Release::after_prepare(flag, if r.device_plan { 1 } else { layers as u32 })
                         };
-                        self.walk_round = self.walk_round.wrapping_add(1);
-                        let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };
                         step.append(Node {
                             device: 1,
-                            op: Op::Cpu { kernel: crate::flash::walk::ROUND, args, rows, producer, release },
+                            op: Op::Cpu { kernel: crate::flash::walk::ROUND, args: step.id(), rows, producer, release },
                             after: 0,
                         })?;
-                        if !r.device_plan { self.assist(step, args)?; }
+                        if !r.device_plan { self.assist(step)?; }
                         Ok(())
                     } else { self.prompt_body(r.inputs.rows(), step, layers, flag, checkout) }
                 });
@@ -604,6 +601,7 @@ impl<'a> FlashSlot<'a> {
         for word in [seq, flag, flag_a, flag_b] {
             word.store(0, core::sync::atomic::Ordering::Release);
         }
+        self.filler.fills.walked.store(0, core::sync::atomic::Ordering::Release);
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         step.append(Node {
             device: 0,

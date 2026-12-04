@@ -89,7 +89,6 @@ pub(crate) struct FlashSlot<'a> {
     pub(crate) vendor: Option<crate::linux::Vendor<'a>>,
     queue_id: u32,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
-    serial: u64,
     /// Registry and driver geometry shared by the frame's recorded Programs.
     registry: Registry<'a>,
     windows: DriverWindows,
@@ -102,9 +101,6 @@ pub(crate) struct FlashSlot<'a> {
     cpu: Option<CpuRings<'a>>,
     copy_lease: Option<modelos_core::gpu::copy::Lease<'a>>,
     workers: &'a crate::activation::FlashContext<'a>,
-    /// Rounds with walks this slot has prepared: each round's walk and
-    /// helper Ops name it.
-    walk_round: u32,
     /// The context's reader of missed Expert blobs, served once a pass.
     filler: &'a super::walk::Filler,
     native: Option<prompt::PromptRound<'a>>,
@@ -121,7 +117,7 @@ pub(crate) struct FlashSlot<'a> {
 
 /// A Flash slot's CPU device: the walk's ring (0) and one ring a helper. A
 /// walk Op goes to the walk's ring; a helper's Op (`walk::ASSIST`, its index
-/// in `args` bits 48 up) to that helper's ring. Every ring has one slot, so a
+/// in `rows.first`) to that helper's ring. Every ring has one slot, so a
 /// helper's round Op holds its AP until the round's last step.
 pub(crate) struct CpuRings<'a> {
     rings: [Option<modelos_core::engine::CpuDevice<'a, 1>>; 1 + super::walk::MAX_HELPERS],
@@ -155,8 +151,8 @@ impl modelos_core::engine::Device for CpuRings<'_> {
         batch: &[Work],
     ) -> Result<modelos_core::engine::Posted> {
         let ring = match *op {
-            Op::Cpu { kernel, args, .. } if kernel == super::walk::ASSIST => {
-                1 + (args >> 48) as usize
+            Op::Cpu { kernel, rows, .. } if kernel == super::walk::ASSIST => {
+                1 + rows.first as usize
             }
             _ => 0,
         };
@@ -225,7 +221,7 @@ impl<'a> FlashSlot<'a> {
         resident: ResidentSources<'a>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
-        unsafe { PromptBody::bind(model, composition, resident, filler) };
+        unsafe { PromptBody::bind(model, composition, resident) };
         Self {
             composition,
             native_execution,
@@ -236,7 +232,6 @@ impl<'a> FlashSlot<'a> {
             vendor: None,
             queue_id,
             requests: [const { None }; MAX_REQUESTS],
-            serial: 0,
             registry,
             windows,
             local,
@@ -249,9 +244,6 @@ impl<'a> FlashSlot<'a> {
             cpu,
             copy_lease: None,
             workers,
-            // Rounds go on from the walk's last one: its helpers stop at a
-            // round's last step by that count, which a park does not reset.
-            walk_round: filler.last_round(),
             filler,
         }
     }

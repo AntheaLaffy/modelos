@@ -174,7 +174,9 @@ Round preparation consumes the Planner's frozen target and draft pass rows.
 Prompt and native windows share layer/flag initialization, the GPU Step node
 and one worker's PLE/seq/flag handshake. The prompt worker drives its reset
 and layer COPY; windows retain their prelude Move. PROMPT and ROUND select
-their layer work and progress storage inside that worker.
+their layer work inside that worker. Layer progress resets after drainage; workers
+and helpers share the full owner Step ID and its completion record. Helper ring
+indices and ROUND layer counts use `rows.first`, leaving the ID intact in `args`.
 Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
 separate bounds, position and bank bindings for each row. The head

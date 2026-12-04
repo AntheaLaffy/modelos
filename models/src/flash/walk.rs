@@ -38,15 +38,14 @@ use modelos_core::{
 /// layer's `flag_a` and `flag` itself. `args` is the body's address.
 pub(crate) const PROMPT: u64 = 0x464c_5052;
 /// A helper's Op for one round: it computes the missed Experts the walk puts
-/// on the board until the walk has run the round's last step. `args` is the
-/// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
-/// steps (bits 0 to 15).
+/// on the board until the walk completes the Step. `args` is the full Step
+/// ID; `rows.first` selects the helper's ring.
 pub(crate) const ASSIST: u64 = 0x464c_4153;
 /// A round's whole walk as one Op on the walk's AP: for each step it waits
 /// for the step's doorbell (`seq` reaches k + 1), runs the step and raises
 /// `flag` to k + 1 itself, so no step waits for the owner's pass to post it
-/// (design B: no per-layer host wait in the pass). `args` is the round (bits
-/// 16 up) and the round's steps (bits 0 to 15).
+/// (design B: no per-layer host wait in the pass). `args` is the full Step
+/// ID; `rows.first` is the layer count.
 pub(crate) const ROUND: u64 = 0x464c_524e;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub(crate) const MAX_HELPERS: usize = 15;
@@ -81,9 +80,10 @@ pub(crate) struct Fills {
     board_rows: UnsafeCell<core::mem::MaybeUninit<Share>>,
     board_done: AtomicU32,
     board_error: AtomicU32,
-    /// The last step the walk ran, as `(round << 16) | (step + 1)`, and
-    /// nonzero once a walk failed: the helpers' signals to stop.
-    pub(crate) walked: AtomicU64,
+    /// Completed layers of the current Step; reset by the drained owner.
+    pub(crate) walked: AtomicU32,
+    /// The completed Step ID, and failure signal, observed by helpers.
+    pub(crate) completed: AtomicU64,
     abort: AtomicU32,
     /// The owner's placement table and the Image's captured PCIe share.
     placement: Cell<modelos_core::engine::policy::abi::Placement>,
@@ -176,7 +176,8 @@ impl Filler {
                 board_rows: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
                 board_done: AtomicU32::new(0),
                 board_error: AtomicU32::new(0),
-                walked: AtomicU64::new(0),
+                walked: AtomicU32::new(0),
+                completed: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
                 placement: Cell::new(modelos_core::engine::policy::abi::Placement::NONE),
                 pcie_image: AtomicU32::new(0),
@@ -278,11 +279,6 @@ impl Filler {
             self.ple_selected.set(core::ptr::null());
         }
         Ok(())
-    }
-    /// The last round a walk ran a step of (the round in `walked`): a new slot's
-    /// rounds go on from it.
-    pub(crate) fn last_round(&self) -> u32 {
-        (self.fills.walked.load(Ordering::Acquire) >> 16) as u32
     }
     /// A round's start, before its Ops exist: clear the `abort` a failed
     /// walk raised for its own round's helpers. Raised once and never
@@ -821,7 +817,7 @@ impl CpuKernels for Walk<'_> {
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         if kernel == ASSIST {
             let fills = unsafe { &*self.fills };
-            if fills.walked.load(Ordering::Acquire) >= (args & ((1 << 48) - 1))
+            if fills.completed.load(Ordering::Acquire) == args
                 || fills.abort.load(Ordering::Acquire) != 0
             {
                 return core::task::Poll::Ready(Ok(()));
@@ -866,20 +862,16 @@ impl Walk<'_> {
     fn walk_round(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         use core::task::Poll;
         // Safety: the owner retains the prompt body in charged scratch until
-        // this Op drains; ROUND instead encodes its ticket and layer count.
+        // this Op drains; ROUND names the Step ID and carries its layer count in rows.
         let body = (kernel == PROMPT).then(|| unsafe {
             &*(args as *const super::runtime::PromptBody<'_>)
         });
         core::task::ready!(unsafe { &*self.fills }.poll_ple())?;
         let fills = unsafe { &*self.fills };
-        let walked = fills.walked.load(Ordering::Acquire);
-        let (round, steps) = if let Some(body) = body {
-            (walked & !0xffff, body.layers)
-        } else {
-            (args & !0xffff, (args & 0xffff) as u32)
-        };
-        let k = if walked & !0xffff == round { walked as u32 & 0xffff } else { 0 };
+        let (round, steps) = body.map_or((args, rows.first), |body| (body.ticket.get().step, body.layers));
+        let k = fills.walked.load(Ordering::Acquire);
         if k >= steps {
+            fills.completed.store(round, Ordering::Release);
             return Poll::Ready(Ok(()));
         }
         if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
@@ -889,12 +881,13 @@ impl Walk<'_> {
             self.mark(k, 1, 0);
             if !unsafe { body.step(self, k) }? { return Poll::Pending; }
         } else {
-            self.walk_step(round | u64::from(k), rows)?;
+            self.walk_step(k, rows)?;
         }
-        fills.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
+        fills.walked.store(k + 1, Ordering::Release);
         fence(Ordering::SeqCst);
         unsafe { &*self.flag }.store(k + 1, Ordering::Release);
         if k + 1 == steps {
+            fills.completed.store(round, Ordering::Release);
             Poll::Ready(Ok(()))
         } else {
             Poll::Pending
@@ -905,9 +898,7 @@ impl Walk<'_> {
         fence(Ordering::SeqCst);
         unsafe { (*self.flag_a).store(layer + 1, Ordering::Release) };
     }
-    fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
-        // `args` is `(round << 16) | step`.
-        let step = (args & 0xffff) as u32;
+    fn walk_step(&mut self, step: u32, rows: Rows) -> Result<()> {
         self.mark(step, 1, 0);
         let n = rows.count as usize * self.top_k as usize;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };

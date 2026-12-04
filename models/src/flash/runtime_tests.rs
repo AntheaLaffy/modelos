@@ -69,7 +69,7 @@ impl<'a> FlashSlot<'a> {
         let residency = Box::leak((0..model.experts().layers() * model.experts().experts())
             .map(|_| UnsafeCell::new(-1)).collect::<std::vec::Vec<_>>().into_boxed_slice());
         let resident = unsafe { ResidentSources::after_activation(model.live().plan.cache_base, model.experts().experts(), residency, &[], 0) };
-        unsafe { PromptBody::bind(model, composition, resident, filler) };
+        unsafe { PromptBody::bind(model, composition, resident) };
         Self {
             composition,
             native_execution,
@@ -78,7 +78,6 @@ impl<'a> FlashSlot<'a> {
             device: None, #[cfg(target_os = "linux")] vendor: None,
             queue_id: 0,
             requests: [const { None }; MAX_REQUESTS],
-            serial: 0,
             registry: modelos_core::image::modules::Registry { entries: &[] },
             windows: DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
             local: LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
@@ -91,7 +90,6 @@ impl<'a> FlashSlot<'a> {
             cpu: None,
             copy_lease: None,
             workers,
-            walk_round: filler.last_round(),
             filler,
         }
     }
