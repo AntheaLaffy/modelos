@@ -150,7 +150,7 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let binding = crate::image::NativeBinding::new(directory, &parts);
     assert_eq!(binding.mappings().count(), 3);
     for i in 0..directory.metadata().tensor_count {
-        let tensor = directory.tensor(i).unwrap();
+        let tensor = directory.tensor(i);
         let range = binding.mapped(tensor).unwrap();
         assert_eq!(range.bytes(), tensor.bytes);
     }

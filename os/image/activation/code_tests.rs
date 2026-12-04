@@ -56,16 +56,8 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             .unwrap();
         let mut allocation = Allocation::new();
         allocation.id = Some(object);
-        // Only primitive checked-directory metadata is used by this fixture; it
-        // is never parsed as an executable Image or handed to a model factory.
-        let mut header: crate::image::Header = core::mem::zeroed();
-        header.key = 9;
-        let directory = NativeDirectory {
-            header,
-            disk_bytes: 0,
-            data: &[],
-            strings_end: 0,
-        };
+        let data = alloc::boxed::Box::leak(crate::image::tests::directory_bytes(|h, _, _| h.key = 9).into_boxed_slice());
+        let directory = NativeDirectory::embedded(data, 5 * 4096).unwrap();
         let node = [crate::engine::Node {
             device: 0,
             op: crate::engine::Op::Gpu,
@@ -163,7 +155,7 @@ fn first_program(
     let lease = paths::image_lease();
     let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
     let directory = image.native.unwrap();
-    let program = directory.program(0).unwrap();
+    let program = directory.program(0);
     let mut bytes = std::vec![0; program.bytes as usize];
     file.seek(SeekFrom::Start(program.offset)).unwrap();
     file.read_exact(&mut bytes).unwrap();

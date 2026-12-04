@@ -13,7 +13,7 @@ fn publication_keeps_original_and_compiler_attention_resources_in_one_recipe() {
     let d = modelos_core::image::NativeDirectory::embedded(&raw, bytes).unwrap();
     assert_eq!(super::recipe::record(None, Some(d)).0, super::recipe::matrix());
     let h = d.metadata();
-    let indices: Vec<_> = (0..h.program_count).filter_map(|i| { let p = d.program(i).unwrap(); [b"attention1".as_slice(), b"attention2", b"prefill_attention"].contains(&p.role).then_some((i, p.role == b"attention1")) }).collect();
+    let indices: Vec<_> = (0..h.program_count).filter_map(|i| { let p = d.program(i); [b"attention1".as_slice(), b"attention2", b"prefill_attention"].contains(&p.role).then_some((i, p.role == b"attention1")) }).collect();
     for (i, zero) in indices {
         let at = h.programs as usize + i as usize * 48;
         let entry = u32::from_le_bytes(raw[at+4..at+8].try_into().unwrap()) as usize;

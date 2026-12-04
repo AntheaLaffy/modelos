@@ -202,8 +202,8 @@ pub(crate) fn mapped_weights(model: &Model<'_>)
 {
     let source = &model.image().tensors;
     mapped_aliases((0..source.maps()).map(|i| {
-        let alias = source.alias(i).unwrap();
-        (alias.va, source.bank(alias.bank).unwrap().bytes)
+        let alias = source.alias(i);
+        (alias.va, source.bank(alias.bank).bytes)
     }))
 }
 

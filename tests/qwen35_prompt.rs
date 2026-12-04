@@ -179,7 +179,7 @@ fn exercise(record: bool, whole: bool) {
     let mut slots = Vec::new();
     let mut banks = Vec::new();
     let sources: Vec<_> = if record {
-        directory.programs().map(Result::unwrap).collect()
+        directory.programs().collect()
     } else {
         Vec::new()
     };
@@ -188,7 +188,7 @@ fn exercise(record: bool, whole: bool) {
     } else {
         Vec::new()
     };
-    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().collect::<Vec<_>>().into_boxed_slice());
     let mut va = 0x8000000000;
     let modules = if record { model_modules::metadata(programs, modelos_core::image::ProgramPayload::new(h.programs(), &payload)).1 } else { Vec::new() };
     for (i, source) in sources.iter().enumerate() {
@@ -594,7 +594,7 @@ fn exercise(record: bool, whole: bool) {
                     copies+=1;if source>=full.scratch.get(B::Hidden).address()&&source<full.scratch.get(B::Hidden).address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).address()&&destination<full.scratch.get(B::HeadHidden).address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
                 Step::Kernel { role: (program, op), parameters, grid, block, shared }=>{kernels+=1;match op{
-                    Op::PrefillAttention=>{attentions+=1;let entry=directory.program(program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((block,shared),([32,4,1],98304));assert_eq!(grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(parameters[360..364].try_into().unwrap()),tokens);assert_eq!(parameters[380],0);},
+                    Op::PrefillAttention=>{attentions+=1;let entry=directory.program(program);let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((block,shared),([32,4,1],98304));assert_eq!(grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(parameters[360..364].try_into().unwrap()),tokens);assert_eq!(parameters[380],0);},
                     Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(parameters[80..84].try_into().unwrap()),tokens);},
                     Op::PrefillConvolution=>prefill_layers+=1,
                     Op::ResidualNorm=>{if u64::from_le_bytes(parameters[32..40].try_into().unwrap())==model.binding.mapped(model.binding.directory().tensor_named(b"model.norm.weight").unwrap()).unwrap().address(){final_norm=true;}},

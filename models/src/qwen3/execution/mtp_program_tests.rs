@@ -93,7 +93,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         MappedPart { more: &[], source: ranges[1], mapping: &rotary }];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
     let payload = ProgramPayload::new(ranges[2], &payload_bytes);
-    let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
+    let sources: Vec<_> = directory.programs()
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
     let (code, mut templates, frame, local_map, local) = module_storage(&mut owner, &sources, payload);
@@ -475,7 +475,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         MappedPart { more: &[], source: ranges[1], mapping: &rotary }];
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap()).unwrap();
     let payload = ProgramPayload::new(ranges[2], &payload_bytes);
-    let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
+    let sources: Vec<_> = directory.programs()
         .filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
     let (code, mut templates, frame, local_map, local) = module_storage(&mut owner, &sources, payload);

@@ -106,7 +106,7 @@ impl<'a> Schema<'a> {
     /// original dtype/strides even though the common directory owns raw spans.
     pub fn named(&self, name: &[u8]) -> Result<View> {
         for i in 0..self.count() {
-            if self.directory.tensor(i).map_err(|_| Error::Invalid)?.name == name {
+            if self.directory.tensor(i).name == name {
                 return self.view(i);
             }
         }

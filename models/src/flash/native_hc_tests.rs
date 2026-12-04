@@ -35,14 +35,14 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
     let controls = image.controls();
     let captured_parameters = |address: u64| -> &[u8] {
         for i in 0..controls.maps() {
-            let a = controls.alias(i).unwrap();
-            let b = controls.bank(a.bank).unwrap();
+            let a = controls.alias(i);
+            let b = controls.bank(a.bank);
             if address < a.va || address + PARAMETERS as u64 > a.va + b.bytes {
                 continue;
             }
             let offset = address - a.va;
             for j in b.first..b.first + b.count {
-                let s = controls.span(j).unwrap();
+                let s = controls.span(j);
                 if s.offset <= offset && offset + PARAMETERS as u64 <= s.offset + s.bytes {
                     assert_eq!(s.kind, 1);
                     let at = (s.source + offset - s.offset) as usize;

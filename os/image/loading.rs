@@ -45,7 +45,7 @@ pub fn staged_banks<'a>(directory: &'a Directory<'_>) -> impl Iterator<Item = (b
         .into_iter()
         .flat_map(|(control, tensors)| {
             (0..tensors.banks())
-                .filter(move |&b| tensors.bank(b).is_ok_and(|bank| bank.tier == 1 && bank.aliases != 0 && bank.keep_staging != 0))
+                .filter(move |&b| { let bank = tensors.bank(b); bank.tier == 1 && bank.aliases != 0 && bank.keep_staging != 0 })
                 .map(move |b| (control, b))
         })
 }
@@ -148,7 +148,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
     fn tensor_loads(tensors: Tensors<'image>, control: bool, initializer: BootSegment, source_device: u32)
         -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
                 (0..tensors.banks()).flat_map(move |bank| {
-                    let b = tensors.bank(bank).unwrap();
+                    let b = tensors.bank(bank);
                     (b.first..b.first + b.count).flat_map(move |index| {
                         let span = tensors.initialization(index);
                         let chunk = if b.keep_staging == 0 {

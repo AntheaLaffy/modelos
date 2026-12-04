@@ -170,8 +170,8 @@ pub fn current(path: &str) -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>
     let size = f.metadata().unwrap().len();
     let (directory, _) = paths::image_directory(std::path::Path::new(path));
     let native = directory.native.unwrap();
-    let start = native.programs().map(|p| p.unwrap().offset).min().unwrap();
-    let end = native.programs().map(|p| { let p = p.unwrap(); p.offset + p.bytes }).max().unwrap();
+    let start = native.programs().map(|p| p.offset).min().unwrap();
+    let end = native.programs().map(|p| p.offset + p.bytes).max().unwrap();
     let programs = FileRange { offset: start, bytes: end - start };
     let ranges = [directory.tensors.extent(0).unwrap(), directory.tensors.extent(1).unwrap(), programs];
     let raw = directory.part(Part::Live).unwrap().unwrap().to_vec();

@@ -15,7 +15,7 @@ pub(crate) fn bank_groups(
     let mut groups = 0usize;
     for (n, (_, tensors)) in classes.iter().enumerate() {
         for b in 0..tensors.banks() {
-            let bank = tensors.bank(b)?;
+            let bank = tensors.bank(b);
             if bank.tier != 1 {
                 continue;
             }

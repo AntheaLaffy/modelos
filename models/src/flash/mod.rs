@@ -96,8 +96,8 @@ impl<'a> Model<'a> {
     pub(crate) fn bind_host(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping], role: Role) -> Result<*mut u8> {
         for (control, tensors) in [(false, &self.image.tensors), (true, self.image.controls())] {
             for a in 0..tensors.maps() {
-                let alias = tensors.alias(a)?;
-                let bank = tensors.bank(alias.bank)?;
+                let alias = tensors.alias(a);
+                let bank = tensors.bank(alias.bank);
                 if role.va < alias.va || role.va - alias.va >= bank.bytes { continue; }
                 let (mapping, offset) = if bank.tier == 1 {
                     let staging = modelos_core::image::staging(&self.image, mappings, control, alias.bank).ok_or(Error::Invalid)?;
@@ -265,8 +265,8 @@ impl<'a> Model<'a> {
                 }
                 let tensors = &model.image.tensors;
                 for b in 0..tensors.banks() {
-                    let bank = tensors.bank(b)?;
-                    let base = tensors.alias(bank.alias)?.va;
+                    let bank = tensors.bank(b);
+                    let base = tensors.alias(bank.alias).va;
                     for s in bank.first..bank.first + bank.count {
                         let span = tensors.initialization(s)?;
                         let Initialization::Payload(source) = span.source else { continue };

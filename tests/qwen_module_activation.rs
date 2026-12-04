@@ -40,7 +40,7 @@ fn actual() {
             .is_err()
             .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
         let payload = ProgramPayload::new(ranges[2], &payload_bytes);
-        let sources: Vec<_> = directory.programs().map(Result::unwrap).collect();
+        let sources: Vec<_> = directory.programs().collect();
         let programs: &[modelos_core::image::Program<'_>] = &sources;
         let (layout, modules) = model_modules::metadata(programs, payload);
         assert!(layout.entries > 0);
@@ -49,8 +49,7 @@ fn actual() {
         let mut code = Vec::new();
         let mut slot = vec![usize::MAX; layout.modules];
         let mut va = 0x2000000000;
-        for (i, source) in directory.programs().enumerate() {
-            let _ = source.unwrap();
+        for (i, _) in directory.programs().enumerate() {
             if owners[i] != i {
                 slot[i] = slot[owners[i]];
                 continue;
@@ -69,7 +68,7 @@ fn actual() {
         assert_eq!(programs.len(), directory.metadata().program_count as usize);
         for i in 0..layout.modules {
             let m = ready.module(i).unwrap();
-            assert_eq!(m.source, directory.programs().nth(i).unwrap().unwrap());
+            assert_eq!(m.source, directory.programs().nth(i).unwrap());
             assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
             assert!(m.image_bytes <= layout.scratch_bytes);
         }

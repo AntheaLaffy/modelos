@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let source = h.programs();
     let payload = ProgramPayload::new(source, &code);
-    let programs: &[modelos_core::image::Program<'_>] = Box::leak(d.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(d.programs().collect::<Vec<_>>().into_boxed_slice());
     let mut modules: Vec<_> = programs.iter().enumerate().map(|(i, &p)| ModuleInfo::new(p, i)).collect();
     let layout = model(Layout::for_image(&mut modules, payload))?;
     let mut functions = Vec::new();
@@ -149,7 +149,7 @@ fn original_source_schema_checks_every_view_layer_and_shape_template() {
     assert!(s.templates() > 0);
     for i in 0..s.count() {
         let view = s.view(i).unwrap();
-        let t = d.tensor(i).unwrap();
+        let t = d.tensor(i);
         assert_eq!((view.offset, view.bytes), (t.offset, t.bytes));
     }
     assert!(Schema::parse(&data[..data.len() - 1], d).is_err());

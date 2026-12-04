@@ -33,7 +33,7 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
         t.count() as usize,
         directory
             .programs()
-            .filter(|p| !p.as_ref().unwrap().function_only)
+            .filter(|p| !p.function_only)
             .count()
     );
     assert!(t.count() >= 32);
@@ -42,7 +42,7 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
         (true, "MaskModeE1ELj64", 64, [32, 4, 1], 98304),
     ] {
         let (spec, query_tile) = t.attention(prompt).unwrap();
-        let entry = std::str::from_utf8(directory.program(spec.program).unwrap().entry).unwrap();
+        let entry = std::str::from_utf8(directory.program(spec.program).entry).unwrap();
         assert!(entry.contains(mask));
         assert_eq!(query_tile, tile);
         assert_eq!(

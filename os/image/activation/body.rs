@@ -351,7 +351,7 @@ impl Body {
         let target = base.add(layout.programs).cast::<crate::image::Program<'static>>();
         let list = if let Some(directory) = self.directory.and_then(|directory| directory.native) {
             for (index, program) in directory.programs().enumerate() {
-                target.add(index).write(program.map_err(|_| Error::Invalid)?);
+                target.add(index).write(program);
             }
             core::slice::from_raw_parts(target, count)
         } else {
@@ -758,7 +758,7 @@ impl Body {
             // arena covers the bank to its end, not only the bytes the loads write.
             for (first, tensors) in [(1, &directory.tensors), (1 + tensor_banks as usize, directory.controls())] {
                 for b in 0..tensors.banks() {
-                    let bytes = tensors.bank(b).map_err(|_| Error::Invalid)?.bytes;
+                    let bytes = tensors.bank(b).bytes;
                     if bytes != 0 {
                         let arena = &mut self.arenas[first + b as usize];
                         arena.bytes = arena.bytes.max(BANK_ALIGN + bytes + BANK_GAP);
@@ -1153,7 +1153,7 @@ impl Body {
         let (tensors, bank) = if slot <= directory.tensors.banks() as usize {
             (directory.tensors, slot - 1)
         } else { (*directory.controls(), slot - 1 - directory.tensors.banks() as usize) };
-        let bank = tensors.bank(bank as u32).unwrap();
+        let bank = tensors.bank(bank as u32);
         bank.keep_staging != 0 || bank.tier != 1 || bank.aliases == 0
     }
     pub(crate) unsafe fn allocate_arena(&mut self, slot: usize) -> Result<()> {

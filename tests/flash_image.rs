@@ -221,7 +221,7 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         let t = image.graphs.get(i).map_err(|_| "template")?;
         for j in 0..t.qmds() {
             t.qmd(j);
-            t.rank(j).map_err(|_| "rank")?;
+            t.rank(j);
         }
         for j in 0..t.waits() {
             t.wait(j);

@@ -249,14 +249,14 @@ fn actual_image_projection(
     let model = &selected;
     let facts = model.binding.directory().metadata();
     let payload = ProgramPayload::new(ranges[2], &data);
-    let sources: Vec<_> = model.binding.directory().programs().map(Result::unwrap).collect();
+    let sources: Vec<_> = model.binding.directory().programs().collect();
     let mut code = Vec::new();
     let mut templates = Vec::new();
     let mut max_local = 16;
     let mut va = 0x2000000000;
     // A module named by several programs is mapped once, by its first
     // program (the cached owner); the others name that same mapping.
-    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().collect::<Vec<_>>().into_boxed_slice());
     let mut slot = Vec::new();
     let (_, modules) = model_modules::metadata(programs, ProgramPayload::new(ranges[2], &data));
     for (i, s) in sources.iter().enumerate() {
@@ -669,7 +669,7 @@ fn actual_image_projection(
     }
     let image = modelos_core::Image::declared(&image_envelope, ranges[0].bytes)
         .unwrap()
-        .named(model.binding.directory().name().unwrap())
+        .named(model.binding.directory().name())
         .unwrap();
     let recipe = modelos_models::qwen3::execution::activation::ExecutionLayout::for_model(
         &selected,

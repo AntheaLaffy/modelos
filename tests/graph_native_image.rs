@@ -60,7 +60,7 @@ fn bind() {
     assert_eq!(listed.len(), native.metadata().program_count as usize);
     assert!(core::ptr::eq(listed, model.kernel_bindings()));
     for (got, want) in listed.iter().zip(native.programs()) {
-        assert_eq!(*got, want.unwrap());
+        assert_eq!(*got, want);
         let module = payload.module(*got);
         assert_eq!(&module[..4], b"\x7fELF");
         modelos_core::gpu::Cubin::parse(module).unwrap();

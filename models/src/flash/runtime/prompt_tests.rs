@@ -49,8 +49,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let roles = model.live().roles;
         let mut control_pages = std::vec::Vec::new();
         let aliases: std::vec::Vec<_> = (0..model.image().tensors.maps()).map(|i| {
-            let alias = model.image().tensors.alias(i).unwrap();
-            let bytes = model.image().tensors.bank(alias.bank).unwrap().bytes;
+            let alias = model.image().tensors.alias(i);
+            let bytes = model.image().tensors.bank(alias.bank).bytes;
             if [roles.seq, roles.flag, roles.flag_a, roles.flag_b].iter()
                 .any(|role| role.va >= alias.va && role.va - alias.va < bytes) {
                 let page = Layout::from_size_align(bytes.next_multiple_of(4096) as usize, 4096).unwrap();

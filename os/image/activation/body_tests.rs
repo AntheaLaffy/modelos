@@ -572,7 +572,7 @@ mod metadata_admission_tests {
             let programs = body.programs().unwrap();
             assert_eq!(body.directory().native.unwrap().metadata().key, directory.native.unwrap().metadata().key);
             assert_eq!(programs.len(), directory.native.unwrap().metadata().program_count as usize);
-            assert_eq!(programs, directory.native.unwrap().programs().map(|p| p.unwrap()).collect::<alloc::vec::Vec<_>>());
+            assert_eq!(programs, directory.native.unwrap().programs().collect::<alloc::vec::Vec<_>>());
             let start = metadata.pointer() as usize;
             let end = start + metadata.bytes() as usize;
             assert!((programs.as_ptr() as usize) >= start + body.count * size_of::<Read>());

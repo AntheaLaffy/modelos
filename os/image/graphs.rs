@@ -107,11 +107,14 @@ pub struct Template<'a> {
     qmds: &'a [[u8; size_of::<Qmd>()]],
     pushes: &'a [[u8; size_of::<WirePush>()]],
     waits: &'a [[u8; size_of::<Wait>()]],
+    inputs: &'a [[u8; 24]],
+    ranks: &'a [[u8; 4]],
 }
 #[derive(Clone, Copy)]
 pub struct Graphs<'a> {
     data: &'a [u8],
     header: Header,
+    context: &'a [u8; size_of::<Context>()],
     templates: &'a [[u8; size_of::<Wire>()]],
 }
 fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
@@ -131,12 +134,13 @@ fn table<const N: usize>(data: &[u8], at: u32, count: u32) -> &[[u8; N]] {
 impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
         let h: Header = unsafe { record(data, at as u64) }?;
-        unsafe { record::<Context>(data, h.context as u64) }?;
+        let context = &super::records::<{ size_of::<Context>() }>(data, h.context as u64, 1)?[0];
         if h.producer > 1 { return Err(Error::Invalid); }
         extent(data, u64::from(h.templates), u64::from(h.count), size_of::<Wire>() as u64)?;
         let g = Self {
             data,
             header: h,
+            context,
             templates: table(data, h.templates, h.count),
         };
         // Per template: every table it names lies inside the directory.
@@ -153,8 +157,8 @@ impl<'a> Graphs<'a> {
             table(w.waits, w.wait_count, size_of::<Wait>())?;
             table(w.ranks, w.qmd_count, 4)?;
             table(w.inputs, w.input_count, 24)?;
-            for index in 0..w.input_count {
-                let input: [u32; 6] = unsafe { record(data, w.inputs as u64 + index as u64 * 24) }?;
+            for bytes in self::table::<24>(data, w.inputs, w.input_count) {
+                let input: [u32; 6] = unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) };
                 table(input[3], input[4], 1)?;
                 if input[2] < 0x380 || input[4] < 0x380
                     || input[2] as u64 + 8 > u64::from(input[4])
@@ -176,7 +180,7 @@ impl<'a> Graphs<'a> {
     }
     /// Original replay Context, or Missing when the activation leases windows.
     pub fn context(&self) -> Result<Context> {
-        let context = unsafe { record(self.data, self.header.context as u64) }?;
+        let context = unsafe { ptr::read_unaligned(self.context.as_ptr().cast::<Context>()) };
         if context == Context::default() {
             return Err(Error::Missing);
         }
@@ -189,6 +193,8 @@ impl<'a> Graphs<'a> {
             qmds: table(self.data, wire.qmds, wire.qmd_count),
             pushes: table(self.data, wire.pushes, wire.push_count),
             waits: table(self.data, wire.waits, wire.wait_count),
+            inputs: table(self.data, wire.inputs, wire.input_count),
+            ranks: table(self.data, wire.ranks, wire.qmd_count),
         })
     }
 }
@@ -233,13 +239,13 @@ impl<'a> Template<'a> {
     }
     pub fn inputs(&self) -> u32 { self.wire.input_count }
     /// Declared QMD, Live role, pointer offset and original CB0 bytes.
-    pub fn input(&self, index: u32) -> Result<(u32, u32, usize, &'a [u8], usize)> {
+    pub fn input(&self, index: u32) -> (u32, u32, usize, &'a [u8], usize) {
         let [qmd, role, parameter, at, bytes, parameters]: [u32; 6] =
-            unsafe { record(self.data, self.wire.inputs as u64 + index as u64 * 24) }?;
-        Ok((qmd, role, parameter as usize, &self.data[at as usize..][..bytes as usize], parameters as usize))
+            unsafe { ptr::read_unaligned(self.inputs[index as usize].as_ptr().cast()) };
+        (qmd, role, parameter as usize, &self.data[at as usize..][..bytes as usize], parameters as usize)
     }
-    pub fn rank(&self, index: u32) -> Result<u32> {
-        unsafe { record(self.data, self.wire.ranks as u64 + index as u64 * 4) }
+    pub fn rank(&self, index: u32) -> u32 {
+        unsafe { ptr::read_unaligned(self.ranks[index as usize].as_ptr().cast()) }
     }
 }
 #[cfg(test)]
@@ -403,7 +409,7 @@ mod tests {
         let p = t.push(0);
         assert_eq!((p.bytes.len(), p.value, p.tail), (20, 7, 1 << 20));
         assert_eq!(t.wait(0).flag, 1 << 20);
-        assert_eq!(t.rank(0).unwrap(), 0);
+        assert_eq!(t.rank(0), 0);
     }
 
     #[test]

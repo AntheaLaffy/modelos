@@ -100,7 +100,7 @@ unsafe fn bank_moves(body: &Body, mappings: &[&Mapping]) -> Result<alloc::vec::V
     }
     for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
         for b in 0..tensors.banks() {
-            let bank = tensors.bank(b)?;
+            let bank = tensors.bank(b);
             if bank.tier != 1 || bank.aliases == 0 || bank.keep_staging == 0 { continue; }
             let slot = body.bank_slot(control, b);
             let target = super::residency::bank_mapping(body, mappings, slot);

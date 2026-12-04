@@ -168,7 +168,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
             assert_eq!(model.binding.tensor_named(b"model.embed_tokens.weight").unwrap().source.rows, model.binding.directory().metadata().vocab);
             assert_eq!(owner.memory.free(id), Err(Error::Busy));
             for i in 0..directory.metadata().program_count {
-                let p = directory.program(i).unwrap();
+                let p = directory.program(i);
                 assert_eq!(model.binding.directory().program_named(p.role).unwrap().offset, p.offset);
             }
         }
@@ -187,13 +187,13 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
 fn opaque_inputs_keep_byte_extents() {
     let (bytes, ranges, mut data, _) = support::current(&paths::present(paths::native_image("0.6b")));
     let directory = image::NativeDirectory::embedded(&data, bytes).unwrap();
-    let original = directory.tensor(0).unwrap();
+    let original = directory.tensor(0);
     let original = (original.offset, original.bytes);
     let at = directory.metadata().tensors as usize;
     // Change only this in-memory directory fixture, never the retained Image.
     data[at + 24..at + 32].fill(0);
     data[at + 32..at + 36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
-    let raw = image::NativeDirectory::embedded(&data, bytes).unwrap().tensor(0).unwrap();
+    let raw = image::NativeDirectory::embedded(&data, bytes).unwrap().tensor(0);
     assert_eq!((raw.offset, raw.bytes), original);
     assert_eq!((raw.rows, raw.columns, raw.dtype), (0, 0, image::RAW_BYTES));
 }
@@ -215,7 +215,7 @@ fn the_directory_refuses_zero_kv_heads_but_accepts_a_tensor_spanning_parts() {
 fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     let (bytes, _, mut data, _) = support::current(&paths::present(paths::native_image("0.6b")));
     let tensor_at = image::NativeDirectory::embedded(&data, bytes).unwrap().metadata().tensors as usize;
-    assert!(image::NativeDirectory::embedded(&data, bytes).unwrap().tensor_inline(0).unwrap().is_none());
+    assert!(image::NativeDirectory::embedded(&data, bytes).unwrap().tensor_inline(0).is_none());
     let payload = [0, 0xff, b'H', b'O', b'S', b'T', 0, 0xfe];
     let inline = data.len() as u32;
     data.extend_from_slice(&payload);
@@ -227,11 +227,11 @@ fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     data[tensor_at + 32..tensor_at + 36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
     data[tensor_at + 36..tensor_at + 40].copy_from_slice(&inline.to_le_bytes());
     let d = image::NativeDirectory::embedded(&data, bytes).unwrap();
-    assert_eq!(d.tensor_inline(0).unwrap().unwrap(), payload);
-    let name = d.tensor(0).unwrap().name;
+    assert_eq!(d.tensor_inline(0).unwrap(), payload);
+    let name = d.tensor(0).name;
     let span = d.tensor_inline_named(name).unwrap().unwrap();
     assert_eq!(span.as_ptr(), data[inline as usize..].as_ptr());
-    assert!(d.tensor_inline(1).unwrap().is_none());
+    assert!(d.tensor_inline(1).is_none());
     let mut bad = data.clone();
     bad[tensor_at..tensor_at + 4].copy_from_slice(&(inline + 1).to_le_bytes());
     assert!(

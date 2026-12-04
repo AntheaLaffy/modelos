@@ -113,7 +113,7 @@ pub(crate) fn bank_mapping<'a>(body: &super::body::Body, mappings: &[&'a Mapping
     let mut current = 1;
     for tensors in [&directory.tensors, directory.controls()] {
         for b in 0..tensors.banks() {
-            let bank = tensors.bank(b).unwrap();
+            let bank = tensors.bank(b);
             if current == slot { return mappings[at]; }
             current += 1;
             at += bank.aliases as usize;
@@ -322,14 +322,10 @@ impl Residency {
         }
         for tensors in [&directory.tensors, directory.controls()] {
             for bank in 0..tensors.banks() {
-                if let Ok(bank) = tensors.bank(bank) {
-                    for index in 0..bank.aliases {
-                        if tensors
-                            .alias(bank.alias + index)
-                            .is_ok_and(|alias| overlaps(alias.va, bank.bytes))
-                        {
-                            return true;
-                        }
+                let bank = tensors.bank(bank);
+                for index in 0..bank.aliases {
+                    if overlaps(tensors.alias(bank.alias + index).va, bank.bytes) {
+                        return true;
                     }
                 }
             }
@@ -502,7 +498,7 @@ impl super::body::Body {
                 let mut count = programs + stages;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
-                        count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
+                        count += tensors.bank(b).aliases as usize;
                     }
                 }
                 // The VRAM-tier banks (tier 1, the capture's device
@@ -653,11 +649,9 @@ impl super::body::Body {
                         let mut i = index - programs - program_staged;
                         for (n, (_, tensors)) in classes.iter().enumerate() {
                             for b in 0..tensors.banks() {
-                                let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
+                                let bank = tensors.bank(b);
                                 if i < bank.aliases as usize {
-                                    let alias = tensors
-                                        .alias(bank.alias + i as u32)
-                                        .map_err(|_| crate::Error::Invalid)?;
+                                    let alias = tensors.alias(bank.alias + i as u32);
                                     if bank.tier == 1 {
                                         let mut at = None;
                                         vram_groups(&classes, |c, k, group, offset| {

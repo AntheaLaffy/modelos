@@ -56,11 +56,11 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     let mut templates = Vec::new();
     let mut max_local = 16;
     let sources: Vec<_> = if record {
-        directory.programs().map(Result::unwrap).collect()
+        directory.programs().collect()
     } else {
         Vec::new()
     };
-    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice());
+    let programs: &[modelos_core::image::Program<'_>] = Box::leak(directory.programs().collect::<Vec<_>>().into_boxed_slice());
     let payload_bytes = if record {
         if verify {
             hybrid_input::preview_programs(h.programs())
@@ -331,7 +331,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 Step::Kernel { role: (program, op), parameters, .. } => {
                     kernels += 1;
                     *counts.entry(format!("{:?}", op)).or_default() += 1;
-                    assert!(!directory.program(program).unwrap().function_only);
+                    assert!(!directory.program(program).function_only);
                     if matches!(op, Op::Fp8Gemm | Op::ArgMax) {
                         assert!(
                             last_copy,

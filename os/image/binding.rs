@@ -209,7 +209,7 @@ mod tests {
 
         let both = [weights_part, rotary_part];
         let binding = NativeBinding::new(directory, &both);
-        assert_eq!(binding.directory().name().unwrap(), b"model");
+        assert_eq!(binding.directory().name(), b"model");
         assert_eq!(binding.mappings().map(|m| m.virtual_address()).collect::<Vec<_>>(), [BASE, BASE + (1 << 20)]);
         // The address is the part's Mapping plus the offset within its extent.
         assert_eq!(binding.tensor_named(b"weights").unwrap().address, BASE);

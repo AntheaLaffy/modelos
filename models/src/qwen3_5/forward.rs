@@ -314,7 +314,7 @@ impl Wave<'_, '_> {
 impl Places for Wave<'_, '_> {
     fn weight(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let binding = &self.model.binding;
-        let range = binding.mapped(binding.directory().tensor(role)?)?;
+        let range = binding.mapped(binding.directory().tensor(role))?;
         Ok((range.address(), range.bytes()))
     }
     fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {

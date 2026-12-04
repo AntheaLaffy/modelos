@@ -109,14 +109,14 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                 let controls = model.image().controls();
                 let params = |address: u64, bytes: u64| -> &[u8] {
                     for i in 0..controls.maps() {
-                        let alias = controls.alias(i).unwrap();
-                        let bank = controls.bank(alias.bank).unwrap();
+                        let alias = controls.alias(i);
+                        let bank = controls.bank(alias.bank);
                         if address < alias.va || address + bytes > alias.va + bank.bytes {
                             continue;
                         }
                         let offset = address - alias.va;
                         for j in bank.first..bank.first + bank.count {
-                            let span = controls.span(j).unwrap();
+                            let span = controls.span(j);
                             if span.offset <= offset && offset + bytes <= span.offset + span.bytes {
                                 assert_eq!(span.kind, 1);
                                 let at = (span.source + offset - span.offset) as usize;
@@ -164,7 +164,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                         .filter_map(|i| {
                             let w = reference.qmd(i).words;
                             (w[39] != 0 && w[40] & 65535 != 0 && w[41] & 65535 != 0)
-                                .then(|| (reference.rank(i).unwrap(), w))
+                                .then(|| (reference.rank(i), w))
                         })
                         .collect();
                     launches.sort_by_key(|(rank, _)| *rank);

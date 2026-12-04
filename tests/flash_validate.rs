@@ -58,7 +58,7 @@ fn the_builds_own_flash_image_is_admitted_body() {
     let full = flash::Model::parse(&input).expect("the build's own Flash Image is admitted");
     assert_eq!(model.facts().key, full.facts().key);
     for bank in 0..directory.tensors.banks() {
-        let bank = directory.tensors.bank(bank).unwrap();
+        let bank = directory.tensors.bank(bank);
         if bank.keep_staging == 0 { continue; }
         for span in bank.first..bank.first + bank.count {
             let span = directory.tensors.initialization(span).unwrap();

@@ -231,7 +231,7 @@ impl<'a> Directory<'a> {
         }
         for tensors in [&self.tensors, &self.controls] {
             for bank in 0..tensors.banks() {
-                let bank = tensors.bank(bank)?;
+                let bank = tensors.bank(bank);
                 if bank.keep_staging == 0 { continue; }
                 for span in bank.first..bank.first + bank.count {
                     if let super::Initialization::Payload(at) = tensors.initialization(span)?.source {
@@ -241,7 +241,7 @@ impl<'a> Directory<'a> {
             }
         }
         if let Some(native) = self.native {
-            for program in native.programs() { first = first.min(program?.offset); }
+            for program in native.programs() { first = first.min(program.offset); }
         }
         let offset = first & !511;
         Ok(FileRange { offset, bytes: self.bytes - offset })

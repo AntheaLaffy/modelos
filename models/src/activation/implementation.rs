@@ -671,8 +671,7 @@ impl modelos_core::model::Factory for Models {
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
         context.write(Context {
             model: UnsafeCell::new(model),
-            programs: directory.programs().map(|program| program.map_err(|_| Error::Invalid))
-                .collect::<Result<_>>()?,
+            programs: directory.programs().collect(),
             parts: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             inputs: UnsafeCell::new(None),

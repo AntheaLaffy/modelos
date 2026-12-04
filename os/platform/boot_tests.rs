@@ -229,7 +229,7 @@ mod image_stage {
             InputHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
         let bound = header.bind(directory).map_err(crate::Error::from)?;
         let envelope = bound.envelope();
-        let name = bound.name().map_err(crate::Error::from)?;
+        let name = bound.name();
         // The server's text binding is initialized in one place, by the
         // server root port the startup owner calls, which
         // runs for the Image a boot actually selects. A second copy here would

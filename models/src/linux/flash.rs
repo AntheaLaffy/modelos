@@ -82,8 +82,8 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let mut aliases = Vec::new();
     for tensors in [directory.tensors, *directory.controls()] {
         let mut group = Vec::new();
-        for bank in 0..tensors.banks() { group.push(allocate(driver, tensors.bank(bank)?.bytes, false)?); }
-        for alias in 0..tensors.maps() { aliases.push((banks.len() + tensors.alias(alias)?.bank as usize, tensors.alias(alias)?.va)); }
+        for bank in 0..tensors.banks() { group.push(allocate(driver, tensors.bank(bank).bytes, false)?); }
+        for alias in 0..tensors.maps() { aliases.push((banks.len() + tensors.alias(alias).bank as usize, tensors.alias(alias).va)); }
         banks.extend(group);
     }
     let mut staging = vec![0u8; (16 << 20) + 1024];

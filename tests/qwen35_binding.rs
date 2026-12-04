@@ -57,7 +57,7 @@ fn bind_all() {
             let stage = graph.stage(stage).unwrap();
             for operand in &stage.operands[..stage.count as usize] {
                 if operand.kind == modelos_core::model::graph::Operand::WEIGHT {
-                    model.binding.mapped(d.tensor(operand.index).unwrap()).unwrap();
+                    model.binding.mapped(d.tensor(operand.index)).unwrap();
                 }
             }
         }
@@ -71,7 +71,7 @@ fn bind_all() {
             let range = |suffix: &str| model.binding.mapped(d.tensor_named(format!("model.layers.{i}.{suffix}").as_bytes()).unwrap()).unwrap();
             for suffix in ["input_layernorm.weight", "post_attention_layernorm.weight"] {
                 let t = tensor(suffix);
-                actual_norms.push(String::from_utf8(d.tensor(t.ordinal).unwrap().name.to_vec()).unwrap());
+                actual_norms.push(String::from_utf8(d.tensor(t.ordinal).name.to_vec()).unwrap());
             }
             assert_eq!(tensor("mlp.gate_up_proj.weight_scale_interleaved").shape[..2], [34816, 320]);
             match layer.kind {
@@ -167,7 +167,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
     let model = Model::bind_hybrid(NativeBinding::new(directory, &parts), inline).unwrap();
     let kernels = directory
         .programs()
-        .filter(|p| !p.as_ref().unwrap().function_only)
+        .filter(|p| !p.function_only)
         .count() as u32;
     assert_eq!(
         (
@@ -227,7 +227,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         modelos_models::qwen3_5::Op::PrefillNorm,
         modelos_models::qwen3_5::Op::PrefillQkv,
     ] {
-        assert!(!d.program(table.unique(op).unwrap().program).unwrap().function_only);
+        assert!(!d.program(table.unique(op).unwrap().program).function_only);
     }
     for layer in model.layers() {
         layer.unwrap();
@@ -256,7 +256,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
             let rope=model.schema().named(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache").unwrap();
             assert_eq!((rope.dtype,rope.shape[..2].to_vec()),(0,vec![262144,64]));
             for w in Weight::ALL{let t=model.schema().named(w.name()).unwrap();let range=model.binding.mapped(d.tensor_named(w.name()).unwrap()).unwrap();assert_eq!(range.address(),weights_va+t.offset-h.weights().offset);assert_eq!(range.mapping().object(),weights.object());
-                for rows in [1,16,128,2048]{let p=mtp.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.shape[..2]);assert!(!d.program(p.program).unwrap().function_only);}}
+                for rows in [1,16,128,2048]{let p=mtp.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.shape[..2]);assert!(!d.program(p.program).function_only);}}
             let(_,input)=mtp.input(model.schema());assert_eq!((input.hidden,input.vocabulary),(5120,248320));
             let(_,rope,positions)=mtp.rotary(model.schema());assert_eq!((rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim,positions),(24,4,256,64,262144));
             let(_,gdn)=mtp.gdn(model.schema()).unwrap();assert_eq!((gdn.key_heads,gdn.value_heads,gdn.state_columns),(16,48,3));

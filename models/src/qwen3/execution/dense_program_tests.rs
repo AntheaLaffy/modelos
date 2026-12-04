@@ -31,7 +31,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         MappedPart { more:&[],source:ranges[1],mapping:&rotary }];
     let model = Model::bind_dense(NativeBinding::new(directory,&parts)).unwrap();
     let payload = ProgramPayload::new(ranges[2],&payload);
-    let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap).filter(|p| !p.function_only).collect();
+    let sources: Vec<_> = directory.programs().filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared:0x5000000000,local:0x5800000000 };
     let (mut code, mut templates) = (Vec::new(), Vec::new());
     let mut max_local = 16;

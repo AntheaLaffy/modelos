@@ -171,74 +171,58 @@ pub unsafe fn record<T: Copy>(bytes: &[u8], at: u64) -> Result<T> {
 fn extent(at: u64, bytes: u64, file_bytes: u64) -> bool {
     bytes != 0 && at <= file_bytes && bytes <= file_bytes - at
 }
-/// A checked, allocation-free borrowed view. Integer/string lookups remain
-/// bounds checked; this view grants no initialization or Mapping ownership.
+// Parse each table once; accessors borrow its bounded, unaligned records.
+fn records<const N: usize>(data: &[u8], at: u64, count: u32) -> Result<&[[u8; N]]> {
+    let end = at.checked_add(u64::from(count) * N as u64).ok_or(INVALID)?;
+    Ok(data.get(usize::try_from(at).map_err(|_| INVALID)?..usize::try_from(end).map_err(|_| INVALID)?)
+        .ok_or(INVALID)?.as_chunks().0)
+}
+/// An allocation-free borrowed view with records and strings admitted at entry.
+/// This view grants no initialization or Mapping ownership.
 #[derive(Clone, Copy)]
 pub struct NativeDirectory<'a> {
     header: Header,
     disk_bytes: u64,
     data: &'a [u8],
     strings_end: usize,
+    tensors: &'a [[u8; size_of::<TensorRecord>()]],
+    programs: &'a [[u8; size_of::<ProgramRecord>()]],
 }
 impl<'a> NativeDirectory<'a> {
-    fn string(&self, at: u32) -> Result<&'a [u8]> {
-        if at == 0 || at < self.header.strings {
-            return Err(INVALID);
-        }
-        let data = self
-            .data
-            .get(at as usize..self.strings_end)
-            .ok_or(INVALID)?;
-        let n = data.iter().position(|&b| b == 0).ok_or(INVALID)?;
-        if n == 0 {
-            return Err(INVALID);
-        }
-        Ok(&data[..n])
+    fn string(&self, at: u32) -> &'a [u8] {
+        let data = &self.data[at as usize..self.strings_end];
+        &data[..data.iter().position(|&b| b == 0).unwrap()]
     }
-    fn tensor_record(&self, index: u32) -> Result<TensorRecord> {
-        if index >= self.header.tensor_count {
-            return Err(INVALID);
-        }
-        unsafe { record(
-            self.data,
-            self.header.tensors as u64 + index as u64 * size_of::<TensorRecord>() as u64,
-        ) }
+    fn tensor_record(&self, index: u32) -> TensorRecord {
+        unsafe { ptr::read_unaligned(self.tensors[index as usize].as_ptr().cast()) }
     }
-    pub fn tensor(&self, index: u32) -> Result<Tensor<'a>> {
-        let t = self.tensor_record(index)?;
-        Ok(Tensor {
-            name: self.string(t.name)?,
+    pub fn tensor(&self, index: u32) -> Tensor<'a> {
+        let t = self.tensor_record(index);
+        Tensor {
+            name: self.string(t.name),
             offset: t.offset,
             bytes: t.bytes,
             rows: t.rows,
             columns: t.columns,
             dtype: t.dtype,
-        })
+        }
     }
     /// All original modules in admitted Image order, including callable functions.
-    pub fn programs(&self) -> impl Iterator<Item = Result<Program<'a>>> + '_ {
+    pub fn programs(&self) -> impl Iterator<Item = Program<'a>> + '_ {
         (0..self.header.program_count).map(|i| self.program(i))
     }
-    pub fn program(&self, index: u32) -> Result<Program<'a>> {
-        if index >= self.header.program_count {
-            return Err(INVALID);
-        }
-        let p: ProgramRecord = unsafe { record(self.data,
-            self.header.programs as u64 + index as u64 * size_of::<ProgramRecord>() as u64) }?;
-        Ok(Program {
-            role: self.string(p.role)?,
-            entry: self.string(p.entry)?,
+    pub fn program(&self, index: u32) -> Program<'a> {
+        let p: ProgramRecord = unsafe { ptr::read_unaligned(self.programs[index as usize].as_ptr().cast()) };
+        Program {
+            role: self.string(p.role),
+            entry: self.string(p.entry),
             offset: p.offset,
             bytes: p.bytes,
             max_sequences: p.max_sequences,
             dynamic_shared: p.dynamic_shared,
             function_only: p.flags & 1 != 0,
-            origin: if p.origin == 0 {
-                None
-            } else {
-                Some(self.string(p.origin)?)
-            },
-        })
+            origin: (p.origin != 0).then(|| self.string(p.origin)),
+        }
     }
     /// A native directory, standalone or carried as a graph Image's
     /// `Part::Live`, with tensor and program offsets bounded by the Image file.
@@ -249,6 +233,8 @@ impl<'a> NativeDirectory<'a> {
             data,
             disk_bytes,
             strings_end: data.len(),
+            tensors: records(data, h.tensors as u64, h.tensor_count)?,
+            programs: records(data, h.programs as u64, h.program_count)?,
         };
         if h.magic != *b"MOSNDS01"
             || h.version != 1
@@ -265,7 +251,7 @@ impl<'a> NativeDirectory<'a> {
         // Inline data follows every string. Derive the text boundary from
         // declared spans before resolving names; a payload is never a name.
         for i in 0..h.tensor_count {
-            let t = d.tensor_record(i)?;
+            let t = d.tensor_record(i);
             if t.flags & !INLINE_BYTES != 0 || t.flags == 0 && t.reserved != 0 {
                 return Err(INVALID);
             }
@@ -282,17 +268,27 @@ impl<'a> NativeDirectory<'a> {
                 d.strings_end = d.strings_end.min(t.reserved as usize);
             }
         }
-        // Recheck the catalogue name against the bounded text region too.
-        d.string(h.name)?;
+        let string = |at: u32| -> Result<()> {
+            if at <= h.strings { return Err(INVALID); }
+            let text = data.get(at as usize..d.strings_end).ok_or(INVALID)?;
+            match text.iter().position(|&b| b == 0) {
+                Some(n) if n != 0 => Ok(()),
+                _ => Err(INVALID),
+            }
+        };
+        string(h.name)?;
         for i in 0..h.tensor_count {
-            let t = d.tensor_record(i)?;
-            d.string(t.name)?;
+            let t = d.tensor_record(i);
+            string(t.name)?;
             if !extent(t.offset, t.bytes, disk_bytes) {
                 return Err(INVALID);
             }
         }
         for i in 0..h.program_count {
-            let p = d.program(i)?;
+            let p: ProgramRecord = unsafe { ptr::read_unaligned(d.programs[i as usize].as_ptr().cast()) };
+            string(p.role)?;
+            string(p.entry)?;
+            if p.origin != 0 { string(p.origin)?; }
             if !extent(p.offset, p.bytes, disk_bytes) {
                 return Err(INVALID);
             }
@@ -304,8 +300,8 @@ impl<'a> NativeDirectory<'a> {
     }
     pub fn tensor_named(&self, name: &[u8]) -> Result<Tensor<'a>> {
         for i in 0..self.header.tensor_count {
-            if self.string(self.tensor_record(i)?.name)? == name {
-                return self.tensor(i);
+            if self.string(self.tensor_record(i).name) == name {
+                return Ok(self.tensor(i));
             }
         }
         Err(INVALID)
@@ -313,23 +309,16 @@ impl<'a> NativeDirectory<'a> {
     /// Optional CPU-readable RAW bytes retained by this SAME directory owner.
     /// This neither maps the tensor nor initializes its bank or GPU view.
     /// Model code alone interprets the opaque payload.
-    pub fn tensor_inline(&self, index: u32) -> Result<Option<&'a [u8]>> {
-        let t = self.tensor_record(index)?;
-        if t.flags & INLINE_BYTES == 0 {
-            return Ok(None);
-        }
-        let start = t.reserved as usize;
-        let bytes = usize::try_from(t.bytes).map_err(|_| INVALID)?;
-        Ok(Some(
-            self.data
-                .get(start..start.checked_add(bytes).ok_or(INVALID)?)
-                .ok_or(INVALID)?,
-        ))
+    pub fn tensor_inline(&self, index: u32) -> Option<&'a [u8]> {
+        let t = self.tensor_record(index);
+        (t.flags & INLINE_BYTES != 0).then(|| {
+            &self.data[t.reserved as usize..][..t.bytes as usize]
+        })
     }
     pub fn tensor_inline_named(&self, name: &[u8]) -> Result<Option<&'a [u8]>> {
         for i in 0..self.header.tensor_count {
-            if self.string(self.tensor_record(i)?.name)? == name {
-                return self.tensor_inline(i);
+            if self.string(self.tensor_record(i).name) == name {
+                return Ok(self.tensor_inline(i));
             }
         }
         Err(INVALID)
@@ -367,12 +356,12 @@ impl<'a> NativeDirectory<'a> {
             ..self.header.envelope()
         }
     }
-    pub fn name(&self) -> Result<&'a [u8]> {
+    pub fn name(&self) -> &'a [u8] {
         self.string(self.header.name)
     }
     pub fn program_named(&self, role: &[u8]) -> Result<Program<'a>> {
         for i in 0..self.header.program_count {
-            let p = self.program(i)?;
+            let p = self.program(i);
             if p.role == role {
                 return Ok(p);
             }
@@ -544,7 +533,7 @@ mod tests {
     fn a_native_directory_names_its_tensors_programs_and_inline_bytes() {
         let data = directory_bytes(|_, _, _| {});
         let d = NativeDirectory::embedded(&data, 4 * 4096 + DIRECTORY_BYTES).expect("a consistent directory is bound");
-        assert_eq!(d.name().unwrap(), b"model");
+        assert_eq!(d.name(), b"model");
         assert_eq!(d.metadata().key, 77);
         assert_eq!(d.envelope().bytes, 4 * 4096 + DIRECTORY_BYTES);
 
@@ -552,10 +541,10 @@ mod tests {
         assert_eq!((weights.name, weights.offset, weights.bytes), (&b"weights"[..], 4096, 2048));
         assert_eq!(d.tensor_named(b"rope").unwrap().offset, 8192);
         assert!(d.tensor_named(b"absent").is_err());
-        assert!(d.tensor(3).is_err());
+        assert!(std::panic::catch_unwind(|| d.tensor(3)).is_err());
 
         // Only the RAW tensor flagged inline has CPU-readable bytes.
-        assert_eq!(d.tensor_inline(0).unwrap(), None);
+        assert_eq!(d.tensor_inline(0), None);
         assert_eq!(d.tensor_inline_named(b"blob").unwrap(), Some(&[9u8, 8, 7, 6][..]));
         assert!(d.tensor_inline_named(b"absent").is_err());
 
@@ -566,9 +555,9 @@ mod tests {
         assert!(helper.function_only && helper.origin.is_none());
         assert!(d.program_named(b"absent").is_err());
         assert_eq!(d.programs().count(), 2);
-        assert!(d.program(2).is_err());
+        assert!(std::panic::catch_unwind(|| d.program(2)).is_err());
 
-        let list: alloc::vec::Vec<_> = d.programs().map(Result::unwrap).collect();
+        let list: alloc::vec::Vec<_> = d.programs().collect();
         let programs = &list;
         assert_eq!((programs.len(), d.metadata().key), (2, 77));
         assert_eq!(programs[1].role, b"helper");
@@ -591,6 +580,10 @@ mod tests {
         assert!(bind(|h, _, _| h.tensor_count = 0));
         assert!(bind(|h, _, _| h.program_count = 0));
         assert!(bind(|h, _, _| h.name = 0));
+        assert!(bind(|h, _, _| h.tensor_count = u32::MAX));
+        assert!(bind(|h, _, _| h.programs = u32::MAX));
+        assert!(bind(|h, _, p| p[0].entry = h.strings));
+        assert!(bind(|_, _, p| p[0].origin = u32::MAX));
         // Each tensor is bounded by the whole Image file and is non-empty.
         assert!(!bind(|_, t, _| t[0].offset = 12288));
         assert!(bind(|_, t, _| t[0].bytes = 0));

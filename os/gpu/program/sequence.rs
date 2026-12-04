@@ -421,7 +421,7 @@ impl<'a> Sequence<'a> {
             let mut indices = alloc::vec![(None::<u32>, None::<crate::image::GraphWait>, None);
                 template.qmds() as usize];
             for q in 0..template.qmds() {
-                let rank = template.rank(q).map_err(|_| Error::Invalid)?;
+                let rank = template.rank(q);
                 if let Some(entry) = indices.get_mut(rank as usize) {
                     entry.0.get_or_insert(q);
                 }
@@ -433,7 +433,7 @@ impl<'a> Sequence<'a> {
                 }
             }
             for i in 0..template.inputs() {
-                let (qmd, role, parameter, constants, parameters) = template.input(i).map_err(|_| Error::Invalid)?;
+                let (qmd, role, parameter, constants, parameters) = template.input(i);
                 indices[qmd as usize].2 = Some((parameter, constants, input(role)?, parameters));
             }
             for &(q, _, _) in &indices {

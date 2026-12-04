@@ -799,7 +799,7 @@ impl Owner {
                 (
                     directory.envelope(),
                     true,
-                    directory.name().map_err(|_| crate::Error::Invalid)?,
+                    directory.name(),
                     image.outer()?.tensors.extent(0)?.bytes,
                     self.native_tokenizer.ok_or(crate::Error::State)?,
                 )

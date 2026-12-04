@@ -121,8 +121,8 @@ with tempfile.TemporaryDirectory() as d:
         let mut aliases = Vec::new();
         for tensors in [&model.image().tensors, model.image().controls()] {
             for i in 0..tensors.maps() {
-                let alias = tensors.alias(i).unwrap();
-                let bank = tensors.bank(alias.bank).unwrap();
+                let alias = tensors.alias(i);
+                let bank = tensors.bank(alias.bank);
                 aliases.push(owner.map_in(if bank.tier == 0 { Tier::Ram } else { Tier::Vram }, alias.va, bank.bytes));
             }
         }
@@ -144,7 +144,7 @@ with tempfile.TemporaryDirectory() as d:
         let staging: Vec<_> = modelos_core::image::staged_banks(model.image()).enumerate().map(|(i, (control, bank))| {
             let tensors = if control { model.image().controls() } else { &model.image().tensors };
             owner.map_in(Tier::Ram, 0xd000000000 + (i as u64) * (1 << 32),
-                modelos_core::image::BANK_ALIGN + tensors.bank(bank).unwrap().bytes)
+                modelos_core::image::BANK_ALIGN + tensors.bank(bank).bytes)
         }).collect();
         let mut mappings = vec![&host, &workspace, &state_source, &state_destination];
         mappings.extend(aliases.iter());
@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory() as d:
             core::mem::swap(memory, &mut owner.memory)) };
         let (control, bank) = modelos_core::image::staged_banks(model.image()).next().unwrap();
         let tensors = if control { model.image().controls() } else { &model.image().tensors };
-        let alias = tensors.alias(tensors.bank(bank).unwrap().alias).unwrap();
+        let alias = tensors.alias(tensors.bank(bank).alias);
         let expected = unsafe { modelos_core::platform::objects::ram_cpu_address(staging[0].object(), staging[0].bytes()) };
         assert_eq!(model.bind_host(&mappings, crate::flash::Role { va: alias.va + 8, bytes: 4 }).unwrap(),
             unsafe { expected.add(modelos_core::image::BANK_ALIGN as usize + 8) });
@@ -211,7 +211,7 @@ with tempfile.TemporaryDirectory() as d:
                     assert_eq!(compiled.recording.copies, if rows == 1 { 3 } else { 4 });
                     assert_eq!(template.inputs(), 3);
                     for index in 0..template.inputs() {
-                        let (qmd, role, parameter, constants, _) = template.input(index).unwrap();
+                        let (qmd, role, parameter, constants, _) = template.input(index);
                         let original = template.qmd(qmd).words;
                         let rebound = compiled.descriptors.chunks_exact(256).enumerate().find_map(|(index, _)| {
                             let at = index * 256;

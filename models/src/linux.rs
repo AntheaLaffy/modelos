@@ -282,8 +282,8 @@ pub unsafe fn run(
     }
     let payload = outer.program_payload();
     let mut modules = directory.programs().enumerate().map(|(index, source)|
-        source.map(|source| modelos_core::image::modules::upload::ModuleInfo::new(source, index)))
-        .collect::<core::result::Result<Vec<_>, _>>()?;
+        modelos_core::image::modules::upload::ModuleInfo::new(source, index))
+        .collect::<Vec<_>>();
     let module_layout = modelos_core::image::modules::upload::Layout::for_image(&mut modules, payload)?;
     let entries = load_modules(driver, &modules, payload)?;
     let registry = modelos_core::image::modules::Registry { entries: &entries };

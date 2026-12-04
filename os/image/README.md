@@ -14,7 +14,9 @@ their disk/model consumers, rather than retained again by the load view.
 Program bank loading and alias placement share one aligned layout walk.
 Native records are bounded individually by their Image or metadata file;
 parsing does not require sibling bank ownership, ordering or padding.
-A Program record is parsed once before its file extent is checked.
+Native tensor/program tables, tensor/control tables and their string ranges
+are bounded at parsing. Accessors borrow those admitted record slices directly;
+name lookups still report absent names, while indexed access uses table indices.
 `NativeBinding::mapped` projects an admitted directory tensor through its
 retained Mapping; callers resolve names through the directory before projection.
 
@@ -70,7 +72,7 @@ the model facts rather than a second Program-list or upload key.
 
 Metadata parsing, template selection and retained bank bindings return
 `image::Result` with named `image::Error` classes. Graph templates borrow bounded
-QMD, push and wait tables and payload bytes; their table accessors read directly
+QMD, push, wait, input and rank tables and payload bytes; their table accessors read directly
 and panic for indices outside that table. `bank_binding::Bank::new` admits bank rows
 and selection geometry; address projection reports `Missing` for an uncovered
 canonical address, while `BankBinding` resolves retained mappings.

@@ -57,8 +57,8 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
     let t = &model.image().tensors;
     (0..t.maps())
         .filter_map(|i| {
-            let a = t.alias(i).unwrap();
-            let b = t.bank(a.bank).unwrap();
+            let a = t.alias(i);
+            let b = t.bank(a.bank);
             regions
                 .iter()
                 .any(|r| a.va <= r.address && r.address < a.va + b.bytes)

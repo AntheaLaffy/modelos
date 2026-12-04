@@ -146,9 +146,9 @@ fn actual() {
         let (gdn, bytes) = flash::state::Shape::parse(raw).unwrap().gdn_layer(0);
         let tensors = &model.image().tensors;
         let alias = (0..tensors.maps())
-            .map(|i| tensors.alias(i).unwrap())
+            .map(|i| tensors.alias(i))
             .find(|a| {
-                let bank = tensors.bank(a.bank).unwrap();
+                let bank = tensors.bank(a.bank);
                 a.va <= gdn && gdn + bytes <= a.va + bank.bytes
             })
             .unwrap();
@@ -159,7 +159,7 @@ fn actual() {
             .allocate(
                 Kind::Tensor,
                 Tier::Vram,
-                tensors.bank(alias.bank).unwrap().bytes,
+                tensors.bank(alias.bank).bytes,
                 2 << 20,
             )
             .unwrap();
@@ -472,8 +472,8 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
             let mut owner = activation_owner::Owner::new();
             let mut tensors = Vec::new();
             for i in 0..directory.tensors.maps() {
-                let alias = directory.tensors.alias(i).unwrap();
-                let bank = directory.tensors.bank(alias.bank).unwrap();
+                let alias = directory.tensors.alias(i);
+                let bank = directory.tensors.bank(alias.bank);
                 let object = owner
                     .memory
                     .allocate(Kind::Tensor, Tier::Vram, bank.bytes, 2 << 20)
