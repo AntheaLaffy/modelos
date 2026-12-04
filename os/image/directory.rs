@@ -466,6 +466,7 @@ mod tests {
     }
     #[test]
     fn program_banks_and_aliases_are_read_back_and_indexed_once() {
+        use crate::image::{program_base, BootSegment, ImageLoads, ModelSource, BANK_ALIGN};
         let bank = ProgramBank { source: 8, bytes: 4096, first: 0, count: 1 };
         let alias = Alias { bank: 0, reserved: 0, va: 0x10_0000 };
         let input = wide(bank_and_alias(bank, alias));
@@ -474,6 +475,28 @@ mod tests {
         let got = directory.bank(0).unwrap();
         assert_eq!((got.source, got.bytes, got.first, got.count), (8, 4096, 0, 1));
         assert_eq!(directory.alias(0).unwrap().va, 0x10_0000);
+        assert_eq!(program_base(&directory, 0).unwrap(), BANK_ALIGN);
+        assert!(program_base(&directory, 1).is_err());
+
+        // Two records in the unused Context area exercise the same aligned
+        // offsets through alias placement and the load iterator.
+        let mut input = image(|r, _| { r.bank_count = 2; r.banks = 224; });
+        let align = BANK_ALIGN;
+        for (i, bytes) in [align + 17, 4096].into_iter().enumerate() {
+            unsafe { core::ptr::write_unaligned(input[4096 + 224 + i * 24..].as_mut_ptr().cast(),
+                ProgramBank { bytes, ..bank }); }
+        }
+        let directory = Directory::parse(&input).unwrap();
+        let source = ModelSource::Native { image: BootSegment {
+            kind: 6, device: 1, physical: 0, bytes: 32 << 20, sector: 0, crc: 0, source_device: 0,
+        } };
+        let loads = ImageLoads::new(source, &directory, 32 << 20).unwrap();
+        assert_eq!(loads.iter().count(), 2);
+        for (i, load) in loads.iter().enumerate() {
+            let offset = if i == 0 { align } else { 3 * align };
+            assert_eq!(load.unwrap().destination_offset, offset);
+            assert_eq!(program_base(&directory, i as u32).unwrap(), offset);
+        }
     }
     #[test]
     fn architecture_records_borrow_the_image_and_reject_missing_or_truncated_extents() {

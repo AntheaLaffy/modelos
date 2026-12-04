@@ -382,51 +382,6 @@ fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
         "the last module ends the prompt payload"
     );
 }
-/// A module's body resolves to the arena offset the plan put it at, not
-/// to the file offset it came from: a `Mapping` names an Object, so the
-/// code base a descriptor carries must be inside a mapped arena. This is
-/// the whole lookup the registry binds through, so its two failure
-/// answers matter as much as its one success.
-#[test]
-fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
-    use super::Read;
-    const TENSOR: usize = 1;
-    // One drained read: file [1000, 1000 + 4096) went to arena offset
-    // 2 MiB + 512, class TENSOR - the shape the plan produces for a
-    // tensor bank whose payload does not start at its own offset.
-    let mut reads = [Read {
-        buffer: None,
-        arena: TENSOR,
-        destination: (2 << 20) + FRONT,
-        source: FileRange {
-            offset: 1000,
-            bytes: 4096,
-        },
-        plan: Plan::of(FileRange { offset: 1000, bytes: 4096 }),
-        zero: false,
-        weight: false,
-        finished: false,
-    }];
-    let base = reads.as_mut_ptr();
-    let at = |offset: u64, bytes: u64| unsafe { super::code_at(base, 1, 1, offset, bytes) };
-    // A body whose only read covers the range resolves to its arena
-    // offset, and the arena's own front pad is part of that number.
-    assert_eq!(at(1000, 128), Some((TENSOR, (2 << 20) + FRONT)));
-    assert_eq!(at(1000 + 512, 128), Some((TENSOR, (2 << 20) + FRONT + 512)));
-    assert_eq!(
-        at(1000, 4096),
-        Some((TENSOR, (2 << 20) + FRONT)),
-        "a whole module fits when it ends with its read"
-    );
-    // Past the end of the range, before it, and a span that hangs over
-    // it are all absent answers, never a guess.
-    assert_eq!(at(1000, 4097), None);
-    assert_eq!(at(999, 8), None);
-    assert_eq!(at(1000 + 4096, 8), None);
-    // An undrained read is not a destination yet.
-    assert_eq!(unsafe { super::code_at(base, 1, 0, 1000, 128) }, None);
-}
-
 /// One read with its own backing, as a metadata stage stages it: no bank,
 /// no arena, one `Move` from the queue's source to this buffer.
 unsafe fn one_read(

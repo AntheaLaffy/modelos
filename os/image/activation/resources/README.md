@@ -25,6 +25,8 @@ It posts the emitted CopyOperands through the existing Move/Mover
 using Resources' original command backing, then seals the same activation Step. All six RAM backings allocate directly
 from the same Requirements that admission consumed. Shader-local extents and
 device metadata also consume those retained allocation asks directly.
+Cold RAM arenas reuse activation's large-page rounding; retained wake reserves
+KV and local storage before allocating its remaining device metadata span.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
 Empty regions keep their existing empty slice representation.
 Cold initialization and retained restore share one completed-Step handoff and

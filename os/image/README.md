@@ -9,6 +9,9 @@ runtime activation reads the final sector for every Image. `ImageLoads` describe
 exact bank loads without running a device or owning a second activation loop. Directory
 views keep original file offsets over the retained suffix, so model metadata
 and module access do not require a RAM mirror of streamed weight banks.
+Load counts come from that same iterator. Source catalogues are parsed by
+their disk/model consumers, rather than retained again by the load view.
+Program bank loading and alias placement share one aligned layout walk.
 Native records are bounded individually by their Image or metadata file;
 parsing does not require sibling bank ownership, ordering or padding.
 A Program record is parsed once before its file extent is checked.

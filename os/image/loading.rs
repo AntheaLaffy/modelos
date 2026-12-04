@@ -3,7 +3,7 @@
 //! These pure views allocate, read, map, submit and publish nothing.
 use super::{
     BootSegment, Directory, FileRange, Initialization, ModelSource,
-    Part, Sources, Tensors,
+    Tensors,
 };
 use super::{Error as ImageError, Result as ImageResult};
 use crate::gpu::page_tables::Mapping;
@@ -62,21 +62,27 @@ pub fn staging<'m>(
     mappings.get(first + at).copied()
 }
 /// Where program bank `bank` starts in the program class arena, by the same
-/// rule as `bank_base`. A template's QMDs address code inside these banks at
+/// rule as the load iterator. A template's QMDs address code inside these banks at
 /// their alias VAs, so each bank must be page placed to be mapped there.
 pub fn program_base(directory: &Directory<'_>, bank: u32) -> ImageResult<u64> {
     if bank >= directory.program_banks() {
         return Err(ImageError::Invalid);
     }
-    let mut base = BANK_ALIGN;
-    for i in 0..bank {
-        base = base
-            .checked_add(directory.bank(i)?.bytes)
+    program_layout(*directory).nth(bank as usize).unwrap()
+        .map(|(_, offset, _)| offset)
+}
+fn program_layout(directory: Directory<'_>)
+    -> impl Iterator<Item = ImageResult<(u32, u64, super::ProgramBank)>> + Clone + '_ {
+    let mut base = Ok(BANK_ALIGN);
+    (0..directory.program_banks()).map(move |index| {
+        let bank = directory.bank(index)?;
+        let offset = base?;
+        base = offset.checked_add(bank.bytes)
             .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
             .map(|n| n & !(BANK_ALIGN - 1))
-            .ok_or(ImageError::Invalid)?;
-    }
-    Ok(base)
+            .ok_or(ImageError::Invalid);
+        Ok((index, offset, bank))
+    })
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageLoad {
@@ -93,8 +99,6 @@ pub struct ImageLoad {
 pub struct ImageLoads<'a, 'image> {
     directory: &'a Directory<'image>,
     source: ModelSource,
-    loads: u32,
-    sources: Sources<'image>,
 }
 impl<'a, 'image> ImageLoads<'a, 'image> {
     pub fn new(
@@ -110,29 +114,15 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                 .and_then(|base| base.checked_add(s.bytes))
                 .ok_or(ImageError::Invalid)
         };
-        let sources = super::Sources::parse(
-            directory
-                .part(Part::Catalogue)?
-                .ok_or(ImageError::Invalid)?,
-        )?;
         let pe = end(programs)?;
         let ie = end(initializer)?;
         if pe > metadata_capacity || ie > metadata_capacity {
             return Err(ImageError::Invalid);
         }
-        let mut this = Self {
+        Ok(Self {
             directory,
-            source, loads: 0,
-            sources,
-        };
-        this.loads = directory.program_banks().checked_add(u32::try_from(this.data_loads().count()).map_err(|_| ImageError::Invalid)?).ok_or(ImageError::Invalid)?;
-        Ok(this)
-    }
-    pub fn sources(&self) -> &Sources<'image> {
-        &self.sources
-    }
-    pub fn load_count(&self) -> u32 {
-        self.loads
+            source,
+        })
     }
     fn read(segment: BootSegment, offset: u64, bytes: u64) -> ImageResult<LoadSource> {
         if bytes == 0 || offset > segment.bytes || bytes > segment.bytes - offset {
@@ -193,13 +183,8 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
     pub fn iter(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + Clone + 'image {
         let directory = *self.directory;
         let source = self.source;
-        let mut base = Ok(BANK_ALIGN);
-        (0..directory.program_banks()).map(move |index| {
-            let bank = directory.bank(index)?;
-            let destination_offset = base?;
-            base = destination_offset.checked_add(bank.bytes)
-                .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
-                .map(|n| n & !(BANK_ALIGN - 1)).ok_or(ImageError::Invalid);
+        program_layout(directory).map(move |bank| {
+            let (index, destination_offset, bank) = bank?;
             Ok(ImageLoad {
                 bank: LoadBank::Program(index),
                 destination_offset,
@@ -299,8 +284,8 @@ mod tests {
             let programs = directory.program_banks();
             let tensors = directory.tensors.spans();
             assert_eq!(
-                loads.load_count(),
-                programs + tensors + directory.controls().spans()
+                loads.iter().count(),
+                (programs + tensors + directory.controls().spans()) as usize
             );
             assert_eq!(loads.source, source);
             for (index, load) in loads.iter().enumerate() {
@@ -322,7 +307,6 @@ mod tests {
                     LoadBank::Control(_) => assert!(index >= programs + tensors),
                 }
             }
-            assert_eq!(loads.iter().count(), loads.load_count() as usize);
         });
     }
 

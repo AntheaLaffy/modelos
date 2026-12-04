@@ -369,30 +369,24 @@ impl<'c> Resources<'c> {
         }
         self.reserve_local(space)?;
         let plan = self.state_layout()?;
+        // KV and local storage are already reserved; only device metadata remains.
         for span in plan.spans[..plan.count]
             .iter()
-            .filter(|span| {
-                let slot = span.slot;
-                !is_kv_slot(slot) && !(slot == 1 || (slot >= MAPS + KV_EXTENTS && slot < SLOTS))
-            })
+            .filter(|span| span.slot == 7)
         {
             let id = space
                 .allocate(
-                    if span.slot == 1 {
-                        Kind::Program
-                    } else {
-                        Kind::Tensor
-                    },
+                    Kind::Tensor,
                     Tier::Vram,
                     span.bytes,
-                    if span.slot == 1 { ZERO_BYTES } else { 4096 },
+                    4096,
                 )
                 .map_err(|_| Error::Capacity)?;
             let slot = &mut *self.slots.add(span.slot);
             slot.id = Some(id);
             slot.reservation = Some(
                 space
-                    .reserve_object(id, if span.slot == 7 { 4096 } else { ZERO_BYTES })
+                    .reserve_object(id, 4096)
                     .map_err(|_| Error::Capacity)?,
             );
         }

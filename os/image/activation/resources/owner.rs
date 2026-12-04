@@ -1017,19 +1017,13 @@ impl<'c> Resources<'c> {
                     .and_then(|n| n.checked_add(4))
                     .ok_or(Error::Capacity)? as u64,
             )?;
-            let arena = |bytes: u64| {
-                bytes
-                    .checked_add(ZERO_BYTES - 1)
-                    .map(|n| n & !(ZERO_BYTES - 1))
-                    .ok_or(Error::Capacity)
-            };
             let ram = [
                 metadata.ask,
                 Ask::from((page(templates_bytes as u64)?, 4096)),
                 Ask::from((ZERO_BYTES, ZERO_BYTES)),
                 Ask::from((commands, 4096)),
-                Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
-                Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
+                Ask::from((crate::image::activation::large(state.input_bytes as u64)?, ZERO_BYTES)),
+                Ask::from((crate::image::activation::large(state.metadata_source_bytes)?, ZERO_BYTES)),
             ];
             let held = reserved.as_ref()
                 .map(|held| held.backing.as_ref().ok_or(Error::State)).transpose()?;

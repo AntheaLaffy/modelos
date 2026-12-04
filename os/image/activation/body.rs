@@ -726,10 +726,8 @@ impl Body {
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
         let catalogue = directory.part(crate::image::Part::Catalogue)?.ok_or(Error::Invalid)?;
         // This immutable view borrows the admitted directory, not the mutable Body.
-        let loads = ImageLoads::new(self.segment, directory,
-            objects::with_memory(|m| m.get(self.source.object()).map(|o| o.bytes)).map_err(|_| Error::Invalid)?)?;
-        let planned = loads.load_count();
-        self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
+        let loads = self.loads(directory)?;
+        self.count = loads.iter().count();
         let tensor_banks = directory.tensors.banks();
         // A RAM retry reuses the original geometry and allocation order.
         if self.arenas.is_empty() {
@@ -1213,60 +1211,6 @@ impl Body {
     pub fn directory(&self) -> crate::image::Directory<'static> {
         self.directory.expect("an admitted body carries its directory")
     }
-    /// Where a module's own body sits in the class arena that holds it:
-    /// the class index and the offset inside that arena.
-    ///
-    /// The plan already knows this: every bank carries the file range its
-    /// bytes were read from and the destination they were read to. A module
-    /// body inside one of those ranges is therefore at `destination + delta`,
-    /// not at the file offset it came from - and that destination is the only
-    /// place a registry can bind it, because a `Mapping` names an Object.
-    ///
-    /// `None` means no drained bank covers the offset, or its bytes were
-    /// zero fill rather than a disk read.
-    pub fn code_at(&self, offset: u64, bytes: u64) -> Option<(usize, u64)> {
-        // Module offsets are Image file offsets; drained Read sources are
-        // relative to the initializer after the programs container.
-        let disk = offset.checked_sub(self.directory().program_bytes())?;
-        // Safety: `reads` holds `count` initialized entries by construction
-        // and `current` never exceeds `count`.
-        unsafe { code_at(self.reads, self.count, self.current, disk, bytes) }
-    }
-}
-
-/// Where a file range ended up, from the plan's own drained reads: the class
-/// arena index and the offset inside that arena.
-///
-/// A module's body is found this way rather than by adding a constant to its
-/// file offset, because what a `Mapping` names is an Object: a descriptor's
-/// code base must be an address inside a mapped arena, and only the plan
-/// knows which arena a range was read into and where.
-///
-/// # Safety
-/// `reads` points at `count` initialized `Read` values and `drained` is at
-/// most `count`.
-unsafe fn code_at(
-    reads: *mut Read,
-    count: usize,
-    drained: usize,
-    offset: u64,
-    bytes: u64,
-) -> Option<(usize, u64)> {
-    let end = offset + bytes;
-    for index in 0..drained.min(count) {
-        let read = unsafe { &*reads.add(index) };
-        // A zero fill has a destination but no source range, and a weight
-        // load reads its own disk; neither names this module's bytes.
-        if read.zero || read.plan.logical == 0 || read.weight {
-            continue;
-        }
-        let source_end = read.source.offset + read.plan.logical as u64;
-        if offset < read.source.offset || end > source_end {
-            continue;
-        }
-        return Some((read.arena, read.destination + (offset - read.source.offset)));
-    }
-    None
 }
 
 /// The arena a bank's bytes land in: every program bank shares the program
