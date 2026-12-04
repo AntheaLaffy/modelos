@@ -16,6 +16,7 @@ from eval.guest import launch, client_affinity, vendor, STOP, requested_role_mem
 from eval.result import save
 from eval.artifacts import verify
 from eval.process import client_group
+from eval.counters import stages, LIFECYCLE_BOUNDARY
 
 
 def served_model(base, cfg):
@@ -66,14 +67,15 @@ def model_state(control,target,state,timeout,poll_seconds=.001):
         time.sleep(poll_seconds)
 
 
-def lifecycle_counters(control):
-    from eval.counters import decode
-    return decode(control('GET', '/modelos_stats'))['engine']
+def lifecycle_offset(job):
+    path = job/'guest/eval-boot.log'
+    return path.stat().st_size if path.is_file() else 0
 
 
-def difference(before, after, prefix):
-    return {key: after[key]-before[key] if after[key] is not None and before[key] is not None else None
-            for key in after if key.startswith(prefix)}
+def lifecycle_profile(job, instance, action, offset=0):
+    data = stages(job, requests=False, offset=offset)['activation']
+    rows = data['parks' if action == 'park' else 'samples']
+    return next((row[action+'_profile'] for row in reversed(rows) if row['instance'] == instance), {})
 
 
 def parked_cost(control, requests, target, samples, job, timeout, corpus):
@@ -86,7 +88,7 @@ def parked_cost(control, requests, target, samples, job, timeout, corpus):
     from urllib.parse import quote
     poll_seconds=.001
     observation={}
-    result=dict(diagnostic=True,samples=[],cases=len([line for line in Path(corpus).read_text().splitlines() if line.strip()]),control_poll_interval_ns=int(poll_seconds*1e9),
+    result=dict(diagnostic=True,phase_boundary=LIFECYCLE_BOUNDARY,samples=[],cases=len([line for line in Path(corpus).read_text().splitlines() if line.strip()]),control_poll_interval_ns=int(poll_seconds*1e9),
         boundary='One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum.')
     def wait(state):
         stats,event=model_state(control,target,state,timeout,poll_seconds)
@@ -96,20 +98,21 @@ def parked_cost(control, requests, target, samples, job, timeout, corpus):
         for index in range(samples):
             active=wait('ready');model=next(row for row in active['models'] if row['id']==target)
             suffix='/'+quote(target) if model.get('instance') else ''
-            initial_profile=lifecycle_counters(control)
+            offset=lifecycle_offset(job)
             begin=time.monotonic_ns();control('POST','/modelos/control/park'+suffix)
             parked=wait('retained')
             row=dict(sample=index,active=active,parked=parked,
                 park_to_retained_ns=time.monotonic_ns()-begin,
                 park_completion_observation=dict(observation),
                 observed_parked_instances=sum(model['state']=='retained' for model in parked['models']))
-            parked_profile=lifecycle_counters(control);row['park_profile']=difference(initial_profile,parked_profile,'park')
+            row['park_profile']=lifecycle_profile(job,model.get('instance'),'park',offset)
             result['samples'].append(row);save(job/'parking.json',result)
+            offset=lifecycle_offset(job)
             begin=time.monotonic_ns();control('POST','/modelos/control/load'+suffix)
             row['restored']=wait('ready');row['wake_to_ready_ns']=time.monotonic_ns()-begin
             row['wake_completion_observation']=dict(observation)
-            row['wake_profile']=difference(parked_profile,lifecycle_counters(control),'wake')
-            row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence waits for completion of the final mapping, ready is bookkeeping. Host timing includes control HTTP and1ms poll sleeps; completion_observation.interval_ns bounds the final incomplete-query to ready-response interval, including HTTP/scheduling.'
+            row['wake_profile']=lifecycle_profile(job,model.get('instance'),'wake',offset)
+            row['phase_boundary']=LIFECYCLE_BOUNDARY
             row['traffic']=requests('parking-'+str(index)+'-wake',corpus)
             save(job/'parking.json',result)
         control('POST','/modelos/control/unload'+suffix)
@@ -131,7 +134,7 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
     # `resident_corpus` is the other Model's traffic and never measures this activation.
     corpus=activation_corpus
     cases=len([line for line in Path(corpus).read_text().splitlines() if line.strip()]) if corpus else None
-    result=dict(diagnostic=True,storage=storage,samples=[],
+    result=dict(diagnostic=True,storage=storage,phase_boundary=LIFECYCLE_BOUNDARY,samples=[],
         boundary='Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. '+
             ('Another configured Model serves after deactivation and before each activation. ' if resident_corpus else 'No other Model serves between activations. ')+
             'Object bytes are global owner snapshots, not a capacity maximum.')
@@ -141,20 +144,20 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
             model=next(row for row in active['models'] if row['id']==target)
             suffix='/'+quote(target) if model.get('instance') else ''
             row=dict(sample=index,before=active);result['samples'].append(row)
-            initial_profile=lifecycle_counters(control)
+            offset=lifecycle_offset(job)
             begin=time.monotonic_ns();control('POST','/modelos/control/'+verb+suffix)
             row['inactive'],row['deactivation_completion_observation']=model_state(control,target,state,timeout)
             row['deactivate_to_inactive_ns']=time.monotonic_ns()-begin
-            parked_profile=lifecycle_counters(control)
-            row['park_profile']=difference(initial_profile,parked_profile,'park')
+            row['park_profile']=lifecycle_profile(job,model.get('instance'),'park',offset)
             save(job/'activation-cost.json',result)
             row['resident_traffic']=requests('activation-'+str(index)+'-resident',resident_corpus) if resident_corpus else None
+            offset=lifecycle_offset(job)
             begin=time.monotonic_ns();row['activation_begin_ns']=begin
             save(job/'activation-cost.json',result)
             control('POST','/modelos/control/load'+suffix)
             row['ready'],row['activation_completion_observation']=model_state(control,target,'ready',timeout)
             row['activate_to_ready_ns']=time.monotonic_ns()-begin
-            row['wake_profile']=difference(parked_profile,lifecycle_counters(control),'wake')
+            row['wake_profile']=lifecycle_profile(job,model.get('instance'),'wake',offset)
             name='activation-'+str(index)+'-loaded'
             # A wake is proved by completed Requests. Without its own corpus this replayed the scene's whole
             # trace -- 178 requests per activation sample -- and then compared that count to the sample's cases.
@@ -999,6 +1002,14 @@ def guest(job):
         if cfg.get('timeline_capture', {}).get('stages'):
             from eval.bench.stages import collect
             result['stages'] = collect(job)
+        if cfg.get("scene"):
+            try:
+                observed = stages(job)
+                result["request_breakdown"] = observed["request_breakdown"]
+                result["request_phase_boundary"] = observed["request_phase_boundary"]
+                result["activation"] = result.get("activation") or observed["activation"]
+            except (OSError, ValueError, KeyError) as error:
+                result["stage_error"] = repr(error)
         save(job / "perf-done.json", result)
     return 0 if result["pass_"] else 1
 

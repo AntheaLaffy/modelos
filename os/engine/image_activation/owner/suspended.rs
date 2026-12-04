@@ -68,7 +68,7 @@ pub(crate) struct Suspension {
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
     pub(super) stages: super::Stages,
-    pub(crate) began: Option<u64>,
+    pub(super) timing: Option<crate::image::activation::timing::Timing>,
     pub(crate) room: Room,
 }
 impl Owner {

@@ -282,6 +282,7 @@ pub struct Event {
 #[derive(Clone, Copy)]
 struct Request {
     cacheable: bool,
+    started_ns: u64,
     restoring: Option<u64>,
     /// The transport is done, but this Flight's snapshot still reads state.
     retire_after_publish: Option<u64>,
@@ -1228,6 +1229,7 @@ impl<'a> Instance<'a> {
         };
         let mut r = Request {
             cacheable,
+            started_ns: 0,
             restoring: None,
             retire_after_publish: None,
             admission: a,
@@ -1476,6 +1478,7 @@ impl<'a> Instance<'a> {
         let Some((_, _, _)) = self.engine.planned_slot.as_ref() else { return Ok(false) };
         let n = self.engine.program_planner.as_ref().unwrap().intent().entries.len();
         for w in &mut self.batch[..n] { w.token = self.requests[w.handle.slot as usize].unwrap().token; }
+        let submitted_ns = crate::platform::envelope::now_ns();
         let planned = self.engine.submit_batch(&mut self.batch[..n], &mut self.loaded, &self.policy_inputs);
         let (phase, count, first) = match planned {
             Ok(Some(plan)) => plan,
@@ -1484,6 +1487,13 @@ impl<'a> Instance<'a> {
         };
         for w in &self.batch[..count] {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
+            if r.started_ns == 0 {
+                r.started_ns = submitted_ns;
+                crate::log::defer_note(b"ROLE_REQUEST_STARTED session=", &[
+                    (b"", r.admission.session), (b" request=", u64::from(w.request)),
+                    (b" start_ns=", r.started_ns),
+                ]);
+            }
             r.state = if r.phase() == Phase::Prefill { RequestState::Prefill } else { RequestState::Decode };
             if crate::log::trace::ON {
                 crate::log::trace::positions(b"TRACE_SUBMIT instance=", &[
@@ -1735,6 +1745,12 @@ impl<'a> Instance<'a> {
                 continue;
             }
             r.sequence += 1;
+            if r.sequence == 1 || r.sequence == r.admission.output {
+                crate::log::defer_note(b"ROLE_REQUEST_OUTPUT session=", &[
+                    (b"", r.admission.session), (b" request=", u64::from(r.admission.request)),
+                    (b" sequence=", u64::from(r.sequence)), (b" now_ns=", crate::platform::envelope::now_ns()),
+                ]);
+            }
             r.token = token;
             r.state = RequestState::Completing;
             if self.engine.planned_slot.is_some() && self.engine.native.as_ref().unwrap()

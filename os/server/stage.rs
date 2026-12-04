@@ -34,6 +34,8 @@ pub struct Connection {
     pub session: u64,
     /// Deadline from X-Deadline-Ms on the owner clock, or zero.
     pub request_deadline: u64,
+    pub trace_id: u64,
+    pub received_ns: u64,
     /// The request's own token interval in ns, from its
     /// `X-Token-Interval-Ms`. Zero means the request carries no interval.
     pub token_interval: u64,
@@ -109,6 +111,7 @@ impl Connection {
         phase: Phase::Head,
         session: 0,
         request_deadline: 0,
+        trace_id: 0, received_ns: 0,
         token_interval: 0,
         instance: 0,
         head_sent: false,

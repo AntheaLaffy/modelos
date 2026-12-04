@@ -241,7 +241,11 @@ impl<'a> Step<'a> {
                 step: self.id,
                 op: i as u16,
             };
+            let begin = self.batch.is_empty().then(crate::platform::envelope::now_ns);
             let result = devices[node.device].post(ticket, &node.op, self.batch());
+            if let Some(begin) = begin {
+                crate::image::activation::timing::observe(0, crate::platform::envelope::now_ns().saturating_sub(begin));
+            }
             if matches!(result, Ok(Posted::Busy)) {
                 continue;
             }
@@ -264,6 +268,9 @@ impl<'a> Step<'a> {
         let node = *self.nodes.get(i).ok_or(Error::Invalid)?;
         if step != self.id || node.device != device || self.states[i] != State::Posted {
             return Err(Error::Invalid);
+        }
+        if self.batch.is_empty() && matches!(node.op, Op::Move { .. }) {
+            crate::image::activation::timing::observe(1, completion.busy_ns);
         }
         self.flight -= 1;
         self.done += 1;

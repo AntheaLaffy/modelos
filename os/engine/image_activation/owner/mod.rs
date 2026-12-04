@@ -109,7 +109,7 @@ pub(crate) struct Owner {
     native_resources: Slot<image::activation::resources::Resources<'static>>,
     native_acceptance: Slot<image::activation::acceptance::Acceptance>,
     /// When the activation or wake in the pipeline began, on the wall clock.
-    began: Option<u64>,
+    timing: Option<image::activation::timing::Timing>,
     /// Whether the GPU event rings' refusal was reported.
     events_refused: bool,
 }
@@ -185,7 +185,7 @@ impl Owner {
             native_code: None,
             native_resources: None,
             native_acceptance: None,
-            began: None,
+            timing: None,
             events_refused: false,
         }
     }
@@ -212,6 +212,7 @@ impl Owner {
     pub(crate) unsafe fn poll(&mut self, gpu_settled: bool) {
         self.gpu_settled = gpu_settled;
         self.pending_room = None;
+        if let Some(timing) = &mut self.timing { timing.resume(); }
         for stage in STAGES {
             let instance = self
                 .native_image
@@ -223,6 +224,7 @@ impl Owner {
             stage(self);
             unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
         }
+        if let Some(timing) = &mut self.timing { timing.collect(); }
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
         if let Err(error) = self.yield_room() {
@@ -399,7 +401,7 @@ impl Owner {
         self.native_image = Some(image);
         self.reset_image_stages();
         // A created Instance's first activation is timed as a wake is.
-        self.began = Some(envelope::role_now_ns());
+        self.timing = Some(image::activation::timing::Timing::begin(envelope::role_now_ns()));
         Ok(())
     }
     pub(crate) fn source_publication(
@@ -460,10 +462,10 @@ impl Owner {
             self.native_resources = wake.resources.map(Ok);
             self.stages = pause.stages;
             self.body_admitted = pause.stage != Stage::Body;
-            self.began = pause.began;
+            self.timing = pause.timing;
             return;
         }
-        self.began = Some(now);
+        self.timing = Some(image::activation::timing::Timing::begin(now));
         if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
             self.stages.set(Stage::Image);
@@ -566,7 +568,7 @@ impl Owner {
             initial,
             operation: self.runtime_operation.take(),
             stages: self.stages,
-            began: self.began.take(),
+            timing: self.timing.take(),
             room,
         });
         let Some(Ok(image)) = self.native_image.take() else { unreachable!() };
@@ -721,7 +723,7 @@ impl Owner {
             ));
             // A first activation is timed from here to ready, as a wake
             // is (`policy::budget::value`).
-            self.began = Some(envelope::role_now_ns());
+            self.timing = Some(image::activation::timing::Timing::begin(envelope::role_now_ns()));
         } else {
             self.native_catalogue_done = true;
             crate::log::note(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[
@@ -1383,6 +1385,7 @@ impl Owner {
             self.acceptance_failed(error);
             return Err(error);
         }
+        let ready_begin = envelope::role_now_ns();
         let a = self
             .native_acceptance
             .as_ref()
@@ -1402,13 +1405,14 @@ impl Owner {
         envelope::role_hex(a.compute_units as u64);
         puts(c"; model_execution_pending\n");
         // The boot ends here: the owner loop serves what this pass bound.
-        // A wake's measured time, from `began` to ready, is what waking this
+        // A wake's measured time, from its start to ready, is what waking this
         // Instance again costs, and it opens the window its demand is counted
         // over (`policy::budget::value`).
-        if let Some(began) = self.began.take() {
+        if let Some(timing) = self.timing.take() {
             let now = envelope::role_now_ns();
+            timing.finish(instance, false, self.restoring.is_none(), now, now.saturating_sub(ready_begin));
             if let Ok(registered) = crate::engine::owner::registry::get(instance) {
-                registered.observe_wake(now.saturating_sub(began), now);
+                registered.observe_wake(now.saturating_sub(timing.began), now);
             }
         }
         self.serving = true;

@@ -88,6 +88,7 @@ pub struct Resident {
     /// or demand changes and its reservation retries.
     pub(super) growth_wait: Option<(u32, u64)>,
     pub(super) operation: Option<crate::step::PlacementRequest>,
+    pub(super) park_timing: Option<crate::image::activation::timing::Timing>,
     pub(crate) next: u64,
     pub(crate) instance: u64,
 }
@@ -140,6 +141,7 @@ impl Resident {
             growth_attempt: None,
             growth_wait: None,
             operation: None,
+            park_timing: None,
             next,
             instance,
         }
@@ -358,6 +360,7 @@ impl Resident {
             let code = self.code.as_ref().ok_or(Error::State)?;
             let (id, rm_handle, compute) = (code.queue, code.rm_handle, code.compute);
             let Some(channel) = instance.detach_placement_channel()? else { return Ok((progress || budget, budget)); };
+            self.park_timing = Some(crate::image::activation::timing::Timing::begin(crate::platform::envelope::now_ns()));
             self.operation = Some(request);
             self.next = request.ticket;
             self.channel = Some(crate::gpu::device::channels::Taken {
@@ -374,7 +377,12 @@ impl Resident {
         // These immutable backings are already charged and pinned in
         // RAM. Parking releases GPU state, never spends the retained RAM
         // again, and sheds it only after actual allocation pressure.
+        let ready_begin = crate::platform::envelope::now_ns();
         instance.complete_model_park(request.ticket)?;
+        let now = crate::platform::envelope::now_ns();
+        let mut timing = self.park_timing.take().unwrap();
+        timing.collect();
+        timing.finish(self.instance, true, false, now, now.saturating_sub(ready_begin));
         self.operation = None;
         if self.down == Some(Down::Pressure) { self.down = Some(Down::Evicting); }
         self.log(b"ROLE_IMAGE parked instance=");
@@ -715,6 +723,7 @@ impl Retained {
             let (waiting_save, growth_wait) = {
                 let owner = &mut *self.slots.as_mut_ptr().add(i);
                 let before = placement(owner);
+                if let Some(timing) = &mut owner.park_timing { timing.resume(); }
                 match owner.poll(space, block) {
                     Ok((progress, budget)) => {
                         moved |= progress;
@@ -727,6 +736,7 @@ impl Retained {
                         owner.down = Some(Down::Draining);
                     }
                 }
+                if let Some(timing) = &mut owner.park_timing { timing.collect(); }
                 changed |= before != placement(owner);
                 // A Ready Instance's growth that found no backing waits for RAM.
                 let growth_wait = owner.growth_wait.is_some()

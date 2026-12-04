@@ -10,7 +10,7 @@ use crate::{
     Error, Result,
 };
 /// The one Op a SlotDevice accepted and has not completed.
-pub(crate) type Inflight = Option<(Ticket, Op<'static>)>;
+pub(crate) type Inflight = Option<(Ticket, Op<'static>, u64, Option<u64>)>;
 pub(crate) struct SlotDevice<'a, 'c> {
     pub inflight: &'a mut Inflight,
     pub space: &'a mut Space<'c>,
@@ -27,11 +27,12 @@ impl Device for SlotDevice<'_, '_> {
                 Op::Unmap { batch } => Op::Unmap { batch },
                 _ => return Err(Error::Invalid),
             },
+            crate::platform::envelope::now_ns(), None,
         ));
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        let Some((ticket, op)) = *self.inflight else {
+        let Some((ticket, op, began, _)) = *self.inflight else {
             return Ok(None);
         };
         // Safety: `SlotBatch::new`'s contract, held until this completion.
@@ -43,8 +44,11 @@ impl Device for SlotDevice<'_, '_> {
         if !done {
             return Ok(None);
         }
-        *self.inflight = None;
-        Ok(Some(Completion { ticket, result: Ok(()), busy_ns: 0 }))
+        let now = crate::platform::envelope::now_ns();
+        let (_, _, _, fence) = self.inflight.take().unwrap();
+        crate::image::activation::timing::observe(2, now.saturating_sub(began));
+        if let Some(begin) = fence { crate::image::activation::timing::observe(3, now.saturating_sub(begin)); }
+        Ok(Some(Completion { ticket, result: Ok(()), busy_ns: now.saturating_sub(began) }))
     }
 }
 impl SlotDevice<'_, '_> {
@@ -128,6 +132,9 @@ impl SlotDevice<'_, '_> {
             return Ok(());
         }
         if let Some(fence) = self.space.invalidate().map_err(|_| Error::Engine)? {
+            if let Some((_, _, _, began)) = self.inflight.as_mut() {
+                began.get_or_insert(crate::platform::envelope::now_ns());
+            }
             for slot in indices.map(|i| &mut *slots.add(i)) {
                 if let Some(pending) = slot.pending.as_mut() {
                     pending.adopt(fence);

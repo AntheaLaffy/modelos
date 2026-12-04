@@ -141,6 +141,13 @@ together, so its cold build is followed by activation before switching inputs.
 With the existing vendor receipts reused, caps total 840 seconds plus 60 seconds of margin. The activation jobs
 use one sample of their existing original wake corpus and retain the park/wake
 submit, copy, map, fence and ready counters in `activation-cost.json`.
+`perf-done.json` also retains lifecycle samples and joins each replay row's
+explicit request ID to guest receive, first submit and first/last output times.
+Queueing excludes overlapping activation of that same Instance; prefill spans
+first submit to first output, and decode spans first to last output. These are
+owner-clock wall intervals, separate from client TTFT/TPOT. Missing observations
+remain null. Each window's stage distribution uses only its own request file;
+initial activations stay tagged in the samples and are excluded from load-time distributions.
 Missing filenames and historical failures remain in the report; incomplete
 baseline scenes are eligible for the quote 667 supplement. Lifecycle baselines are read from
 `lifecycle/activation.json` and `lifecycle/idle-cost.json`. Submission logs mark

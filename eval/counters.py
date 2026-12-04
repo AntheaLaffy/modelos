@@ -4,6 +4,63 @@ Durations are elapsed intervals, not task-clock CPU seconds. Emit is nested in
 compose; busy polling, owner work and device execution overlap. Missing fields
 stay null. Historical wire layouts remain readable without changing their data.
 """
+import json
+import re
+
+STAGES = ('submit', 'copy', 'map', 'fence', 'ready')
+LIFECYCLE_BOUNDARY = ('Guest-clock owner start through Ready/Retained; submit is CPU post time, '
+    'copy is summed data Op occupancy, map is summed MMU Op wall time including fences, '
+    'fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. '
+    'Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.')
+
+
+def stages(job, requests=True, offset=0):
+    """Join explicit owner/client identities; missing observations remain null."""
+    log = job/'guest/eval-boot.log'
+    samples, admitted, live = [], {}, {}
+    for match in re.finditer(r'ROLE_(LIFECYCLE|REQUEST_ADMITTED|REQUEST_STARTED|REQUEST_OUTPUT) ([^\r\n]+)',
+                             log.read_bytes()[offset:].decode(errors='replace') if log.is_file() else ''):
+        kind = match[1]
+        row = {k: int(v, 16) for k, v in re.findall(r'(\w+)=([0-9a-f]+)', match[2])}
+        if kind == 'LIFECYCLE':
+            action = 'park' if row['park'] else 'wake'
+            row[action+'_profile'] = {action+'_'+s+'_ns': row[s+'_ns'] for s in STAGES}
+            row[action+'_profile'][action+'_ns'] = row['end_ns']-row['start_ns']
+            samples.append(row)
+        else:
+            key = (row['session'], row['request'])
+            if kind == 'REQUEST_ADMITTED':
+                live[key] = row
+                if row.get('trace_id'): admitted[row['trace_id']] = row
+            elif key in live:
+                if kind == 'REQUEST_STARTED': live[key]['start_ns'] = row['start_ns']
+                elif row['sequence'] == 1: live[key]['first_ns'] = row['now_ns']
+                if kind == 'REQUEST_OUTPUT': live[key]['last_ns'] = row['now_ns']
+    wakes, breakdown = {}, []
+    for sample in sorted(samples, key=lambda s: s['start_ns']):
+        if not sample['park']: wakes.setdefault(sample['instance'], []).append(sample)
+    for path in sorted(job.glob('*observed.jsonl')) if requests else ():
+        for raw in path.read_text().split('\n'):
+            if not raw.strip(): continue
+            source = json.loads(raw)
+            owner = admitted.get(source.get('trace_id'), {})
+            row = dict(case_id=source['case_id'], request_index=source.get('request_index'),
+                source=str(path), trace_id=source.get('trace_id'), instance=owner.get('instance'),
+                **dict.fromkeys(('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')))
+            start, first, last = (owner.get(k) for k in ('start_ns', 'first_ns', 'last_ns'))
+            if start is not None:
+                cursor = owner['received_ns']; active = 0
+                for sample in wakes.get(owner['instance'], []):
+                    begin, end = max(cursor, sample['start_ns']), min(start, sample['end_ns'])
+                    if end > begin: active += end-begin; cursor = end
+                row.update(queue_ns=start-owner['received_ns']-active, activation_ns=active)
+                if first is not None: row['prefill_ns'] = first-start
+            if first is not None and last is not None and source.get('complete'):
+                row['decode_ns'] = last-first
+            breakdown.append(row)
+    return dict(activation=dict(samples=[s for s in samples if not s['park']],
+        parks=[s for s in samples if s['park']], boundary=LIFECYCLE_BOUNDARY), request_breakdown=breakdown,
+        request_phase_boundary='Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.')
 
 OWNER = ('core_poll', 'core_post', 'text_poll', 'network_poll', 'send', 'event',
          'receive', 'flush', 'active_loop', 'idle_wait')

@@ -83,7 +83,10 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
                     name,
                     deadline_ms,
                     token_interval_ms,
+                    trace_id,
                 } => {
+                    connection.trace_id = trace_id.unwrap_or(0);
+                    connection.received_ns = now;
                     connection.length = used;
                     connection.route = route;
                     connection.body = body;
@@ -230,7 +233,6 @@ pub fn admit_body(
 ) -> Result<(usize, usize)> {
     let (identity, instance) = owner;
     connection.instance = identity;
-    let received_ns = crate::platform::envelope::now_ns();
     let admission = (|| -> Result<(usize, Option<Error>, usize, u64)> {
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
@@ -283,7 +285,9 @@ pub fn admit_body(
                             (b" prompt=", row.prompt.len() as u64),
                             (b" output=", u64::from(row.budget)),
                             (b" now_ns=", now),
-                            (b" received_ns=", received_ns),
+                            (b" received_ns=", connection.received_ns),
+                            (b" trace_id=", connection.trace_id),
+                            (b" instance=", identity),
                             (b" admitted_ns=", crate::platform::envelope::now_ns()),
                             (b" image_layout=", instance.image().key()),
                         ],

@@ -7,6 +7,13 @@ Code, Resources and Acceptance retain that Image and Instance through the
 original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
 no timeout grants release or reset.
 
+The serialized owner records one lifecycle observation at Ready or Retained.
+It scopes existing data Op occupancy and submit intervals to that Instance,
+and records MMU Op wall time and its overlapping invalidate/fence waits.
+Initial activations are identified separately from wakes. These stage sums
+overlap and are not an additive partition; `eval/perf.py` exports the samples
+and per-cycle profiles from the retained log into `perf-done.json`.
+
 `Resident` holds the same stages after binding and while their pipeline waits
 for room. `Retained` keeps these owners in one table; wake transfers the Resident
 itself back to the pipeline. One Down state selects draining, pressure park,

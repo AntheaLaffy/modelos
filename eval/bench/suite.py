@@ -473,16 +473,19 @@ def figure_inputs(report):
                     for row in json.loads(path.read_text()).get('samples', []))
         perf = Path(source)/'perf-done.json'
         data = json.loads(perf.read_text()) if perf.is_file() else {}
-        if not (data.get('activation') or {}).get('samples'):
+        activation = data.get('activation') or {}
+        rq2['park_wake_samples'].extend(dict(source=str(perf), **row)
+            for row in [*(activation.get('samples') or []), *(activation.get('parks') or [])] if 'park' in row)
+        if not activation.get('samples'):
             report['missing_outputs'].append(f'{perf}: RQ2 activation stage CDF samples')
         breakdown = data.get('request_breakdown') or []
         if source in rq2.get('rq1_sources', rq2['park_wake_sources']) and (not breakdown or any(any(row.get(key) is None for key in
                 ('case_id', 'queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns')) for row in breakdown)):
             report['missing_outputs'].append(f'{perf}: RQ1 per-request queueing/activation/prefill/decode')
-    if 'RQ2' in report['parts'] and not rq2['park_wake_samples']:
+    if 'RQ2' in report['parts'] and not all(any(row.get(action+'_profile') for row in rq2['park_wake_samples']) for action in ('park', 'wake')):
         report['missing_outputs'].append('RQ2: park/wake stage CDF samples')
     for n, row in enumerate(rq2['park_wake_samples']):
-        for action in ('park', 'wake'):
+        for action in (('park' if row['park'] else 'wake',) if 'park' in row else ('park', 'wake')):
             stages = row.get(action+'_profile') or {}
             report['missing_outputs'].extend(f'RQ2.sample{n}.{action}_{stage}_ns'
                 for stage in ('submit', 'copy', 'map', 'fence', 'ready')
@@ -617,10 +620,11 @@ def figure_numbers(report, history=()):
             for filename, data in (
                 ('cold-start.json', dict(samples=perf.get('cold_start'))),
                 ('activation-cost.json', perf.get('activation') or {}),
-                ('parking.json', perf.get('parking') or {}),
+                ('parking.json', perf.get('parking') or dict(samples=(perf.get('activation') or {}).get('parks'),
+                    boundary=(perf.get('activation') or {}).get('boundary'))),
                 ('lifecycle/activation.json', perf.get('activation') or {})):
                 data = read(folder/filename) or data
-                observations = [s for s in data.get('samples') or [] if s.get('completed') is not False]
+                observations = [s for s in data.get('samples') or [] if s.get('completed') is not False and not s.get('initial')]
                 boundary = data.get('boundary', perf.get('boundary'))
                 source = str(folder/filename) if (folder/filename).is_file() else row['source']
                 for key in ('qemu_to_first_ns', 'guest_resume_to_first_ns', 'qemu_initialization_ns',
@@ -635,7 +639,7 @@ def figure_numbers(report, history=()):
                         field = action+'_'+key
                         samples(field.removesuffix('_ns')+'_s',
                             [s[action+'_profile'][field]/1e9 for s in observations
-                             if (s.get(action+'_profile') or {}).get(field) is not None], 's', boundary, source)
+                             if (s.get(action+'_profile') or {}).get(field) is not None], 's', data.get('phase_boundary', boundary), source)
             source = str(folder/f"window-{windows.index(window)}.json") if windows and (folder/f"window-{windows.index(window)}.json").is_file() else row['source']
             n = measured.get('requests')
             if isinstance(n, list):
@@ -660,7 +664,7 @@ def figure_numbers(report, history=()):
             case_ids = {r.get('case_id') for r in observed}
             for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
                 samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in perf.get('request_breakdown') or []
-                    if r.get('case_id') in case_ids and r.get(key) is not None], 's',
+                    if r.get('source', str(raw)) == str(raw) and r.get('case_id') in case_ids and r.get(key) is not None], 's',
                     'Per-request owner stage duration', row['source'])
             slo = measured.get('scaled_slo') or {}
             for key in ('attainment', 'models', 'models_at_90pct'):

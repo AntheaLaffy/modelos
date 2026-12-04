@@ -112,6 +112,7 @@ pub enum Progress<'a> {
         name: &'a [u8],
         deadline_ms: Option<u64>,
         token_interval_ms: Option<u64>,
+        trace_id: Option<u64>,
     },
     /// The head is malformed, or too long to complete.
     Invalid,
@@ -291,7 +292,7 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
                 }
                 _ => &[],
             };
-            let (mut body, mut deadline, mut interval) = (None, None, None);
+            let (mut body, mut deadline, mut interval, mut trace) = (None, None, None, None);
             for header in request.headers {
                 let name = header.name;
                 if name.eq_ignore_ascii_case("transfer-encoding") {
@@ -303,6 +304,8 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
                     &mut deadline
                 } else if name.eq_ignore_ascii_case("x-token-interval-ms") {
                     &mut interval
+                } else if name.eq_ignore_ascii_case("x-modelos-request-id") {
+                    &mut trace
                 } else {
                     continue;
                 };
@@ -326,6 +329,7 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
                 name,
                 deadline_ms: deadline.flatten(),
                 token_interval_ms: interval.flatten(),
+                trace_id: trace.flatten(),
             }
         }
         Ok(httparse::Status::Partial) if have < capacity => Progress::Pending,

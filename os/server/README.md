@@ -17,6 +17,10 @@ invalid operands to the single unknown-route result.
 external `interrupts`. Hardware observations absent on this platform remain
 JSON null. `eval/perf.py` retains the starting snapshot and differences the
 ending snapshot over scene traffic, recording the scopes in its receipt.
+The load generator's numeric `X-ModelOS-Request-Id` is retained with the first
+parsed head time and logged at admission with the resolved Instance. It joins
+client rows to owner submit/first/last output observations without matching
+request order or transforming host and guest clocks.
 
 - Serving calls the one `net::stack` directly, polling with the owner's
   round time. Tests supply the NIC ABI under a real client, so they run
