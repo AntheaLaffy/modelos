@@ -156,6 +156,10 @@ Owner-loop service eligibility is separate from compute-channel occupancy.
 cancellation before a compute Flight exists. The owner polls these exact
 receipts and can then submit their ordinary suffix work; `in_flight` keeps
 its original scheduling/occupancy meaning.
+During a KV placement hold, runnable rows alone do not request polling: their
+next Step is paused until the Move finishes. Accepted Steps, prefix restores
+and cancellations still request service, so placement drains their actual work
+without waiting for the runnable requests it has paused.
 
 RAM-pool mappings may advance while a Step runs. Their publication replaces
 the model's borrowed operand list only at the existing Step boundary, after

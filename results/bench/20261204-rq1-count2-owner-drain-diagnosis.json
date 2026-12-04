@@ -1,0 +1,71 @@
+{
+  "inspected_commit": "d90b9aa0c",
+  "required_ancestors": [
+    "e32ce6661",
+    "1024d9fe4",
+    "525dac552",
+    "588a5265e"
+  ],
+  "receipts": [
+    {
+      "count": 2,
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844",
+      "commit": "6847a2e246eeb2a38dc377e8814f7246e52d6f1f",
+      "requests": 25,
+      "complete": 22,
+      "without_first_token": 0,
+      "ttft_p50_ms": 4061.115914,
+      "tpot_p50_ms": 21.682973060509553,
+      "slo_attainment": 0.16,
+      "relevant_original_observation": "8B body elapsed 4968.011803 ms; body fence to Ready 2994.191751 ms; no park before initial Ready."
+    },
+    {
+      "count": 8,
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749",
+      "commit": "33948531bd0cb0b21f9c42680a73ee5947bce3dd",
+      "requests": 49,
+      "complete": 27,
+      "without_first_token": 22,
+      "ttft_p50_ms": 80.112549,
+      "tpot_p50_ms": 5.7999661085595,
+      "slo_attainment": 0.5510204081632653,
+      "relevant_original_observation": "Two logged 8B RAM wake refusals; 22 requests without a first token. Tier reclaim was subsequently changed by 1024d9fe4."
+    }
+  ],
+  "code_review": {
+    "budget_and_admission": "Retained::write_shares includes every viable registered Instance, fixed Program/local bytes and one Request KV in dynamic VRAM floors. Explicit shares survive publication. Server bodies retain exact suffix demand on Capacity/State, and admission orders cross-Instance deadlines without dropping work.",
+    "scheduling_and_preemption": "The owner polls accepted work before ranked posts. Runlist pacing uses acknowledged modes; shared FIFOs stay exclusive, and eligible channels rotate within priority. No dispatch quota is added.",
+    "kv_growth": "Resources::reserve_growth uses owned granule-rounded demand plus pending wire demand, bounded by the Image layout. Concurrent requests fitting the existing pool do not force RAM growth past a share; owned Requests drain before park/wake.",
+    "activation": "The four required ancestors retain batched resource mappings, tier-specific reclaim, committed dense KV borrowing and retained hybrid templates. Cold disk/body work remains part of first Ready, independently of row dispatch."
+  },
+  "named_bug": {
+    "name": "KV placement waits on the runnable requests it has paused",
+    "path": "os/engine/image_activation/owner/copies.rs:Copies::place_blocks -> os/engine/objects.rs:Instance::needs_poll",
+    "trigger": "A counter-selected KV tail placement sets kv_placement while a Request remains runnable. Step preparation and admission are held; place_blocks waits on needs_poll, whose ordinary-ready branch remains true with no accepted Step.",
+    "effect": "The owner can keep polling the same paused ready Request indefinitely instead of reaching BlockMove::begin or withdrawing the selected move.",
+    "change": "While kv_placement is held, ordinary runnable rows do not independently request a poll. Accepted engine tasks/Flights, restoring Requests and cancellation still do. Clearing the hold resumes ordinary service.",
+    "scope": "No pre-change device receipt here is attributed to this bug. The regression exercises owner eligibility with an actual admitted Request, pause, submission resume and cancellation using the existing host Runtime."
+  },
+  "measurement_boundary": "Only existing unfavorable RQ1 count-2/count-8 receipts are inspected. They precede the four required ancestors. No post-change GPU timing or SLO gain is claimed; request the next existing frozen-scene device rotation. Original logs and metrics remain unchanged.",
+  "host_validation": {
+    "results": {
+      "baseline-engine": "test result: ok. 205 passed; 0 failed; 0 ignored; 0 measured; 472 filtered out; finished in 0.33s",
+      "changed-engine": "test result: ok. 205 passed; 0 failed; 0 ignored; 0 measured; 472 filtered out; finished in 0.22s",
+      "changed-engine-kernel": "test result: ok. 205 passed; 0 failed; 0 ignored; 0 measured; 471 filtered out; finished in 0.32s",
+      "server-host": "test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 639 filtered out; finished in 0.02s",
+      "server-kernel": "test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 638 filtered out; finished in 0.02s"
+    },
+    "regression_before": "Original implementation fails: observed (needs_poll, holds_requests, submitted, parked) = (true, true, false, false), expected (false, true, false, false).",
+    "no_run": [
+      "os plain",
+      "os kernel",
+      "models plain",
+      "models kernel"
+    ],
+    "role_target": "x86_64-unknown-none release, core/alloc/compiler_builtins",
+    "role_build": "passed",
+    "production_line_delta": 0,
+    "test_line_delta": 0,
+    "evidence": "/workspaces/.agent-state/coordinator/analysis/t-1119-lab-perf-rq1-count2-rootcause"
+  }
+}

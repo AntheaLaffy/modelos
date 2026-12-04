@@ -1820,7 +1820,7 @@ impl<'a> Instance<'a> {
                 || self.requests.iter().flatten().any(|r| {
                     r.restoring.is_some()
                         || r.state == RequestState::Cancelling
-                        || r.ready()
+                        || r.ready() && !self.kv_placement
                 }))
     }
 }

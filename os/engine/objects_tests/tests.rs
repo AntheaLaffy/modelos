@@ -849,8 +849,7 @@ fn the_state_ceiling_is_the_sequence_bound_until_the_model_lays_out_less() {
 #[test]
 fn a_state_refusal_is_taken_once_and_only_while_no_request_is_owned() {
     let mut c = instance(Policy::Deadline, 1);
-    assert_eq!(c.state_refusal, 0);
-    assert_eq!(c.take_state_refusal(), None);
+    assert_eq!((c.state_refusal, c.take_state_refusal()), (0, None));
     assert!(c.refuse_state_demand(0));
     assert_eq!(c.state_refusal, 1);
     assert_eq!(c.take_state_refusal(), Some(1));
@@ -865,13 +864,14 @@ fn a_state_refusal_is_taken_once_and_only_while_no_request_is_owned() {
 #[test]
 fn block_placement_holds_admission_and_steps_until_the_owner_finishes() {
     let mut c = instance(Policy::Deadline, 1);
-    c.kv_placement = true;
-    assert_eq!((c.holds_requests(), c.submit_step(0).unwrap(), c.park_idle().unwrap()), (true, false, false));
-    assert_eq!(c.admit(admission(1, 10), &[3, 4]), Err(Error::State));
-    c.kv_placement = false;
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
-    c.cancel(1, h).unwrap();
-    assert!(c.holds_requests());
+    c.kv_placement = true;
+    assert_eq!((c.needs_poll(), c.holds_requests(), c.submit_step(0).unwrap(), c.park_idle().unwrap()), (false, true, false, false));
+    assert_eq!(c.admit(admission(2, 10), &[3, 4]), Err(Error::State));
+    c.kv_placement = false;
+    assert_eq!((c.needs_poll(), c.submit_step(0).unwrap()), (true, true));
+    c.kv_placement = true;
+    assert!(c.cancel(1, h).is_ok() && c.holds_requests() && c.needs_poll());
 }
 
 #[test]
