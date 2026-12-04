@@ -78,7 +78,9 @@ and charged chunk sizes come from the same Sizing layout, so direct disk reads
 can restore their edges without touching another slot's live payload. The tier
 retains its adopted table layout for map, clock and usage queries; kept GPU
 lookups borrow the map and clock together. Pool sizing charges the fixed minimum
-prefix once before walking the variable slots.
+prefix once before walking the variable slots. Random replacement skips absent
+clock classes before sampling; filled pools go directly to released candidates.
+Pinned and kept slots retain their existing exclusion and payload-size rules.
 
 Each KV Object retains its sampled heat beside cumulative access counts, ending
 with that Object. Counter records use the policy ABI's `Counts` directly.

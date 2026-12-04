@@ -1,0 +1,433 @@
+{
+  "date_utc": "2026-12-04",
+  "source_baseline_commit": "1c5748f4c891ffe67770c38f8fc4fb95df8e2e7f",
+  "existing_device_observations": [
+    {
+      "scene": "activation-modelos-flash",
+      "observation_time_utc": "2026-12-04T13:00Z",
+      "ttft_ms": 2421.8,
+      "tpot_ms": 19.56,
+      "source": "Task quote 674"
+    },
+    {
+      "scene": "agentx-flash-modelos",
+      "observation_time_utc": "2026-12-04T12:00Z",
+      "ttft_ms": 9700.0,
+      "tpot_ms": 49.49,
+      "source": "Task quote 674; detailed original request in results/bench/20261204-flash-agentx-prefill-diagnosis.json"
+    }
+  ],
+  "named_cost": {
+    "name": "Absent Expert clock classes were still randomly sampled for every RAM-cache miss",
+    "location": "os/memory/tier.rs:RamTier::victim",
+    "trigger": "A filled RAM pool has no unused class-0 slots. Each cold Expert claim still runs 2*pool_slots+1 unsuccessful xorshift draws for class 0 before it can choose a released slot. A full 16384-slot clock performs 32769 such draws per miss.",
+    "flash_critical_path": [
+      "models/src/flash/runtime/prompt_body.rs:PromptBody::step -> Fills::begin_dispatch before flag_a",
+      "models/src/flash/walk.rs:Walk::walk_step -> Fills::begin_dispatch before flag_a and flag_b",
+      "os/model/experts/source.rs:Source::begin -> request -> RamTier::assign -> victim"
+    ],
+    "change": "Read each existing clock class for presence before its random sampling loop, reuse one immutable Sizing view, and inline the two eligibility expressions. No retained counter, cache, allocator, compatibility path or new error check.",
+    "retained": "Original unused/released class loop, random replacement policy, deterministic cursor policy, fallback scan, size qualification, pinned/kept exclusions, RAM map and source publication/reader fences.",
+    "random_stream": "Eliminated draws no longer advance xorshift, so random victim identities can differ while the same policy and eligibility constraints hold."
+  },
+  "review_scope": {
+    "target_experts": "Reviewed resident_rows, Probe adaptive source selection, kept PCIe lookup, RAM source assignment, prompt COPY overlap and worker drainage. The fix is in their shared RAM-cache assignment dependency.",
+    "mtp": "Reviewed native_mtp, native_mtp_qsa, native_mtp_experts and E-9 prompt catch-up. Their dense KV capacity, original kernels, resident Expert operands and accepted-prefix state remain unchanged.",
+    "excluded_files": [
+      "models/src/flash/weights.rs",
+      "models/src/flash/native_head.rs",
+      "models/src/flash/native_mmvq.rs"
+    ]
+  },
+  "local_qualification": {
+    "cpu_affinity": "20-23",
+    "cargo_build_jobs": 2,
+    "profile": "release",
+    "method": "Call the production RamTier::victim on a synthetic already-filled clock. For each pool size and occupancy, five samples each perform 1024 seeded replacements and restore the chosen clock word to released. The mixed occupancy keeps one quarter pinned or kept. This isolates CPU victim-selection cost; no disk, model arithmetic or guest is included.",
+    "clock_contract": "Each implementation passed all 5^8 eight-slot states over unused/released/pinned/unavailable/kept words, for both random and cursor policies: 781250 combinations. Each selected slot is eligible, only its clock word changes, exhaustion is exact, and cursor policy retains unused preference. Existing cargo tests cover variable blob sizes, partial grants, seeding, COPY source ownership and failure drainage.",
+    "test_storage": "The temporary qualification module is retained in private evidence and removed from repository source before final builds; committed test-line delta is zero.",
+    "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-1419-lab-perf-flash-agentx-tpot/evidence",
+    "measurements": [
+      {
+        "before": {
+          "slots": 512,
+          "pinned_and_kept_quarter": false,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            1697687,
+            1699844,
+            1700416,
+            1698384,
+            1700469
+          ],
+          "median_ns": 1699844,
+          "median_ns_per_call": 1660.00390625
+        },
+        "after": {
+          "slots": 512,
+          "pinned_and_kept_quarter": false,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            64617,
+            63898,
+            63768,
+            63760,
+            63841
+          ],
+          "median_ns": 63841,
+          "median_ns_per_call": 62.3447265625
+        },
+        "local_speedup": 26.626211995426136
+      },
+      {
+        "before": {
+          "slots": 512,
+          "pinned_and_kept_quarter": true,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            1702090,
+            1702391,
+            1701194,
+            1702744,
+            1703176
+          ],
+          "median_ns": 1702391,
+          "median_ns_per_call": 1662.4912109375
+        },
+        "after": {
+          "slots": 512,
+          "pinned_and_kept_quarter": true,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            68259,
+            67860,
+            68246,
+            67856,
+            68072
+          ],
+          "median_ns": 68072,
+          "median_ns_per_call": 66.4765625
+        },
+        "local_speedup": 25.008681983781877
+      },
+      {
+        "before": {
+          "slots": 4096,
+          "pinned_and_kept_quarter": false,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            13262828,
+            13268414,
+            13270767,
+            13278823,
+            13268589
+          ],
+          "median_ns": 13268589,
+          "median_ns_per_call": 12957.6064453125
+        },
+        "after": {
+          "slots": 4096,
+          "pinned_and_kept_quarter": false,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            165381,
+            164437,
+            164370,
+            164417,
+            164450
+          ],
+          "median_ns": 164437,
+          "median_ns_per_call": 160.5830078125
+        },
+        "local_speedup": 80.69101844475392
+      },
+      {
+        "before": {
+          "slots": 4096,
+          "pinned_and_kept_quarter": true,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            13271818,
+            13277893,
+            13282712,
+            13288886,
+            13281045
+          ],
+          "median_ns": 13281045,
+          "median_ns_per_call": 12969.7705078125
+        },
+        "after": {
+          "slots": 4096,
+          "pinned_and_kept_quarter": true,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            168511,
+            169350,
+            168292,
+            168314,
+            168272
+          ],
+          "median_ns": 168314,
+          "median_ns_per_call": 164.369140625
+        },
+        "local_speedup": 78.90635954228406
+      },
+      {
+        "before": {
+          "slots": 16384,
+          "pinned_and_kept_quarter": false,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            53213186,
+            53227452,
+            53209174,
+            53193460,
+            53192724
+          ],
+          "median_ns": 53209174,
+          "median_ns_per_call": 51962.083984375
+        },
+        "after": {
+          "slots": 16384,
+          "pinned_and_kept_quarter": false,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            573559,
+            574384,
+            573296,
+            572231,
+            573284
+          ],
+          "median_ns": 573296,
+          "median_ns_per_call": 559.859375
+        },
+        "local_speedup": 92.81274245764841
+      },
+      {
+        "before": {
+          "slots": 16384,
+          "pinned_and_kept_quarter": true,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            53222749,
+            53233433,
+            53274043,
+            53245602,
+            53243315
+          ],
+          "median_ns": 53243315,
+          "median_ns_per_call": 51995.4248046875
+        },
+        "after": {
+          "slots": 16384,
+          "pinned_and_kept_quarter": true,
+          "calls_per_sample": 1024,
+          "elapsed_ns": [
+            576438,
+            577425,
+            577091,
+            576293,
+            577410
+          ],
+          "median_ns": 577091,
+          "median_ns_per_call": 563.5654296875
+        },
+        "local_speedup": 92.26155840240101
+      }
+    ]
+  },
+  "preserved": [
+    "Original GPU kernels and all design section-5 hardware mechanisms",
+    "Frozen benchmark settings, paper and design",
+    "Every original measurement and raw log",
+    "Shared checkout /workspaces/repository"
+  ],
+  "device_boundary": "No GPU or guest was started and no post-change TTFT, TPOT or request-completion improvement is claimed. Confirm coherent output, RAM held/read counts, cold prefill and long-context decode in the next existing scheduled Flash activation/AgentX slot under its unchanged settings.",
+  "production_line_delta": -1,
+  "test_line_delta": 0,
+  "host_validation": {
+    "source_baseline_commit": "1c5748f4c891ffe67770c38f8fc4fb95df8e2e7f",
+    "checks": [
+      {
+        "name": "os-memory-tier-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "memory::tier",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "seconds": 10.244
+      },
+      {
+        "name": "os-model-experts-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "model::experts",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "seconds": 0.051
+      },
+      {
+        "name": "models-flash-walk-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "seconds": 11.922
+      },
+      {
+        "name": "os-memory-tier-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "memory::tier",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "seconds": 9.549
+      },
+      {
+        "name": "os-model-experts-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "model::experts",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "seconds": 0.047
+      },
+      {
+        "name": "models-flash-walk-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "flash::walk",
+          "--",
+          "--test-threads=1"
+        ],
+        "returncode": 0,
+        "seconds": 11.031
+      },
+      {
+        "name": "compile-os-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "seconds": 6.146
+      },
+      {
+        "name": "compile-os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "seconds": 6.134
+      },
+      {
+        "name": "compile-models-plain",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "seconds": 11.678
+      },
+      {
+        "name": "compile-models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "returncode": 0,
+        "seconds": 12.635
+      },
+      {
+        "name": "role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "returncode": 0,
+        "seconds": 35.414
+      }
+    ],
+    "focused_passes": {
+      "os-memory-tier-plain": 33,
+      "os-model-experts-plain": 3,
+      "models-flash-walk-plain": 16,
+      "os-memory-tier-kernel": 33,
+      "os-model-experts-kernel": 2,
+      "models-flash-walk-kernel": 13
+    },
+    "new_failures": 0
+  }
+}

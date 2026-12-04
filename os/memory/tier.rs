@@ -555,10 +555,6 @@ impl RamTier {
     pub fn set_lru(&self, lru: bool) {
         self.lru.set(lru);
     }
-    /// The slot is the class `want` and holds `bytes`.
-    fn takes(&self, clock: &[u8], at: usize, want: u8, bytes: u64) -> bool {
-        clock[at] == want && self.sizing.get().slot_bytes(at) >= bytes
-    }
     pub fn victim(&self, clock: &mut [u8], bytes: u64) -> Option<u32> {
         let slots = self.pool_slots.get();
         if slots == 0 {
@@ -575,14 +571,17 @@ impl RamTier {
         // just served is the one worth keeping.
         let mut h = self.hand.get();
         let draws = if self.lru.get() { 0 } else { 2 * slots + 1 };
+        let sizing = self.sizing.get();
         for want in 0..2u8 {
+            // Skip absent clock classes before drawing from a filled pool.
+            if draws != 0 && !clock[..slots as usize].contains(&want) { continue; }
             for _ in 0..draws {
                 // xorshift32: no allocator, one multiply-free step.
                 h ^= h << 13;
                 h ^= h >> 17;
                 h ^= h << 5;
                 let at = h % slots;
-                if self.takes(clock, at as usize, want, bytes) {
+                if clock[at as usize] == want && sizing.slot_bytes(at as usize) >= bytes {
                     self.hand.set(h);
                     clock[at as usize] = 0;
                     return Some(at);
@@ -598,7 +597,7 @@ impl RamTier {
         for want in 0..2u8 {
             for offset in 0..slots {
                 let at = (h.wrapping_add(offset) % slots) as usize;
-                if self.takes(clock, at, want, bytes) {
+                if clock[at] == want && sizing.slot_bytes(at) >= bytes {
                     self.hand.set(at as u32 + 1);
                     clock[at] = 0;
                     return Some(at as u32);
