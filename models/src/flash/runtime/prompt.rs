@@ -163,8 +163,6 @@ impl<'a> FlashSlot<'a> {
                     if solo && !group.known && plan.drafts != 0 && j + 1 == group.rows { break; }
                     let row = group.first + j;
                     let position = plan.positions[row as usize];
-                    let input = NativeMtpInput { residual: residual.sub(u64::from(row) * stride, stride),
-                        token: window.target_host.sub(u64::from(row) * 4, 4) };
                     let known = if group.known && j + 1 < group.rows {
                         Some(plan.tokens[(row + 1) as usize])
                     } else { group.answer };
@@ -173,7 +171,7 @@ impl<'a> FlashSlot<'a> {
                     }, row, 0) }) else { break };
                     // Unknown next tokens stay at the valid owner input until
                     // the GPU head publishes their IDs into the retained token bank.
-                    let input = frame.seed_input(input.residual);
+                    let input = frame.seed_input(residual.sub(u64::from(row) * stride, stride));
                     fronts[row as usize] = Some((frame, input, group.bank, known));
                 }
             }
