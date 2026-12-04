@@ -467,13 +467,13 @@ pub fn drain(
                             .copy_from_slice(http::SSE_END);
                         frame.end += http::SSE_END.len();
                     }
-                    Ok((!frame.is_empty()).then_some(frame))
+                    Ok(frame)
                 })();
                 match framed {
-                    Ok(Some(frame)) => {
+                    Ok(frame) if !frame.is_empty() => {
                         written += send(index, connection, &output[frame]);
                     }
-                    Ok(None) => {}
+                    Ok(_) => {}
                     Err(_) => {
                         connection.gone = true;
                         connection.unsent.clear();
@@ -601,21 +601,7 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result 
                 return write_management(json, 0, 0, 0, Some(Error::Invalid));
             };
             let error = match verb {
-                Verb::Unload => {
-                    let outcome = unsafe { engine::stop_for(id) };
-                    let info = unsafe { engine::owner::registry::get(id) }.ok();
-                    let state = info
-                        .as_ref()
-                        .map_or(if outcome.is_ok() { 0 } else { 4 }, |info| {
-                            engine::owner::registry::state_code(info.state())
-                        });
-                    let live = if outcome.is_ok() {
-                        0
-                    } else {
-                        info.map_or(0, |info| info.accounting().live)
-                    };
-                    return write_management(json, id, state, live, outcome.err());
-                }
+                Verb::Unload => unsafe { engine::stop_for(id) }.err(),
                 Verb::PrefixSpill => unsafe { engine::owner::registry::get(id) }
                     .and_then(|instance| {
                         if instance.state() != crate::InstanceState::Ready
@@ -634,19 +620,21 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result 
                         _ => Management::FlushPrefix,
                     };
                     match engine::manage(id, management) {
-                        Ok(info) => {
-                            return write_management(json, info.id, info.state, info.live, None)
-                        }
+                        Ok(info) => return write_management(json, info.id, info.state, info.live, None),
                         Err(error) => Some(error),
                     }
                 }
             };
-            let info = engine::manage(id, Management::State).ok();
+            let info = unsafe { engine::owner::registry::get(id) }.ok();
             write_management(
                 json,
                 id,
-                info.as_ref().map_or(0, |info| info.state),
-                info.as_ref().map_or(0, |info| info.live),
+                info.as_ref().map_or(
+                    if verb == Verb::Unload && error.is_some() { 4 } else { 0 },
+                    |info| engine::owner::registry::state_code(info.state()),
+                ),
+                if verb == Verb::Unload && error.is_none() { 0 }
+                else { info.map_or(0, |info| info.accounting().live) },
                 error,
             )
         }
@@ -693,22 +681,20 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result 
             }
         }
         Route::Class { instance, .. } | Route::VramShare { instance, .. } => {
-            let class = if let Route::Class { class, .. } = route { class } else { None };
-            let share = if let Route::VramShare { bytes, .. } = route { bytes } else { None };
             let applies = if matches!(route, Route::Class { .. }) { "new-channel" } else { "placement" };
             let result: Result<_> = (|| unsafe {
-                let channel = engine::owner::registry::get(instance)?.engine.channel();
-                if let Some(class) = class {
-                    engine::owner::registry::set_workload_class(instance, class)?;
+                let (_, metadata, owner) = engine::owner::registry::entries()
+                    .find(|(info, _, _)| info.id == instance).ok_or(Error::Invalid)?;
+                let channel = owner.ok_or(Error::State)?.engine.channel();
+                match route {
+                    Route::Class { class: Some(class), .. } => metadata.class = class,
+                    Route::VramShare { bytes: Some(bytes), .. } => {
+                        metadata.vram_share = bytes;
+                        metadata.vram_share_set = true;
+                    }
+                    _ => {}
                 }
-                if let Some(share) = share {
-                    engine::owner::registry::set_vram_share(instance, share)?;
-                }
-                Ok((
-                    engine::owner::registry::workload_class(instance)?,
-                    engine::owner::registry::vram_share(instance)?,
-                    channel,
-                ))
+                Ok((metadata.class, metadata.vram_share, channel))
             })();
             match result {
                 Ok((class, share, channel)) => write!(json, "{{\"accepted\":true,\"instance\":{instance},\"class\":\"{}\",\"vram_share\":{share},\"channel\":{channel},\"applies\":\"{applies}\",\"error\":0}}", class.name()),
@@ -758,14 +744,13 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result 
                 "activating",
             ];
             json.write_str("{\"models\":[")?;
-            let mut after = 0;
-            while let Ok(Some(info)) = unsafe { engine::owner::registry::next(after) } {
-                if after != 0 {
+            for (index, (info, _, instance)) in unsafe { engine::owner::registry::entries() }.enumerate() {
+                if index != 0 {
                     json.write_char(',')?;
                 }
-                after = info.id;
-                let name = unsafe { engine::instance_name(info.id) }.unwrap_or("unknown");
-                let state = STATES.get(info.state as usize).copied().unwrap_or("failed");
+                let name = instance.and_then(|instance| core::str::from_utf8(instance.image().name()).ok())
+                    .unwrap_or("unknown");
+                let state = STATES[info.state as usize];
                 json.write_str("{\"id\":\"")?;
                 if info.copy {
                     write!(json, "native-copy-{}", info.id)?;
@@ -781,14 +766,14 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result 
         Route::Stats => {
             let cycles = crate::platform::processor::owner_cycles();
             let (threads, interrupts) = crate::platform::processor::execution_counts();
-            json.write_str("{\"cpu_cycles\":")?;
-            if let Some((value, _)) = cycles { write!(json, "{value}")?; } else { json.write_str("null")?; }
-            json.write_str(",\"cpu_cycle_mask\":")?;
-            if let Some((_, mask)) = cycles { write!(json, "{mask}")?; } else { json.write_str("null")?; }
-            json.write_str(",\"threads\":")?;
-            if let Some(value) = threads { write!(json, "{value}")?; } else { json.write_str("null")?; }
-            json.write_str(",\"interrupts\":")?;
-            if let Some(value) = interrupts { write!(json, "{value}")?; } else { json.write_str("null")?; }
+            for (prefix, value) in [
+                ("{\"cpu_cycles\":", cycles.map(|(value, _)| value)),
+                (",\"cpu_cycle_mask\":", cycles.map(|(_, mask)| mask)),
+                (",\"threads\":", threads.map(u64::from)), (",\"interrupts\":", interrupts),
+            ] {
+                json.write_str(prefix)?;
+                if let Some(value) = value { write!(json, "{value}")?; } else { json.write_str("null")?; }
+            }
             json.write_str("}")
         }
         Route::Ack => json.write_str("{}"),

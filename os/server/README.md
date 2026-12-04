@@ -80,6 +80,9 @@ Lifecycle management uses `POST /modelos/control/park/<instance>`,
 `GET /modelos/control/state/<instance>`. A reply reports the current numeric
 Instance state and live Request count; command acceptance is not completion.
 A refused command reports that same current accounting when its owner exists.
+Lifecycle replies read that accounting directly from the resolved Instance.
+Class and VRAM-share routes resolve one registry entry, update its original
+metadata and report it; stats traverse those same entries once in registry order.
 Parking needs drained
 Request/output work. A generate for a Retained model starts its activation
 while preserving the original buffered body. Replies remain frozen through
