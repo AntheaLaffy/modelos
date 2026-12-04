@@ -78,11 +78,15 @@ class PaperSummaryTests(unittest.TestCase):
                     stages=dict(first_token_s=1.5))])))
             self.write(root, 'stages.json', dict(parts={'RQ5-M1': dict(baseline_stages=[dict(
                 scene=path.stem, observations=[dict(source='/jobs/instrumentation', commit='instrumentation-commit',
-                    stages=dict(first_token_s=1.5))])])}))
+                    stages=dict(first_token_s=1.5)), dict(source='/jobs/new', commit='new-commit',
+                    stages=dict(requests=[dict(case_id='ax-1', shape='448/24', first_token_s=2.5, complete=False,
+                        source=dict(file='/jobs/new/requests-observed.jsonl', line=1))]))])])}))
             records, _ = collect(root)
-            token = next(r for r in records if r['metric'] == 'first_token_s')
-            self.assertEqual(token['commit'], 'original-commit')
-            self.assertEqual(len([r for r in records if r['metric'] == 'first_token_s']), 1)
+            token = [r for r in records if r['metric'] == 'first_token_s' and r['point'] == path.stem]
+            self.assertEqual([r['commit'] for r in token], ['original-commit'])
+            shape = next(r for r in records if r['point'].endswith('/shape/448/24'))
+            self.assertEqual((shape['value'], shape['commit']), (2.5, 'new-commit'))
+            self.assertEqual(shape['source'], '/jobs/new/requests-observed.jsonl#1')
             components = next(r for r in records if r['metric'] == 'weight_load_components_s')
             self.assertEqual(components['value'], [dict(seconds=.2), dict(seconds=.9)])
             render(root)  # Components are not summed/ranked as scalar startup times.

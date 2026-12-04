@@ -14,7 +14,6 @@ from pathlib import Path
 import re
 import tomllib
 
-
 ROOT = Path(__file__).resolve().parents[2]
 STAGES = ('driver_init_s', 'weight_load_components_s', 'pinned_staging_s',
           'graph_capture_s', 'first_token_s', 'graph_count', 'graph_memory_bytes')
@@ -53,6 +52,15 @@ def collect(root):
                         boundary=metric.get('boundary') or row.get('boundary'),
                         source=metric.get('source') or row.get('source') or row.get('job') or source,
                         report=report, date=row.get('date') or date))
+
+    def add_requests(row, requests, report, source, date):
+        for request in requests:
+            provenance = request.get('source') or {}
+            add(dict(row, point=row['scene']+'/shape/'+request['shape'],
+                metrics=dict(first_token_s=dict(value=request.get('first_token_s'), n=1, unit='s',
+                    source=str(provenance.get('file', source))+'#'+str(provenance.get('line', '?')),
+                    boundary='Original request '+request.get('case_id', '')+'; shape='+request['shape']+
+                             '; complete='+str(request.get('complete'))))), report, source, date)
 
     for path in sorted([*(root/'results/bench').glob('*.json'),
                         *(root/'results').glob('m2-w3-cpu-*/m2-w3.json')]):
@@ -96,6 +104,8 @@ def collect(root):
                                  boundary=values.get('boundary'))
                                  for k in STAGES if values.get(k) is not None and k not in copied})
                     add(row, source, observation.get('source'), date)
+                    if 'first_token_s' not in copied:
+                        add_requests(row, values.get('requests', []), source, observation.get('source'), date)
 
     for path, doc in stage_files.items():
         source = str(path.relative_to(root))
@@ -113,15 +123,8 @@ def collect(root):
             add(row, source, source, '')
         original = next((r for r in doc.get('existing_stage_receipts', [])
                          if 'first_token_s' in r.get('fields', [])), doc)
-        for request in (doc.get('stages') or {}).get('requests', []):
-            provenance = request.get('source') or {}
-            add(dict(scene=doc['scene'], point=doc['scene']+'/shape/'+request['shape'], part='M1',
-                model='27b' if '27b' in doc['scene'] else 'flash', baseline=True,
-                commit=original.get('commit'), job=original.get('job'),
-                metrics=dict(first_token_s=dict(value=request.get('first_token_s'), n=1, unit='s',
-                    source=str(provenance.get('file', source))+'#'+str(provenance.get('line', '?')),
-                    boundary='Original request '+request.get('case_id', '')+'; shape='+request['shape']+
-                             '; complete='+str(request.get('complete'))))), source, source, '')
+        add_requests(dict(row, commit=original.get('commit'), job=original.get('job')),
+                     (doc.get('stages') or {}).get('requests', []), source, source, '')
 
     for name in ('m2-model-idle', 'm3-agentx-state'):
         path = root/'eval/bench/evidence'/f'{name}.json'

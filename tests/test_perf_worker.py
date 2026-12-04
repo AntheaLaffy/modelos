@@ -113,17 +113,12 @@ class PerfWorker(unittest.TestCase):
             shim.write_text(
                 "import runpy,sys,types\n"
                 f"sys.path.insert(0,{str(Path(perf.__file__).resolve().parents[1])!r})\n"
-                "from eval import cold\n"
-                "benchmark=types.ModuleType('sglang.benchmark')\n"
-                "benchmark.one_batch_server=types.SimpleNamespace()\n"
-                "sys.modules['sglang']=types.ModuleType('sglang')\n"
-                "sys.modules['sglang.benchmark']=benchmark\n"
-                "sys.modules['torch']=types.SimpleNamespace(__version__='fixture')\n"
-                "sys.modules['requests']=types.SimpleNamespace(post=lambda *a,**k:None)\n"
-                "cold.run_client=lambda job,cfg,activation:dict(pass_=True,model=cfg['model'],route=cfg['http_endpoint'])\n"
+                "from eval import lifecycle\n"
+                "sys.modules.update(sglang=None,torch=None,requests=types.SimpleNamespace(post=lambda *a,**k:None))\n"
+                "lifecycle.run=lambda job,cfg,activation:dict(pass_=True,model=cfg['model'],route=cfg['http_endpoint'])\n"
                 f"runpy.run_path({str(Path(perf.__file__).with_name('perf_client.py'))!r},run_name='__main__')\n")
             cfg = dict(python=sys.executable, engine='modelos', model='before-boot',
-                       cold_sample=True, http_endpoint='/generate')
+                       lifecycle=dict(recorded_replay=True, together=True), http_endpoint='/generate')
             class Guest:
                 pid = 42
                 record = dict(vhost_threads=[])
@@ -142,6 +137,7 @@ class PerfWorker(unittest.TestCase):
                     self.assertIsNone(child.poll(), (job / 'client.log').read_text())
                     self.assertLess(time.monotonic(), deadline)
                     time.sleep(.01)
+                self.assertEqual(json.loads((job/'client-ready.json').read_text()), dict(client_initialized=True))
                 cfg.update(model='selected-model', http_endpoint='/generate/7')
                 perf.save(job / 'job.json', cfg)
                 result = perf._client_result(job, Guest(), 'http://guest:8000',

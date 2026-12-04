@@ -42,17 +42,17 @@ def save(path, row):
 
 try:
     os.sched_setaffinity(0, {20, 21, 22, 23})
-    from sglang.benchmark import one_batch_server as harness
-
-    import torch
-
-    save(
-        job / "client-ready.json",
-        dict(torch=torch.__version__, client_initialized=True),
-    )
+    cfg = json.loads((job / "job.json").read_text())
+    initialized = dict(client_initialized=True)
+    if cfg.get("cold_sample") or not cfg.get("lifecycle", {}).get("recorded_replay"):
+        from sglang.benchmark import one_batch_server as harness
+        import torch
+        initialized["torch"] = torch.__version__
+    save(job / "client-ready.json", initialized)
     while not (job / "client-start.json").exists():
         time.sleep(0.1)
     cfg = json.loads((job / "job.json").read_text())
+    activation = json.loads((job / "client-start.json").read_text())
     # The harness flushes the cache itself, with requests.post and no headers.
     # An engine that authenticates every endpoint (Strata) answers 401 there,
     # so the scene's auth headers become the process-wide default for this
@@ -68,7 +68,6 @@ try:
         # and /slots only) answers 404; the scene says it has none.
         import sglang.benchmark.one_batch_server as _obs
         _obs._flush_cache_with_retry = lambda *a, **k: None
-    activation = json.loads((job / "client-start.json").read_text())
     base = activation["base"]
     # The frozen pre-UEFI control keeps its pinned payload and production
     # ModelOS protocol/oracle. Canonical ModelOS still boots its one NVMe ESP.
@@ -122,18 +121,15 @@ try:
     if cfg.get("cold_sample"):
         from eval.cold import run_client
         result=run_client(job,cfg,activation)
-        save(job/"client-done.json",result)
         raise SystemExit(0 if result["pass_"] else 1)
     if cfg.get("lifecycle"):
         from eval.lifecycle import run
         result=run(job,cfg,activation)
-        save(job/"client-done.json",result)
         raise SystemExit(0 if result["pass_"] else 1)
     if cfg.get("replay") or cfg.get("replays"):
         from eval.arrivals import run
 
         result = run(job, cfg, activation, harness=harness)
-        save(job / "client-done.json", result)
         raise SystemExit(0 if result["pass_"] else 1)
     pools = {}
     for path in [cfg["corpus"], cfg.get("long_corpus")]:

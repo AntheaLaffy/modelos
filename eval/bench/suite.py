@@ -110,6 +110,8 @@ def passed(name, row):
         return True
     if row['values'].get('strata_baseline', {}).get('pass_') is True:
         return True
+    if name in M1_SCENES or name.endswith(('-sessions20', '-linux-image-sample20')) or name.startswith('w2-'):
+        return not outputs(scene(name), paths['jobs']/row['id'])
     measured = row['values'].get('measurements')
     if measured is None:
         path = paths['jobs']/row['id']/'perf-done.json'
@@ -119,8 +121,6 @@ def passed(name, row):
             return False
     if not isinstance(measured, dict):
         return False
-    if name in M1_SCENES or name.endswith('-sessions20') or name.startswith('w2-'):
-        return not outputs(scene(name), paths['jobs']/row['id'])
     samples = measured.get('cold_start') or measured.get('lifecycle')
     if samples:
         field = 'qemu_to_first_ns' if measured.get('cold_start') else 'activation_to_first_ns'
@@ -601,6 +601,7 @@ def figure_numbers(report, history=()):
             return {}
 
     def identity(name, cfg):
+        cfg = cfg.get('source_control', {}).get('inputs', cfg)
         cfg = cfg if 'engine' in cfg else cfg.get('lifecycle', cfg)
         mode = cfg.get('scene') or cfg.get('lifecycle') or cfg
         text = (name+' '+(str(mode.get('model', ''))+' '+str((mode.get('models') or [{}])[-1].get('name', '')) if name.startswith(('activation-', 'cold-start-')) else '')).lower()
@@ -701,7 +702,7 @@ def figure_numbers(report, history=()):
             if not raw.exists() and not windows:
                 raw = folder/'observed.jsonl'
             observed = [json.loads(line) for line in raw.read_text().split('\n') if line.strip()] if raw.is_file() else measured.get('request_timings') or []
-            row['requests'] = dict(offered=n, complete=measured.get('complete'))
+            row['requests'] = dict(offered=n, complete=(n if linux.get('complete') else None) if linux else measured.get('complete'))
             if linux:
                 for key in ('ttft', 'tpot'):
                     samples(key+'_ms', [r[key+'_ns']/1e6 for r in linux.get('requests') or []
