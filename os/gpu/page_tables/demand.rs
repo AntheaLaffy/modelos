@@ -135,6 +135,7 @@ pub struct KvTail {
     bytes: u64,
     rows: u64,
     chunk: u64,
+    per_plane: u64,
     /// Irregular fixed ranges, such as Flash's recurrent/history and index
     /// state between append-owned payloads. Offsets are relative to `va`.
     heads: Option<[crate::memory::Range; 256]>,
@@ -181,8 +182,9 @@ impl KvTail {
             bytes: envelope.kv_bytes,
             rows,
             chunk,
+            per_plane: 0,
             heads: None,
-        })
+        }.at(va))
     }
     /// Fixed initialized spans in VA order; everything between them is
     /// append-owned and gets backing on its first GPU write.
@@ -204,14 +206,19 @@ impl KvTail {
                 count += 1;
             }
         }
-        (count != 0).then_some(Self {
+        (count != 0).then(|| Self {
             va: 0, stride: 0, planes: count as u64, prefix: 0, bytes, rows: 0,
-            chunk, heads: Some(heads),
-        })
+            chunk, per_plane: 0, heads: Some(heads),
+        }.at(0))
     }
-    /// The same tail at `va`: the KV's VA once the activation reserved it.
-    pub fn at(self, va: u64) -> Self {
-        Self { va, ..self }
+    /// The tail at its reserved VA, with indices fixed for that alignment.
+    pub fn at(mut self, va: u64) -> Self {
+        self.va = va;
+        self.per_plane = (0..self.planes).map(|plane| {
+            let (start, end) = self.tail(plane);
+            (end - (start & !(self.chunk - 1))).div_ceil(self.chunk)
+        }).max().unwrap_or(0);
+        self
     }
     pub fn virtual_address(&self) -> u64 {
         self.va
@@ -264,14 +271,13 @@ impl KvTail {
     /// The heads over the pool's `extents` in VA order: each plane's head
     /// is backed where the one before it ends, one piece an extent it
     /// crosses.
-    pub fn pieces<'e>(&self, extents: &'e [Object]) -> impl Iterator<Item = Piece> + 'e {
-        let tail = *self;
+    pub fn pieces<'e>(&'e self, extents: &'e [Object]) -> impl Iterator<Item = Piece> + 'e {
         let (mut plane, mut inside, mut extent, mut within) = (0u64, 0u64, 0usize, 0u64);
         core::iter::from_fn(move || loop {
-            if plane >= tail.planes {
+            if plane >= self.planes {
                 return None;
             }
-            let (start, end) = tail.head(plane);
+            let (start, end) = self.head(plane);
             if inside == end - start {
                 plane += 1;
                 inside = 0;
@@ -295,15 +301,9 @@ impl KvTail {
             return Some(piece);
         })
     }
-    fn per_plane(&self) -> u64 {
-        (0..self.planes).map(|plane| {
-            let (start, end) = self.tail(plane);
-            (end - (start & !(self.chunk - 1))).div_ceil(self.chunk)
-        }).max().unwrap_or(0)
-    }
     /// Every extent a fault can place.
     pub fn extents(&self) -> u64 {
-        self.planes * self.per_plane()
+        self.planes * self.per_plane
     }
     /// The extent holding `address`, clipped at head/tail boundaries. Interior
     /// extents align to their size so the MMU can use its original large leaves.
@@ -327,7 +327,7 @@ impl KvTail {
         Some(Touch {
             va: at.max(start),
             bytes: (at + self.chunk).min(end) - at.max(start),
-            index: plane * self.per_plane() + index,
+            index: plane * self.per_plane + index,
         })
     }
 }
@@ -424,7 +424,7 @@ impl Input {
 /// tail's channel to `fault`, then advances the replay with `poll`. A replay
 /// that fails keeps every demand and Mapping and serves no further fault.
 pub struct Tail<const WORDS: usize> {
-    range: KvTail,
+    pub(crate) range: KvTail,
     placed: [u64; WORDS],
     next: [Option<Demand<u64>>; PER_REPLAY],
     flight: [Option<Demand<u64>>; PER_REPLAY],
@@ -466,9 +466,6 @@ impl<const WORDS: usize> Tail<WORDS> {
             unmapping: None,
             freeing: None,
         })
-    }
-    pub fn range(&self) -> KvTail {
-        self.range
     }
     pub(super) fn is_placed(&self, address: u64) -> bool {
         self.range.touch(address).is_some_and(|touch|
@@ -552,13 +549,12 @@ impl<const WORDS: usize> Tail<WORDS> {
         memory: &mut ObjectMemory<O, R>, hw: &mut H, address: u64, bytes: u64,
     ) -> Result<bool, Error> {
         if !self.finish_mapping(tables, hw)? { return Ok(false); }
-        let range = self.range();
-        for plane in 0..range.planes() {
-            let (start, end) = range.tail(plane);
+        for plane in 0..self.range.planes() {
+            let (start, end) = self.range.tail(plane);
             let mut at = start.max(address);
             let end = end.min(address + bytes);
             while at < end {
-                let touch = range.touch(at).unwrap();
+                let touch = self.range.touch(at).unwrap();
                 if !self.is_placed(at) {
                     let alignment = if touch.bytes >= LARGE && touch.va & (LARGE - 1) == 0 { LARGE } else { PAGE };
                     let id = pool.place(memory, touch.bytes, alignment)?;
@@ -592,11 +588,10 @@ impl<const WORDS: usize> Tail<WORDS> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
     ) -> Result<bool, Error> {
-        let range = self.range;
         loop {
             if !self.finish_mapping(tables, hw)? { return Ok(false); }
             let done = self.head_count();
-            let Some(piece) = range.pieces(pool.extents()).nth(done) else {
+            let Some(piece) = self.range.pieces(pool.extents()).nth(done) else {
                 return Ok(true);
             };
             if done == self.heads.len() {
@@ -748,14 +743,13 @@ impl<const WORDS: usize> Tail<WORDS> {
             return Ok(0);
         }
         self.replays = None;
-        let range = self.range;
         let mut served = 0;
         for slot in &mut self.flight {
             let Some(demand) = slot.take() else {
                 continue;
             };
             // `fault` placed this demand at its own extent, once.
-            let touch = range.touch(demand.fault.address).unwrap();
+            let touch = self.range.touch(demand.fault.address).unwrap();
             let kept = &mut self.mapped[touch.index as usize];
             match demand.into_mapping() {
                 Ok(mapping) => {
@@ -974,7 +968,7 @@ mod tests {
         );
         // The KV's range spans the pool's VA; a region in an unplaced tail
         // resolves to nothing, a head's to its Mapping.
-        let range = MappedRange::over(heads[0], &heads[1..], 0, f.tail.range().bytes());
+        let range = MappedRange::over(heads[0], &heads[1..], 0, f.tail.range.bytes());
         assert_eq!((range.address(), range.bytes()), (VA, 0x20000));
         assert_eq!(f.translate(VA + 0x18123), None);
         assert_eq!(f.translate(VA + 0x10010), at(0x3010));
@@ -987,7 +981,7 @@ mod tests {
         };
         let run = f.tail.mappings();
         assert_eq!(run.len(), 3);
-        let range = MappedRange::over(run[0], &run[1..], 0, f.tail.range().bytes());
+        let range = MappedRange::over(run[0], &run[1..], 0, f.tail.range.bytes());
         let placed = range.mappings().find(|m| m.object() == block.id).unwrap();
         assert_eq!(
             (placed.object(), placed.virtual_address(), placed.bytes()),

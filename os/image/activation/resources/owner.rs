@@ -1393,10 +1393,6 @@ impl<'c> Resources<'c> {
         }
         Ok(())
     }
-    /// The KV tail this activation declared, at the KV's VA.
-    fn declared(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
-        self.tail.as_deref().map(|tail| tail.range())
-    }
     /// Declare the KV tail its layout has (`KvLayout`) at the KV's VA: the
     /// pool backs each plane's head and a fault places the rest. A declared
     /// tail lives in its own RAM with one Mapping slot for each extent it
@@ -1778,7 +1774,7 @@ impl<'c> Resources<'c> {
         };
         zero(maps[own + 1].virtual_address(), self.local_bytes);
         // A declared tail's KV is backed at each plane's head only.
-        match self.declared() {
+        match self.tail.as_deref().map(|tail| &tail.range) {
             Some(tail) => {
                 for plane in 0..tail.planes() {
                     let (start, end) = tail.head(plane);
