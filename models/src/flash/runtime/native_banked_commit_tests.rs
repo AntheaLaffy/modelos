@@ -59,8 +59,8 @@ pub(super) fn exercise(
     native: &NativeExecutionFrame<'_>,
 ) {
     let groups = [
-        BankGroup { bank: &banks[1], first: 0, rows: 2 },
-        BankGroup { bank: &banks[0], first: 2, rows: 1 },
+        BankGroup::new(&banks[1], 0, 2),
+        BankGroup::new(&banks[0], 2, 1),
     ];
     let groups = BankGroups::new(&groups, 3);
     assert_eq!((groups.groups().len(), groups.rows()), (2, 3));
@@ -439,10 +439,10 @@ pub(super) fn exercise(
             let installed = unsafe { preparation.retain_and_install(&program, key) }.unwrap();
             drop(frame_slot);
             let variants = [
-                vec![BankGroup { bank: &banks[0], first: 0, rows: 1 }, BankGroup { bank: &banks[1], first: 1, rows: 2 }],
-                vec![BankGroup { bank: &banks[1], first: 0, rows: 3 }],
+                vec![BankGroup::new(&banks[0], 0, 1), BankGroup::new(&banks[1], 1, 2)],
+                vec![BankGroup::new(&banks[1], 0, 3)],
                 groups.groups().to_vec(),
-                vec![BankGroup { bank: &banks[0], first: 0, rows: 1 }, BankGroup { bank: &banks[1], first: 1, rows: 1 }],
+                vec![BankGroup::new(&banks[0], 0, 1), BankGroup::new(&banks[1], 1, 1)],
             ];
             for variant in &variants {
                 let rows = variant.iter().map(|g| g.rows).sum::<u32>();
@@ -497,7 +497,7 @@ pub(super) fn exercise(
                 let raw = writer.finish();
                 let head = modelos_core::model::graph::Graph::parse(&raw).unwrap();
                 for banked in [false, true] {
-                  let single = [v::BankGroup { bank: &banks[0], first: 0, rows: 3 }];
+                  let single = [v::BankGroup::new(&banks[0], 0, 3)];
                   let selected = if banked { groups } else { v::BankGroups::new(&single, 3) };
                   let mut original = None;
                   for known_seed in [None, Some(41)] {

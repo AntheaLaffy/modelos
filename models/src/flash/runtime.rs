@@ -616,14 +616,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let prompt = intent.round == StepRound::Prefill;
         let solo = intent.round == StepRound::Window;
         let passes = intent.request_passes().next().unwrap();
-        use prompt::native_batch::{Group, NativeBatch};
+        use prompt::native_batch::NativeBatch;
+        use super::vocabulary::BankGroup;
         // The Planner admitted these input intervals and total row capacity.
         let work = batch[0];
         let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
         let bank = self.state_bank(retained.bank).ok_or(Error::State)?;
-        let mut banks = [super::vocabulary::BankGroup { bank, first: 0, rows: 0 }; MAX_REQUESTS];
         let mut plan = NativeBatch {
-            groups: [None; MAX_REQUESTS], rows: 0,
+            groups: [BankGroup::new(bank, 0, 0); MAX_REQUESTS], count: batch.len(), rows: 0,
             tokens: [0; MAX_WINDOW], positions: [0; MAX_WINDOW],
             previous: [[-1; 2]; MAX_WINDOW],
             drafts: passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows),
@@ -634,8 +634,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
             let rows = if known { work.count } else if solo { passes[0].target_rows } else { 1 };
-            let preceding = self.native.as_ref().and_then(|r| r.groups.iter().flatten().find(|g| g.work.handle == work.handle));
-            let bank = r.bank;
+            let preceding = self.native.as_ref().and_then(|r| r.groups.iter().find(|g| g.work.handle == work.handle));
             let lookup = if solo && !known {
                 self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
             } else {
@@ -656,10 +655,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     plan.tokens[row] = lookup.tokens[j as usize - 1];
                 }
             }
-            banks[index] = super::vocabulary::BankGroup { bank: self.state_bank(bank).unwrap(), first, rows };
-            plan.groups[index] = Some(Group {
+            plan.groups[index] = BankGroup {
                 work,
-                bank,
+                bank: self.state_bank(r.bank).unwrap(),
                 first,
                 rows,
                 known,
@@ -669,7 +667,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     None
                 },
                 reset: r.reservation.version().valid == 0 && preceding.is_none(),
-            });
+            };
         }
         let draft = if prompt && self.model.composed_draft_declared() {
             let window = self.model.window_cells;
@@ -687,7 +685,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 frame.host.sub(frame.layout.window_host.offset, frame.layout.window_host.bytes),
                 frame.workspace.sub(frame.layout.window_device.offset, frame.layout.window_device.bytes))
         }) };
-        let generated = if solo && !plan.groups[0].unwrap().known && frame.layout.mtp.is_some() { plan.drafts } else { 0 };
+        let generated = if solo && !plan.groups[0].known && frame.layout.mtp.is_some() { plan.drafts } else { 0 };
         let draft_shape = if solo { (generated, 0) } else { draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)) };
         let mut key = modelos_core::model::graph::TemplateKey {
             shape: if prompt { super::arch::PREFILL_CLASS } else if solo { super::arch::EXECUTION_CLASS } else { super::arch::SLOTS_CLASS },
@@ -697,7 +695,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             u64::from(draft_shape.0) | (u64::from(draft_shape.1) << 32),
             captured.map_or(0, |entry| u64::from(entry.0) + 1),
             u64::from(solo && plan.rows == 1) | (u64::from(prompt) << 2)
-                | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].unwrap().known) << 4)]);
+                | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].known) << 4)]);
         // Join is published at seal. Retain either immutable native source now;
         // boxed templates stay put even when the cache grows for another shape.
         let mut templates = [None; 2];
@@ -710,7 +708,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         unsafe {
             let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             cpu.add(crate::activation::preparation::StepStorage::new::<prompt::PreparedRound<'_>>().frame)
-                .cast::<prompt::PreparedRound<'a>>().write(prompt::PreparedRound { plan, draft, captured, window, key, templates, banks });
+                .cast::<prompt::PreparedRound<'a>>().write(prompt::PreparedRound { plan, draft, captured, window, key, templates });
         }
         Ok(())
     }
@@ -760,8 +758,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
         }
         let r = self.native.as_ref().ok_or(Error::State)?;
-        let decode = r.groups.iter().flatten().any(|g| !g.known);
-        for group in r.groups.iter().flatten() {
+        let decode = r.groups.iter().any(|g| !g.known);
+        for group in r.groups.iter() {
             unsafe { self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.release_writer_after_fence() };
         }
         self.native = None;

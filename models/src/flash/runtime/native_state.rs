@@ -13,11 +13,11 @@ impl FlashSlot<'_> {
             .transpose()?
             .unwrap_or(&[]);
         let tokens = r.inputs.tokens();
-        let groups = r.groups.iter().flatten().map(|group|
+        let groups = r.groups.iter().map(|group|
             (group, r.native_tail.as_ref().map_or(group.rows, |tail| tail.keep)));
         let mut drafts = [0; MAX_WINDOW];
         if let Some(tail) = r.native_tail.as_ref() {
-            let group = r.groups[0].as_ref().unwrap();
+            let group = r.groups[0];
             let position = group.work.position;
             let end = (position + tail.keep) as usize;
             let vocab = self.model.image().description().vocab;
@@ -43,7 +43,7 @@ impl FlashSlot<'_> {
                         (b" generated=", u64::from(tail.generated)),
                         (b" lookup=", u64::from(tail.lookup.is_some())),
                         (b" matched=", tail.lookup.unwrap_or(0) as u64),
-                        (b" bank=", group.bank as u64),
+                        (b" bank=", u64::from(group.bank.selected())),
                     ],
                 );
                 if !tail.known {
@@ -113,7 +113,7 @@ impl FlashSlot<'_> {
                         (b"", u64::from(group.work.position)),
                         (b" after=", version.position),
                         (b" end=", u64::from(group.work.position + keep)),
-                        (b" bank=", group.bank as u64),
+                        (b" bank=", u64::from(group.bank.selected())),
                     ],
                 );
             }

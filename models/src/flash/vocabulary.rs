@@ -216,15 +216,22 @@ impl Places for PlanPlaces<'_, '_, '_> {
 #[derive(Clone, Copy)]
 pub struct BankGroup<'a> {
     pub bank: &'a BankBinding<'a>,
+    pub work: modelos_core::Work,
+    pub known: bool,
+    pub answer: Option<u32>,
+    pub reset: bool,
     pub first: u32,
     pub rows: u32,
 }
-impl BankGroup<'_> {
-    pub(super) fn slice<'a>(
+impl<'a> BankGroup<'a> {
+    pub(super) fn new(bank: &'a BankBinding<'a>, first: u32, rows: u32) -> Self {
+        Self { bank, first, rows, work: Default::default(), known: false, answer: None, reset: false }
+    }
+    pub(super) fn slice<'m>(
         &self,
-        range: MappedRange<'a>,
+        range: MappedRange<'m>,
         row_bytes: u64,
-    ) -> MappedRange<'a> {
+    ) -> MappedRange<'m> {
         range.sub(u64::from(self.first) * row_bytes, u64::from(self.rows) * row_bytes)
     }
 }
@@ -251,12 +258,12 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
         self.groups.iter().find(|g| row >= g.first && row < g.first + g.rows).unwrap()
     }
     pub(super) fn iter_rows(self) -> impl Iterator<Item = BankGroup<'a>> + 'plan {
-        (0..self.rows).map(move |first| BankGroup { bank: self.row(first).bank, first, rows: 1 })
+        (0..self.rows).map(move |first| BankGroup { first, rows: 1, ..*self.row(first) })
     }
     pub(super) fn commit_rows(self) -> impl Iterator<Item = BankGroup<'a>> + 'plan {
         (0..if self.commit_stride.is_some() { self.rows } else { 1 }).map(move |first| {
             let group = self.row(first);
-            BankGroup { bank: group.bank, first, rows: if first == group.first { group.rows } else { 0 } }
+            BankGroup { first, rows: if first == group.first { group.rows } else { 0 }, ..*group }
         })
     }
     pub(super) fn row_value(self, row: u32, value: super::program::RowValue) -> u64 {
@@ -377,7 +384,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &qsa::KvInput { rows, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)? },
                     self.model.state()?.draft_pool(),
                     w.draft_tensor(mtp::tensor::KEY_NORM).map_err(|_| gpu::Error::Invalid)?.data,
-                    &[BankGroup { bank: self.banks.primary(), first: 0, rows }],
+                    &[BankGroup::new(self.banks.primary(), 0, rows)],
                     [role(qsa::norm_rope_key(true))?, role(qsa::kv_append_key(true))?],
                     if rotate { Some(role(qsa::FWHT_KEY)?) } else { None },
                     self.operands, &mut sink,

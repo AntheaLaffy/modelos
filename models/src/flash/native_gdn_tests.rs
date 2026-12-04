@@ -85,7 +85,7 @@ print(json.dumps(dict(calls=out,names=names)))
                     "gdn_step_norm_multi" => (2, step_key(rows != 1, false), &[(16,20),(56,60),(72,84),(96,100),(104,112)]),
                     _ => unreachable!(),
                 };
-                let groups = [V::BankGroup { bank: &bank, first: 0, rows }];
+                let groups = [V::BankGroup::new(&bank, 0, rows)];
                 let vocabulary = V::Vocabulary { model: &model, registry, operands: &maps,
                     banks: V::BankGroups::new(&groups, rows), plans: &[], positions: None, input: None, patch_copies: false };
                 let mut o: [_; 9] = core::array::from_fn(|i| Resolved { kind: 0,

@@ -67,7 +67,7 @@ impl<'image> Model<'image> {
             sink(Command::Kernel { role: (role, None, &[], &[]), parameters: a.bytes(), grid: a.grid, block: a.block, shared: a.shared })?;
         }
         self.native_qsa_attention_calls(
-            s, [super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: 1 }], p.capacity,
+            s, [super::vocabulary::BankGroup::new(p.bank, 0, 1)], p.capacity,
             [query, query_gate, p.steps, p.ids, p.scratch, p.attention, p.output],
             [chunk_role, merge_role, gate_role], fwht_role, sink,
         )

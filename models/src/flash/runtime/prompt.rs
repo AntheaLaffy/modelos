@@ -18,7 +18,7 @@ use modelos_core::{
 };
 pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
-    pub(super) groups: &'a mut [Option<native_batch::Group>; MAX_REQUESTS],
+    pub(super) groups: &'a mut [BankGroup<'a>],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     pub(super) device_plan: bool,
     operands: &'a [&'a Mapping],
@@ -31,13 +31,12 @@ pub(super) struct PromptRound<'a> {
 }
 /// Candidate rows and stable source references, owned by the leased slot.
 pub(super) struct PreparedRound<'a> {
-    pub(super) plan: native_batch::NativeBatch,
+    pub(super) plan: native_batch::NativeBatch<'a>,
     pub(super) draft: Option<DraftRound<'a>>,
     pub(super) captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     pub(super) window: Option<NativeWindowFrame<'a>>,
     pub(super) key: modelos_core::model::graph::TemplateKey,
     pub(super) templates: [Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>; 2],
-    pub(super) banks: [BankGroup<'a>; MAX_REQUESTS],
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// and their actual count, the flag raised by the declared Move, and the Move.
@@ -80,7 +79,7 @@ impl<'a> Composition<'a> {
 impl<'a> FlashSlot<'a> {
     pub(super) fn next_drafts(&self, work: Work) -> Option<u32> {
         let r = self.native.as_ref()?;
-        let g = r.groups.iter().flatten().find(|g| g.work.handle == work.handle)?;
+        let g = r.groups.iter().find(|g| g.work.handle == work.handle)?;
         (work.position == g.work.position + if g.known { g.rows } else { 1 }).then(||
             r.native_tail.as_ref().map_or(0, |tail| if tail.generated == self.model.live().draft.max_drafts { tail.generated } else { 0 }))
     }
@@ -90,7 +89,7 @@ impl<'a> FlashSlot<'a> {
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let cpu = unsafe { slot.aliases().extra.as_mut_ptr().cast::<u8>() };
-        let PreparedRound { plan, draft, captured, window, key, templates, banks } = unsafe {
+        let PreparedRound { plan, draft, captured, window, key, templates } = unsafe {
             &mut *cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>()
         };
         let draft = draft.take();
@@ -99,7 +98,7 @@ impl<'a> FlashSlot<'a> {
         let solo = key.shape == crate::flash::arch::EXECUTION_CLASS;
         let serial = step.id();
         let started = now_ns();
-        for group in plan.groups.iter_mut().flatten().filter(|g| !prompt && !g.known) {
+        for group in plan.groups[..plan.count].iter_mut().filter(|g| !prompt && !g.known) {
             let retained = self.requests[group.work.handle.slot as usize].as_ref().unwrap();
             // Only the preceding Step's returned tokens/history were unknown.
             group.work.token = retained.prompt[group.work.position as usize];
@@ -113,7 +112,7 @@ impl<'a> FlashSlot<'a> {
                 previous = [previous[1], token as i32];
             }
         }
-        let group = plan.groups[0].unwrap();
+        let group = plan.groups[0];
         let (work, bank, reset) = (group.work, group.bank, group.reset);
         let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
         let frame = self.native_execution;
@@ -155,19 +154,19 @@ impl<'a> FlashSlot<'a> {
                     (b"", serial),
                     (b" position=", u64::from(work.position)),
                     (b" rows=", u64::from(rows)),
-                    (b" bank=", bank as u64),
+                    (b" bank=", u64::from(bank.selected())),
                     (b" reset=", u64::from(reset)),
                 ],
             );
             unsafe { modelos_core::log::trace::step_objects(serial, operands) };
         }
         let filler = self.filler;
-        let decode = plan.groups.iter().flatten().any(|g| !g.known);
+        let decode = plan.groups[..plan.count].iter().any(|g| !g.known);
         let mut fronts = [const { None }; MAX_WINDOW];
         if let Some(window) = window {
             let residual = window.inputs().residual()?;
             let stride = residual.bytes() / u64::from(rows);
-            for group in plan.groups.iter().flatten() {
+            for group in plan.groups[..plan.count].iter() {
                 for j in 0..group.rows {
                     if solo && !group.known && plan.drafts != 0 && j + 1 == group.rows { break; }
                     let row = group.first + j;
@@ -183,7 +182,7 @@ impl<'a> FlashSlot<'a> {
                     // Unknown next tokens stay at the valid owner input until
                     // the GPU head publishes their IDs into the retained token bank.
                     let input = frame.seed_input(input.residual);
-                    fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), known));
+                    fronts[row as usize] = Some((frame, input, group.bank, known));
                 }
             }
         }
@@ -197,7 +196,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let r = PromptRound {
-            groups: &mut plan.groups, captured, device_plan,
+            groups: &mut plan.groups[..plan.count], captured, device_plan,
             operands,
             inputs,
             window,
@@ -213,7 +212,7 @@ impl<'a> FlashSlot<'a> {
         } else { ple_output };
         unsafe { filler.start_prompt_inputs(ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let bound = self.prepare_prompt_program(&r, slot, (key, template), banks)
+        let bound = self.prepare_prompt_program(&r, slot, (key, template))
             .and_then(|bound| {
                 self.prompt_program(step, checkout).and_then(|(layers, seq, flag)| {
                     if r.window.is_some() {
@@ -242,7 +241,7 @@ impl<'a> FlashSlot<'a> {
                 unsafe { filler.finish_prompt_inputs() }?;
                 Err(error)
             })?;
-        for group in r.groups.iter().flatten() {
+        for group in r.groups.iter() {
             self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.begin_write(serial, group.work.position);
         }
         self.native = Some(r);
@@ -252,14 +251,14 @@ impl<'a> FlashSlot<'a> {
 
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, selected: (modelos_core::model::graph::TemplateKey, Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>), group_table: &[BankGroup<'a>]) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+    fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, selected: (modelos_core::model::graph::TemplateKey, Option<&'a modelos_core::gpu::program::ProgramTemplate<'a>>)) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let (key, template) = selected;
         let c = self.composition;
         let positions = round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_STEPS)?.unwrap();
         let copied = c.prelude_copies(|copies| {
             let mut count = 0;
-            for group in round.groups.iter().flatten().filter(|group| group.reset) {
-                for copy in self.model.state_frame()?.reset(group.bank as u32) {
+            for group in round.groups.iter().filter(|group| group.reset) {
+                for copy in self.model.state_frame()?.reset(group.bank.selected()) {
                     copies[count] = copy?;
                     count += 1;
                 }
@@ -274,8 +273,8 @@ impl<'a> FlashSlot<'a> {
             }
             Ok(count)
         })?;
-        let count = round.groups.iter().flatten().count();
-        let banks = BankGroups::new(&group_table[..count], round.inputs.rows());
+        let count = round.groups.len();
+        let banks = BankGroups::new(round.groups, round.inputs.rows());
         let schema = self.model.slot_schema(0);
         let ranges = schema.ranges() as usize;
         let arguments = |port: usize| {
@@ -292,7 +291,7 @@ impl<'a> FlashSlot<'a> {
         }
         // Known inputs consume every row; only verification needs GPU acceptance.
         if let Some(window) = round.window.filter(|w| !w.self_commits() && round.native_tail.as_ref().map_or(true, |tail| tail.known)) {
-            let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| round.groups[i].map_or(0, |g| g.rows));
+            let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| round.groups.get(i).map_or(0, |g| g.rows));
             unsafe { window.prepare_banked_commit(banks, &keeps[..count]) }?;
         }
         let frame = self.native_execution;
@@ -313,7 +312,7 @@ impl<'a> FlashSlot<'a> {
         ) };
         let mut copy_count = 0;
         if let Some(draft) = &round.draft {
-            let tokens = &self.requests[round.groups[0].unwrap().work.handle.slot as usize].as_ref().unwrap().prompt;
+            let tokens = &self.requests[round.groups[0].work.handle.slot as usize].as_ref().unwrap().prompt;
             for batch in draft.batches.clone() {
                 copies[copy_count..copy_count + 2].copy_from_slice(&unsafe {
                     draft.prepare(batch, &tokens[batch.position as usize + 1..=(batch.position + batch.rows) as usize])
@@ -427,7 +426,7 @@ impl<'a> FlashSlot<'a> {
             } else { None };
             let fronts: Vec<_> = round.fronts.iter().enumerate().filter_map(|(row, front)| front.as_ref()
                 .map(|(frame, input, bank, _)| (frame, frame.places(tensors.as_ref().unwrap(), *input),
-                    [BankGroup { bank: *bank, first: row as u32, rows: 1 }])))
+                    [BankGroup::new(*bank, row as u32, 1)])))
                 .collect();
             let tails = round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
                 .map(|frame| (frame, frame.places(tensors.as_ref().unwrap(), frame.chain_input())))

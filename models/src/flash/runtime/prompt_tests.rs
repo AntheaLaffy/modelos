@@ -97,8 +97,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let prefill = [Work { position: 0, count: 157, ..work }];
         let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).collect();
         maps.extend([&host, &workspace, &local]);
-        let bank = unsafe { modelos_core::image::BankBinding::after_activation(
-            model.slot_schema(0), &maps, None) };
+        let [bank, other_bank] = [0, 1].map(|i| unsafe { modelos_core::image::BankBinding::after_activation(
+            model.slot_schema(i), &maps, None) });
         let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
@@ -187,10 +187,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let lease = native.preparation.slots().reserve().unwrap();
             let mut round = PromptRound {
                 captured: None,
-                groups: native_batch::tests::groups(&lease, core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
-                    work: Work { position, count: rows, ..work }, bank: 0,
+                groups: native_batch::tests::groups(&lease, &[BankGroup {
+                    work: Work { position, count: rows, ..work }, bank: &bank,
                     first: 0, rows, known: generated == 0, answer: None, reset: position == 155 || position == 158,
-                }))),
+                }]),
                 device_plan: false,
                 operands: &maps, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
@@ -198,11 +198,11 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 draft: None, fronts,
             };
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None), &[BankGroup { bank: &bank, first: 0, rows }]).err(), Some(Error::State),
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None)).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), prelude.declared.list().1 as usize) };
-            let resets = if round.groups[0].unwrap().reset { model.state_frame().unwrap().reset(0).collect::<Result<Vec<_>>>().unwrap() } else { Vec::new() };
+            let resets = if round.groups[0].reset { model.state_frame().unwrap().reset(0).collect::<Result<Vec<_>>>().unwrap() } else { Vec::new() };
             assert_eq!(&copies[..resets.len()], &resets);
             assert_eq!(copies.len(), resets.len() + usize::from(round.native_tail.as_ref().unwrap().parts[0].is_some()));
             if let Some(frame) = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref()) {
@@ -215,10 +215,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             }
             let key = template_key(&round);
             if generated == 0 && rows > 1 { assert_eq!(window.accepted_keep(), Ok(rows)); }
-            round.groups[0].as_mut().unwrap().bank = 1;
+            round.groups[0].bank = &other_bank;
             assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
-            round.groups[0].as_mut().unwrap().bank = 0;
+            round.groups[0].bank = &bank;
             let installed = unsafe { native.preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }.unwrap().0.unwrap() as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
@@ -241,17 +241,17 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let lease = native.preparation.slots().reserve().unwrap();
             let mut round = PromptRound {
                 captured: None,
-                groups: native_batch::tests::groups(&lease, core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
-                    work, bank: 0, first: 0, rows,
+                groups: native_batch::tests::groups(&lease, &[BankGroup {
+                    work, bank: &bank, first: 0, rows,
                     known: true, answer: None, reset: false,
-                }))),
+                }]),
                 device_plan: false,
                 operands: &maps, inputs, window: None,
                 native_tail: None,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let selected = template_key(&round);
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None), &[BankGroup { bank: &bank, first: 0, rows }]).err(), Some(Error::State));
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease, (selected, None)).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
@@ -349,15 +349,15 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset && template_key(round) == key);
+            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].reset && template_key(round) == key);
             assert_eq!((round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address()), (shared_tokens.address(), shared_positions.address()));
             assert!(!round.device_plan, "seal reads the newly published Probe table");
             assert_eq!((round.native_tail.as_ref().unwrap().generated, slot.copy_lease.is_some()), (drafts, drafts != 0), "position={position}; only declared Moves retain COPY");
             let mut successor = native.preparation.slots().reserve().unwrap();
-            let before = (round.inputs.tokens().to_vec(), round.groups[0].unwrap().work.position);
+            let before = (round.inputs.tokens().to_vec(), round.groups[0].work.position);
             let future = [Work { position: position + 1, count: 1, ..batch[0] }];
             slot.prepare_program_step(Phase::Decode, &future, intent, &mut successor).unwrap();
-            assert_eq!((slot.native.as_ref().unwrap().inputs.tokens().to_vec(), slot.native.as_ref().unwrap().groups[0].unwrap().work.position), before);
+            assert_eq!((slot.native.as_ref().unwrap().inputs.tokens().to_vec(), slot.native.as_ref().unwrap().groups[0].work.position), before);
             assert!(native.preparation.slots().reserve().is_none(), "the Step and its successor own both binding slots");
             assert!(matches!(slot.device.as_mut().unwrap().post(Ticket { step: 100 + i as u64, op: 0 }, &Op::Gpu, batch), Ok(Posted::Accepted)));
             unsafe { pending[0][0].release.write(pending[0][0].value) };

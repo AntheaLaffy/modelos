@@ -6,7 +6,7 @@ use crate::flash::runtime::tests::{metadata_step, restore_version};
 use modelos_core::image::BankBinding;
 use modelos_core::engine::policy::{StepRound, batch::*};
 
-fn prepare<'a>(slot: &mut FlashSlot<'a>, batch: &[Work], intent: BatchIntent<'_>) -> NativeBatch {
+fn prepare<'a>(slot: &mut FlashSlot<'a>, batch: &[Work], intent: BatchIntent<'_>) -> NativeBatch<'a> {
     let mut lease = slot.program_slots().reserve().unwrap();
     slot.prepare_program_step(Phase::Decode, batch, intent, &mut lease).unwrap();
     unsafe {
@@ -16,20 +16,20 @@ fn prepare<'a>(slot: &mut FlashSlot<'a>, batch: &[Work], intent: BatchIntent<'_>
     }
 }
 
-pub(in crate::flash::runtime) fn groups<'a>(lease: &os_model::program::SlotLease<'a, 'a>, groups: [Option<Group>; MAX_REQUESTS]) -> &'a mut [Option<Group>; MAX_REQUESTS] {
+pub(in crate::flash::runtime) fn groups<'a>(lease: &os_model::program::SlotLease<'a, 'a>, groups: &[BankGroup<'a>]) -> &'a mut [BankGroup<'a>] {
     unsafe {
         let cpu = lease.aliases().extra.as_mut_ptr().cast::<u8>();
         let prepared = cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>();
-        let at = core::ptr::addr_of_mut!((*prepared).plan.groups);
-        at.write(groups);
-        &mut *at
+        let at = core::ptr::addr_of_mut!((*prepared).plan.groups).cast::<BankGroup<'a>>();
+        core::ptr::copy_nonoverlapping(groups.as_ptr(), at, groups.len());
+        core::slice::from_raw_parts_mut(at, groups.len())
     }
 }
 
-fn round<'a>(operands: &'a [&'a Mapping], plan: NativeBatch, lease: &os_model::program::SlotLease<'a, 'a>, window: NativeWindowFrame<'a>) -> PromptRound<'a> {
+fn round<'a>(operands: &'a [&'a Mapping], plan: NativeBatch<'a>, lease: &os_model::program::SlotLease<'a, 'a>, window: NativeWindowFrame<'a>) -> PromptRound<'a> {
     PromptRound {
         captured: None,
-        groups: groups(lease, plan.groups),
+        groups: groups(lease, &plan.groups[..plan.count]),
         device_plan: false,
         operands,
         inputs: *window.inputs(),
@@ -47,11 +47,11 @@ fn version(slot: &FlashSlot<'_>, bank: u32) -> Option<Version> {
 fn publish(slot: &mut FlashSlot<'_>, output: &mut [u32]) -> Result<()> {
     let step = metadata_step();
     let proof = unsafe { step.retirement().unwrap() };
-    for group in slot.native.as_ref().unwrap().groups.iter().flatten() {
+    for group in slot.native.as_ref().unwrap().groups.iter() {
         slot.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.begin_write(step.id(), group.work.position);
     }
     slot.publish_native_batch(&proof, output)?;
-    for group in slot.native.as_ref().unwrap().groups.iter().flatten() {
+    for group in slot.native.as_ref().unwrap().groups.iter() {
         unsafe { slot.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.release_writer_after_fence() };
     }
     Ok(())
@@ -98,15 +98,15 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         prepare(slot, batch, intent)
     };
     let plan = prepare_rows(&mut slot, &works, StepRound::Slots, 1, 0);
-    assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (2, 3));
+    assert_eq!((plan.count, plan.rows), (2, 3));
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
     assert_eq!(&plan.previous[..3], &[[-1, -1], [-1, 11], [-1, -1]]);
-    assert_eq!(plan.groups[0].unwrap().bank, 0);
-    assert_eq!(plan.groups[1].unwrap().bank, 1);
+    assert_eq!(plan.groups[0].bank.selected(), 0);
+    assert_eq!(plan.groups[1].bank.selected(), 1);
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(1));
     let solo = prepare_rows(&mut slot, &works[..1], StepRound::Window, 1, 0);
-    assert_eq!((solo.groups.iter().flatten().count(), solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
+    assert_eq!((solo.count, solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
     assert_eq!(&solo.positions[..2], &plan.positions[..2]);
     assert_eq!(&solo.previous[..2], &plan.previous[..2]);
@@ -237,11 +237,11 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     }, budget).unwrap();
     assert_eq!(intent.entries.len(), 2);
     let prepared = prepare(&mut slot, &works_mixed, intent);
-    assert_eq!((prepared.groups.iter().flatten().count(), prepared.rows), (2, 2));
+    assert_eq!((prepared.count, prepared.rows), (2, 2));
     assert_eq!(&prepared.tokens[..2], &[0, 22]);
     assert_eq!(&prepared.positions[..2], &[2, 1]);
-    assert!(!prepared.groups[0].unwrap().known && prepared.groups[1].unwrap().known);
-    assert_eq!(prepared.groups.map(|g| g.map(|g| g.bank))[..2], [Some(0), Some(1)]);
+    assert!(!prepared.groups[0].known && prepared.groups[1].known);
+    assert_eq!(prepared.groups[..prepared.count].iter().map(|g| g.bank.selected()).collect::<Vec<_>>(), [0, 1]);
     let saved = {
         let r = slot.requests[1].as_mut().unwrap();
         let saved = r.count;
@@ -266,8 +266,8 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // The owner answers the committed sibling before planning the remaining row.
     assert_eq!(slot.committed_output(Work { count: 1, ..mixed[0] }), Ok(Some(12)));
     let plan = prepare_rows(&mut slot, &mixed[1..], StepRound::Slots, 1, 0);
-    assert_eq!((plan.groups.iter().flatten().count(), plan.rows), (1, 1));
-    assert_eq!(plan.groups[0].unwrap().bank, 1);
+    assert_eq!((plan.count, plan.rows), (1, 1));
+    assert_eq!(plan.groups[0].bank.selected(), 1);
     let unchanged = version(&slot, 0).unwrap();
     let window =
         unsafe { NativeWindowFrame::initialize_rows(&execution.window,
@@ -379,7 +379,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         assert_eq!(answer, [expected]);
         let committed = slot.version(batch[0]).unwrap();
         let keep = if mode == 3 { 1 } else { 2 };
-        assert_eq!((committed.position, slot.native.as_ref().unwrap().groups[0].unwrap().rows), (u64::from(position + keep), 2));
+        assert_eq!((committed.position, slot.native.as_ref().unwrap().groups[0].rows), (u64::from(position + keep), 2));
         assert_eq!(committed.history, if mode == 3 { [11, 17] } else { tokens.map(|token| token as i32) });
         if mode >= 2 {
             assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..(position + keep + 1) as usize], &[101, 102][..keep as usize]);

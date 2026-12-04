@@ -132,7 +132,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     let p = buffers(rows, &arena);
                     let mut calls = Vec::new();
                     model
-                        .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup { bank: &bank, first: 0, rows }], rows), &maps, &mut |c| {
+                        .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup::new(&bank, 0, rows)], rows), &maps, &mut |c| {
             let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
                             assert!(cluster.is_none());
                             assert_eq!(shared, 0);
@@ -259,7 +259,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     .collect();
                 let mut emitted = 0;
                 assert!(model
-                    .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 8 }], 8), &missing, &mut |_| {
+                    .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup::new(&bank, 0, 8)], 8), &missing, &mut |_| {
                         emitted += 1;
                         Ok(())
                     })

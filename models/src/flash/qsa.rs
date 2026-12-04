@@ -182,7 +182,7 @@ impl<'image> Model<'image> {
         self.native_qsa_kv_calls(&native_qsa::KvInput {
             rows: p.rows, key: kc, value: vc, positions: key_positions, steps,
         }, kv, self.prompt().weights().tensor(p.layer, 22).map_err(|_| gpu::Error::Invalid)?.data,
-            &[super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: p.rows }],
+            &[super::vocabulary::BankGroup::new(p.bank, 0, p.rows)],
             [norm, role(native_qsa::kv_append_key(true))?], Some(fwht_role), operands, sink)?;
         self.native_qsa_query_calls(&native_qsa::QueryInput {
             layer: p.layer, rows: p.rows, query_gate: qf, positions: query_positions, output: q,
@@ -190,7 +190,7 @@ impl<'image> Model<'image> {
         self.native_qsa_index_prefix(&native_qsa::IndexInput {
             layer: p.layer, rows: p.rows, key: idx, query: qi, steps,
             positions: index_positions, snapshot: b.scratch, scores, ids,
-        }, &[super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: p.rows }],
+        }, &[super::vocabulary::BankGroup::new(p.bank, 0, p.rows)],
             [role(native_qsa::SNAPSHOT_KEY)?, role(native_qsa::index_append_key(true))?, norm], operands, sink)?;
         for t0 in (0..p.rows).step_by(256) {
             let nq = (p.rows - t0).min(256);

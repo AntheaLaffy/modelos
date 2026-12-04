@@ -3,18 +3,9 @@
 use super::*;
 
 #[derive(Clone, Copy)]
-pub(in crate::flash::runtime) struct Group {
-    pub work: Work,
-    pub bank: usize,
-    pub first: u32,
-    pub rows: u32,
-    pub known: bool,
-    pub answer: Option<u32>,
-    pub reset: bool,
-}
-#[derive(Clone, Copy)]
-pub(in crate::flash::runtime) struct NativeBatch {
-    pub(in crate::flash::runtime) groups: [Option<Group>; MAX_REQUESTS],
+pub(in crate::flash::runtime) struct NativeBatch<'a> {
+    pub(in crate::flash::runtime) groups: [super::BankGroup<'a>; MAX_REQUESTS],
+    pub(in crate::flash::runtime) count: usize,
     pub(in crate::flash::runtime) rows: u32,
     pub(in crate::flash::runtime) tokens: [u32; MAX_WINDOW],
     pub(in crate::flash::runtime) positions: [u32; MAX_WINDOW],
