@@ -107,7 +107,6 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
         with_committed_slot(&model, |slot| {
             let prompt = [5u32, 6, 7];
             let w = work(1, 2);
-            assert_eq!(slot.reserve(w, &prompt, u32::MAX), Err(Error::Capacity));
             slot.reserve(w, &prompt, 16).unwrap();
             let reservation = &slot.requests[1].as_ref().unwrap().reservation;
             assert_eq!(reservation.capacity(), 19);

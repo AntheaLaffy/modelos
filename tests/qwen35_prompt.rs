@@ -57,7 +57,7 @@ fn verify_prompt_copies(recipe: &Wave<'_, '_>, requests: &[Request]) {
                 assert_eq!((source, destination, bytes), (recipe.scratch.get(B::Hidden).address() + u64::from(tail - 1) * 10240, head.address() + gathered as u64 * 10240, 10240));
                 gathered += 1;
             },
-            Step::Kernel { role: (_, op), parameters, .. }if op==Op::PrefillKkt=>{
+            Step::Kernel { role, parameters, .. }if hybrid_input::tag(role).1==Op::PrefillKkt=>{
                 assert_eq!(u64::from_le_bytes(parameters[24..32].try_into().unwrap()),a.address());
                 if producer == 0 { assert!(data[..live].iter().all(|&b|b==0)); }
                 assert!(data[live..].iter().all(|&b|b==poison),"only the live logical tensor is initialized");producer+=1;
@@ -73,7 +73,7 @@ fn verify_prompt_copies(recipe: &Wave<'_, '_>, requests: &[Request]) {
                     bos += request.tokens as usize;
                 }
             },
-            Step::Kernel { role: (_, op), .. }if op==Op::PrefillRecompute=>{
+            Step::Kernel { role, .. }if hybrid_input::tag(role).1==Op::PrefillRecompute=>{
                 assert_eq!(producer,consumer+1);let mut bos=0;
                 for request in requests {
                     for row in 0..request.tokens as usize {
@@ -468,7 +468,8 @@ fn exercise(record: bool, whole: bool) {
                     modelos_models::qwen3_5::commands::record(&command, directory, registry, s, None)?;
                 }
                 match command {
-                    Step::Kernel { role: (_, op), parameters, block, shared, .. } => {
+                    Step::Kernel { role, parameters, block, shared, .. } => {
+                        let (_, op) = hybrid_input::tag(role);
                         if op == Op::PrefillGating {
                             assert_eq!(
                                 u64::from_le_bytes(parameters[24..32].try_into().unwrap()),
@@ -592,7 +593,7 @@ fn exercise(record: bool, whole: bool) {
                         "prompt convolution writes its own history; no preceding convolution clear");
                     copies+=1;if source>=full.scratch.get(B::Hidden).address()&&source<full.scratch.get(B::Hidden).address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).address()&&destination<full.scratch.get(B::HeadHidden).address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
-                Step::Kernel { role: (program, op), parameters, grid, block, shared }=>{kernels+=1;match op{
+                Step::Kernel { role, parameters, grid, block, shared }=>{let (program, op)=hybrid_input::tag(role);kernels+=1;match op{
                     Op::PrefillAttention=>{attentions+=1;let entry=directory.program(program);let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((block,shared),([32,4,1],98304));assert_eq!(grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(parameters[360..364].try_into().unwrap()),tokens);assert_eq!(parameters[380],0);},
                     Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(parameters[80..84].try_into().unwrap()),tokens);},
                     Op::PrefillConvolution=>prefill_layers+=1,
@@ -608,8 +609,8 @@ fn exercise(record: bool, whole: bool) {
                 let head = full.scratch.get(B::HeadHidden);
                 assert!(destination < head.address() || destination >= head.address() + head.bytes());
             }
-            if let Step::Kernel { role: (_, op), .. } = command {
-                assert!(!matches!(op, Op::ArgMax | Op::LogitsFloat32));
+            if let Step::Kernel { role, .. } = command {
+                assert!(!matches!(hybrid_input::tag(role).1, Op::ArgMax | Op::LogitsFloat32));
             }
             Ok(())
         }).unwrap();
@@ -658,7 +659,7 @@ fn exercise(record: bool, whole: bool) {
                                 && destination == head.address() => {
                             gathers.push((source, destination, bytes));
                         }
-                        Step::Kernel { role: (_, op), .. } if op == Op::ArgMax => picks += 1,
+                        Step::Kernel { role, .. } if hybrid_input::tag(role).1 == Op::ArgMax => picks += 1,
                         _ => {}
                     }
                     Ok(())

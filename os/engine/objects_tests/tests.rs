@@ -151,7 +151,9 @@ fn admission_checks_token_ids_before_model_preparation() {
     for prompt in [&[][..], &[100][..], &[u32::MAX][..], &[1; 17][..]] {
         assert_eq!(c.admit(admission(1, 1), prompt), Err(Error::Invalid));
     }
-    assert_eq!(c.admit(Admission { output: 0, ..admission(1, 1) }, &[1]), Err(Error::Invalid));
+    for output in [0, u32::MAX] {
+        assert_eq!(c.admit(Admission { output, ..admission(1, 1) }, &[1]), Err(Error::Invalid));
+    }
     assert_eq!(c.accounting().admitted, 0);
     // A wide declared vocabulary still cannot pass a negative i32 ABI token.
     c.image.bounds.vocab = u32::MAX;

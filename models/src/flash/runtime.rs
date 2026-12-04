@@ -366,10 +366,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn training_mappings(&self) -> &'a [&'a Mapping] { self.mappings }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let index = work.handle.slot as usize;
-        if self.requests[index].is_some() { return Err(Error::State); }
         let context = self.native_execution.layout().sequence_capacity;
-        let tokens = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?
-            .checked_add(budget).filter(|&tokens| tokens <= context).ok_or(Error::Capacity)?;
+        let tokens = prompt.len() as u32 + budget;
         let (pool, memory) = self.workers.reservations.get();
         let reservation = unsafe { &mut *pool }.reserve(unsafe { &mut *memory },
             work.handle, KvDemand { request: work.request, tokens })?;

@@ -12,7 +12,6 @@ use super::{
     layers::Scratch,
     plan, prompt, prompt_tables, sampling, state,
     workspace::Buffer as B,
-    Op,
 };
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -91,7 +90,7 @@ pub struct CopyPorts<'a> {
     head: Range<usize>,
 }
 impl CopyPorts<'_> {
-    fn emit(&self, range: Range<usize>, sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>) -> Result<()> {
+    fn emit(&self, range: Range<usize>, sink: &mut impl FnMut(Step<'_>, Option<usize>) -> Result<()>) -> Result<()> {
         for port in range {
             let CopyOperands { source, destination, bytes } = self.operands[port];
             sink(Step::Copy { source, destination, bytes }, Some(port))?;
@@ -104,7 +103,7 @@ impl Wave<'_, '_> {
     /// the retained COPY slots and never walks a graph or evaluates a recipe.
     pub fn copy_ports<'p>(&self, sample: bool, storage: &'p mut [MaybeUninit<CopyOperands>]) -> Result<CopyPorts<'p>> {
         let mut count = 0;
-        let mut write = |command: Step<'_, (u32, Op)>| -> Result<()> {
+        let mut write = |command: Step<'_>| -> Result<()> {
             let Step::Copy { source, destination, bytes } = command else { unreachable!() };
             storage[count].write(CopyOperands { source, destination, bytes });
             count += 1;
@@ -143,7 +142,7 @@ impl Wave<'_, '_> {
             }
         }
         let histories = initialize.end..count;
-        let mut write = |command: Step<'_, (u32, Op)>| -> Result<()> {
+        let mut write = |command: Step<'_>| -> Result<()> {
             let Step::Copy { source, destination, bytes } = command else { unreachable!() };
             storage[count].write(CopyOperands { source, destination, bytes });
             count += 1;
@@ -186,7 +185,7 @@ impl Wave<'_, '_> {
         let head = hidden.end..count;
         Ok(CopyPorts { operands: unsafe { storage[..count].assume_init_ref() }, initialize, histories, hidden, head })
     }
-    fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>) -> Result<()> {
+    fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_>, Option<usize>) -> Result<()>) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
         let base = crate::qwen::binding::layer_name(i).map_err(|_| Error::Bounds)?;
@@ -215,14 +214,14 @@ impl Wave<'_, '_> {
                 (b"a_log", weight("linear_attn.attn.A_log")?), (b"dt_bias", weight("linear_attn.attn.dt_bias")?),
                 (b"state_indices", v.state_indices), (b"cu_seqlens", v.cu_seqlens), (b"accepted", v.accepted),
                 (b"recurrent_state", recurrent), (b"z", s.get(B::Z)), (b"norm_weight", weight("linear_attn.norm.weight")?), (b"normalized", s.at(&o[5])),
-            ], &mut |command: Step<'_, (u32, Op)>| {
+            ], &mut |command: Step<'_>| {
             let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };
             sink(command, copy)
         })?;
         self.recipe_stage(b"gdn_output", i, o, &mut |c| sink(c, None))?;
         Ok(())
     }
-    fn recipe_stage(&self, name: &[u8], layer: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
+    fn recipe_stage(&self, name: &[u8], layer: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];
         let requests = match &self.round {
             Round::Prompt(plan, _) => plan.shape().sequences,
@@ -271,7 +270,7 @@ impl Wave<'_, '_> {
         layer: u32,
         o: &[Resolved],
         ports: &mut CopyPorts<'_>,
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_>, Option<usize>) -> Result<()>,
     ) -> Result<()> {
         let s = &self.scratch;
         match op {

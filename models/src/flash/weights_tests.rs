@@ -113,7 +113,7 @@ fn tables_read_back_by_layer_and_role_and_stop_at_their_declared_counts() {
     assert!(matches!(w.tensor(LAYERS, 0), Err(Error::Invalid)));
     assert!(matches!(w.tensor(0, ROLES), Err(Error::Invalid)));
     assert_eq!(w.global(4).unwrap().ne0, 24);
-    assert!(w.global(4).unwrap().has_native());
+    assert_eq!(w.global(4).unwrap().reserved >> 16, 1);
     assert!(matches!(w.global(GLOBALS), Err(Error::Invalid)));
     let source = w.source(0).unwrap();
     assert_eq!((source.layer, source.role, source.key), (1, 2, [7; 16]));
@@ -184,5 +184,5 @@ fn a_relative_weight_without_a_bound_mapping_has_no_address() {
     let w = parse(&data).unwrap();
     let t = w.tensor(0, 0).unwrap();
     assert_eq!((t.data, t.native), (0, 0));
-    assert!(t.has_data() && t.has_native());
+    assert_eq!(t.reserved, 0x0001_0001);
 }

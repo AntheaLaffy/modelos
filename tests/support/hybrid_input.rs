@@ -83,7 +83,7 @@ sys.stdout.buffer.write(payload)
 pub fn lower(
     wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>, op: &str, layer: u32,
     operands: &[modelos_core::model::graph::Resolved],
-    sink: &mut impl FnMut(Step<'_, (u32, modelos_models::qwen3_5::Op)>) -> modelos_core::gpu::Result<()>,
+    sink: &mut impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let mut storage = vec![core::mem::MaybeUninit::uninit(); 4096];
     let mut ports = wave.copy_ports(true, &mut storage)?;
@@ -113,7 +113,7 @@ pub fn walk_mask(
 pub fn walk(
     wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>,
     sample: bool,
-    mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, modelos_models::qwen3_5::Op)>) -> modelos_core::gpu::Result<()>,
+    mut sink: impl FnMut(modelos_core::gpu::program::Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let layout = wave.scratch.layout();
     let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), true, sample);
@@ -125,8 +125,8 @@ pub fn walk(
             Step::Copy { source, destination, bytes: count } => {
                 bytes.push(0); bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes()); bytes.extend(count.to_le_bytes());
             }
-            Step::Kernel { role: (program, op), parameters, grid, block, shared } => {
-                bytes.push(1); bytes.extend(program.to_le_bytes()); bytes.extend((*op as u32).to_le_bytes());
+            Step::Kernel { role, parameters, grid, block, shared } => {
+                bytes.push(1); bytes.extend_from_slice(role);
                 bytes.extend((parameters.len() as u32).to_le_bytes()); bytes.extend_from_slice(parameters);
                 for x in grid.into_iter().chain(block).chain([shared]) { bytes.extend(x.to_le_bytes()); }
             }
@@ -138,4 +138,8 @@ pub fn walk(
         std::fs::write(std::path::Path::new(&dir).join(file), bytes).unwrap();
     }
     result
+}
+
+pub fn tag(role: &[u8]) -> (u32, modelos_models::qwen3_5::Op) {
+    (u32::from_le_bytes(role[..4].try_into().unwrap()), modelos_models::qwen3_5::Op::from_word(u32::from_le_bytes(role[4..8].try_into().unwrap())).unwrap())
 }

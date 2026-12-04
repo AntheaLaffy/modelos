@@ -328,7 +328,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                     copies.push((source, destination, bytes));
                     last_copy = true;
                 }
-                Step::Kernel { role: (program, op), parameters, .. } => {
+                Step::Kernel { role, parameters, .. } => {
+                    let (program, op) = hybrid_input::tag(role);
                     kernels += 1;
                     *counts.entry(format!("{:?}", op)).or_default() += 1;
                     assert!(!directory.program(program).function_only);
@@ -359,8 +360,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         })
         .unwrap();
         hybrid_input::walk(&wave, false, |command| {
-            if let Step::Kernel { role: (_, op), .. } = command {
-                assert!(!matches!(op, Op::ArgMax | Op::LogitsFloat32));
+            if let Step::Kernel { role, .. } = command {
+                assert!(!matches!(hybrid_input::tag(role).1, Op::ArgMax | Op::LogitsFloat32));
             }
             Ok(())
         }).unwrap();
@@ -398,13 +399,17 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             };
             let mut attention_requests = Vec::new();
             let mut raw_draft = Vec::new();
-            let mut sink = |command: Step<'_, (u32, Op)>| {
-                raw_draft.extend(command_bytes(&command));
-                if let Step::Kernel { role: (_, op), parameters, .. } = command {
-                    assert!(!matches!(
-                        op,
-                        Op::PagedAttention | Op::Recurrence | Op::Convolution
-                    ));
+            let mut sink = |command: Step<'_>| {
+                raw_draft.extend(match &command {
+                    Step::Copy { source, destination, bytes } => format!("copy {source} {destination} {bytes}").into_bytes(),
+                    Step::Kernel { role, parameters, .. } => {
+                        let (program, op) = hybrid_input::tag(role);
+                        [format!("kernel {:?} {:?}", op, program).as_bytes(), parameters].concat()
+                    }
+                });
+                if let Step::Kernel { role, parameters, .. } = command {
+                    let (_, op) = hybrid_input::tag(role);
+                    assert!(!matches!(op, Op::PagedAttention | Op::Recurrence | Op::Convolution));
                     match op {
                         Op::ArgMax => assert_eq!(u64::from_le_bytes(parameters[1008..1016].try_into().unwrap()), draft.scratch.get(B::Tokens).address()),
                         Op::PrefillAttention => attention_requests.push(u32::from_le_bytes(parameters[36..40].try_into().unwrap())),
@@ -573,15 +578,4 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
         );
     }
     owner.retire(map);
-}
-
-fn command_bytes(command: &Step<'_, (u32, Op)>) -> Vec<u8> {
-    match command {
-        Step::Copy { source, destination, bytes } => format!("copy {source} {destination} {bytes}").into_bytes(),
-        Step::Kernel { role: (program, op), parameters, .. } => {
-            let mut v = format!("kernel {:?} {:?}", op, program).into_bytes();
-            v.extend_from_slice(&parameters);
-            v
-        }
-    }
 }

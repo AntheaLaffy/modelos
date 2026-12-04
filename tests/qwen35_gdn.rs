@@ -306,7 +306,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     verify(&recipe, &requests, &copies, pointers, |c| {
             events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
-                Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
+                Step::Kernel { role, parameters, grid, .. } => Event::Kernel(u32::from_le_bytes(role[..4].try_into().unwrap()), grid, parameters.to_vec()),
             });
             Ok(())
         })
@@ -380,7 +380,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     verify(&recipe, &fresh, &fresh_copies, pointers, |c| {
             fresh_events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
-                Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
+                Step::Kernel { role, parameters, grid, .. } => Event::Kernel(u32::from_le_bytes(role[..4].try_into().unwrap()), grid, parameters.to_vec()),
             });
             Ok(())
         })

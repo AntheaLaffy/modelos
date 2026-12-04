@@ -5,7 +5,6 @@ use modelos_core::gpu::program::{zero_copies, CopyOperands, Step};
 use crate::qwen::binding::Model;
 use super::{
     image::Schema,
-    Op,
     layers::Scratch,
     workspace::Buffer as B,
 };
@@ -28,7 +27,7 @@ pub fn gather_head(
     scratch: &Scratch<'_>,
     [source, target]: [MappedRange<'_>; 2],
     tails: impl ExactSizeIterator<Item = u32>,
-    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_>) -> Result<()>,
 ) -> Result<()> {
     let layout = scratch.layout();
     let sequences = tails.len() as u64;

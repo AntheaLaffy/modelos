@@ -335,8 +335,8 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     for keep in 1..=3 {
         let mut selected = Vec::new();
         model.promote_mtp(layout, state, 2, columns, |command| {
-            let Step::Kernel { role: (_, op), parameters, .. } = command else { panic!("original indexed copy") };
-            assert_eq!(op, Op::Embedding);
+            let Step::Kernel { role, parameters, .. } = command else { panic!("original indexed copy") };
+            assert_eq!(hybrid_input::tag(role).1, Op::Embedding);
             let wide = |at| u64::from_le_bytes(parameters[at..at + 8].try_into().unwrap());
             let word = |at| u32::from_le_bytes(parameters[at..at + 4].try_into().unwrap());
             let column = if wide(432) == columns[0].address() { keep - 1 } else {

@@ -41,7 +41,7 @@ impl Layout {
         prefill: bool,
         state: MappedRange<'_>,
         zeros: MappedRange<'_>,
-        mut emit: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
+        mut emit: impl FnMut(modelos_core::gpu::program::Step<'_>) -> Result<()>,
     ) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
@@ -245,14 +245,14 @@ impl Model<'_, Schema<'_>> {
         state: MappedRange<'_>,
         lease: u32,
         indices: [MappedRange<'_>; 2],
-        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
+        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_>) -> Result<()>,
     ) -> Result<()> {
         let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows: u32, index: usize| {
             self.schema().recipe.stage(b"promote", 0, |name| Ok(match name {
                 b"columns" => (destination.bytes() / 2) as i64,
                 b"vocab" => rows.into(), _ => return Err(modelos_core::gpu::Error::Unsupported),
             }), &[destination.address(), source.address(), indices[index].address()],
-                &mut |step, _| super::commands::emit_recipe(step, &mut sink))
+                &mut |step, _| sink(step))
         };
         let slot = layout.canonical_slot(lease);
         for rank in 0..layout.gdn_layers {

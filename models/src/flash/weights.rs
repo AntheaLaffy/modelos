@@ -71,14 +71,6 @@ pub struct Weight {
     pub kind: u32,
     reserved: u32,
 }
-impl Weight {
-    pub fn has_data(&self) -> bool {
-        self.data != 0 || self.reserved & 0xffff != 0
-    }
-    pub fn has_native(&self) -> bool {
-        self.native != 0 || self.reserved >> 16 != 0
-    }
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WeightSource {
