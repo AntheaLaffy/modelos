@@ -272,8 +272,9 @@ pub fn admit(
     let mut context = crate::engine::policy::abi::Context {
         queue: *queue, request: shaped, budget: u64::from(budget), ..Default::default()
     };
-    let plan = if instance.loaded.plan(&mut context) { context.plan } else { Default::default() };
-    let output = admitted_output(&plan, budget);
+    let output = if instance.loaded.plan(&mut context) && context.plan.tokens != 0 {
+        budget.min(context.plan.tokens)
+    } else { budget };
     instance.admit(
         Admission {
             session,
@@ -285,24 +286,6 @@ pub fn admit(
         },
         prompt,
     )
-}
-
-/// The output budget an admission gets, from the policy's plan.
-///
-/// `plan.chunk` is the Step's row work, which is not a token count; the
-/// request's own `budget` is what bounds its output, so the plan can only
-/// lower it. A plan of zero would admit a request that never produces a
-/// token, so the request's own budget stands in - the mechanism decides, not
-/// the table.
-pub fn admitted_output(plan: &crate::engine::policy::Plan, budget: u32) -> u32 {
-    if plan.rows == 0 {
-        return budget;
-    }
-    // A plan takes at most the rows the request asked for, so a plan is a
-    // lower bound on how much of the budget one Step spends.
-    let spent = plan.chunk.min(u64::from(budget));
-    let spent = u32::try_from(spent).unwrap_or(budget);
-    spent.max(1)
 }
 
 /// The activation owner's per-pass turn: runlists, copy table and schedule

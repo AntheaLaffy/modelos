@@ -131,9 +131,8 @@ pub struct Request {
     pub work: u64,
 }
 
-/// The `plan` half's answer: the next Step's rows, its chunk and the tokens
-/// it may produce. Zero everywhere means "no plan"; admission keeps the
-/// request's output budget when no plan is published.
+/// The `plan` half's answer: Step rows and chunk work; nonzero `tokens`
+/// caps the Request's output budget.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Plan {

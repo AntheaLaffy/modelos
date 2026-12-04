@@ -157,6 +157,27 @@ fn sizing(policy: &Policy, queue: &abi::Queue, request: &abi::Request, budget: u
 }
 
 #[test]
+fn admission_uses_only_plan_tokens_to_cap_request_output() {
+    extern "C" fn plan(context: *mut abi::Context) -> i32 {
+        let c = unsafe { &mut *context };
+        c.plan = abi::Plan { rows: 1, chunk: c.request.instance - 1, tokens: c.request.request as u32 - 1 }; abi::OK
+    }
+    for (chunk, tokens, output) in [(0, 0, 4), (1, 0, 4), (40, 0, 4), (1, 2, 2), (1, 40, 4)] {
+        let mut c = crate::engine::objects::tests::instance(crate::Policy::Deadline, 1);
+        let (queue, entry) = (c.queue(), c.loaded.object.entry);
+        c.loaded.object.entry = plan;
+        crate::engine::owner_loop::admit(&mut c, chunk + 1, tokens + 1, &[3, 4], 4, &queue, 0, None, None).unwrap();
+        c.loaded.object.entry = entry;
+        for sequence in 1..=output {
+            let mut events = [None; 1];
+            crate::engine::owner_loop::post(&mut c, 0).unwrap();
+            assert_eq!(crate::engine::owner_loop::poll(&mut c, &mut events, 1).unwrap(), 1);
+            assert_eq!((events[0].unwrap().sequence, events[0].unwrap().terminal), (sequence, sequence == output));
+        }
+    }
+}
+
+#[test]
 fn the_plan_hook_publishes_the_loaded_policys_sizing() {
     let policy = Policy::new(sample()).expect("a built object loads");
     let queue = abi::Queue { waiting: 3, rows: 12, capacity: 8 };
