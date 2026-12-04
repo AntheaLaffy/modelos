@@ -123,7 +123,6 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
                 row.target = u32::from(row.bytes <= room);
                 if row.target == 1 { room -= row.bytes; }
             }
-            blocks.sort_unstable_by_key(|row| (row.target, if row.target == 0 { row.heat } else { u64::MAX - row.heat }, row.index));
         }
         let swaps = if context.hooks & HOOK_TIER != 0 {
             unsafe { context.swaps.as_mut().map(|table| (table, &*context.resident, &*context.at_hand)) }

@@ -1771,7 +1771,7 @@ impl<'c> Resources<'c> {
         let tail = self.tail.as_deref()?;
         let mappings = &tail.mappings()[tail.head_count()..];
         let select = |rows: &[Block]| {
-            rows.iter().find(|r| r.target != r.tier)
+            rows.iter().filter(|r| r.target != r.tier).min_by_key(|r| (r.target, if r.target == 0 { r.heat } else { u64::MAX - r.heat }, r.index))
                 .and_then(|r| mappings.get(r.index as usize).map(|m| (*m, if r.target == 1 { Tier::Vram } else { Tier::Ram })))
         };
         let inputs = &mut instance.policy_inputs;

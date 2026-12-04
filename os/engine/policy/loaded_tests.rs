@@ -135,12 +135,12 @@ fn loaded_placement_controls_block_targets_and_refusals_publish_no_moves() {
     let mut policy = Policy::new(DEFAULT).unwrap();
     inputs.blocks = rows.into();
     policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs);
-    assert_eq!(inputs.blocks.iter().map(|r| (r.index, r.target)).collect::<std::vec::Vec<_>>(), [(0, 0), (1, 1), (2, 1)]);
+    assert_eq!(inputs.blocks.iter().map(|r| (r.index, r.target)).collect::<std::vec::Vec<_>>(), [(2, 1), (1, 1), (0, 0)]);
     assert!(inputs.blocks.iter().all(|r| r.object_namespace == 42 && r.object_slot == 10 + r.index && r.version == 3));
     inputs.block_room = 4096;
     inputs.blocks = rows.into();
     policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs);
-    assert_eq!(inputs.blocks.iter().map(|r| (r.index, r.target)).collect::<std::vec::Vec<_>>(), [(0, 0), (1, 0), (2, 1)]);
+    assert_eq!(inputs.blocks.iter().map(|r| (r.index, r.target)).collect::<std::vec::Vec<_>>(), [(2, 1), (1, 0), (0, 0)]);
     for room in [0, u64::MAX] {
         inputs.block_room = room;
         inputs.blocks = rows.into();
