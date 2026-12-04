@@ -60,7 +60,6 @@ fn disks(queues: &mut [VirtioBlockQueue]) -> ModelDisk<'_> {
         _held: core::array::from_fn(|_| unsafe {
             crate::memory::MemoryRegion::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap()
         }),
-        read_domain: ReadDomain { range_added: false, object: None, pin: None },
     }
 }
 
@@ -271,8 +270,9 @@ fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_
 fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     let _pool = crate::platform::objects::HostPool::new(1 << 16);
     let (mut a, mut b) = (Wire::new(), Wire::new());
+    let ports = [a.queue(8), b.queue(8)];
     let mut queues = [disk(&mut a, 8), disk(&mut b, 8)];
-    let root = crate::disk::Reader::new(disks(&mut queues));
+    let root = crate::disk::Reader::new(alloc::boxed::Box::new(disks(&mut queues)) as alloc::boxed::Box<dyn BlockQueue + '_>);
     let mut whole = root.fork();
     let mut first = root.fork_port(Some(0));
     let mut second = root.fork_port(Some(1));
@@ -286,22 +286,14 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     assert_eq!(whole.post(1024, ram(0x40000), 512), Ok(Posted::Busy));
     assert_eq!(whole.poll(), Ok(None));
     unsafe {
-        root.facts(|q| {
-            complete(&q.queues[1].queue, 0, STATUS_OK, b.staging());
-            Ok(())
-        })
-        .unwrap();
+        complete(&ports[1], 0, STATUS_OK, b.staging());
     }
     assert_eq!(first.poll(), Ok(None));
     assert_eq!(same.poll(), Ok(None));
     assert_eq!(second.poll(), Ok(Some(Ok(()))));
     assert_eq!(second.post(1024, ram(0x20000), 512), Ok(Posted::Accepted));
     unsafe {
-        root.facts(|q| {
-            complete(&q.queues[1].queue, 0, 1, b.staging());
-            Ok(())
-        })
-        .unwrap();
+        complete(&ports[1], 0, 1, b.staging());
     }
     assert_eq!(
         second.poll(),
@@ -310,11 +302,7 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     );
     assert_eq!(whole.post(1024, ram(0x40000), 512), Ok(Posted::Busy));
     unsafe {
-        root.facts(|q| {
-            complete(&q.queues[0].queue, 0, STATUS_OK, a.staging());
-            Ok(())
-        })
-        .unwrap();
+        complete(&ports[0], 0, STATUS_OK, a.staging());
     }
     assert_eq!(first.poll(), Ok(Some(Ok(()))));
     assert_eq!(whole.post(1024, ram(0x40000), 512), Ok(Posted::Accepted));
@@ -324,11 +312,7 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
         "whole-source DMA excludes every lane"
     );
     unsafe {
-        root.facts(|q| {
-            complete(&q.queues[0].queue, 0, STATUS_OK, a.staging());
-            Ok(())
-        })
-        .unwrap();
+        complete(&ports[0], 0, STATUS_OK, a.staging());
     }
     assert_eq!(whole.poll(), Ok(Some(Ok(()))));
 }

@@ -2,10 +2,9 @@
 //! The model disks: one virtio-blk `BlockQueue` over the shared split-ring
 //! transport in `pci::virtio`.
 //!
-//! The system Image is an NVMe disk; the model disks are virtio-blk, because
-//! that is what the guest attaches and what the frozen benchmark attachments
-//! name. Both reach RAM through the same `BlockQueue` trait, so the move logic
-//! has one implementation and each transport supplies only its own queue.
+//! Catalogue devices above zero select this transport; device zero shares the
+//! original System NVMe queue. Both project through the same retained Reader
+//! and SourceDisk, and each transport supplies only its own queue.
 //!
 //! One request is a three-descriptor chain: a read/write header the driver
 //! writes, the data buffer, and a one-byte status the device writes. The
@@ -350,69 +349,9 @@ pub struct ModelDisk<'a> {
     poll: usize,
     bytes: u64,
     _held: [crate::memory::MemoryRegion<crate::memory::CoherentRam>; 3],
-    read_domain: ReadDomain,
 }
-struct ReadDomain {
-    range_added: bool,
-    object: Option<crate::memory::ObjectId>,
-    pin: Option<crate::memory::Lease>,
-}
-pub(crate) struct SourcePort {
-    pub reader: super::reader::Reader<ModelDisk<'static>>,
-    pub object: crate::memory::ObjectId,
-    pub logical: u64,
-    pub bytes: u64,
-    pub queues: usize,
-}
-static mut READ_SOURCES: super::reader::Sources<ModelDisk<'static>> = super::reader::Sources::new();
 
 impl ModelDisk<'static> {
-    /// One read-only physical source, shared by metadata, copies and weights.
-    /// Failed domain admission retains the opened queue in the same cache.
-    /// # Safety
-    /// The original serialized device owner; every returned port is retained
-    /// through its accepted Move. Writable cache media use their own authority.
-    pub(crate) unsafe fn source(index: u16) -> Result<SourcePort> {
-        let root = (&mut *core::ptr::addr_of_mut!(READ_SOURCES))
-            .root(index, || Self::open(index, false).map_err(|_| Error::Engine))?;
-        let (object, logical, bytes, queues) = root.facts(|disk| {
-            let logical = (u64::from(index) + 3) << 48;
-            let bytes = disk.bytes();
-            if bytes == 0 || bytes > 1 << 48 {
-                return Err(Error::Invalid);
-            }
-            let range = crate::memory::Range {
-                address: logical,
-                bytes,
-            };
-            if !disk.read_domain.range_added {
-                crate::platform::objects::with_memory(|m| m.add_range(Tier::Disk, range))?;
-                disk.read_domain.range_added = true;
-            }
-            if disk.read_domain.object.is_none() {
-                disk.read_domain.object = Some(
-                    crate::platform::objects::with_memory(|m| {
-                        m.import(crate::memory::Kind::Program, Tier::Disk, range)
-                    })?,
-                );
-            }
-            let object = disk.read_domain.object.unwrap();
-            if disk.read_domain.pin.is_none() {
-                disk.read_domain.pin = Some(
-                    crate::platform::objects::with_memory(|m| m.pin(object))?,
-                );
-            }
-            Ok((object, logical, bytes, disk.queues.len()))
-        })?;
-        Ok(SourcePort {
-            reader: root.fork(),
-            object,
-            logical,
-            bytes,
-            queues,
-        })
-    }
-
     /// Inspect only the separately appended device's write/flush authority.
     /// Read-only Image devices are never reset or re-opened by this probe.
     /// # Safety
@@ -437,7 +376,7 @@ impl ModelDisk<'static> {
     /// # Safety
     /// Once, on the boot core, before any other device is claimed. The RAM
     /// pool is live and the function's BARs stay mapped for its life.
-    unsafe fn open(index: u16, writable: bool) -> core::result::Result<Self, Refusal> {
+    pub(crate) unsafe fn open(index: u16, writable: bool) -> core::result::Result<Self, Refusal> {
         let slots = QUEUE_MAX / CHAIN;
         let bdf = virtio_block_function(index as usize).ok_or(Refusal::Missing)?;
         // Memory and bus-master decode off while the BARs are sized and
@@ -571,11 +510,6 @@ impl ModelDisk<'static> {
             poll: 0,
             bytes,
             _held: [records, ring, staging],
-            read_domain: ReadDomain {
-                range_added: false,
-                object: None,
-                pin: None,
-            },
         })
     }
 }

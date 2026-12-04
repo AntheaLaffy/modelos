@@ -151,7 +151,12 @@ impl Owner {
                         crate::log::note(b"ROLE_MODEL_SOURCE none code=", &[(b"", code as u64)]);
                     }
                 }
-                match (&mut *self.images.system_ptr).take_parts(u32::MAX) {
+                match (&mut *self.images.system_ptr).take_parts(u32::MAX).and_then(|parts| {
+                    crate::disk::source::system(
+                        parts.disk.queue.queue.reader.fork(), parts.disk.queue.extents[0], parts.source,
+                    )?;
+                    Ok(parts)
+                }) {
                     Ok(parts) => {
                         self.initialization =
                             Some(crate::platform::system::Initialize::new(parts, 4))

@@ -3,10 +3,10 @@
 //! existing DiskDevice/Move/Step. Retained directory storage and all
 //! source/target pins remain owned through failure; metadata is not model Ready.
 use crate::{
-    disk::{virtio_blk::ModelDisk, weights::SourceDisk, Reader},
+    disk::{source::{Source, SourceReader}, weights::SourceDisk},
     engine::{Device, Node, Op, Status, Step},
     image::{Directory, FileRange, ModelSource},
-    memory::{CoherentRam, MemoryRegion, Lease, Move, ObjectId},
+    memory::{CoherentRam, MemoryRegion, Lease, Move},
     platform::objects,
     resources::SourceExtent,
     Error, Result,
@@ -40,8 +40,7 @@ pub(crate) struct State {
     disk: Option<SourceDisk>,
     /// Source access stays available after the original port went to Body.
     /// A later activation forks a port, never reopens this physical device.
-    reader: Option<Reader<ModelDisk<'static>>>,
-    source_id: Option<ObjectId>,
+    reader: Option<SourceReader>,
     source_pin: Option<Lease>,
     directory_buffer: Option<MemoryRegion<CoherentRam>>,
     directory: Option<Directory<'static>>,
@@ -103,11 +102,9 @@ impl Activation {
         match (|| -> Result<()> {
             let part = source.initializer();
             let (device, bytes, part_sector) = (part.device, part.bytes, part.sector);
-            let index = u16::try_from(device - 1).map_err(|_| Error::Capacity)?;
-            let port = ModelDisk::source(index)?;
-            let capacity = port.bytes;
-            let logical = port.logical;
-            (*owner.state).reader = Some(port.reader);
+            let port = Source::open(device)?;
+            let capacity = port.extent.bytes;
+            (*owner.state).reader = Some(port.reader.fork());
             let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
             if part_base
                 .checked_add(bytes)
@@ -116,14 +113,9 @@ impl Activation {
             {
                 return Err(Error::Invalid);
             }
-            (*owner.state).source_id = Some(port.object);
             (*owner.state).source_pin =
-                Some(objects::with_memory(|m| m.pin(port.object)).map_err(|_| Error::State)?);
-            owner.extent.write(SourceExtent {
-                logical,
-                physical: 0,
-                bytes: capacity,
-            });
+                Some(objects::with_memory(|m| m.pin(port.object())).map_err(|_| Error::State)?);
+            owner.extent.write(port.extent);
             // Immutable extent and current Move live OUTSIDE State, so advancing
             // State never creates a mutable alias over a borrowed Step/extent.
             let extents: &'static [SourceExtent] = core::slice::from_raw_parts(owner.extent, 1);
@@ -131,7 +123,7 @@ impl Activation {
             // and directory read on its lane 0, and the body that takes it reads
             // through the same lanes a weight disk has.
             let reader = (*owner.state).reader.as_ref().ok_or(Error::State)?;
-            (*owner.state).disk = Some(SourceDisk::whole(reader, extents, capacity)?);
+            (*owner.state).disk = Some(SourceDisk::over(core::iter::once(reader.fork()), extents, port.extent)?);
             (*owner.state).segment = Some(source);
             owner.start_read(FileRange {
                 offset: part_base + bytes.checked_sub(512).ok_or(Error::Invalid)?,
@@ -166,7 +158,6 @@ impl Activation {
         state.write(State {
             disk: None,
             reader: None,
-            source_id: None,
             source_pin: None,
             directory_buffer: None,
             directory: None,
@@ -225,16 +216,13 @@ impl Activation {
                     .shared_metadata
                     .push(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
             }
-            let id = parent.source_id.ok_or(Error::State)?;
-            state.source_id = Some(id);
+            let id = parent.source_pin.as_ref().ok_or(Error::State)?.object();
             state.source_pin = Some(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
             state.reader = Some(parent.reader.as_ref().ok_or(Error::State)?.fork());
             owner.extent.write(*self.extent);
             let extents = core::slice::from_raw_parts(owner.extent, 1);
-            state.disk = Some(SourceDisk::whole(
-                state.reader.as_ref().unwrap(),
-                extents,
-                (*owner.extent).bytes,
+            state.disk = Some(SourceDisk::over(
+                core::iter::once(state.reader.as_ref().unwrap().fork()), extents, *owner.extent,
             )?);
             state.directory = parent.directory;
             // The directory is immutable Image data; the model frame holds

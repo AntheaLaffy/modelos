@@ -202,8 +202,13 @@ writing its full list preserves all other slots. Device DMA still needs the
 actual boot's NVMe completion; CPU list construction is not that completion.
 
 Physical adapters live here: `nvme_device::Disk::begin` creates the System
-NVMe startup owner for existing engine passes; `virtio_blk::ModelDisk` reads
-catalogue model Images over `virtio`. The old platform entries are deleted,
+NVMe startup owner for existing engine passes; `virtio_blk::ModelDisk` supplies
+external catalogue disks over `virtio`. Source admission retains one Reader per
+device: zero forks the already admitted NVMe queue, with its GPT partition
+offset and shared PeerDma; higher ordinals open virtio once. Activation, weights
+and missed Experts project their extents through that same SourceDisk/Move.
+BAR routing and pre/post GPU visibility fences remain on the original NVMe
+queue. The old platform entries are deleted,
 without aliases or a second controller. These adapters depend on PCI and the
 shared RAM/MMIO ports. NVMe still uses the same Controller/NvmeBlockQueue.
 Test the disk lib subset and virtio fixtures via `os/Cargo.toml` and the canonical

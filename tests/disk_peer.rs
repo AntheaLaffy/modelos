@@ -102,7 +102,7 @@ fn noncontiguous_disk_extents_stay_on_same_typed_vram_move_until_visibility() {
         dma_done: false,
         visible: false,
     }));
-    let peer = Peer(state.clone());
+    let peer = Reader::new(Box::new(Peer(state.clone())) as Box<dyn BlockQueue>);
     let queue = ExtentQueue::try_new(peer, &extents, 0x10000).ok().unwrap();
     let mut device = DiskDevice::new(queue, 8192);
     let ticket = Ticket { step: 5, op: 0 };

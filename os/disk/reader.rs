@@ -42,27 +42,6 @@ pub struct Reader<Q> {
     lane: Option<usize>,
 }
 
-pub(crate) struct Sources<Q> {
-    roots: alloc::vec::Vec<(u16, Reader<Q>)>,
-}
-impl<Q: BlockQueue> Sources<Q> {
-    pub const fn new() -> Self {
-        Self {
-            roots: alloc::vec::Vec::new(),
-        }
-    }
-    pub fn root(&mut self, key: u16, open: impl FnOnce() -> Result<Q>) -> Result<&Reader<Q>> {
-        let index = match self.roots.iter().position(|(id, _)| *id == key) {
-            Some(index) => index,
-            None => {
-                self.roots.try_reserve(1)?;
-                self.roots.push((key, Reader::new(open()?)));
-                self.roots.len() - 1
-            }
-        };
-        Ok(&self.roots[index].1)
-    }
-}
 impl<Q: BlockQueue> Reader<Q> {
     pub(crate) fn facts<T>(&self, read: impl FnOnce(&mut Q) -> Result<T>) -> Result<T> {
         read(&mut self.shared.borrow_mut().queue)
@@ -248,48 +227,6 @@ mod tests {
             copy.post_write(s, out.as_mut_ptr() as u64, 4),
             Err(Error::Invalid)
         );
-    }
-    #[test]
-    fn copies_reuse_the_physical_source_without_reopening_or_stealing_completions() {
-        let mut roots = Sources::new();
-        let mut opens = 0;
-        let mut a = roots
-            .root(3, || {
-                opens += 1;
-                Ok(Queue {
-                    pending: VecDeque::new(),
-                    ready: true,
-                    uncertain: false,
-                    posts: 0,
-                    polls: 0,
-                })
-            })
-            .unwrap()
-            .fork();
-        let mut b = roots
-            .root(3, || panic!("a copy must not reset the physical device"))
-            .unwrap()
-            .fork();
-        let input = [11u8; 4];
-        let mut out = [0u8; 4];
-        let mut other = [0u8; 4];
-        assert_eq!(
-            a.post(input.as_ptr() as u64, ram(out.as_mut_ptr() as u64), 4),
-            Ok(Posted::Accepted)
-        );
-        assert_eq!(
-            b.post(input.as_ptr() as u64, ram(other.as_mut_ptr() as u64), 4),
-            Ok(Posted::Busy)
-        );
-        assert_eq!(b.poll(), Ok(None));
-        assert_eq!(a.poll(), Ok(Some(Ok(()))));
-        assert_eq!(
-            b.post(input.as_ptr() as u64, ram(other.as_mut_ptr() as u64), 4),
-            Ok(Posted::Accepted)
-        );
-        assert_eq!(b.poll(), Ok(Some(Ok(()))));
-        assert_eq!(out, other);
-        assert_eq!(opens, 1);
     }
     #[test]
     fn uncertain_read_keeps_its_source_and_blocks_other_ports() {

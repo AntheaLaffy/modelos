@@ -679,7 +679,7 @@ impl Space<'static> {
                     Some(bar.address)
                 } else { None };
                 if let Some(bus) = route {
-                    (*state).peer = Some((disk.queue.address.clone(), bus,
+                    (*state).peer = Some((disk.address.clone(), bus,
                         &mut **restore.booted.as_mut().unwrap()));
                 } else {
                     crate::log::note(b"ROLE_NVME_PEER_UNAVAILABLE requester_domain", &[]);

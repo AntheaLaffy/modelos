@@ -20,7 +20,7 @@ struct Read {
 }
 pub struct ExtentQueue<'a, Q> {
     pub(crate) queue: Q,
-    extents: &'a [SourceExtent],
+    pub(crate) extents: &'a [SourceExtent],
     active: Option<Read>,
 }
 impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {

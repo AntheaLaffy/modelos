@@ -78,7 +78,8 @@ unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
 
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
-    pub(crate) queue: NvmeBlockQueue<'static, Bar>,
+    pub(crate) reader: super::source::SourceReader,
+    pub(crate) address: super::PeerDma<'static>,
     /// Original CPU-only queue/transfer metadata borrowed by the queue.
     _held: [MemoryRegion<CoherentRam>; 3],
     namespace_bytes: u64,
@@ -139,8 +140,10 @@ impl Startup {
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
         let queue = NvmeBlockQueue::new(controller, namespace, prps, super::PeerDma::new(), transfers);
         crate::log::note(b"ROLE_NVME_READY namespace_bytes=", &[(b"", namespace_bytes), (b" block_bytes=", block_bytes as u64)]);
+        let address = queue.address.clone();
         Ok(Some(Disk {
-            queue,
+            reader: super::Reader::new(alloc::boxed::Box::new(queue) as alloc::boxed::Box<dyn BlockQueue>),
+            address,
             _held: self.held.take().unwrap(),
             namespace_bytes,
             block_bytes,
@@ -273,14 +276,14 @@ pub const HEADER: usize = 4096;
 
 // All reads use this controller queue through the disk Step adapter.
 impl BlockQueue for Disk {
-    fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
+    fn max_in_flight(&self) -> usize { self.reader.max_in_flight() }
     fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.queue.max_bytes(source, destination, bytes)
+        self.reader.max_bytes(source, destination, bytes)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.queue.post(source, destination, bytes)
+        self.reader.post(source, destination, bytes)
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        self.queue.poll()
+        self.reader.poll()
     }
 }

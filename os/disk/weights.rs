@@ -57,14 +57,14 @@ impl SourceDisk {
     ///
     /// # Safety
     /// `extents` stay live for the disk's life.
-    unsafe fn over<Q: crate::disk::BlockQueue + 'static>(
+    pub(crate) unsafe fn over<Q: crate::disk::BlockQueue + 'static>(
         ports: impl Iterator<Item = Q>,
         extents: &'static [crate::resources::SourceExtent],
-        capacity: u64,
+        source: crate::resources::SourceExtent,
     ) -> Result<Self> {
         let mut devices = Vec::with_capacity(LANES);
         for port in ports.take(LANES) {
-            let queue = crate::disk::ExtentQueue::try_new(Box::new(port) as Box<dyn crate::disk::BlockQueue>, extents, capacity)
+            let queue = crate::disk::ExtentQueue::try_new(Box::new(port) as Box<dyn crate::disk::BlockQueue>, extents, source.physical + source.bytes)
                 .map_err(|(error, _)| error)?;
             devices.push(crate::disk::DiskDevice::new(queue, u32::MAX));
         }
@@ -72,7 +72,7 @@ impl SourceDisk {
             _extents: None,
             devices,
             _pin: None,
-            capacity,
+            capacity: source.bytes,
         })
     }
     /// Bind the same source reader to a Linux file transport and Image extents.
@@ -83,7 +83,7 @@ impl SourceDisk {
         queue: Q, table: MemoryRegion<CoherentRam>, count: usize, capacity: u64,
     ) -> Result<Self> {
         let extents = core::slice::from_raw_parts(table.pointer().cast::<crate::resources::SourceExtent>(), count);
-        let mut disk = Self::over(core::iter::once(queue), extents, capacity)?;
+        let mut disk = Self::over(core::iter::once(queue), extents, crate::resources::SourceExtent { logical: 0, physical: 0, bytes: capacity })?;
         let logical = extents.iter().map(|e| e.logical + e.bytes).max().ok_or(Error::Invalid)?;
         let id = objects::with_memory(|m| {
             m.add_range(crate::memory::Tier::Disk, crate::memory::Range { address: 0, bytes: logical })?;
@@ -92,20 +92,6 @@ impl SourceDisk {
         disk._pin = Some(objects::with_memory(|m| m.pin(id))?);
         disk._extents = Some(table);
         Ok(disk)
-    }
-    /// An Image's own disk, `extents` mapping its whole domain: one device
-    /// on a port over every negotiated queue, so the one read a native body
-    /// posts at a time (it admits its pieces one by one) spreads its
-    /// commands across all of them.
-    ///
-    /// # Safety
-    /// `extents` stay live for the disk's life; `reader` is the Image's.
-    pub(crate) unsafe fn whole(
-        reader: &crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk<'static>>,
-        extents: &'static [crate::resources::SourceExtent],
-        capacity: u64,
-    ) -> Result<Self> {
-        Self::over(core::iter::once(reader.fork()), extents, capacity)
     }
     /// `(remaining, in flight)` over every lane's active transfer.
     pub(crate) fn progress(&self) -> (u64, usize) {
@@ -141,28 +127,29 @@ impl SourceDisk {
         for (index, extent) in slice.iter_mut().enumerate() {
             *extent = sources.extent(index as u32)?;
         }
-        let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
-        let index = u16::try_from(ordinal)?;
-        let port = crate::disk::virtio_blk::ModelDisk::source(index)?;
-        let capacity = port.bytes;
-        let logical = port.logical;
+        let port = crate::disk::source::Source::open(source_device)?;
+        let logical = port.extent.logical;
         // The catalogue's own logical offsets start at zero; every address
         // this disk is asked about is in the domain above, because the plan's
         // source is that object's base plus the Image's offset. Prefix each
         // extent into the same space, or `slice` searches below every one of
         // them and refuses the span as a gap (measured: r14/r15, `detail=0`).
         for extent in slice.iter_mut() {
+            if extent.physical.checked_add(extent.bytes).is_none_or(|end| end > port.extent.bytes) {
+                return Err(Error::Invalid);
+            }
             extent.logical = extent.logical.checked_add(logical).ok_or(Error::Capacity)?;
+            extent.physical += port.extent.physical;
         }
         let extents: &'static [crate::resources::SourceExtent] =
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
-        let lanes = port.queues.min(LANES);
+        let lanes = port.reader.facts(|q| Ok(q.read_lanes().min(LANES)))?;
         let mut disk = Self::over(
             (0..lanes).map(|lane| port.reader.fork_port(Some(lane))),
             extents,
-            capacity,
+            port.extent,
         )?;
-        let object = port.object;
+        let object = port.object();
         disk._pin = Some(objects::with_memory(|m| m.pin(object))?);
         disk._extents = Some(table);
         Ok(disk)

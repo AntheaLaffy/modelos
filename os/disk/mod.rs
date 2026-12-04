@@ -10,6 +10,7 @@ use crate::{Error, Result, Work};
 mod extents;
 pub use extents::{ExtentQueue, SourceExtent};
 mod reader;
+pub(crate) mod source;
 pub use reader::Reader;
 mod movement;
 pub use movement::{MoveStatus, ObjectMove};
@@ -131,8 +132,12 @@ pub trait BlockQueue {
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }
-impl BlockQueue for alloc::boxed::Box<dyn BlockQueue> {
+impl BlockQueue for alloc::boxed::Box<dyn BlockQueue + '_> {
     fn max_in_flight(&self) -> usize { (**self).max_in_flight() }
+    fn read_lanes(&self) -> usize { (**self).read_lanes() }
+    fn read_lane_capacity(&self, lane: usize) -> usize { (**self).read_lane_capacity(lane) }
+    fn post_read_lane(&mut self, lane: usize, s: u64, d: Location, n: u32) -> Result<Posted> { (**self).post_read_lane(lane, s, d, n) }
+    fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> { (**self).poll_read_lane(lane) }
     fn max_bytes(&self, s: u64, d: Location, n: u32) -> u32 { (**self).max_bytes(s, d, n) }
     fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> { (**self).post(s, d, n) }
     fn poll(&mut self) -> Result<Option<Result<()>>> { (**self).poll() }
