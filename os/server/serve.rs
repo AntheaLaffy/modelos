@@ -7,7 +7,7 @@
 use crate::engine::{EngineEvent as Event, PortInstance as Instance};
 use crate::net::stack;
 use crate::server::body::{self, Request};
-use crate::server::http::{self, Progress};
+use crate::server::http::{self, Buffer, Progress};
 use crate::server::stage::{Connection, Phase, Refusal};
 use crate::{Error, Result};
 use alloc::vec::Vec;
@@ -181,49 +181,6 @@ pub fn body_range(connection: &Connection) -> Option<core::ops::Range<usize>> {
     (end <= connection.have).then_some(connection.length..end)
 }
 
-/// Encode at most once into this connection's already charged input span.
-fn retain_wire(
-    connection: &mut Connection,
-    words: &mut [u32],
-    encode: impl FnOnce(&[u8], &mut [u32]) -> Result<(usize, u32)>,
-) -> Result<usize> {
-    if connection.phase == Phase::Body {
-        let range = body_range(connection).ok_or(Error::State)?;
-        let capacity = (crate::server::stage::INPUT_BYTES - range.start) / 4;
-        let capacity = capacity.min(words.len());
-        let old_end = range.end;
-        let input = &mut connection.input;
-        let (count, id) = encode(
-            &input[range],
-            &mut words[..capacity],
-        )?;
-        connection.text_id = id;
-        let bytes = count * 4;
-        let end = connection.length + bytes;
-        let required = end + (connection.have - old_end);
-        if required > input.len() {
-            input
-                .try_reserve_exact(required - input.len())?;
-            input.resize(required, 0);
-        }
-        input.copy_within(old_end..connection.have, end);
-        for (raw, word) in input[connection.length..end]
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(words)
-        {
-            *raw = word.to_le_bytes();
-        }
-        connection.body = bytes;
-        connection.have = required;
-        connection.phase = Phase::Adopt;
-        return Ok(count);
-    }
-    let range = body_range(connection).ok_or(Error::State)?;
-    body::align(&connection.input[range], words)
-}
-
 /// Admit a complete body, retaining any suffix that awaits capacity.
 pub fn admit_body(
     owner: (u64, &mut Instance<'_>),
@@ -239,19 +196,40 @@ pub fn admit_body(
             budget: 0,
             prompt: &[],
         }; body::MAX_REQUESTS];
-        let count_words = retain_wire(connection, scratch_words, |slice, words| {
-            if slice.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{') {
-                // Do not parse JSON again while the text Model has no ID credit.
-                if crate::server::text_binding::available() == 0 {
-                    return Err(Error::Capacity);
-                }
-                let binding = instance.image().key() as usize;
-                let id = crate::server::text_binding::open(slice, words, binding)?;
-                let bytes = 16 + words[2] as usize;
-                return Ok((bytes / 4, id));
+        let range = body_range(connection).ok_or(Error::State)?;
+        let slice = &connection.input[range.clone()];
+        let count_words = if connection.phase == Phase::Body
+            && slice.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{')
+        {
+            // Tokenize once, retaining the encoded wire across admission retries.
+            if crate::server::text_binding::available() == 0 {
+                return Err(Error::Capacity);
             }
-            Ok((body::align(slice, words)?, 0))
-        })?;
+            let capacity = scratch_words.len().min((crate::server::stage::INPUT_BYTES - range.start) / 4);
+            connection.text_id = crate::server::text_binding::open(
+                slice, &mut scratch_words[..capacity], instance.image().key() as usize,
+            )?;
+            let bytes = 16 + scratch_words[2] as usize;
+            let end = range.start + bytes;
+            let required = end + (connection.have - range.end);
+            let input = &mut connection.input;
+            if required > input.len() {
+                input.try_reserve_exact(required - input.len())?;
+                input.resize(required, 0);
+            }
+            input.copy_within(range.end..connection.have, end);
+            for (raw, word) in input[range.start..end].as_chunks_mut::<4>().0.iter_mut().zip(scratch_words.iter()) {
+                *raw = word.to_le_bytes();
+            }
+            connection.body = bytes;
+            connection.have = required;
+            bytes / 4
+        } else {
+            body::align(slice, scratch_words)?
+        };
+        if connection.phase == Phase::Body {
+            connection.phase = Phase::Adopt;
+        }
         let decoded = body::decode(
             &scratch_words[..count_words],
             body::MAX_REQUESTS,
@@ -425,47 +403,6 @@ fn send_owed(index: usize, connection: &mut Connection) -> usize {
     taken
 }
 
-/// Render and frame one event in place, returning its wire span when it writes.
-fn frame_event(
-    event: &Event,
-    last: bool,
-    held: u32,
-    output: &mut Vec<u8>,
-    decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
-) -> Result<Option<core::ops::Range<usize>>> {
-    let mut frame = http::CHUNK_HEAD..http::CHUNK_HEAD;
-    if held != 0 {
-        // The decoder knows the output budget: its final token already
-        // returns the completed frame. Cancellation consumes no token.
-        let op = if event.cancelled { 17 } else { 16 };
-        let mut render = op;
-        loop {
-            let room = output.len() - http::CHUNK_HEAD - 2 - http::SSE_END.len();
-            let Some(bytes) = decode(
-                event.request, render, event.sequence,
-                if event.cancelled { 1 } else { event.token }, &mut output[http::CHUNK_HEAD..http::CHUNK_HEAD + room],
-            )? else { break; };
-            let required = http::CHUNK_HEAD + bytes + 2 + http::SSE_END.len();
-            if required > output.len() {
-                output.try_reserve(required - output.len())?;
-                output.resize(required, 0);
-            }
-            if bytes <= room {
-                frame = http::chunk(bytes, output).ok_or(Error::Capacity)?;
-                break;
-            }
-            render = if op == 16 { 18 } else { 19 };
-        }
-    }
-    // A missing decoder still closes the body's final terminal.
-    if last {
-        output.get_mut(frame.end..frame.end + http::SSE_END.len()).ok_or(Error::Capacity)?
-            .copy_from_slice(http::SSE_END);
-        frame.end += http::SSE_END.len();
-    }
-    Ok((!frame.is_empty()).then_some(frame))
-}
-
 pub fn drain(
     now: u64,
     connections: &mut [Connection],
@@ -499,13 +436,40 @@ pub fn drain(
             }
             let last = event.terminal && connection.ended + 1 >= connection.count.max(1);
             if !connection.gone {
-                match frame_event(
-                    event,
-                    last,
-                    connection.text_id,
-                    output,
-                    &mut decode,
-                ) {
+                let framed = (|| -> Result<_> {
+                    let mut frame = http::CHUNK_HEAD..http::CHUNK_HEAD;
+                    if connection.text_id != 0 {
+                        // The decoder knows the output budget: its final token already
+                        // returns the completed frame. Cancellation consumes no token.
+                        let op = if event.cancelled { 17 } else { 16 };
+                        let mut render = op;
+                        loop {
+                            let room = output.len() - http::CHUNK_HEAD - 2 - http::SSE_END.len();
+                            let Some(bytes) = decode(
+                                event.request, render, event.sequence,
+                                if event.cancelled { 1 } else { event.token }, &mut output[http::CHUNK_HEAD..http::CHUNK_HEAD + room],
+                            )? else { break; };
+                            let required = http::CHUNK_HEAD + bytes + 2 + http::SSE_END.len();
+                            if required > output.len() {
+                                output.try_reserve(required - output.len())?;
+                                output.resize(required, 0);
+                            }
+                            if bytes <= room {
+                                frame = http::chunk(bytes, output).ok_or(Error::Capacity)?;
+                                break;
+                            }
+                            render = if op == 16 { 18 } else { 19 };
+                        }
+                    }
+                    // A missing decoder still closes the body's final terminal.
+                    if last {
+                        output.get_mut(frame.end..frame.end + http::SSE_END.len()).ok_or(Error::Capacity)?
+                            .copy_from_slice(http::SSE_END);
+                        frame.end += http::SSE_END.len();
+                    }
+                    Ok((!frame.is_empty()).then_some(frame))
+                })();
+                match framed {
                     Ok(Some(frame)) => {
                         written += send(index, connection, &output[frame]);
                     }
@@ -571,25 +535,8 @@ pub fn drain(
 #[path = "serve_tests.rs"]
 mod tests;
 
-struct Json<'a> {
-    bytes: &'a mut [u8],
-    used: usize,
-}
-
-impl Write for Json<'_> {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        let end = self.used + text.len();
-        self.bytes
-            .get_mut(self.used..end)
-            .ok_or(fmt::Error)?
-            .copy_from_slice(text.as_bytes());
-        self.used = end;
-        Ok(())
-    }
-}
-
 fn write_management(
-    json: &mut Json<'_>,
+    json: &mut Buffer<'_>,
     instance: u64,
     state: u64,
     live: u64,
@@ -600,7 +547,7 @@ fn write_management(
 }
 
 fn write_operation(
-    json: &mut Json<'_>,
+    json: &mut Buffer<'_>,
     outcome: Result<crate::engine::LoadOperation>,
 ) -> fmt::Result {
     match outcome {
@@ -622,7 +569,7 @@ fn write_operation(
     }
 }
 
-fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
+fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result {
     use crate::engine::{self, Management};
     use http::{Name, Route, Verb};
     let route = connection.route;
@@ -709,8 +656,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
         Route::Train(id) | Route::Training(id) | Route::CancelTraining(id) => {
             let outcome: Result<_> = (|| unsafe {
                 if matches!(route, Route::Train(_)) {
-                    let body = connection.input.get(connection.length..connection.length + connection.body)
-                        .ok_or(Error::Invalid)?;
+                    let body = &connection.input[connection.length..connection.length + connection.body];
                     engine::training::submit(id, body)?;
                 }
                 let instance = engine::owner::registry::get(id)?;
@@ -739,10 +685,8 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             }
         }
         Route::PolicyObject { instance } => {
-            let body = connection
-                .input
-                .get(connection.length..connection.length + connection.body);
-            match body.ok_or(Error::Invalid).and_then(|bytes| unsafe { engine::attach_policy(instance, bytes) }) {
+            let body = &connection.input[connection.length..connection.length + connection.body];
+            match unsafe { engine::attach_policy(instance, body) } {
                 Ok((bytes, version, placement)) => write!(json, "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
                     instance, bytes, version, placement.lru != 0, placement.pcie_num),
                 Err(error) => write!(json, "{{\"accepted\":false,\"error\":{}}}", error as u32),
@@ -866,7 +810,7 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
             continue;
         }
         if c.unsent.is_empty() {
-            let mut json = Json {
+            let mut json = Buffer {
                 bytes: out,
                 used: 0,
             };

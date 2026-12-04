@@ -5,6 +5,23 @@
 //! decides when a head is complete, what route it names, and how many body
 //! bytes to expect. It allocates nothing and reads no clock: the owner owns
 //! storage and time, so a parse is a pure function of (bytes, capacity).
+use core::fmt::{self, Write};
+
+/// The shared response buffer for JSON, HTTP heads and chunk sizes.
+pub(crate) struct Buffer<'a> {
+    pub bytes: &'a mut [u8],
+    pub used: usize,
+}
+
+impl Write for Buffer<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.used + text.len();
+        self.bytes.get_mut(self.used..end).ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.used = end;
+        Ok(())
+    }
+}
 
 /// A request head longer than this is rejected rather than grown.
 pub const HEAD_BYTES: usize = 16 << 10;
@@ -349,20 +366,10 @@ pub const BAD_REQUEST: &[u8] = b"HTTP/1.1 400 Bad Request\r\n";
 
 /// A complete JSON response with its `Content-Length`, under `status`.
 pub fn content_length(status: &[u8], value: usize, out: &mut [u8]) -> Option<usize> {
-    let mut buffer = itoa::Buffer::new();
-    let digits = buffer.format(value).as_bytes();
-    let capacity = out.len();
-    let fixed = b"Content-Type: application/json\r\nContent-Length: ";
-    let tail = b"\r\nConnection: keep-alive\r\n\r\n";
-    if capacity < status.len() + fixed.len() + digits.len() + tail.len() {
-        return None;
-    }
-    let mut cursor = 0;
-    for part in [status, &fixed[..], digits, &tail[..]] {
-        out[cursor..cursor + part.len()].copy_from_slice(part);
-        cursor += part.len();
-    }
-    Some(cursor)
+    out.get_mut(..status.len())?.copy_from_slice(status);
+    let mut buffer = Buffer { bytes: out, used: status.len() };
+    write!(buffer, "Content-Type: application/json\r\nContent-Length: {value}\r\nConnection: keep-alive\r\n\r\n").ok()?;
+    Some(buffer.used)
 }
 
 /// The SSE response head `/generate` writes once its batch is admitted.
@@ -379,12 +386,10 @@ pub const CHUNK_HEAD: usize = 2 * core::mem::size_of::<usize>() + 2;
 pub fn chunk(payload_bytes: usize, out: &mut [u8]) -> Option<core::ops::Range<usize>> {
     let end = CHUNK_HEAD.checked_add(payload_bytes)?.checked_add(2)?;
     out.get_mut(end - 2..end)?.copy_from_slice(b"\r\n");
-    let mut text = [0u8; 2 * core::mem::size_of::<usize>()];
-    hex::encode_to_slice(payload_bytes.to_be_bytes(), &mut text).ok()?;
-    let lead = text.iter().take_while(|d| **d == b'0').count();
-    let size = &text[lead.min(text.len() - 1)..];
-    let start = CHUNK_HEAD - size.len() - 2;
-    out[start..CHUNK_HEAD - 2].copy_from_slice(size);
-    out[CHUNK_HEAD - 2..CHUNK_HEAD].copy_from_slice(b"\r\n");
+    let mut text = [0u8; CHUNK_HEAD];
+    let mut head = Buffer { bytes: &mut text, used: 0 };
+    write!(head, "{payload_bytes:x}\r\n").ok()?;
+    let start = CHUNK_HEAD - head.used;
+    out[start..CHUNK_HEAD].copy_from_slice(&head.bytes[..head.used]);
     Some(start..end)
 }

@@ -34,9 +34,11 @@ request order or transforming host and guest clocks.
   declared Content-Length. It selects that exact slice even when a TCP read
   also carries bytes of the next request. Partial bodies stay unadmitted.
 - `body::align` copies binary HTTP body bytes into the owner's shared words.
-  The text component emits the same word format. `body::decode` validates the
-  complete request body before `serve::admit_body` submits rows in order to the
-  Instance. A refusal retains the pending suffix on the connection. Encoding
+  Binary bodies remain in their original input span; admission does not write
+  them back or move pipelined bytes. The text component emits the same word
+  format. `body::decode` validates the complete request body before
+  `serve::admit_body` submits rows in order to the Instance. A refusal retains
+  the pending suffix on the connection. Encoding
 replaces the body extent in that same connection; prompt lengths come from
 the decoded slices, and refusal replies use the connection's retained Instance.
 
@@ -44,8 +46,9 @@ Core's last successful Event contains the final token. Drain feeds each token
 to the retained decoder once; at the output budget it returns the final JSON
 directly, followed by the normal DONE/zero
 chunk. The decoder writes each SSE payload directly behind reserved HTTP
-chunk headroom; the one chunk encoder fills its head and tail in place. The
-owner confirms publication first. After the terminal frame is accepted and transport flush
+chunk headroom; the one chunk encoder fills its head and tail in place.
+HTTP heads, chunk sizes and control JSON use the same bounded formatting buffer.
+The owner confirms publication first. After the terminal frame is accepted and transport flush
 succeeds, drain separately acknowledges the Request to release its input/KV
 reservation. A failed flush or release retains that exact handle in the same
 connection; it does not repeat the frame or let placement free live data.

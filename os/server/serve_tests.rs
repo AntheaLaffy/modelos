@@ -345,45 +345,6 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
 }
 
 #[test]
-fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot() {
-    let wire = [body::MAGIC, body::VERSION, 16, 1, 7, 1, 3, 42];
-    let mut input = std::vec![0u8; 512];
-    input[0] = b'H';
-    input[1..3].copy_from_slice(b"{}");
-    let mut conn = Connection::EMPTY;
-    conn.input = input;
-    conn.used = true;
-    conn.phase = Phase::Body;
-    conn.length = 1;
-    conn.body = 2;
-    conn.have = 3;
-    conn.session = 41;
-    let mut words = [0u32; 128];
-    let mut encodes = 0;
-    assert_eq!(
-        retain_wire(&mut conn, &mut words, |json, out| {
-            encodes += 1;
-            assert_eq!(json, b"{}");
-            out[..wire.len()].copy_from_slice(&wire);
-            Ok((wire.len(), 43))
-        }),
-        Ok(wire.len())
-    );
-    assert_eq!(conn.phase, Phase::Adopt);
-    assert_eq!(conn.text_id, 43);
-    words.fill(0xdeadbeef);
-    assert_eq!(
-        retain_wire(&mut conn, &mut words, |_, _| panic!(
-            "already prepared/adopted"
-        )),
-        Ok(wire.len())
-    );
-    assert_eq!(&words[..wire.len()], &wire);
-    assert_eq!(conn.text_id, 43);
-    assert_eq!(encodes, 1);
-}
-
-#[test]
 fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     use std::cell::RefCell;
     let mut c = Connection::EMPTY;
@@ -596,6 +557,7 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     assert_eq!(c.count, 2);
     assert_eq!(c.live, 1);
     assert_eq!(c.phase, Phase::Stream);
+    assert_eq!(c.input, original, "binary admission retains the original bytes");
     assert!(body_range(&c).is_some());
     assert_eq!(crate::server::stage::state_demand(core::slice::from_ref(&c), 19).0, 5);
     instance.cancel(1, occupied[0]).unwrap();
@@ -942,7 +904,7 @@ fn control_body(line: &str) -> std::string::String {
     let mut c = Connection::EMPTY;
     c.route = http::route(line.as_bytes());
     let mut out = std::vec![0u8; 512];
-    let mut json = Json {
+    let mut json = Buffer {
         bytes: &mut out,
         used: 0,
     };
