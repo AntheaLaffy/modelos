@@ -35,7 +35,7 @@ def stages(job, requests=True, offset=0):
             elif key in live:
                 if kind == 'REQUEST_STARTED': live[key]['start_ns'] = row['start_ns']
                 elif row['sequence'] == 1: live[key]['first_ns'] = row['now_ns']
-                if kind == 'REQUEST_OUTPUT': live[key]['last_ns'] = row['now_ns']
+                if kind == 'REQUEST_OUTPUT': live[key].update(last_ns=row['now_ns'], last_sequence=row['sequence'])
     wakes, breakdown = {}, []
     for sample in sorted(samples, key=lambda s: s['start_ns']):
         if not sample['park']: wakes.setdefault(sample['instance'], []).append(sample)
@@ -55,7 +55,7 @@ def stages(job, requests=True, offset=0):
                     if end > begin: active += end-begin; cursor = end
                 row.update(queue_ns=start-owner['received_ns']-active, activation_ns=active)
                 if first is not None: row['prefill_ns'] = first-start
-            if first is not None and last is not None and source.get('complete'):
+            if first is not None and last is not None and source.get('complete') and owner.get('last_sequence') == source.get('output_tokens'):
                 row['decode_ns'] = last-first
             breakdown.append(row)
     return dict(activation=dict(samples=[s for s in samples if not s['park']],

@@ -28,6 +28,9 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 | `replay/` | Step replay: price a recorded job with no device |
 
 A job writes its inputs, its source revision, its raw output and a `done.json`.
+Request phase timing joins the logged final output sequence with the client's
+completed output count. Decode time remains null when that final timestamp is
+absent; a complete single-token output can report zero.
 Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
 is a suite, and `boot.py` supplies its modes rather than a second controller.
 The device-check and CI path is `modelos bench run` → `modelos test perf` →

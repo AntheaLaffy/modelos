@@ -70,7 +70,8 @@ DMA-ring mechanism, and `device::events` brings both rings up over the domain
 MMU's BAR0 port (the replayable fault ring at VF 0x3020, access counter 0's
 notify buffer at the published GB100 VF offsets 0x3108 to 0x311C) and services
 them every owner pass: faults are counted and handed to the owner, access notifications
-are counted. Fault overflow retains valid entries: GET advances before a separate
+are counted. Fault packets are decoded without per-packet trace formatting.
+Fault overflow retains valid entries: GET advances before a separate
 write clears overflow, allowing fault delivery to resume. Both writes and GET
 readback must succeed before the entry is returned; a failed clear keeps the
 pending CPU packet for retry. VALID is cleared only when taking that snapshot,

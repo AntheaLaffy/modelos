@@ -206,6 +206,9 @@ PageTables' backing geometry. Large leaves cover the frame body and small
 leaves cover its tail; small frames keep page alignment. This also covers
 Flash's command and template spans in that frame, without separate descriptor
 source and destination Objects.
+First-touch input aliases start at the backing-aligned page containing their
+declared input, preserving large leaves for the body. The model still receives
+only its exact input subrange; the same Object and replay/unmap fences own it.
 
 Fixed preparation hands its template aliases and independent slots directly to
 the model. Qwen declares no additional Acceptance command staging: its compiler

@@ -1,0 +1,336 @@
+{
+  "date_utc": "2026-12-04",
+  "source_parent": "3ac9fae53",
+  "original_receipt": "results/bench/20261204T160011Z-ff3072634-modelos-g485.json",
+  "original_execution_commit": "ff3072634820d7fce9d90e5092130896d8d8812e",
+  "original_points": [
+    {
+      "point": "w2-flash-1x-rate-0.125",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400013084127708",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3662.945264,
+      "prefill_s": 3.639660862,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-1x-rate-0.25",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400118503704883",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3758.295912,
+      "prefill_s": 3.73575217,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-1x-rate-0.5",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400165543404048",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3846.099882,
+      "prefill_s": 3.821492777,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-1x-rate-1",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400208795023219",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3974.586537,
+      "prefill_s": 3.950870458,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-1x-rate-2",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400250425575057",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3913.940813,
+      "prefill_s": 3.891588749,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-1x-rate-4",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400291671111653",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3683.942266,
+      "prefill_s": 3.65987983,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-in2x-rate-0.125",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400331582148286",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 4342.987049,
+      "prefill_s": 4.320197821,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-in2x-rate-0.25",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400386255060761",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3925.904466,
+      "prefill_s": 3.898219383,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-in2x-rate-0.5",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400433630677865",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3952.935981,
+      "prefill_s": 3.928859326,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-in2x-rate-1",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400476229177201",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 4103.882484,
+      "prefill_s": 4.080316586,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-in2x-rate-2",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400529914335153",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 4781.199463,
+      "prefill_s": 4.756613794,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-in2x-rate-4",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400575271114769",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 4211.592586,
+      "prefill_s": 4.188636749,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-out2x-rate-0.125",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400621621911021",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3907.111091,
+      "prefill_s": 3.882227359,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-out2x-rate-0.25",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400686616763407",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 4059.823262,
+      "prefill_s": 4.036771938,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-out2x-rate-0.5",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400743744194928",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3675.289672,
+      "prefill_s": 3.650913521,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-out2x-rate-1",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400794801879855",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3810.57779,
+      "prefill_s": 3.788191929,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-out2x-rate-2",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400847172818916",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 4535.925247,
+      "prefill_s": 4.507918558,
+      "decode_s": 0.0
+    },
+    {
+      "point": "w2-flash-out2x-rate-4",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400900004172669",
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "ttft_ms": 3630.135212,
+      "prefill_s": 3.607355719,
+      "decode_s": 0.0
+    }
+  ],
+  "request_boundary": "Each hourly W2 selection has its own job and guest: hourly_jobs expands selections, prepare retains one window, and run_job launches that job. The 18 points each offer one request and begin with an empty Instance prefix store; rate-4 does not reuse the previous rate point. Settings and receipts are unchanged.",
+  "prefix_path": "The 46-token prompt submits 45 rows at position zero. Flash checkpoints the committed recurrent state at that position, leaving the last input for reuse. Store and the radix intentionally require consumed < prompt length; no prefix lookup change is needed for these separate-guest observations.",
+  "fault_observation": {
+    "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400291671111653",
+    "input_alias": "0x32bd1000",
+    "input_bytes": 30199808,
+    "first_placed_address": "0x32c0d000",
+    "retained_log_fragments": [
+      "guest/eval-boot.log.bytes-0-90260",
+      "guest/eval-boot.log.bytes-1260416-1350677"
+    ],
+    "packet_lines_in_retained_fragments": 449,
+    "other_job_dropped_lines": {
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796400013084127708",
+      "dropped": 646
+    }
+  },
+  "named_cost": "The coherent PLE first-touch alias was reserved at 4 KiB alignment and mapped the whole input in small leaves. Its large initialized RAM backing could not supply large PTEs at that alias. Each raw replayable-fault packet also formatted a trace line in the same bounded diagnostic ring as request timestamps.",
+  "change": "Start the first-touch source at its existing backing-aligned page and reserve a backing-aligned alias. Bind only the original exact PLE subrange. The same Input maps that retained Object, fences, replays and unmaps once; no new backing or eager mapping is added. Remove raw packet trace formatting while keeping fault decoding/counts/placement notes. Stats drains deferred diagnostics after taking execution counters. Request phase parsing requires the final sequence to match completed client outputs.",
+  "host_geometry_boundary": "A host Hardware seam supplies the existing PageTables and Input implementations with a coherent 64 MiB Object and the recorded 30199808-byte input size. Offsets 0, 0x123000 and 0x1ff000 are geometry controls, not measured model offsets. MMU read/write counts include PTE preparation/publication. Host elapsed time is not GPU latency. Tests delay map and replay fences, check repeated faults, original input translation at four offsets, and alias retirement with the source still pinned.",
+  "host_geometry": [
+    {
+      "aligned": false,
+      "source_offset": 0,
+      "bytes": 30199808,
+      "mapped_bytes": 30199808,
+      "mmu_reads": 180,
+      "mmu_writes": 15068,
+      "host_elapsed_ns": 668308,
+      "replays": 1,
+      "translation_and_retirement": true
+    },
+    {
+      "aligned": true,
+      "source_offset": 0,
+      "bytes": 30199808,
+      "mapped_bytes": 30199808,
+      "mmu_reads": 27,
+      "mmu_writes": 1259,
+      "host_elapsed_ns": 49830,
+      "replays": 1,
+      "translation_and_retirement": true
+    },
+    {
+      "aligned": false,
+      "source_offset": 1191936,
+      "bytes": 30199808,
+      "mapped_bytes": 30199808,
+      "mmu_reads": 180,
+      "mmu_writes": 15068,
+      "host_elapsed_ns": 620195,
+      "replays": 1,
+      "translation_and_retirement": true
+    },
+    {
+      "aligned": true,
+      "source_offset": 1191936,
+      "bytes": 30199808,
+      "mapped_bytes": 31391744,
+      "mmu_reads": 27,
+      "mmu_writes": 1550,
+      "host_elapsed_ns": 58693,
+      "replays": 1,
+      "translation_and_retirement": true
+    },
+    {
+      "aligned": false,
+      "source_offset": 2093056,
+      "bytes": 30199808,
+      "mapped_bytes": 30199808,
+      "mmu_reads": 180,
+      "mmu_writes": 15068,
+      "host_elapsed_ns": 605241,
+      "replays": 1,
+      "translation_and_retirement": true
+    },
+    {
+      "aligned": true,
+      "source_offset": 2093056,
+      "bytes": 30199808,
+      "mapped_bytes": 32292864,
+      "mmu_reads": 27,
+      "mmu_writes": 1260,
+      "host_elapsed_ns": 49099,
+      "replays": 1,
+      "translation_and_retirement": true
+    }
+  ],
+  "timing_parser_controls": [
+    {
+      "fixture": "missing-final",
+      "before_decode_ns": 0,
+      "after_decode_ns": null
+    },
+    {
+      "fixture": "complete",
+      "before_decode_ns": 600,
+      "after_decode_ns": 600
+    },
+    {
+      "fixture": "one-output",
+      "before_decode_ns": 0,
+      "after_decode_ns": 0
+    }
+  ],
+  "host_validation": {
+    "no_run": [
+      "os ordinary",
+      "os kernel",
+      "models ordinary",
+      "models kernel"
+    ],
+    "role": "x86_64-unknown-none release",
+    "focused_os_per_feature": 43,
+    "gpu_demand_integration_per_feature": 3,
+    "flash_state_per_feature": {
+      "passed": 8,
+      "missing_fixture_failures": 2
+    },
+    "standard_fixture_missing": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/data.json",
+    "baseline_runtime_fixture_failures": 14,
+    "baseline_boundary": "The unchanged baseline has the same two Flash allocation fixture failures in each feature mode; the runtime baseline also records fourteen failures at this absent input. No test source is changed.",
+    "build_jobs": 2,
+    "test_threads": 1
+  },
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "preserved": "Original kernels, demand faults and replay, access counters, large pages, semaphores, copy engines, runlist/preemption, BAR/peer NVMe and CPU waits; benchmark settings, Image format, paper, design and existing numbers/logs.",
+  "device_boundary": "No GPU or guest was started. The next existing scheduled Flash W2 scene must record commit-linked cold TTFT/TPOT, input placement and complete request timestamps. No post-change device speed is claimed.",
+  "validation_evidence": "/workspaces/.agent-state/coordinator/analysis/t-1640-lab-perf-flash-w2-3700ms-prefill"
+}

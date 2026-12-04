@@ -767,6 +767,8 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection) -> fmt::Result 
         Route::Stats => {
             let cycles = crate::platform::processor::owner_cycles();
             let (threads, interrupts) = crate::platform::processor::execution_counts();
+            #[cfg(all(feature = "kernel", target_os = "none"))]
+            unsafe { crate::log::ring::flush() };
             for (prefix, value) in [
                 ("{\"cpu_cycles\":", cycles.map(|(value, _)| value)),
                 (",\"cpu_cycle_mask\":", cycles.map(|(_, mask)| mask)),

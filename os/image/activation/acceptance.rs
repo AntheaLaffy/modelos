@@ -9,7 +9,7 @@ use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     resources::SlotBatch,
     gpu::{
-        page_tables::Mapping,
+        page_tables::{Mapping, BACKING_ALIGNMENT},
     },
     memory::{Ask, Kind, Tier},
     model::activation::{BindFailure, ExecutionLayout},
@@ -144,8 +144,7 @@ impl Acceptance {
             let cpu = this.metadata.as_ref().unwrap().pointer();
             this.slots = cpu.add(backing.slots).cast();
             this.refs = cpu.add(backing.refs).cast();
-            // A zero-sized frame is a model with no argument block of its own
-            // (Flash: its views are the Live port's arrays), so nothing to fill.
+            // A model without an argument block has no frame to initialize.
             if this.execution.frame.size() != 0 {
                 resources.model.initialize_arguments(
                     resources.registry(),
@@ -242,11 +241,15 @@ impl Acceptance {
                 resources.model.bind_argument_mapping(arguments)?;
                 if !cfg!(feature = "no-demand-paging") {
                     if let Some(range) = resources.model.argument_demand() {
-                        let source = arguments.sub(range.address, range.bytes);
-                        let reserved = space.reserve(range.bytes, 4096)?;
+                        let offset = self.arguments as u64 + range.address;
+                        let start = offset & !(BACKING_ALIGNMENT - 1);
+                        // Keep the initialized Object's large-leaf alignment at first touch.
+                        let source = MappedRange::new(self.mapping(1)?, start, offset - start + range.bytes);
+                        let reserved = space.reserve(source.bytes(), BACKING_ALIGNMENT)?;
+                        let alias = source.alias(reserved.range().address).sub(offset - start, range.bytes);
                         crate::log::note(b"ROLE_GPU_FAULT input_range instance=", &[(b"", self.instance),
-                            (b" address=", reserved.range().address), (b" bytes=", range.bytes)]);
-                        resources.model.bind_argument_demand(source.alias(reserved.range().address));
+                            (b" address=", alias.address()), (b" bytes=", range.bytes)]);
+                        resources.model.bind_argument_demand(alias);
                         self.input = Some(crate::gpu::page_tables::demand::Input::new(source, reserved.range().address));
                         self.input_va = Some(reserved);
                     }

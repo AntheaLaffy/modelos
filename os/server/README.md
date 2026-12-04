@@ -17,6 +17,8 @@ invalid operands to the single unknown-route result.
 external `interrupts`. Hardware observations absent on this platform remain
 JSON null. `eval/perf.py` retains the starting snapshot and differences the
 ending snapshot over scene traffic, recording the scopes in its receipt.
+The native stats response drains deferred diagnostics after sampling these
+counters, retaining final output timestamps before guest teardown.
 The load generator's numeric `X-ModelOS-Request-Id` is retained with the first
 parsed head time and logged at admission with the resolved Instance. It joins
 client rows to owner submit/first/last output observations without matching
