@@ -396,11 +396,16 @@ impl<'a> FlashSlot<'a> {
             };
             let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
-            let mixed = if round.window.is_none() && layers != 0 {
+            // Graphs without retained row layouts are placed once for this recording.
+            let layout = |graph: &modelos_core::model::graph::Graph<'_>, rows| -> Result<_> {
                 let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
-                c.graph.layout(round.inputs.rows(), &mut offsets)?;
+                graph.layout(rows, &mut offsets)?;
+                Ok(offsets)
+            };
+            let prompt_offsets = round.window.is_none().then(|| layout(&c.graph, round.inputs.rows())).transpose()?;
+            let mixed = if round.window.is_none() && layers != 0 {
                 let buffer = crate::flash::arch::buffer::EXPERT_Q81;
-                Some(c.arena.sub(offsets[buffer as usize], c.graph.buffer_bytes(buffer, round.inputs.rows())?))
+                Some(c.arena.sub(prompt_offsets.as_ref().unwrap()[buffer as usize], c.graph.buffer_bytes(buffer, round.inputs.rows())?))
             } else { None };
             for (l, groups) in declared.iter().enumerate() {
                 // The groups write the routed rows into the walk's `ymiss`,
@@ -461,13 +466,6 @@ impl<'a> FlashSlot<'a> {
                 crate::flash::arch::draft_facts(model, draft.capacity, c.layout().units)).transpose()?;
             let draft_graph = draft_facts.as_ref().map(|facts|
                 crate::flash::arch::draft_graph(model, model.prompt().weights().draft_options().unwrap(), true, facts)).transpose()?;
-            // Graphs without retained row layouts are placed once for this recording.
-            let layout = |graph: &modelos_core::model::graph::Graph<'_>, rows| -> Result<_> {
-                let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
-                graph.layout(rows, &mut offsets)?;
-                Ok(offsets)
-            };
-            let prompt_offsets = round.window.is_none().then(|| layout(&c.graph, round.inputs.rows())).transpose()?;
             let draft_offsets = batches.iter().map(|batch| layout(&draft_graph.unwrap(), batch.rows)).collect::<Result<Vec<_>>>()?;
             let mtp_offsets = fronts.first().map(|(frame, _, _)| *frame).or_else(|| tails.first().map(|(frame, _)| *frame))
                 .map(|frame| layout(frame.graph(), 1)).transpose()?;
