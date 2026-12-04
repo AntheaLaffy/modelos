@@ -772,21 +772,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         Ok(())
     }
     unsafe fn retire(&self) {
-        // Runtime::detach ended all compiler/round borrows. Clear these views
-        // before any original CPU frame, Mapping or backing may be retired.
-        // The model itself stays: a retained wake binds new banks to it.
-        let preparation = (&mut *self.preparation.get()).take();
-        match &mut *self.model.get() {
-            Live::Dense { model, arguments } => {
-                *arguments = None;
-                model.binding.attach(&[]);
-            }
-            Live::Hybrid { model, arguments } => {
-                if let Some(preparation) = preparation.as_ref() { (&mut *preparation.template.cache.get()).clear(); }
-                *arguments = None;
-                model.binding.attach(&[]);
-            }
-        }
+        // Detach drained every reader; end model views while C7 retains its template.
+        *self.preparation.get() = None;
+        let binding = match &mut *self.model.get() {
+            Live::Dense { model, arguments } => { *arguments = None; &model.binding }
+            Live::Hybrid { model, arguments } => { *arguments = None; &model.binding }
+        };
+        binding.attach(&[]);
         *self.inputs.get() = None;
         *self.metadata.get() = None;
         *self.parts.get() = None;

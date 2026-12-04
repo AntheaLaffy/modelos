@@ -26,6 +26,7 @@ pub(super) enum RelocationSite {
         slot: CopySlot,
         worker: Option<usize>,
         patch: Option<usize>,
+        arguments: Option<[u16; 2]>,
     },
     DescriptorUpload(CopySlot),
     Acquire { words: usize, value: u32 },

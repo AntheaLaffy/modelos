@@ -303,7 +303,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         Kernel(u32, [u32; 3], Vec<u8>),
     }
     let mut events = Vec::new();
-    verify(&recipe, &requests, &copies, pointers, |c| {
+    verify(&recipe, &requests, &copies, pointers, |c, _| {
             events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
                 Step::Kernel { role, parameters, grid, .. } => Event::Kernel(u32::from_le_bytes(role[..4].try_into().unwrap()), grid, parameters.to_vec()),
@@ -376,7 +376,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let mut fresh_events = Vec::new();
     let mut fresh_copies = copies.clone();
     fresh_copies.remove(1);
-    verify(&recipe, &fresh, &fresh_copies, pointers, |c| {
+    verify(&recipe, &fresh, &fresh_copies, pointers, |c, _| {
             fresh_events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
                 Step::Kernel { role, parameters, grid, .. } => Event::Kernel(u32::from_le_bytes(role[..4].try_into().unwrap()), grid, parameters.to_vec()),

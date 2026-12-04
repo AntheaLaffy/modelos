@@ -292,7 +292,7 @@ impl<'a> Binding<'a> {
         intent: modelos_core::engine::policy::batch::BatchIntent<'_>, slot: &mut SlotLease<'a, 'a>,
     ) -> Result<()> {
         unsafe {
-            let mtp = rounds.geometry().has_mtp();
+            let mtp = rounds.layout.has_mtp();
             let preparation = self.stable_preparation;
             let layout = Flight::layout();
             let extra_cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
@@ -417,7 +417,7 @@ impl<'a> Binding<'a> {
                 .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
                     destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
-            let capacity = Flight::copy_ports(&rounds.geometry(), batch.len());
+            let capacity = Flight::copy_ports(&rounds.layout, batch.len());
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
             let mut count = 0;
             for upload in written.uploads(&rounds.metadata.layout, source.address(), rounds.metadata.destination.address()).chain(index_uploads) {
@@ -428,13 +428,19 @@ impl<'a> Binding<'a> {
             let target_ports = target.copy_ports(round.sampled,
                 core::slice::from_raw_parts_mut(copy_cpu.add(count).cast::<MaybeUninit<CopyOperands>>(), capacity - count))?;
             count += target_ports.operands.len();
+            // Only declared pointer fields are resolved through the current owner's ranges.
+            let ranges = [readback, rounds.workspace, rounds.state, rounds.metadata.destination, rounds.metadata.zeros]
+                .into_iter().chain(rounds.model.binding.parts().iter().map(|p|
+                    MappedRange::over(p.mapping, p.more, 0, p.source.bytes)));
+            let base_ports = if mtp { ARGUMENTS * batch.len() + rows } else { 0 };
             let arguments = core::slice::from_raw_parts_mut(
                 extra_cpu.add(layout.bytes + capacity * (core::mem::size_of::<CopyOperands>() + core::mem::size_of::<CopySlot>())).cast::<u64>(),
-                if mtp { ARGUMENTS * batch.len() + rows } else { 0 },
+                base_ports + ranges.clone().count(),
             );
+            for (port, range) in ranges.clone().enumerate() { arguments[base_ports + port] = range.address(); }
             let mut row = 0;
             for (i, w) in round.work[..if mtp { batch.len() } else { 0 }].iter().enumerate() {
-                let geometry = rounds.geometry();
+                let geometry = rounds.layout;
                 let slot = u64::from(geometry.canonical_slot(w.handle.slot));
                 let [conv, recurrent] = geometry.cell_bytes();
                 arguments[ARGUMENTS*i..ARGUMENTS*(i+1)].copy_from_slice(&[
@@ -462,7 +468,7 @@ impl<'a> Binding<'a> {
                     output[COLUMN_BANK * ROWS + i].get().write(i64::from(round.work[i].count - 1));
                     output[NEXT_BANK * ROWS + i].get().write(i64::from(round.next[i]));
                     for column in 0..3 {
-                        output[RECURRENT_TABLE + 3*i + column].get().write(i64::from(rounds.geometry().recurrent_slot(round.work[i].handle.slot, column as u32)));
+                        output[RECURRENT_TABLE + 3*i + column].get().write(i64::from(rounds.layout.recurrent_slot(round.work[i].handle.slot, column as u32)));
                     }
                 }
             }
@@ -495,7 +501,7 @@ impl<'a> Binding<'a> {
                     arguments[ARGUMENTS*i + 6 + usize::from(!prime)] = readback.address() + first as u64;
                     let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
                     let hidden = draft.scratch.get(Buffer::Hidden);
-                    let row_bytes = rounds.geometry().hidden_row_bytes();
+                    let row_bytes = rounds.layout.hidden_row_bytes();
                     if prime {
                         let first: u64 = round.work[..i].iter().map(|w| u64::from(w.count)).sum();
                         copy_cpu.add(count).write(CopyOperands { source: target_hidden.unwrap().address() + first * row_bytes,
@@ -536,21 +542,34 @@ impl<'a> Binding<'a> {
                 };
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
-                let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_>, fixed: &[usize]| -> gpu::Result<()> {
-                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence, None)?;
-                    for &argument in fixed { sequence.argument(argument, 0, readback.address(), 1); }
-                    sequence.argument(432, 0, readback.address(), 1);
-                    Ok(())
+                let pointer_port = |value| {
+                    let (port, range) = ranges.clone().enumerate().find(|(_, r)| value >= r.address() && value - r.address() < r.bytes()).unwrap();
+                    ((1 + base_ports + port) as u16, range.address())
                 };
-                let gather = |sequence: &mut gpu::program::Sequence<'_>, shape: [u32; 5], index: MappedRange<'_>, source: MappedRange<'_>, destination: MappedRange<'_>, fixed: &[usize], patches: &[(usize, usize)]| -> gpu::Result<()> {
+                let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_>, pointers: &mut dyn Iterator<Item = usize>, patches: &[(usize, usize)], copy: Option<usize>| -> gpu::Result<Option<CopySlot>> {
+                    let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence, copy)?;
+                    if let gpu::program::Step::Kernel { role, parameters, .. } = command {
+                        let semaphore = [qwen3_5::Op::GateTensor as u32, qwen3_5::Op::MtpTensor as u32].contains(&u32::from_le_bytes(role.get(4..8).ok_or(gpu::Error::Invalid)?.try_into().unwrap())).then_some(48);
+                        for offset in pointers.chain(semaphore).filter(|offset| !patches.iter().any(|(at, _)| at == offset)) {
+                            let value = u64::from_le_bytes(parameters[offset..offset+8].try_into().unwrap());
+                            if value == 0 { continue; }
+                            let (port, base) = pointer_port(value);
+                            sequence.argument(offset, port, base, 1);
+                        }
+                    }
+                    if let gpu::program::Step::Copy { source, destination, .. } = command {
+                        if copy.is_none() { sequence.copy_arguments([source, destination].map(pointer_port)); }
+                    }
+                    for &(offset, port) in patches { sequence.argument(offset, (1 + port) as u16, arguments[port], 1); }
+                    Ok(copied)
+                };
+                let gather = |sequence: &mut gpu::program::Sequence<'_>, shape: [u32; 5], index: MappedRange<'_>, source: MappedRange<'_>, destination: MappedRange<'_>, patches: &[(usize, usize)]| -> gpu::Result<()> {
                     let [rows, width, count, threads, stride] = shape;
                     frames.stage(b"index_select", 0, |name| Ok(match name {
                         b"rows" => rows, b"columns" => width, b"vocab" => count,
                         b"blocks" => threads, b"stride" => stride, _ => return Err(gpu::Error::Unsupported),
                     }.into()), &[destination.address(), source.address(), index.address()],
-                        &mut |step, _| record(sequence, step, fixed))?;
-                    for &(offset, port) in patches { sequence.argument(offset, (1 + port) as u16, arguments[port], 1); }
-                    Ok(())
+                        &mut |step, pointers| record(sequence, step, pointers, patches, None).map(|_| ()))
                 };
                 let append = |sequence: &mut gpu::program::Sequence<'_>, wave: &Wave<'_, '_>, sample, start: usize, mut bound: qwen3_5::forward::CopyPorts<'_>, copies: &mut [MaybeUninit<CopySlot>]| -> gpu::Result<()> {
                     let mut convolution = 0;
@@ -564,18 +583,15 @@ impl<'a> Binding<'a> {
                     };
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), layout.offsets()), gpu::Error::from,
-                        |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
-                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.registry, sequence, port.map(|port| start + port))?;
-                            if let Some(port) = port { copies[start+port].write(copied.unwrap()); }
-                            if let gpu::program::Step::Kernel { role, .. } = command {
-                                let op = u32::from_le_bytes(role.get(4..8).ok_or(gpu::Error::Invalid)?.try_into().unwrap());
-                                if wave.inputs.verification.is_some() && op == qwen3_5::Op::Convolution as u32 {
-                                    let index = convolution % histories;
-                                    let request = requests.iter().scan(0, |end, q| { *end += q.tokens as usize; Some(*end) }).position(|end| index < end).unwrap();
-                                    sequence.argument(64, (1 + ARGUMENTS*requests.len() + index) as u16, wave.inputs.gdn_indices.address() + request as u64*4, 1);
-                                    convolution += 1;
-                                }
-                                if op == qwen3_5::Op::ArgMax as u32 { sequence.argument(1008, 0, readback.address(), 1); }
+                        |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, pointers, port| {
+                            let patches = if wave.inputs.verification.is_some()
+                                && matches!(&command, gpu::program::Step::Kernel { role, .. } if role.get(4..8) == Some((qwen3_5::Op::Convolution as u32).to_le_bytes().as_slice())) {
+                                let patch = (64, ARGUMENTS*requests.len() + convolution % histories);
+                                convolution += 1;
+                                Some(patch)
+                            } else { None };
+                            if let (Some(port), Some(copy)) = (port, record(sequence, command, pointers, patches.as_slice(), port.map(|port| start + port))?) {
+                                copies[start+port].write(copy);
                             }
                             Ok(())
                         })) )?;
@@ -619,16 +635,16 @@ impl<'a> Binding<'a> {
                                 GREEDY.record(self.registry, &mut sequence,
                                     readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64),
                                     bank(0), bank(COLUMN_BANK), batch.len())?;
-                                for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address(), 1); }
+                                for argument in (0..64).step_by(8) { sequence.argument(argument, (1 + base_ports) as u16, readback.address(), 1); }
                                 Ok(())
                             }
                             "columns" => gather(&mut sequence, [1,4,3,1,4], index,
-                                readback.sub(((RECURRENT_TABLE+3*i)*8) as u64,24), recurrent, &[0,216], &[]).map_err(Into::into),
+                                readback.sub(((RECURRENT_TABLE+3*i)*8) as u64,24), recurrent, &[]).map_err(Into::into),
                             "next" => {
                                 let n = u64::from(round.work[i].count);
                                 gather(&mut sequence, [1,4,n as u32,1,4], index,
                                     readback.sub(first*8,n*8), bank(NEXT_BANK).sub((i*8) as u64,8),
-                                    &[0], &[(216, ARGUMENTS*i+4), (664, ARGUMENTS*i+5)]).map_err(Into::into)
+                                    &[(216, ARGUMENTS*i+4), (664, ARGUMENTS*i+5)]).map_err(Into::into)
                             }
                             "indices" => copy(indices_ports[i].unwrap()).map_err(Into::into),
                             _ => {
@@ -637,26 +653,23 @@ impl<'a> Binding<'a> {
                                 let (draft, input, metadata, variants, port, draft_ports) = drafts[i][usize::from(!prime)].as_mut().unwrap();
                                 let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
                                 let hidden = draft.scratch.get(Buffer::Hidden);
-                                let row_bytes = rounds.geometry().hidden_row_bytes();
+                                let row_bytes = rounds.layout.hidden_row_bytes();
                                 let length = ARGUMENTS*i+5;
                                 match op {
                                     "prime_metadata" | "second_metadata" => {
                                         let patches = [(216, ARGUMENTS*i+6+usize::from(!prime)), (664, length)];
                                         gather(&mut sequence, [1,(stride/2) as u32,*variants,u32::MAX,(stride/2) as u32], index,
                                             readback.sub(*metadata as u64, u64::from(*variants)*stride as u64), rounds.metadata.destination,
-                                            &[], &patches[..1+usize::from(round.verify)]).map_err(Into::into)
+                                            &patches[..1+usize::from(round.verify)]).map_err(Into::into)
                                     }
                                     "prime_state" => {
                                         let mut selected = 0;
-                                        rounds.model.promote_mtp(rounds.geometry(), rounds.state, input.handle.slot, [column,recurrent], &mut |c: gpu::program::Step<'_>| {
-                                            record(&mut sequence, c, &[])?;
-                                            let hidden = selected == 2 * rounds.geometry().layer_counts()[0];
+                                        rounds.model.promote_mtp(rounds.layout, rounds.state, input.handle.slot, [column,recurrent], &mut |c: gpu::program::Step<'_>, pointers: &mut dyn Iterator<Item = usize>| {
+                                            let hidden = selected == 2 * rounds.layout.layer_counts()[0];
                                             let destination = ARGUMENTS*i + if hidden { 3 } else if selected % 2 == 0 { 0 } else { 2 };
-                                            sequence.argument(0, (1+destination) as u16, arguments[destination], 1);
-                                            if hidden || selected % 2 == 0 {
-                                                let source = ARGUMENTS*i + if hidden { 3 } else { 1 };
-                                                sequence.argument(216, (1+source) as u16, arguments[source], 1);
-                                            }
+                                            let source = ARGUMENTS*i + if hidden { 3 } else { 1 };
+                                            let patches = [(0, destination), (216, source)];
+                                            record(&mut sequence, c, pointers, &patches[..1+usize::from(hidden || selected % 2 == 0)], None)?;
                                             selected += 1;
                                             Ok(())
                                         }).map_err(Into::into)
@@ -664,17 +677,17 @@ impl<'a> Binding<'a> {
                                     "prime_hidden" => copy(*port).map_err(Into::into),
                                     "prime_ids" if round.verify => gather(&mut sequence,
                                         [input.count,2,input.count,1,4], identity,
-                                        readback.sub(first*8,u64::from(input.count)*8), ids, &[],
+                                        readback.sub(first*8,u64::from(input.count)*8), ids,
                                         &[(216,ARGUMENTS*i+4),(440,length),(664,length)]).map_err(Into::into),
                                     "prime_ids" => copy(*port + 1).map_err(Into::into),
                                     "second_ids" => {
                                         let n = if round.work[i].count > 16 { 1 } else { round.work[i].count };
                                         let patches = if round.work[i].count <= 16 { &[(664,length)][..] } else { &[] };
                                         gather(&mut sequence, [1,2,n,1,4], if n == 1 { identity } else { column },
-                                            bank(PRIME_BANK+i).sub(0,u64::from(n)*8), ids, &[216], patches).map_err(Into::into)
+                                            bank(PRIME_BANK+i).sub(0,u64::from(n)*8), ids, patches).map_err(Into::into)
                                     }
                                     "second_hidden" => gather(&mut sequence, [1,(row_bytes/2) as u32,round.work[i].count,1,(row_bytes/2) as u32],
-                                        column, previous_hidden.unwrap(), hidden, &[], &[(664,length)]).map_err(Into::into),
+                                        column, previous_hidden.unwrap(), hidden, &[(664,length)]).map_err(Into::into),
                                     "prime" | "second" => {
                                         let start = *port + usize::from(prime) * (1 + usize::from(!round.verify && round.work[i].position + round.work[i].count >= round.prompt[i]));
                                         let draft_ports = draft_ports.take().unwrap();
@@ -713,7 +726,7 @@ impl<'a> Binding<'a> {
             for (i, &w) in batch.iter().enumerate() {
                 round.work[i].token = w.token;
                 round.states[i] = self.inputs.speculation(w);
-                if flight.rounds.geometry().has_mtp() { round.known[i] = self.inputs.round_tokens(round.work[i]); }
+                if flight.rounds.layout.has_mtp() { round.known[i] = self.inputs.round_tokens(round.work[i]); }
             }
             self.inputs.seal_tokens(&round.work[..batch.len()], slot.aliases().rows.as_ptr().cast::<u64>().cast_mut());
             if round.verify {
@@ -726,7 +739,7 @@ impl<'a> Binding<'a> {
             self.inputs.retain_indices(batch, (*prepared).indices);
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
             let receipt = &flight.output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
-            let retained = if flight.rounds.geometry().has_mtp() { RetainedRound::Mtp(flight) }
+            let retained = if flight.rounds.layout.has_mtp() { RetainedRound::Mtp(flight) }
                 else { RetainedRound::Target { sampled: round.sampled } };
             self.bind_program_step(slot, step, receipt, &|port| (*prepared).arguments[port], retained)
         }

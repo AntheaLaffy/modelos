@@ -39,7 +39,7 @@ impl<'a> NativeBinding<'a> {
     pub unsafe fn attach(&self, parts: &'a [MappedPart<'a>]) {
         self.parts.set(core::mem::transmute(parts));
     }
-    fn parts(&self) -> &'a [MappedPart<'a>] {
+    pub fn parts(&self) -> &'a [MappedPart<'a>] {
         unsafe { core::mem::transmute(self.parts.get()) }
     }
     pub fn directory(&self) -> &NativeDirectory<'a> {

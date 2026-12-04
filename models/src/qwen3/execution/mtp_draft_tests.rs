@@ -11,10 +11,6 @@ use modelos_core::{
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
-mod paths {
-    extern crate std;
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
-}
 
 fn whole(map: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
     MappedRange::new(map, 0, map.bytes())
@@ -23,8 +19,7 @@ fn whole(map: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
 #[test]
 #[ignore = "actual sole 27B Image; real metadata and Memory with emulated MMU"]
 fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
-    let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
-    let (bytes, ranges, directory, _) = support::current(image.to_str().unwrap());
+    let (bytes, ranges, directory, _) = super::program_tests::current_image();
     let directory = modelos_core::image::NativeDirectory::embedded(&directory, bytes).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, ranges[0].bytes);

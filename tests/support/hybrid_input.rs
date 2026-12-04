@@ -87,7 +87,7 @@ pub fn lower(
 ) -> modelos_core::gpu::Result<()> {
     let mut storage = vec![core::mem::MaybeUninit::uninit(); 4096];
     let mut ports = wave.copy_ports(true, &mut storage)?;
-    wave.lower(op, layer, operands, &mut ports, &mut |command, _| sink(command))
+    wave.lower(op, layer, operands, &mut ports, &mut |command, _, _| sink(command))
 }
 /// Walk one round's composed stages without a Sequence; `lower` emits each.
 pub fn walk_mask(
@@ -120,7 +120,7 @@ pub fn walk(
     let mut bytes = Vec::new();
     let mut storage = vec![core::mem::MaybeUninit::uninit(); 4096];
     let mut ports = wave.copy_ports(sample, &mut storage)?;
-    let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut ports, &mut |command, _| {
+    let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut ports, &mut |command, _, _| {
         match &command {
             Step::Copy { source, destination, bytes: count } => {
                 bytes.push(0); bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes()); bytes.extend(count.to_le_bytes());

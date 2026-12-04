@@ -90,10 +90,10 @@ pub struct CopyPorts<'a> {
     head: Range<usize>,
 }
 impl CopyPorts<'_> {
-    fn emit(&self, range: Range<usize>, sink: &mut impl FnMut(Step<'_>, Option<usize>) -> Result<()>) -> Result<()> {
+    fn emit(&self, range: Range<usize>, sink: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>, Option<usize>) -> Result<()>) -> Result<()> {
         for port in range {
             let CopyOperands { source, destination, bytes } = self.operands[port];
-            sink(Step::Copy { source, destination, bytes }, Some(port))?;
+            sink(Step::Copy { source, destination, bytes }, &mut core::iter::empty(), Some(port))?;
         }
         Ok(())
     }
@@ -185,7 +185,7 @@ impl Wave<'_, '_> {
         let head = hidden.end..count;
         Ok(CopyPorts { operands: unsafe { storage[..count].assume_init_ref() }, initialize, histories, hidden, head })
     }
-    fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_>, Option<usize>) -> Result<()>) -> Result<()> {
+    fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>, Option<usize>) -> Result<()>) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
         let base = crate::qwen::binding::layer_name(i).map_err(|_| Error::Bounds)?;
@@ -200,7 +200,7 @@ impl Wave<'_, '_> {
         let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
         let state = state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes));
         let (conv, recurrent) = self.state_layout.gdn(self.layers[i as usize].state_rank, state);
-        self.recipe_stage(b"gdn_projections", i, o, &mut |c| sink(c, None))?;
+        self.recipe_stage(b"gdn_projections", i, o, &mut |c, pointers| sink(c, pointers, None))?;
         let mut port = ports.histories.start;
         ports.histories.start += self.inputs.requests.iter().map(|q| q.tokens as usize + 1 + usize::from(q.previous != 0)).sum::<usize>();
         super::gdn::verify(&m.schema().recipe, self.inputs.requests, &ports.operands[port..ports.histories.start], &[
@@ -212,14 +212,14 @@ impl Wave<'_, '_> {
                 (b"a_log", weight("linear_attn.attn.A_log")?), (b"dt_bias", weight("linear_attn.attn.dt_bias")?),
                 (b"state_indices", v.state_indices), (b"cu_seqlens", v.cu_seqlens), (b"accepted", v.accepted),
                 (b"recurrent_state", recurrent), (b"z", s.get(B::Z)), (b"norm_weight", weight("linear_attn.norm.weight")?), (b"normalized", s.at(&o[5])),
-            ], &mut |command: Step<'_>| {
+            ], &mut |command: Step<'_>, pointers: &mut dyn Iterator<Item = usize>| {
             let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };
-            sink(command, copy)
+            sink(command, pointers, copy)
         })?;
-        self.recipe_stage(b"gdn_output", i, o, &mut |c| sink(c, None))?;
+        self.recipe_stage(b"gdn_output", i, o, &mut |c, pointers| sink(c, pointers, None))?;
         Ok(())
     }
-    fn recipe_stage(&self, name: &[u8], layer: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_>) -> Result<()>) -> Result<()> {
+    fn recipe_stage(&self, name: &[u8], layer: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];
         let requests = match &self.round {
             Round::Prompt(plan, _) => plan.shape().sequences,
@@ -257,7 +257,7 @@ impl Wave<'_, '_> {
         let mut key = [0; 64];
         key[..name.len()].copy_from_slice(name);
         key[name.len()..name.len()+4].copy_from_slice(&rows.to_le_bytes());
-        self.model.schema().recipe.stage(&key[..name.len()+4], self.device.compute_units, input, &addresses[..o.len()], &mut |step, _| sink(step))
+        self.model.schema().recipe.stage(&key[..name.len()+4], self.device.compute_units, input, &addresses[..o.len()], sink)
     }
 
 
@@ -271,29 +271,21 @@ impl Wave<'_, '_> {
         layer: u32,
         o: &[Resolved],
         ports: &mut CopyPorts<'_>,
-        sink: &mut impl FnMut(Step<'_>, Option<usize>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>, Option<usize>) -> Result<()>,
     ) -> Result<()> {
-        let s = &self.scratch;
-        match op {
-            "embedding" => {
-                ports.emit(ports.initialize.clone(), sink)?;
-                self.recipe_stage(b"embedding", 0, o, &mut |c| sink(c, None))
-            },
-            "gated_delta" if matches!(self.round, Round::Prompt(..)) => self.recipe_stage(b"gdn_prompt", layer, o, &mut |c| sink(c, None)),
-            "gated_delta" if self.inputs.verification.is_some() => self.verify_gdn(layer, o, ports, sink),
-            "input_norm" | "gated_delta" | "attention" | "feed_forward" => self.recipe_stage(op.as_bytes(), layer, o, &mut |c| sink(c, None)),
-            "final_norm" => {
-                self.recipe_stage(b"final_norm", 0, if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { &o[..o.len()-2] } else { o }, &mut |c| sink(c, None))?;
-                if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { ports.emit(ports.hidden.clone(), sink)?; }
-                Ok(())
-            },
-            "draft" => self.recipe_stage(b"draft", 0, o, &mut |c| sink(c, None)),
-            "sample" => {
-                if s.layout().is_prompt() { ports.emit(ports.head.clone(), sink)?; }
-                self.recipe_stage(b"sample", 0, o, &mut |c| sink(c, None))
-            }
-            _ => Err(Error::Invalid),
-        }
+        let save_hidden = op == "final_norm" && o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE);
+        let name: &[u8] = match op {
+            "embedding" => { ports.emit(ports.initialize.clone(), sink)?; b"embedding" }
+            "gated_delta" if matches!(self.round, Round::Prompt(..)) => b"gdn_prompt",
+            "gated_delta" if self.inputs.verification.is_some() => return self.verify_gdn(layer, o, ports, sink),
+            "sample" => { if self.scratch.layout().is_prompt() { ports.emit(ports.head.clone(), sink)?; } b"sample" }
+            "input_norm" | "gated_delta" | "attention" | "feed_forward" | "final_norm" | "draft" => op.as_bytes(),
+            _ => return Err(Error::Invalid),
+        };
+        self.recipe_stage(name, if matches!(op, "embedding" | "final_norm" | "draft" | "sample") { 0 } else { layer },
+            if save_hidden { &o[..o.len()-2] } else { o }, &mut |c, pointers| sink(c, pointers, None))?;
+        if save_hidden { ports.emit(ports.hidden.clone(), sink)?; }
+        Ok(())
     }
 }
 /// The hybrid graph's state group 0 and Live ports (`tools/arch/graph.rs`):

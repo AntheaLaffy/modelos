@@ -43,7 +43,7 @@ pub fn verify(
     requests: &[super::forward::Request],
     copies: &[modelos_core::gpu::program::CopyOperands],
     pointers: &[(&[u8], MappedRange<'_>)],
-    mut sink: impl FnMut(Step<'_>) -> Result<()>,
+    mut sink: impl FnMut(Step<'_>, &mut dyn Iterator<Item = usize>) -> Result<()>,
 ) -> Result<()> {
     let mut port = 0;
     let mut run = |name: &[u8], request: usize, token: u32| {
@@ -57,9 +57,9 @@ pub fn verify(
                 _ => return Err(modelos_core::gpu::Error::Invalid),
             })
         };
-        recipe.stage(name, 0, input, &[], &mut |step, _| {
+        recipe.stage(name, 0, input, &[], &mut |step, pointers| {
             if matches!(step, Step::Copy { .. }) { port += 1; }
-            sink(step)
+            sink(step, pointers)
         })
     };
     // Restore every prior selection before replacing any history bank.

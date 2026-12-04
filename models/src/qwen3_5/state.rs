@@ -242,14 +242,14 @@ impl Model<'_, Schema<'_>> {
         state: MappedRange<'_>,
         lease: u32,
         indices: [MappedRange<'_>; 2],
-        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_>) -> Result<()>,
+        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_>, &mut dyn Iterator<Item = usize>) -> Result<()>,
     ) -> Result<()> {
         let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows: u32, index: usize| {
             self.schema().recipe.stage(b"promote", 0, |name| Ok(match name {
                 b"columns" => (destination.bytes() / 2) as i64,
                 b"vocab" => rows.into(), _ => return Err(modelos_core::gpu::Error::Unsupported),
             }), &[destination.address(), source.address(), indices[index].address()],
-                &mut |step, _| sink(step))
+                &mut sink)
         };
         let slot = layout.canonical_slot(lease);
         for rank in 0..layout.gdn_layers {

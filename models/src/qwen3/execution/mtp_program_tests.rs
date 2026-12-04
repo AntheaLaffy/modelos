@@ -21,7 +21,7 @@ mod paths {
     extern crate std;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
 }
-fn current_image() -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>, Vec<u8>) {
+pub(super) fn current_image() -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>, Vec<u8>) {
     let (mut bytes, mut ranges, mut directory, payload) = support::current(paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin").to_str().unwrap());
     if let Some(root) = std::env::var_os("MODELOS_HYBRID_PREVIEW") {
         let root = std::path::PathBuf::from(root);
@@ -35,8 +35,7 @@ fn current_image() -> (u64, [modelos_core::image::FileRange; 3], Vec<u8>, Vec<u8
 }
 fn module_storage(owner: &mut support::Owner, sources: &[modelos_core::image::Program<'_>], payload: ProgramPayload<'_>)
     -> (Vec<gpu::page_tables::Mapping>, Vec<Vec<u8>>, gpu::page_tables::Mapping, gpu::page_tables::Mapping, LocalStorage) {
-    let mut code = Vec::new();
-    let mut templates = Vec::new();
+    let (mut code, mut templates) = (Vec::new(), Vec::new());
     let mut max_local = 16;
     let mut address = 0x8000000000;
     for source in sources {
@@ -178,10 +177,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
     let mut mappings: Vec<_> = code.iter().collect();
     mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
-    let mut fifo = [0u64; 4];
-    let mut userd = [0u32; 36];
-    let mut bell = [0u32; 37];
-    let mut pending = [Pending::FREE; 4];
+    let (mut fifo, mut userd, mut bell, mut pending) = ([0u64; 4], [0u32; 36], [0u32; 37], [Pending::FREE; 4]);
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         core::slice::from_raw_parts_mut(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
@@ -493,11 +489,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
 
 #[test]
 #[ignore = "sole 27B Image; compares fresh recording and retained replay, GPU/MMU emulated"]
-fn verification_row_distributions_share_the_original_recording() {
+fn verification_row_distributions_and_wake_mappings_share_the_recording() {
     for (phase, prompt, a, b) in [(Phase::Decode, 2, [1, 1], [1, 1]), (Phase::Decode, 2, [2, 3], [3, 2]),
         (Phase::Prefill, 8, [2, 3], [3, 2]), (Phase::Prefill, 8, [2, 5], [3, 4]),
         (Phase::Prefill, 32, [17, 18], [18, 17])] {
-        let cases = [(0, a), (1, b), (0, b), (1, a)];
+        let cases = [(0, a), (1, b), (2, b), (3, a)];
         let replayed = row_distributions(&cases, phase, prompt);
         assert!(replayed.iter().all(|r| r.0 == replayed[0].0), "{phase:?}, {a:?}/{b:?}");
         for (case, replay) in cases.into_iter().zip(replayed) {
@@ -558,30 +554,34 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
     let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
     let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
+    let (wake_weights, wake_rotary) = (owner.map_object(weights.object(), 0x100000000000), owner.map_object(rotary.object(), 0x200000000000));
+    let wake_parts = [MappedPart { more: &[], source: ranges[0], mapping: &wake_weights }, MappedPart { more: &[], source: ranges[1], mapping: &wake_rotary }];
+    let wake_state = owner.map_object(pool.object(), 0x300000000000);
+    let wake_metadata_map = owner.map_object(metadata_map.object(), 0x400000000000);
+    let wake_metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&wake_metadata_map), whole(&wake_state), whole(&wake_state).sub(0, 4096));
+    let wake_workspace = owner.map_object(workspace.object(), 0x500000000000);
+    let wake_rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&wake_workspace), whole(&wake_state), &wake_metadata, 257, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
     let mut mappings: Vec<_> = code.iter().collect();
-    mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
-    let mut fifo = [0u64; 4];
-    let mut userd = [0u32; 36];
-    let mut bell = [0u32; 37];
-    let mut pending = [Pending::FREE; 4];
+    mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map, &wake_weights, &wake_rotary, &wake_state, &wake_metadata_map, &wake_workspace]);
+    let (mut fifo, mut userd, mut bell, mut pending) = ([0u64; 4], [0u32; 36], [0u32; 37], [Pending::FREE; 4]);
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         core::slice::from_raw_parts_mut(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
     let mut native = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
         registry, windows, local, &mappings, inputs, &preparation) };
-
-    let original = [work, sibling];
-    let mut result = Vec::new();
+    let (original, mut result) = ([work, sibling], Vec::new());
     let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
     let mut planner = Planner::new(16, 6).unwrap();
     let batches = cases.iter().map(|(_, counts)| core::array::from_fn::<_, 2, _>(|i| Work {
         position: if phase == Phase::Prefill { prompt - counts[i] } else { 2 }, ..original[i] })).collect::<Vec<_>>();
     for (&(requested_slot, counts), batch) in cases.iter().zip(&batches) {
+        unsafe { model.binding.attach(if requested_slot & 2 == 0 { &parts } else { &wake_parts }); }
+        let rounds = if requested_slot & 2 == 0 { rounds } else { wake_rounds };
         let ready = batch.map(|w| ReadyRequest { work: w,
             ready_tokens: 1, proposals: 2, ..Default::default() });
         let demands = ready.iter().zip(counts).flat_map(|(r, count)| [0, 1, 2].map(|pass|
             PassDemand { request: r.work.handle, pass, target_rows: if pass == 2 { 1 } else { count }, target_query_work: u64::from(count) })).collect::<Vec<_>>();
-        let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
+        let held = (requested_slot & 1 != 0).then(|| preparation.slots().reserve().unwrap());
         let mut slot = preparation.slots().reserve().unwrap();
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },

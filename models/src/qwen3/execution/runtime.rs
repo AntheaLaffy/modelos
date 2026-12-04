@@ -308,7 +308,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
     ) -> Result<Option<os_model::CheckpointLayout>> {
         match self.model {
             Source::Hybrid(rounds) => crate::qwen::checkpoint::Checkpoint::hybrid(
-                rounds.model.schema(), rounds.geometry(), rounds.state, self.inputs.reservation(w),
+                rounds.model.schema(), rounds.layout, rounds.state, self.inputs.reservation(w),
             ).layout(copy),
             Source::Qwen(_) => Ok(None),
         }
@@ -319,7 +319,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
     ) -> Result<()> {
         match self.model {
             Source::Hybrid(rounds) => crate::qwen::checkpoint::Checkpoint::hybrid(
-                rounds.model.schema(), rounds.geometry(), rounds.state, self.inputs.reservation(w),
+                rounds.model.schema(), rounds.layout, rounds.state, self.inputs.reservation(w),
             ).encode(layout, schema, regions),
             Source::Qwen(_) => Err(Error::State),
         }

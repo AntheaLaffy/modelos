@@ -327,7 +327,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     let slot = layout.canonical_slot(2);
     for keep in 1..=3 {
         let mut selected = Vec::new();
-        model.promote_mtp(layout, state, 2, columns, |command| {
+        model.promote_mtp(layout, state, 2, columns, |command, _| {
             let Step::Kernel { role, parameters, .. } = command else { panic!("original indexed copy") };
             assert_eq!(hybrid_input::tag(role).1, Op::Embedding);
             let wide = |at| u64::from_le_bytes(parameters[at..at + 8].try_into().unwrap());

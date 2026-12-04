@@ -18,7 +18,7 @@ pub struct Rounds<'a> {
     pub(crate) state: MappedRange<'a>,
     pub(crate) metadata: &'a Port<'a>,
     layers: &'a [Layer],
-    layout: state::Layout,
+    pub(crate) layout: state::Layout,
     device: sampling::Device,
 }
 impl<'a> Rounds<'a> {
@@ -47,9 +47,6 @@ impl<'a> Rounds<'a> {
             layout,
             device,
         })
-    }
-    pub(crate) fn geometry(&self) -> state::Layout {
-        self.layout
     }
     /// Target, verification and shifted draft rows use the same retained
     /// metadata and Wave. A draft keeps its recorded shape as live rows shrink.

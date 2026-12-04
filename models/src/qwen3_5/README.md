@@ -27,6 +27,11 @@ Multiple Requests assemble their compact CSR indices directly from the same view
 consumes that table's explicit port order, including the verification recipe's
 `copy.source`, `copy.destination` and `copy.bytes` inputs. Cached replay patches
 the retained slots from the table without evaluating recipes or recording commands.
+Recipe pointer declarations also feed the existing argument relocation ports.
+Each binding supplies its current readback, workspace, state, metadata, zero
+source and tensor-bank bases. Parking ends the model's views and drains its
+slots; C7 retains the immutable template until its actual backing retires.
+Wake binds the retained template to new mappings without recording it again.
 
 The Image's records (`Schema`,
 `mtp::Descriptor`, the shape templates) are checked only for their own header

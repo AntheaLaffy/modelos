@@ -491,10 +491,18 @@ impl<'a> Sequence<'a> {
             sequence.recording.words += CopySlot::WORDS;
             sequence.recording.copies += 1;
             sequence.note(RelocationSite::Copy {
-                slot, worker: port, patch,
+                slot, worker: port, patch, arguments: None,
             });
             Ok(slot)
         })
+    }
+    /// Relocate the last COPY's fixed-size operands through argument ports.
+    pub fn copy_arguments(&mut self, [(source, from), (destination, to)]: [(u16, u64); 2]) {
+        if self.stream.is_some() || self.failed.is_some() { return; }
+        let RelocationSite::Copy { slot, arguments, .. } = self.slots[self.relocations - 1].0.as_mut().unwrap() else { unreachable!() };
+        *arguments = Some([source, destination]);
+        slot.operands.source -= from;
+        slot.operands.destination -= to;
     }
     fn worker_port(&self, flag: &CoherentFlag<'_>) -> Result<usize> {
         self.workers.iter().position(|declared|
