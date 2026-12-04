@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 mod tests;
 
 /// Same budget table and measured value; account for the native activation's
-/// fixed objects as well as its Image weights. Program/local allocations are
+/// fixed objects as well as its aligned Image weights. Program/local allocations are
 /// mandatory even when the KV is in RAM, so another Instance cannot receive
 /// their bytes as divisible room.
 fn native_vram_claim(
@@ -36,7 +36,7 @@ fn native_vram_claim(
 ) -> crate::engine::policy::budget::Claim {
     use crate::engine::policy::budget;
     budget::Claim {
-        floor: weights.max(resident).saturating_add(one_request),
+        floor: weights.next_multiple_of(2 << 20).max(resident).saturating_add(one_request),
         value: budget::value(
             measured.holding(kv_vram.saturating_add(resident.saturating_sub(weights))),
         ),

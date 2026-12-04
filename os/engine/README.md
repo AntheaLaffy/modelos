@@ -21,6 +21,8 @@ budgets through the same activation callback. Placement changes publish there
 too; activating and suspended Instances remain in the same publication.
 Retained owners pair RAM/VRAM claims and reuse the replaced ledger table
 for share calculations; every publication recomputes the current values.
+Native weight floors use the uploader's 2 MiB extent rounding, so a floor-sized
+share can place its weights in VRAM even when no divisible room remains.
 Reclaim and wake read those published Instance shares; waiting for a device
 leaves both share tables and wake holds in place.
 Request lifecycle eligibility and circular slot traversal share the same helpers

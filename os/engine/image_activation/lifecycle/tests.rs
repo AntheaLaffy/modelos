@@ -10,7 +10,6 @@ impl Retained {
         Self { slots, claims: Vec::new(), ram_shares: Vec::new(), refused: None }
     }
 }
-
 mod vram_footprint_tests {
     use super::super::native_vram_claim;
     use crate::engine::policy::budget::{self, Claim, Measured};
@@ -97,6 +96,7 @@ mod vram_footprint_tests {
             "weights-only floor leaves mandatory Program objects outside the share"
         );
         assert_eq!(claim.value, budget::value(measured.holding(16 * MIB)));
+        assert_eq!(native_vram_claim(0x3d06da000, 0, 0, 0, measured, None).floor, 0x3d0800000);
         // Existing divide formula: busy smaller peers compete for the rest,
         // but the large Instance keeps all mandatory objects plus one KV.
         let claims = [
