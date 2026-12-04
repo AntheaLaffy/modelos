@@ -1,0 +1,795 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-kvcached",
+      "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/done.json"
+      ],
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "pass_": true
+    }
+  ],
+  "parts": {
+    "RQ1": {
+      "budget_s": 1800,
+      "jobs": [
+        {
+          "points": [
+            "rq1-rate-0_125-modelos"
+          ],
+          "missing_outputs": [
+            "rq1-rate-0_125-modelos.ttft_p99_ms"
+          ],
+          "build_options": [],
+          "cargo_features": [],
+          "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663",
+          "censored": false,
+          "exitcode": 1,
+          "error": "Point exited with status 1",
+          "elapsed_s": 318.023,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663",
+            "/workspaces/modelos/evidence/ci-device/47307078103-1-modelos-lab/suite/bench-rq1-rate-0_125-modelos-1796376611476934663.log"
+          ]
+        },
+        {
+          "points": [
+            "rq1-rate-0_125-fixed-modelos"
+          ],
+          "missing_outputs": [
+            "rq1-rate-0_125-fixed-modelos.ttft_p99_ms",
+            "rq1-rate-0_125-fixed-modelos: full planned request accounting",
+            "rq1-rate-0_125-fixed-modelos/rq1-m05-00023.done_offset_ns"
+          ],
+          "build_options": [],
+          "cargo_features": [],
+          "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413",
+          "censored": true,
+          "exitcode": 1,
+          "error": "Point time limit reached",
+          "elapsed_s": 650.442,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413",
+            "/workspaces/modelos/evidence/ci-device/47307078103-1-modelos-lab/suite/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq1-rate-0_125-modelos"
+          ],
+          "limit_s": 484,
+          "window_s": 7.6,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844",
+            "setup_s": 52.555,
+            "before_job_start_s": 39.318,
+            "job_start_to_ready_s": 13.238,
+            "traffic_and_teardown_s": 542.504,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "rotating_points": [
+            "rq1-count-2-modelos",
+            "rq1-count-4-modelos",
+            "rq1-count-6-modelos",
+            "rq1-count-8-modelos",
+            "rq1-rate-0_125-modelos",
+            "rq1-rate-0_25-modelos",
+            "rq1-rate-1-modelos",
+            "rq1-rate-2-modelos",
+            "rq1-rate-4-modelos",
+            "rq1-slo-0_5-modelos",
+            "rq1-slo-0_3-modelos",
+            "rq1-count-12-modelos",
+            "rq1-count-16-modelos"
+          ]
+        },
+        {
+          "names": [
+            "rq1-rate-0_125-fixed-modelos"
+          ],
+          "limit_s": 655,
+          "window_s": 7.6,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796326286350392844",
+            "setup_s": 52.555,
+            "before_job_start_s": 39.318,
+            "job_start_to_ready_s": 13.238,
+            "traffic_and_teardown_s": 542.504,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "rotating_points": [
+            "rq1-count-2-fixed-modelos",
+            "rq1-count-4-fixed-modelos",
+            "rq1-count-6-fixed-modelos",
+            "rq1-count-8-fixed-modelos",
+            "rq1-rate-0_125-fixed-modelos",
+            "rq1-rate-0_25-fixed-modelos",
+            "rq1-rate-1-fixed-modelos",
+            "rq1-rate-2-fixed-modelos",
+            "rq1-rate-4-fixed-modelos",
+            "rq1-slo-0_5-fixed-modelos",
+            "rq1-slo-0_3-fixed-modelos",
+            "rq1-count-12-fixed-modelos",
+            "rq1-count-16-fixed-modelos"
+          ]
+        }
+      ],
+      "deferred_jobs": [],
+      "sum_job_caps_s": 1139,
+      "hard_bound_s": 1800,
+      "unverified_timing": [],
+      "setup_exceeds_cap": []
+    }
+  },
+  "missing_outputs": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ1-small",
+  "commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+  "run_id": "47307078103",
+  "runner": "modelos-lab",
+  "time": "2026-12-04T09:30:11.412803+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47307078103",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47307078103-1-modelos-lab/suite",
+  "unavailable": [],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796377580.2951827,
+  "total_hard_bound_s": 1800,
+  "baselines": [
+    {
+      "part": "RQ1",
+      "point": "rq1-count-2-kvcached",
+      "scene": "rq1-count-2-kvcached",
+      "model": "mixed",
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "job": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413",
+      "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.",
+      "corpus": "bench/corpora/rq1-count-2.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/rq1-count-2.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 69.61731850000001,
+          "p50": 69.575822,
+          "p99": 251.982669,
+          "n": 600,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": 7.5544549583333325,
+          "p50": 6.850676666666666,
+          "p99": 25.047359629629632,
+          "n": 600,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 1246.266822,
+          "p99": 11824.612009,
+          "n": 600,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "slo_attainment": {
+          "value": 1.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "slo_models": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        },
+        "capacity_at_90pct": {
+          "value": 2,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 600,
+          "unit": "models",
+          "boundary": "Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation",
+          "source": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 600,
+        "complete": 600
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+          "models": {
+            "rq1-m00": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m01": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 600,
+        "tpot_ms": 600,
+        "complete_latency_ms": 600,
+        "slo_attainment": 600,
+        "slo_models": 600,
+        "slo_models_at_90pct": 600,
+        "capacity_at_90pct": 600
+      },
+      "original_part": "RQ1"
+    }
+  ],
+  "figure_numbers": [
+    {
+      "part": "RQ1",
+      "point": "rq1-rate-0_125-modelos",
+      "scene": "rq1-rate-0_125-modelos",
+      "model": "mixed",
+      "commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+      "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663",
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json",
+      "boundary": "Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed",
+      "corpus": "bench/corpora/rq1-rate-0_125.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47307078103-1-modelos-lab/suite/RQ1/0/rq1-rate-0_125-modelos.jsonl",
+      "partial": false,
+      "metrics": {
+        "wake_s": {
+          "median": 0.7161131,
+          "p50": 0.7161131,
+          "p99": 5.624937458,
+          "n": 7,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "wake_submit_s": {
+          "median": 0.000188536,
+          "p50": 0.000188536,
+          "p99": 0.004089626,
+          "n": 7,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "wake_copy_s": {
+          "median": 0.526575671,
+          "p50": 0.526575671,
+          "p99": 5.075379077,
+          "n": 7,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "wake_map_s": {
+          "median": 0.011664455,
+          "p50": 0.011664455,
+          "p99": 0.045986666,
+          "n": 7,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "wake_fence_s": {
+          "median": 0.00032406,
+          "p50": 0.00032406,
+          "p99": 0.000513821,
+          "n": 7,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "wake_ready_s": {
+          "median": 0.00114778,
+          "p50": 0.00114778,
+          "p99": 0.001612077,
+          "n": 7,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "park_s": {
+          "median": 0.110642128,
+          "p50": 0.110642128,
+          "p99": 0.347207709,
+          "n": 11,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "park_submit_s": {
+          "median": 8.71e-07,
+          "p50": 8.71e-07,
+          "p99": 1.35e-06,
+          "n": 11,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "park_copy_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 11,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "park_map_s": {
+          "median": 0.006645126,
+          "p50": 0.006645126,
+          "p99": 0.236641843,
+          "n": 11,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "park_fence_s": {
+          "median": 0.000785847,
+          "p50": 0.000785847,
+          "p99": 0.00145189,
+          "n": 11,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "park_ready_s": {
+          "median": 1.2e-08,
+          "p50": 1.2e-08,
+          "p99": 1.3e-08,
+          "n": 11,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "ttft_ms": {
+          "median": null,
+          "p50": 4257.070258,
+          "p99": null,
+          "n": 31,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 107.51168941666667,
+          "p99": 1225.8285229444443,
+          "n": 31,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 120106.640712,
+          "p99": 194307.103022,
+          "n": 31,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0.json"
+        },
+        "queue_s": {
+          "median": 0.0148975315,
+          "p50": 0.013454086,
+          "p99": 1.652799276,
+          "n": 16,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "activation_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 2.67280564,
+          "n": 16,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "prefill_s": {
+          "median": 0.1584444985,
+          "p50": 0.155833693,
+          "p99": 2.05645843,
+          "n": 16,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "decode_s": {
+          "median": 7.969483679,
+          "p50": 5.612863877,
+          "p99": 193.3615005,
+          "n": 14,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "slo_attainment": {
+          "value": 0.16129032258064516,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 31,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0.json"
+        },
+        "slo_models": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 31,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 31,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/window-0.json"
+        },
+        "threads": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "threads",
+          "boundary": "Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        },
+        "interrupts": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "interrupts",
+          "boundary": "All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 31,
+        "complete": 14
+      },
+      "measurements": {
+        "ttft_p50_ms": 4257.070258,
+        "ttft_p99_ms": null,
+        "tpot_p50_ms": 107.51168941666667,
+        "tpot_p99_ms": 1225.8285229444443,
+        "slo_attainment": 0.16129032258064516,
+        "slo_models_at_90pct": 0
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+          "models": {
+            "rq1-m00": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m01": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m02": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m03": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m04": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m05": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m06": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m07": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": "47307078103",
+      "exitcode": 1,
+      "censored": false,
+      "missing_outputs": [
+        "rq1-rate-0_125-modelos.ttft_p99_ms"
+      ],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; RQ2 matches model and decision mechanism; original corpora, boundaries and same_corpus are retained. Other RQs also match point family, corpus basename and SLO scale. Empty means no measured matching baseline."
+    },
+    {
+      "part": "RQ1",
+      "point": "rq1-rate-0_125-fixed-modelos",
+      "scene": "rq1-rate-0_125-fixed-modelos",
+      "model": "mixed",
+      "commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+      "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413",
+      "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/rq1-rate-0_125.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47307078103-1-modelos-lab/suite/RQ1/1/rq1-rate-0_125-fixed-modelos.jsonl",
+      "partial": true,
+      "metrics": {
+        "park_s": {
+          "median": 0.162432608,
+          "p50": 0.162432608,
+          "p99": 0.162432608,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "park_submit_s": {
+          "median": 4.37e-07,
+          "p50": 4.37e-07,
+          "p99": 4.37e-07,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "park_copy_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "park_map_s": {
+          "median": 0.029412731,
+          "p50": 0.029412731,
+          "p99": 0.029412731,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "park_fence_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "park_ready_s": {
+          "median": 1.2e-08,
+          "p50": 1.2e-08,
+          "p99": 1.2e-08,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "ttft_ms": {
+          "median": null,
+          "p50": 1895.141643,
+          "p99": null,
+          "n": 30,
+          "unit": "ms",
+          "boundary": "Interrupted summary of terminal requests only; raw observations retain the full plan and in-flight responses. Not full-window SLO or full-run throughput.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 2.234648472361809,
+          "p99": 1265.0944846096772,
+          "n": 30,
+          "unit": "ms",
+          "boundary": "Interrupted summary of terminal requests only; raw observations retain the full plan and in-flight responses. Not full-window SLO or full-run throughput.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 11195.099665,
+          "p99": 394074.503294,
+          "n": 30,
+          "unit": "ms",
+          "boundary": "Interrupted summary of terminal requests only; raw observations retain the full plan and in-flight responses. Not full-window SLO or full-run throughput.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0.json"
+        },
+        "queue_s": {
+          "median": 0.088117321,
+          "p50": 0.088117321,
+          "p99": 10.672831724,
+          "n": 19,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "activation_s": {
+          "median": 0.0,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 19,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "prefill_s": {
+          "median": 0.002157117,
+          "p50": 0.002157117,
+          "p99": 12.676122103,
+          "n": 19,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "decode_s": {
+          "median": 0.4452516955,
+          "p50": 0.441320235,
+          "p99": 392.116589751,
+          "n": 18,
+          "unit": "s",
+          "boundary": "Guest parsed head to first submit, minus overlapping activation of the same Instance; prefill is first submit to first output, decode first to last output. Client transport and response drain are separate.",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/perf-done.json"
+        },
+        "slo_attainment": {
+          "value": 0.4666666666666667,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 30,
+          "unit": "fraction",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0.json"
+        },
+        "slo_models": {
+          "value": 8,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 30,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0.json"
+        },
+        "slo_models_at_90pct": {
+          "value": 5,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 30,
+          "unit": "models",
+          "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+          "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796376929531682413/window-0.json"
+        }
+      },
+      "requests": {
+        "offered": 30,
+        "complete": 18
+      },
+      "measurements": {
+        "ttft_p50_ms": 1895.141643,
+        "ttft_p99_ms": null,
+        "tpot_p50_ms": 2.234648472361809,
+        "tpot_p99_ms": 1265.0944846096772,
+        "slo_attainment": 0.4666666666666667,
+        "slo_models_at_90pct": 5
+      },
+      "slo": {
+        "scale": 1.0,
+        "targets": {
+          "scale": 1.0,
+          "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+          "models": {
+            "rq1-m00": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m01": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m02": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m03": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m04": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m05": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m06": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            },
+            "rq1-m07": {
+              "ttft_ms": 2000,
+              "tpot_ms": 100
+            }
+          }
+        }
+      },
+      "weight_load_components_s": [],
+      "run_id": "47307078103",
+      "exitcode": 1,
+      "censored": true,
+      "missing_outputs": [
+        "rq1-rate-0_125-fixed-modelos.ttft_p99_ms",
+        "rq1-rate-0_125-fixed-modelos: full planned request accounting",
+        "rq1-rate-0_125-fixed-modelos/rq1-m05-00023.done_offset_ns"
+      ],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; RQ2 matches model and decision mechanism; original corpora, boundaries and same_corpus are retained. Other RQs also match point family, corpus basename and SLO scale. Empty means no measured matching baseline."
+    }
+  ],
+  "elapsed_s": 970.615,
+  "batch_complete": false
+}
