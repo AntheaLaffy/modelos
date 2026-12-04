@@ -268,7 +268,7 @@ impl WeightReader {
         }
         if !self.lanes.busy() {
             step.step.seal();
-            self.spare = self.step.take().unwrap().into_storage();
+            self.spare = self.step.take().unwrap().retire().ok().unwrap().1;
         }
         Ok(landed.map(|(tag, _)| tag))
     }
@@ -500,7 +500,7 @@ mod tests {
             assert_eq!(task.busy().copy_ns, 28);
             task.step.seal();
             assert!(task.retirement().unwrap().succeeded());
-            reader.spare = reader.step.take().unwrap().into_storage();
+            reader.spare = reader.step.take().unwrap().retire().ok().unwrap().1;
             a.result = Err(Error::Engine);
             assert!(reader.read(FileRange { offset: 100, bytes: 512 }, &target, 512, 4).unwrap());
             let task = reader.step.as_mut().unwrap();

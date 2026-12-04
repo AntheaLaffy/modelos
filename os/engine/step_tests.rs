@@ -579,27 +579,25 @@ fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
 }
 
 #[test]
-fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
-    let mut step = Step::open(19, &[]);
-    step.append(gpu_node()).unwrap();
-    step.append(Node { after: 1, ..gpu_node() }).unwrap();
-    step.seal();
-    let mut task = crate::model::program::StepTicket::new(step, (), None);
+fn one_ticket_drains_and_reuses_resources_and_graph_storage() {
+    let step = Step::new(19, &[gpu_node(), Node { after: 1, ..gpu_node() }], &[]).unwrap();
+    let mut task = crate::model::program::StepTicket::new(step, alloc::vec![19u64], None);
     let mut queue = Queue::default();
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();
     assert!(unsafe { task.retirement() }.is_none(), "the prepared successor has not fenced");
     let addresses = (task.step.nodes.as_ptr(), task.step.states.as_ptr());
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();
     assert!(unsafe { task.retirement() }.unwrap().succeeded());
-    let mut spare = task.into_storage();
-    let step = Step::open_in(20, &[], core::mem::take(&mut spare));
+    let (mut resources, spare) = task.retire().ok().unwrap();
+    let allocation = (resources.as_ptr(), resources.capacity());
+    resources.clear();
+    let mut step = Step::open_in(20, &[], spare);
     assert_eq!((step.nodes.as_ptr(), step.states.as_ptr()), addresses);
     assert_eq!(step.node_count(), 0);
     assert_eq!(step.complete_prefix, 0);
-    let mut step = step;
     step.append(gpu_node()).unwrap();
     step.seal();
-    let mut task = crate::model::program::StepTicket::new(step, (), None);
+    let mut task = crate::model::program::StepTicket::new(step, resources, None);
     task.step.post_ready(&mut [&mut queue]).unwrap();
     task.cancel();
     assert!(unsafe { task.retirement() }.is_none(), "the accepted Op must fence");
@@ -607,6 +605,7 @@ fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     let done = unsafe { task.retirement() }.unwrap();
     assert_eq!(done.status(), Status::Cancelled);
     assert!(done.was_accepted());
-    let spare = task.into_storage();
+    let (resources, spare) = task.retire().ok().unwrap();
+    assert_eq!((resources.as_ptr(), resources.capacity(), resources.len()), (allocation.0, allocation.1, 0));
     assert_eq!((spare.nodes.as_ptr(), spare.states.as_ptr()), addresses);
 }

@@ -82,16 +82,6 @@ impl<'a, R> StepTicket<'a, R> {
         }
     }
 
-    /// Reuse the graph storage while preserving the same uncertain-owner
-    /// retention rule as Drop when the device has not drained.
-    pub(crate) fn into_storage(self) -> crate::engine::step::Storage<'a> {
-        let mut ticket = ManuallyDrop::new(self);
-        if ticket.step.is_drained() || !ticket.step.has_posted_work() {
-            unsafe { ManuallyDrop::drop(&mut ticket.resources) };
-        }
-        unsafe { core::ptr::read(&ticket.step) }.into_storage()
-    }
-
     /// The busy time this Step's collected completions reported, by Op kind.
     pub(crate) fn busy(&self) -> crate::engine::step::Busy {
         self.step.busy()
@@ -141,15 +131,15 @@ impl<'a, R> StepTicket<'a, R> {
         proof
     }
 
-    /// Return the retained owners after collection proves no accepted users
-    /// remain. An early attempt returns the same ticket.
-    pub fn retire(self) -> core::result::Result<R, Self> {
+    /// Return the retained owners and emptied graph storage after collection
+    /// proves no accepted users remain. An early attempt returns the same ticket.
+    pub fn retire(self) -> core::result::Result<(R, crate::engine::step::Storage<'a>), Self> {
         if !self.step.is_drained() {
             return Err(self);
         }
         let mut ticket = ManuallyDrop::new(self);
-        unsafe { core::ptr::drop_in_place(&mut ticket.step) };
-        Ok(unsafe { ManuallyDrop::take(&mut ticket.resources) })
+        let step = unsafe { core::ptr::read(&ticket.step) };
+        Ok((unsafe { ManuallyDrop::take(&mut ticket.resources) }, step.into_storage()))
     }
 }
 

@@ -52,9 +52,9 @@ pub(crate) enum State {
     Failed,
 }
 
-/// The node and state Vecs of a Step, kept by the `Gpu` between rounds.
+/// The node and state Vecs of a Step, kept by its owner between rounds.
 #[derive(Default)]
-pub(crate) struct Storage<'a> {
+pub struct Storage<'a> {
     nodes: Vec<Node<'a>>,
     states: Vec<State>,
 }
@@ -508,7 +508,7 @@ impl<'a> Gpu<'a> {
                 if status != Status::Complete { Err(Error::Engine) } else { Ok(()) }
             } else { Ok(()) }
         } else { native.retire(proof, output) };
-        self.spare = self.task.take().unwrap().into_storage();
+        self.spare = self.task.take().unwrap().retire().ok().unwrap().1;
         completion.and(result).map(|_| true)
     }
 

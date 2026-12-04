@@ -66,7 +66,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
                 assert_eq!(proof.status(), Status::Complete);
                 assert_eq!(job.finish(&mut owner.memory, &proof).unwrap(), (phase == 2).then_some(Status::Complete));
                 device.clear_prepared();
-                spare = task.into_storage();
+                spare = task.retire().ok().unwrap().1;
                 assert_eq!(device.channel().count(), 0);
             }
         }

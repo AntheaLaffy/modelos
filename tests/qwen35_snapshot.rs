@@ -238,7 +238,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         let copy = StepTicket::new(step, transfer, None);
         let done = unsafe { copy.retirement() }.unwrap();
         unsafe { target.restore_after_fence(&done, &saved_version) };
-        let (snapshot, lease) = copy.retire().ok().unwrap();
+        let ((snapshot, lease), _) = copy.retire().ok().unwrap();
         owner.memory.unpin(lease);
         assert_eq!(target.version(), version);
         assert_eq!(snapshot.object(), frame_map.object());

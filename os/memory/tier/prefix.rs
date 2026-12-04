@@ -216,6 +216,7 @@ pub(crate) struct Store {
     mappings: Vec<Allocation>,
     map: SlotStep,
     step: Option<StepTicket<'static, Vec<(usize, Snapshot, memory::Lease)>>>,
+    spare: Option<(Vec<(usize, Snapshot, memory::Lease)>, crate::engine::step::Storage<'static>)>,
     moving: Option<movement::Moving>,
     cache: Option<Medium<crate::disk::virtio_blk::ModelDisk<'static>>>,
     detaching: Option<usize>,
@@ -237,6 +238,7 @@ impl Store {
             mappings: Vec::new(),
             map: SlotStep::EMPTY,
             step: None,
+            spare: None,
             moving: None,
             cache: None,
             detaching: None,
@@ -720,8 +722,6 @@ impl Store {
             let cpu = staging.buffer.as_ref().unwrap().pointer();
             let copies = slice::from_raw_parts_mut(cpu.add(staging.frame.copies as usize).cast::<CopyOperands>(), staging.frame.copy_capacity as usize);
             let mut count = 0;
-            let mut transfers = Vec::new();
-            transfers.try_reserve_exact(self.pending.len())?;
             for op in self.pending.iter().filter(|p| !p.done) {
                 let f = &self.frames[op.slot];
                 if op.kind == Kind::Restore && !back_restore(space, &f.regions)? { return Ok(false); }
@@ -740,8 +740,11 @@ impl Store {
                 }
             }
             self.frames[first].copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
-            let step = Step::new(self.pending[0].ticket,
-                &[Node { device: 0, op: Op::Move { plan: &*ptr::addr_of!(self.frames[first].copy) }, after: 0 }], &[])?;
+            let (mut transfers, storage) = self.spare.take().unwrap_or_default();
+            transfers.try_reserve(self.pending.len())?;
+            let mut step = Step::open_in(self.pending[0].ticket, &[], storage);
+            step.append(Node { device: 0, op: Op::Move { plan: &*ptr::addr_of!(self.frames[first].copy) }, after: 0 })?;
+            step.seal();
             native.device_mut().clear_prepared();
             for op in self.pending.iter().filter(|p| !p.done && p.kind == Kind::Save) {
                 let f = &mut *self.frames[op.slot];
@@ -804,10 +807,12 @@ impl Store {
                     op.work, f.layout.version.position, f.layout.space.payload_bytes, Tier::Ram as u32);
             }
         }
-        for (slot, snapshot, lease) in self.step.take().unwrap().retire().ok().unwrap() {
+        let (mut transfers, storage) = self.step.take().unwrap().retire().ok().unwrap();
+        for (slot, snapshot, lease) in transfers.drain(..) {
             if self.pending[0].kind == Kind::Restore || succeeded { self.frames[slot].snapshot = Some(snapshot); }
             objects::with_memory(|m| m.unpin(lease));
         }
+        self.spare = Some((transfers, storage));
         if failed && self.pending[0].kind == Kind::Save { return Err(Error::Engine); }
         Ok(true)
     }
@@ -1210,7 +1215,7 @@ mod tests {
             assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
             let ticket = gpu.prefix.step.take().unwrap();
             assert_eq!(ticket.retirement().unwrap().status(), Status::Cancelled);
-            let (_, snapshot, lease) = ticket.retire().ok().unwrap().pop().unwrap();
+            let (_, snapshot, lease) = ticket.retire().ok().unwrap().0.pop().unwrap();
             m.unpin(lease);
             gpu.prefix.frames[slot].snapshot = Some(snapshot);
             gpu.prefix.pending.first_mut().unwrap().finish_restore(&mut gpu.prefix.frames[slot], Ok(())).unwrap();

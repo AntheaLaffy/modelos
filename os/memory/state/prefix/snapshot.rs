@@ -112,7 +112,7 @@ mod tests {
                 let done = unsafe { ticket.retirement() }.unwrap();
                 assert_eq!(done.status(), status);
                 assert!(done.was_accepted());
-                let (snapshot, lease) = ticket.retire().ok().unwrap();
+                let ((snapshot, lease), _) = ticket.retire().ok().unwrap();
                 assert_eq!(snapshot.object(), object);
                 memory.unpin(lease);
                 memory.free(object).unwrap();
