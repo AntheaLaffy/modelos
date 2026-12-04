@@ -402,7 +402,10 @@ selected template, reusing commands already materialized in that slot.
 Flash declares its immutable Program templates and one writable command slot
 through the shared preparation layout. C7 allocates, maps and retains those
 backings and hands their aliases to the activation context. Prepared rounds use
-the lease's extra CPU alias directly. Descriptor uploads
+the lease's extra CPU alias directly from the Runtime preparation entry. State
+initialization also counts access regions in its single visit. Worker ports
+borrow one retained flag array, with captured ports kept in declaration order.
+Descriptor uploads
 use C7's CPU source and VRAM destination; window, MTP, worker and output data
 remain in the model argument/workspace frame. Retirement drops the runtime
 and preparation views before C7 releases their backing Objects.

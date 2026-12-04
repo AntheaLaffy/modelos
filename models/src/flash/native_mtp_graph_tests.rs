@@ -191,7 +191,7 @@ fn record_mtp<'a, 'image>(
 ) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>, Vec<modelos_core::gpu::program::CopySlot>)> {
     let mut offsets = [0; MAX_BUFFERS]; mtp.graph().layout(1, &mut offsets)?;
     let tensors = core::array::from_fn(|role| model.draft_tensor(role as u32, maps).unwrap());
-    support::record(storage, &copied.into_iter().collect::<Vec<_>>(), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) }, modelos_core::model::graph::Fragment {
+    support::record(storage, copied.map_or(&[][..], core::slice::from_ref), |sequence| crate::flash::vocabulary::tests::record_graph(&model, &[(0..1, if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) }, modelos_core::model::graph::Fragment {
             graph: Some(*mtp.graph()), places: flash::vocabulary::PlanPlaces::new(&mtp.places(&tensors, input)), context: flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank, first: 0, rows: 1 }], 1),
             rows: 1, arena: (mtp.arena().address(), &offsets),
         })], &[], None, registry, sequence, maps, copied))

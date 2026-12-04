@@ -247,11 +247,10 @@ impl<'a> Model<'a> {
         {
             let state = &model.state;
             model.native_state.set(core::ptr::from_ref(&**state).cast());
-            model.access_count = state.shape().access_region_count()?;
             use modelos_core::image::{InitSpan, Initialization};
             use state::allocation::ZERO_BYTES;
             let copies = &mut model.initialization;
-            state.shape().visit_access_regions(|_, region| {
+            model.access_count = state.shape().visit_access_regions(|_, region| {
                 if (5..=9).contains(&region.role) { return Ok(()); }
                 let (canonical, bytes) = (region.address, region.bytes);
                 copies.push(InitSpan { source: Initialization::Zero, offset: canonical, bytes });

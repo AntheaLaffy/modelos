@@ -11,8 +11,8 @@ borrows charged descriptors, commands and coherent release. Neither selects
 models or placement, allocates Objects, submits work, or polls devices.
 Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
-Worker ports resolve once by Mapping address and flag value, including rebuilt
-flags. Recipe launches require the declared argument count and parameter storage
+Worker ports borrow the retained `CoherentFlag` slice in declaration order and
+resolve by Mapping address and flag value, including rebuilt flags. Recipe launches require the declared argument count and parameter storage
 bounds, while retaining scalar bit patterns without rechecking entry/frame
 constant counts or rejecting the selected shape through requires.
 Recipe parsing retains bounded record, launch and input-name slices; evaluation

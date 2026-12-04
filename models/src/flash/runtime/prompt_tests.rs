@@ -285,8 +285,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             &std::vec![strategy; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
         publish(1);
         let mut step = Step::open(u64::MAX - 1, &prefill);
-        let lease = native.preparation().slots().reserve().unwrap();
-        slot.prepare_rows(&prefill, intent, &lease).unwrap();
+        let mut lease = native.preparation().slots().reserve().unwrap();
+        slot.prepare_program_step(Phase::Prefill, &prefill, intent, &mut lease).unwrap();
         let bound = slot.seal_round(&mut step, lease, &mut || unsafe { pool.take(false) }).unwrap();
         let round = slot.native.as_ref().unwrap();
         assert!(round.window.is_none() && round.native_tail.is_none());
@@ -335,9 +335,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch);
-            let lease = native.preparation().slots().reserve().unwrap();
+            let mut lease = native.preparation().slots().reserve().unwrap();
             publish(0);
-            slot.prepare_rows(batch, intent, &lease).unwrap();
+            slot.prepare_program_step(Phase::Decode, batch, intent, &mut lease).unwrap();
             publish(1);
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
@@ -350,10 +350,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert_eq!(slot.copy_lease.is_some(), drafts != 0, "only declared Moves retain COPY");
-            let successor = native.preparation().slots().reserve().unwrap();
+            let mut successor = native.preparation().slots().reserve().unwrap();
             let before = round.inputs.tokens().to_vec();
             let future = [Work { position: position + 1, count: 1, ..batch[0] }];
-            slot.prepare_rows(&future, intent, &successor).unwrap();
+            slot.prepare_program_step(Phase::Decode, &future, intent, &mut successor).unwrap();
             assert_eq!(slot.native.as_ref().unwrap().inputs.tokens(), before);
             assert!(native.preparation().slots().reserve().is_none(), "the Step and its successor own both binding slots");
             drop(prepared);
@@ -469,14 +469,14 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
             let flag_range = composition.host(HostBuffer::Prelude)
                 .sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4);
-            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0..0) }.unwrap();
-            let fixed = workers[0] as *const _;
+            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0) }.unwrap();
+            let fixed = &workers[0] as *const _;
             let extended = unsafe { native.program_workers(1,
-                [Ok(CoherentFlag::after_prepare(flag_range, 7))], 0..0) }.unwrap();
-            assert_eq!(extended[0] as *const _, fixed);
+                [Ok(CoherentFlag::after_prepare(flag_range, 7))], 0) }.unwrap();
+            assert_eq!(&extended[0] as *const _, fixed);
             assert_eq!(extended.len(), 2);
             let mut recording = storage.record(relocations, workers);
-            recording.wait_external(workers[0]).unwrap();
+            recording.wait_external(&workers[0]).unwrap();
             let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
             let patch = CopyOperands { source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4 };
             let recorded = recording.finish_template().unwrap();
@@ -492,7 +492,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key) }.unwrap();
             drop(lease);
             for value in [0, 1, 0] {
-                let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))], 0..0) }.unwrap();
+                let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))], 0) }.unwrap();
                 let lease = preparation.slots().reserve().unwrap();
                 let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                     DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
@@ -503,7 +503,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     modelos_core::gpu::launch::acquire_words(flag_range.address(), value, true));
                 drop(bound);
             }
-            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0..0) }.unwrap();
+            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0) }.unwrap();
             let lease = preparation.slots().reserve().unwrap();
             let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
@@ -529,12 +529,12 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
                 let local = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
                 {
-                    let workers = [&flag];
+                    let workers = core::slice::from_ref(&flag);
                     let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
                     let mut sequence = Sequence::new(
                         &mut descriptors, 0, &mut push,
                         &windows, &local, 0, 1, false,
-                        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &workers, None, None,
+                        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers, None, None,
                     );
                     sequence.wait_external(&flag).unwrap();
                 }

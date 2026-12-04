@@ -79,7 +79,7 @@ impl<'a> ProgramTemplate<'a> {
         patches: (&[CopyOperands], &impl Fn(usize) -> u64),
         uploaded: bool,
         materialized: bool,
-        workers: &[&CoherentFlag<'_>],
+        workers: &[CoherentFlag<'_>],
         readback: Option<MappedRange<'_>>,
     ) -> Result<Recording> {
         let (copies, arguments) = patches;
@@ -99,7 +99,7 @@ impl<'a> ProgramTemplate<'a> {
         for site in relocation::sites(&self.relocations[..if materialized { self.patch_end } else { self.relocations.len() }]) {
             match site {
                 RelocationSite::WorkerPublish { qmd, port } => {
-                    let flag = workers[port];
+                    let flag = &workers[port];
                     let words = storage.descriptor_bytes[qmd..qmd + 384].as_chunks_mut::<4>().0;
                     let release = dma::secondary_release_words(flag.range().address(), flag.value());
                     words[24..28].copy_from_slice(&release);
@@ -112,7 +112,7 @@ impl<'a> ProgramTemplate<'a> {
                         operands.source = arguments(source as usize - 1) + u64::from(operands.source as u32);
                         operands.destination = arguments(destination as usize - 1) + u64::from(operands.destination as u32);
                     }
-                    slot.bind(new.signal, worker.map(|port| workers[port])).write(operands, storage.push_words);
+                    slot.bind(new.signal, worker.map(|port| &workers[port])).write(operands, storage.push_words);
                 }
                 RelocationSite::Argument { parameter, port, offset, scale } => {
                     let address = if port == 0 { readback.unwrap() } else { arguments(port as usize - 1) } * scale + offset;

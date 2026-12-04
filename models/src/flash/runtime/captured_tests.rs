@@ -184,9 +184,9 @@ with tempfile.TemporaryDirectory() as d:
             let (selected, template, (start, count)) = unsafe { &*frame.captured.get() }[rows - 1].unwrap();
             assert_eq!(selected, index);
             assert_eq!(template.patch_before(), if rows == 1 { template.qmds() } else { template.qmds() - 4 });
-            let workers = unsafe { frame.program_workers(0, [], start..start + count) }.unwrap();
-            assert_eq!(workers.len(), template.waits() as usize);
-            for (i, flag) in workers.iter().enumerate() {
+            let workers = unsafe { frame.program_workers(0, [], start + count) }.unwrap();
+            assert_eq!(workers.len(), start + template.waits() as usize);
+            for (i, flag) in workers[start..].iter().enumerate() {
                 assert_eq!(flag.range().address(), template.wait(i as u32).flag);
             }
             let mut expected = None;

@@ -120,7 +120,7 @@ pub struct Sequence<'a> {
     next: u32,
     run_value: u32,
     failed: bool,
-    workers: &'a [&'a CoherentFlag<'a>],
+    workers: &'a [CoherentFlag<'a>],
     descriptor_upload: Option<u32>,
     slots: &'a mut [RelocationSlot],
     relocations: usize,
@@ -198,7 +198,7 @@ impl<'a> Sequence<'a> {
         value: u32,
         initialize: bool,
         slots: &'a mut [RelocationSlot],
-        workers: &'a [&'a CoherentFlag<'a>],
+        workers: &'a [CoherentFlag<'a>],
         descriptor_source: Option<u64>,
         reports: Option<u64>,
     ) -> Self {
@@ -442,7 +442,7 @@ impl<'a> Sequence<'a> {
                 let words = template.qmd(q).words;
                 if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 { continue; }
                 if let Some(wait) = indices[q as usize].1 {
-                    let flag = sequence.workers.iter().copied().find(|flag|
+                    let flag = sequence.workers.iter().find(|flag|
                         flag.range().address() == wait.flag && flag.value() == wait.value)
                         .ok_or(Error::Missing)?;
                     sequence.wait_external(flag)?;
@@ -777,7 +777,7 @@ struct Invocation {
         let first = unsafe { CoherentFlag::after_prepare(range, 3) };
         let second = unsafe { CoherentFlag::after_prepare(range, 3) };
         let reconstructed = unsafe { CoherentFlag::after_prepare(range, 3) };
-        let workers = [&first, &second];
+        let workers = [first, second];
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
@@ -787,7 +787,7 @@ struct Invocation {
             &op.windows, &op.local, commands.virtual_address()+512, 91, false,
             &mut sites, &workers, None, None,
         );
-        sequence.wait_external(&second).unwrap();
+        sequence.wait_external(&workers[1]).unwrap();
         sequence.wait_external(&reconstructed).unwrap();
         sequence.copy(0x420000000, 0x710000000, 4, None).unwrap();
         let recorded = sequence.finish_template().unwrap();
@@ -797,15 +797,15 @@ struct Invocation {
             TemplateStorage { descriptors: &mut [], push_words: &mut saved_push, relocations: &mut saved_sites });
         let new_first = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1032, 4), 5) };
         let new_second = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1036, 4), 7) };
-        let workers = [&new_first, &new_second];
+        let workers = [new_first, new_second];
         let signal_cpu = UnsafeCell::new(0);
         let mut storage = Storage { timing: None, descriptors: MappedRange::new(&commands, 2048, 512),
             descriptor_source: None, descriptor_bytes: &mut stage.0, push: MappedRange::new(&commands, 0, 512),
             push_words: &mut push, signal: MappedRange::new(&commands, 512, 4), signal_cpu: &signal_cpu,
             value: 91, windows: op.windows, local: op.local, initialize_context: false };
         template.prepare(&mut storage, (&[], &|port| [][port]), false, false, &workers, None).unwrap();
-        assert_eq!(&storage.push_words[..6], &launch::acquire_words(new_first.range().address(), 5, true));
-        assert_eq!(&storage.push_words[6..12], &launch::acquire_words(new_first.range().address(), 5, true));
+        assert_eq!(&storage.push_words[..6], &launch::acquire_words(workers[0].range().address(), 5, true));
+        assert_eq!(&storage.push_words[6..12], &launch::acquire_words(workers[0].range().address(), 5, true));
     }
 
     #[test]
@@ -886,7 +886,7 @@ struct Invocation {
         fn record<'a>(
             storage: &'a mut Storage<'_>,
             trace: &'a mut [RelocationSlot],
-            workers: &'a [&'a CoherentFlag<'a>],
+            workers: &'a [CoherentFlag<'a>],
             copies: [CopyOperands; 2],
             fixed_copy: CopyOperands,
             argument: [u8; 8],
@@ -954,8 +954,8 @@ struct Invocation {
                 None,
             ).unwrap();
             sequence.captured(&captured, None).unwrap();
-            sequence.publish(workers[0]).unwrap();
-            sequence.wait_external(workers[1]).unwrap();
+            sequence.publish(&workers[0]).unwrap();
+            sequence.wait_external(&workers[1]).unwrap();
             let [first_copy, second_copy] = copies.map(|copy| {
                 sequence.copy(copy.source, copy.destination, copy.bytes, None).unwrap()
             });
@@ -967,7 +967,7 @@ struct Invocation {
                     fixed_copy.source,
                     fixed_copy.destination,
                     fixed_copy.bytes,
-                    Some(workers[2]),
+                    Some(&workers[2]),
                 )
                 .unwrap();
             sequence.captured(&captured, Some((0x388, &constant, 0x700000000, prepared.parameter_bytes as usize))).unwrap();
@@ -1016,8 +1016,8 @@ struct Invocation {
                 9,
             )
         };
-        let old_workers = [&old_h, &old_x, &old_copy_h];
-        let workers = [&new_h, &new_x, &new_copy_h];
+        let old_workers = [old_h, old_x, old_copy_h];
+        let workers = [new_h, new_x, new_copy_h];
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
         let destination = owner.map(0x710000000, 8192);
         let old_copy = CopyOperands {
@@ -1185,7 +1185,7 @@ struct Invocation {
             .prepare(&mut worker_target, (&[new_copies[1], worker_data], &|port| [new_readback.address()][port]), false, false, &workers, moved_readback)
             .unwrap();
         let push = &worker_target.push_words[..moved.words];
-        assert_written(&ports[2].bind(worker_target.signal.address(), Some(workers[2])), worker_data, push);
+        assert_written(&ports[2].bind(worker_target.signal.address(), Some(&workers[2])), worker_data, push);
         assert_written(&ports[1].bind(worker_target.signal.address(), None), new_copies[1], push);
     }
 
@@ -1291,7 +1291,7 @@ struct Invocation {
         let mut owner = test_support::Owner::new();
         let mapping = owner.map(0x600001000, 4096);
         let flag = unsafe { CoherentFlag::after_prepare(MappedRange::new(&mapping, 0, 4), 7) };
-        let workers = [&flag];
+        let workers = core::slice::from_ref(&flag);
         let data = capture_image(true, u32::MAX);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
         let original = template.qmd(0).words;

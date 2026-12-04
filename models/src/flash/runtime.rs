@@ -612,7 +612,31 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn prepare_program_step(
         &mut self, _phase: Phase, batch: &[Work], intent: modelos_core::engine::policy::batch::BatchIntent<'_>,
         slot: &mut os_model::program::SlotLease<'a, 'a>,
-    ) -> Result<()> { self.prepare_rows(batch, intent, slot) }
+    ) -> Result<()> {
+        use modelos_core::engine::policy::StepRound;
+        let prompt = intent.round == StepRound::Prefill;
+        let solo = intent.round == StepRound::Window;
+        let passes = intent.request_passes().next().unwrap();
+        let plan = self.native_row_plan(batch, intent.round, passes[0].target_rows,
+            passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows))?;
+        let work = plan.groups[0].unwrap().work;
+        let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
+        let draft = if prompt && self.model.composed_draft_declared() {
+            let window = self.model.window_cells;
+            let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
+            unsafe { self.composition.draft_round(self.model, work, first_needed) }?
+        } else { None };
+        let frame = self.native_execution;
+        let captured = if solo && plan.groups[0].unwrap().bank == 0 {
+            unsafe { &*frame.captured.get() }.get((plan.rows - 1) as usize).copied().flatten()
+        } else { None };
+        unsafe {
+            let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
+            cpu.add(crate::activation::preparation::StepStorage::new::<prompt::PreparedRound<'_>>().frame)
+                .cast::<prompt::PreparedRound<'a>>().write(prompt::PreparedRound { plan, draft, captured, round: intent.round });
+        }
+        Ok(())
+    }
     fn seal_program_step(
         &mut self,
         _phase: Phase,

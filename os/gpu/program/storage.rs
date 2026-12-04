@@ -41,7 +41,7 @@ impl<'a> Storage<'a> {
     pub fn record<'s>(
         &'s mut self,
         relocations: &'s mut [RelocationSlot],
-        workers: &'s [&'s CoherentFlag<'s>],
+        workers: &'s [CoherentFlag<'s>],
     ) -> Sequence<'s> {
         Sequence::new(
             self.descriptor_bytes,

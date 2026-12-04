@@ -213,12 +213,11 @@ fn checkpoint_regions_pack_running_state_before_positional_pages() {
 fn access_regions_are_counted_visited_and_found_by_range() {
     let image = image();
     let shape = Shape::parse(image.bytes()).unwrap();
-    let count = shape.access_region_count().unwrap();
     let mut seen = Vec::new();
-    assert_eq!(shape.visit_access_regions(|i, r| {
+    let count = shape.visit_access_regions(|i, r| {
         seen.push((i, r));
         Ok(())
-    }).unwrap(), count);
+    }).unwrap();
     assert!(seen.iter().enumerate().all(|(n, (i, r))| *i == n && r.bytes != 0));
     // 2 GDN + (PLE + 3 per QSA layer) + 6 per positional pool.
     assert_eq!(count, 2 + 1 + 3 * QSA_LAYERS as usize + 6 * 3);
@@ -246,7 +245,7 @@ fn access_regions_are_counted_visited_and_found_by_range() {
     shape.index_width = 0;
     let positional = [WireQ8 { physical_slots: 0, pooled: 0, logical_pages: 0, ..shape.positional[0] }];
     shape.positional = &positional;
-    let count = shape.access_region_count().unwrap();
+    let count = shape.visit_access_regions(|_, _| Ok(())).unwrap();
     assert_eq!(shape.visit_access_regions(|index, region| {
         assert_eq!(shape.access_region_index(region.address, region.bytes, count).unwrap().0, index);
         Ok(())

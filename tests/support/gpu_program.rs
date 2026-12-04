@@ -277,7 +277,7 @@ pub unsafe fn submission<'a>(
 /// Compile through the public Sequence and seal the actual relocation trace.
 pub fn record<'a>(
     storage: &mut Option<modelos_core::gpu::program::Storage<'a>>,
-    workers: &[&modelos_core::gpu::program::CoherentFlag<'_>],
+    workers: &[modelos_core::gpu::program::CoherentFlag<'_>],
     emit: impl FnOnce(&mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<Vec<modelos_core::gpu::program::CopySlot>>,
 ) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, modelos_core::gpu::program::Storage<'a>, Vec<modelos_core::gpu::program::CopySlot>)> {
     use modelos_core::gpu::program::RelocationSlot;

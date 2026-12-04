@@ -130,7 +130,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 assert_eq!((main.context, main.pool.logical_pages, main.pool.physical_slots),
                     (u64::from(context), context.div_ceil(4), context.div_ceil(4)));
                 assert_eq!(state.shape().positional.len(), state.shape().qsa_layers as usize + usize::from(draft));
-                assert_eq!(state.shape().access_region_count().unwrap(), model.access_count);
+                assert_eq!(state.shape().visit_access_regions(|_, _| Ok(())).unwrap(), model.access_count);
                 assert_eq!(state.shape().checkpoint_regions(13, &mut []).unwrap().0,
                     state
                         .shape()

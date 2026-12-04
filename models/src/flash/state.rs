@@ -324,9 +324,6 @@ impl Shape<'_> {
                 .then_some((count, region))
         })
     }
-    pub fn access_region_count(&self) -> Result<usize> {
-        self.visit_access_regions(|_, _| Ok(()))
-    }
     /// Visit the declared physical state views in counter order. Identity-bank
     /// owners use these same extents for initialization and retained mappings.
     pub fn visit_access_regions(

@@ -35,7 +35,7 @@ pub struct NativeExecutionLayout<'a> {
     pub(super) window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
-    workers: [Span; 2],
+    workers: Span,
     ports_host: Span,
     sequences: Span,
 }
@@ -89,8 +89,7 @@ impl<'a> NativeExecutionLayout<'a> {
         };
         let worker_count = 3 * super::super::walk::MAX_LAYERS + 1 + (0..model.image().graphs.count())
             .try_fold(0, |count, i| Ok::<_, Error>(count + model.image().graphs.get(i)?.waits() as usize))?;
-        let workers = [append(&mut frame, array::<gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?,
-            append(&mut frame, array::<&gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?];
+        let workers = append(&mut frame, array::<gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?;
         let ports = if model.live().roles.seq.bytes == 0 {
             let live = model.live();
             Some(crate::flash::live::WindowPortsLayout::new(
@@ -228,25 +227,19 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// The preceding Step and all its worker flag readers have drained. The
     /// charged frame remains pinned through recording, binding and retirement.
-    /// Flags before `start` and in `retained` were bound once by activation.
-    /// Only the dynamic prelude flag is replaced during Step preparation.
+    /// Ports before `start` and below `end` were bound by activation in
+    /// declaration order, including earlier captures. Only the prelude changes.
     pub(super) unsafe fn program_workers(
         &self, start: usize, flags: impl IntoIterator<Item = gpu::Result<gpu::program::CoherentFlag<'a>>>,
-        retained: core::ops::Range<usize>,
-    ) -> Result<&'a [&'a gpu::program::CoherentFlag<'a>]> {
-        let flags_ptr = self.cpu(self.layout.workers[0]).as_mut_ptr().cast::<gpu::program::CoherentFlag<'a>>();
-        let refs = self.cpu(self.layout.workers[1]).as_mut_ptr().cast::<&gpu::program::CoherentFlag<'a>>();
+        end: usize,
+    ) -> Result<&'a [gpu::program::CoherentFlag<'a>]> {
+        let flags_ptr = self.cpu(self.layout.workers).as_mut_ptr().cast::<gpu::program::CoherentFlag<'a>>();
         let mut count = start;
         for flag in flags {
             flags_ptr.add(count).write(flag?);
-            refs.add(count).write(&*flags_ptr.add(count));
             count += 1;
         }
-        for index in retained {
-            refs.add(count).write(&*flags_ptr.add(index));
-            count += 1;
-        }
-        Ok(core::slice::from_raw_parts(refs, count))
+        Ok(core::slice::from_raw_parts(flags_ptr, count.max(end)))
     }
 
     /// One request table entry's context-sized sequence, distinct from every
@@ -323,7 +316,7 @@ impl<'a> NativeExecutionFrame<'a> {
             [roles.seq.va, roles.flag_a.va, roles.flag.va].map(move |va|
                 modelos_core::image::retained_range(composition.operand_mappings(), va, 4)
                     .map(|range| gpu::program::CoherentFlag::after_prepare(range, layer + 1))))
-            .chain(core::iter::once(Ok(composition.prelude_copies(|_| Ok(0))?))), 0..0)?;
+            .chain(core::iter::once(Ok(composition.prelude_copies(|_| Ok(0))?))), 0)?;
         let graphs = model.image().graphs;
         let mut captured = [None; MAX_WINDOW];
         let mut at = 3 * model.experts().layers() as usize + 1;
@@ -338,7 +331,7 @@ impl<'a> NativeExecutionFrame<'a> {
                     let wait = template.wait(i);
                     Ok(gpu::program::CoherentFlag::after_prepare(
                         modelos_core::image::retained_range(composition.operand_mappings(), wait.flag, 4)?, wait.value))
-                }), 0..0)?;
+                }), 0)?;
                 *entry = Some((index, template, (at, count)));
                 at += count;
             }

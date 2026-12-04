@@ -65,7 +65,7 @@ fn relocating_a_kernel_rewrites_its_bank_pointers_and_qmd() {
 
 #[test]
 fn only_the_launch_and_semaphore_commands_are_pushed_directly() {
-    let flags: [&CoherentFlag<'_>; 0] = [];
+    let flags: [CoherentFlag<'_>; 0] = [];
     let (shared, local) = (
         DriverWindows { shared: 0xb_0000_0000, local: 0xa_0000_0000 },
         LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },

@@ -72,20 +72,20 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     let local = local();
     let p = entry();
     let template = [0; 0x388];
-    let workers = &[&h, &x];
+    let workers = [h, x];
     let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut seq = Sequence::new(
         &mut stage.0, 0x500000000, &mut push,
         &w, &local, 0x60000a000, 91, true,
-        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), workers, None, None,
+        modelos_core::gpu::program::RelocationSlot::initialize(&mut relocation_slots), &workers, None, None,
     );
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
-    seq.publish(&h).unwrap();
+    seq.publish(&workers[0]).unwrap();
     // Independent GPU work remains before the CPU producer's X wait.
     seq.kernel(&p, &template, &[0; 8], [2, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
-    seq.wait_external(&x).unwrap();
+    seq.wait_external(&workers[1]).unwrap();
     seq.kernel(&p, &template, &[0; 8], [3, 1, 1], [256, 1, 1], 0, None, None)
         .unwrap();
     let done = seq.finish_template().map(|program| program.recording).unwrap();
@@ -100,8 +100,8 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     assert_eq!(
         &first[24..28],
         &[
-            h.range().address() as u32,
-            (h.range().address() >> 32) as u32,
+            workers[0].range().address() as u32,
+            (workers[0].range().address() >> 32) as u32,
             7,
             0
         ]
@@ -119,7 +119,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     );
     assert_eq!(
         &push[45..51],
-        &launch::acquire_words(x.range().address(), 9, true)
+        &launch::acquire_words(workers[1].range().address(), 9, true)
     );
     assert_eq!((push[28], push[50]), (0, 3 | (1 << 12)));
     assert_eq!(&push[51..61], &launch::pushbuffer(0x500001000));
@@ -134,7 +134,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     let release = unsafe { Release::after_prepare(&x_cpu, 9) };
     assert!(!producer.is_none());
     assert!(!release.is_none());
-    drop((h, x));
+    drop(workers);
     owner.retire(flags);
 }
 #[test]
@@ -150,7 +150,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     let local = local();
     let p = entry();
     let template = [0; 0x388];
-    let workers = &[&flag];
+    let workers = core::slice::from_ref(&flag);
     let mut relocation_slots = [core::mem::MaybeUninit::uninit(); 32];
     let mut seq = Sequence::new(
         &mut stage.0, 0x500000000, &mut push,

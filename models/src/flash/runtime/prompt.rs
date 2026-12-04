@@ -31,10 +31,10 @@ pub(super) struct PromptRound<'a> {
 }
 /// Candidate rows and stable source references, owned by the leased slot.
 pub(super) struct PreparedRound<'a> {
-    plan: native_batch::NativeBatch,
-    draft: Option<DraftRound<'a>>,
-    captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
-    round: modelos_core::engine::policy::StepRound,
+    pub(super) plan: native_batch::NativeBatch,
+    pub(super) draft: Option<DraftRound<'a>>,
+    pub(super) captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
+    pub(super) round: modelos_core::engine::policy::StepRound,
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// and their actual count, the flag raised by the declared Move, and the Move.
@@ -80,34 +80,6 @@ impl<'a> FlashSlot<'a> {
         let g = r.groups.iter().flatten().find(|g| g.work.handle == work.handle)?;
         (work.position == g.work.position + if g.known { g.rows } else { 1 }).then(||
             r.native_tail.as_ref().map_or(0, |tail| if tail.generated == self.model.live().draft.max_drafts { tail.generated } else { 0 }))
-    }
-    pub(super) fn prepare_rows(
-        &self, batch: &[Work], intent: modelos_core::engine::policy::batch::BatchIntent<'_>,
-        slot: &os_model::program::SlotLease<'a, 'a>,
-    ) -> Result<()> {
-        use modelos_core::engine::policy::StepRound;
-        let prompt = intent.round == StepRound::Prefill;
-        let solo = intent.round == StepRound::Window;
-        let passes = intent.request_passes().next().unwrap();
-        let plan = self.native_row_plan(batch, intent.round, passes[0].target_rows,
-            passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows))?;
-        let work = plan.groups[0].unwrap().work;
-        let retained = self.requests[work.handle.slot as usize].as_ref().unwrap();
-        let draft = if prompt && self.model.composed_draft_declared() {
-            let window = self.model.window_cells;
-            let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
-            unsafe { self.composition.draft_round(self.model, work, first_needed) }?
-        } else { None };
-        let frame = self.native_execution;
-        let captured = if solo && plan.groups[0].unwrap().bank == 0 {
-            unsafe { &*frame.captured.get() }.get((plan.rows - 1) as usize).copied().flatten()
-        } else { None };
-        unsafe {
-            let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
-            cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame)
-                .cast::<PreparedRound<'a>>().write(PreparedRound { plan, draft, captured, round: intent.round });
-        }
-        Ok(())
     }
     /// Seal against the predecessor's committed tokens and the published Join table.
     pub(super) fn seal_round(
@@ -349,9 +321,9 @@ impl<'a> FlashSlot<'a> {
         let operands = round.operands;
         let (start, count) = round.captured.map_or((0, 0), |entry| entry.2);
         let workers = unsafe {
-            frame.program_workers(3 * layers, [Ok(copied)], start..start + count)
+            frame.program_workers(3 * layers, [Ok(copied)], start + count)
         }?;
-        let copied = Some(workers[3 * layers]);
+        let copied = Some(&workers[3 * layers]);
         let cached = unsafe { preparation.cached(&key, {
             #[cfg(target_os = "linux")] { self.vendor.is_some() }
             #[cfg(not(target_os = "linux"))] { false }
@@ -440,7 +412,7 @@ impl<'a> FlashSlot<'a> {
                         staged: false, sub16: true,
                     },
                 };
-                let [h, tables, x_ready] = workers[3*l..3*l+3] else { unreachable!() };
+                let [h, tables, x_ready] = &workers[3*l..3*l+3] else { unreachable!() };
                 plans[l].write(GroupPlan {
                     device_plan: round.device_plan,
                     table: c.host(HostBuffer::GroupCounts),

@@ -41,7 +41,7 @@ impl RelocationSite {
         self,
         addresses: SlotAddresses,
         (windows, local): (&DriverWindows, &LocalStorage),
-        workers: &[&CoherentFlag<'_>],
+        workers: &[CoherentFlag<'_>],
         emit: impl FnOnce(usize, &[u32]),
     ) -> Result<()> {
         match self {

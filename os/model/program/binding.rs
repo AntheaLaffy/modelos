@@ -133,7 +133,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
     patches: (&[CopyOperands], &impl Fn(usize) -> u64),
-    workers: &'d [&'d CoherentFlag<'d>],
+    workers: &'d [CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let areas = slot.storage();
     let image = slot.slot.image.replace(0);
@@ -152,7 +152,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
 pub struct BoundProgram<'s, 'a, 'd> {
     pub(super) slot: SlotLease<'s, 'a>,
     pub(super) commands: Commands<'d>,
-    _workers: &'d [&'d CoherentFlag<'d>],
+    _workers: &'d [CoherentFlag<'d>],
 }
 
 pub(super) enum Commands<'a> {
