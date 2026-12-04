@@ -701,14 +701,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // Join is published at seal. Retain either immutable native source now;
         // boxed templates stay put even when the cache grows for another shape.
         let mut templates = [None; 2];
-        for (shape, image) in unsafe { &*frame.preparation.template.cache.get() } {
-            let mut candidate = *shape;
-            candidate.dimensions[3] &= !2;
-            if candidate == key {
-                if let modelos_core::image::activation::resources::ProgramImage::Native(template) = image {
-                    templates[usize::from(shape.dimensions[3] & 2 != 0)] = Some(&**template);
-                }
-            }
+        for (variant, template) in templates.iter_mut().enumerate() {
+            let mut candidate = key;
+            candidate.dimensions[3] |= (variant as u64) << 1;
+            *template = unsafe { frame.preparation.cached(&candidate,
+                #[cfg(target_os = "linux")] None, None, &[]) }?.0;
         }
         unsafe {
             let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
@@ -736,7 +733,40 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// State and emitted tokens publish only after the matching successful drain.
     fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         self.release_copy()?;
-        self.retire_prompt(proof, out)
+        self.clear_program()?;
+        unsafe { self.filler.finish_prompt_inputs() }?;
+        if proof.succeeded() {
+            let r = self.native.as_mut().ok_or(Error::State)?;
+            if let (Some(window), Some(tail)) = (r.window.filter(|window| !window.self_commits()), r.native_tail.as_mut()) {
+                tail.keep = window.accepted_keep()?;
+            }
+            if r.device_plan {
+                let error = self.native_execution.readbacks.get()[1];
+                if unsafe { &*error.cast::<core::sync::atomic::AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
+                    return Err(Error::Engine);
+                }
+            }
+            self.publish_native_batch(&proof, out)?;
+            let r = self.native.as_ref().ok_or(Error::State)?;
+            if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
+                self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
+                    flags: u32::from(tail.lookup.is_some()),
+                    rows: r.inputs.rows(),
+                    accepted: tail.keep - 1,
+                    matched: tail.lookup.unwrap_or(0) as u32,
+                    ms: now_ns().saturating_sub(tail.started) as f64 / 1e6,
+                });
+                self.alone_windows += 1;
+            }
+        }
+        let r = self.native.as_ref().ok_or(Error::State)?;
+        let decode = r.groups.iter().flatten().any(|g| !g.known);
+        for group in r.groups.iter().flatten() {
+            unsafe { self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.release_writer_after_fence() };
+        }
+        self.native = None;
+        self.filler.land_swaps(decode);
+        Ok(())
     }
 
     /// Store fenced the complete frozen root into this private bank. Future

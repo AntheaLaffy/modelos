@@ -104,7 +104,7 @@ impl<'a> Preparation<'a> {
         &self.slots
     }
 
-    /// Select the retained backend and its COPY ports before recording or replay.
+    /// Look up a native source, or select the supplied backend and its COPY ports.
     /// # Safety
     /// The owner excludes other cache access through recording and binding.
     /// Native recordings stay boxed through their last ticket's retirement.
@@ -126,7 +126,7 @@ impl<'a> Preparation<'a> {
         Ok(match &mut cache[at].1 {
             ProgramImage::Native(program) => (Some(program), None),
             #[cfg(target_os = "linux")]
-            ProgramImage::Vendor(ports) => {
+            ProgramImage::Vendor(ports) if vendor.is_some() => {
                 let vendor = vendor.unwrap();
                 let ready = vendor.select(at as u64 + 1, _wait)?;
                 if ready {
@@ -134,7 +134,6 @@ impl<'a> Preparation<'a> {
                 }
                 (None, Some((ports, ready)))
             }
-            #[cfg(not(target_os = "linux"))]
             _ => (None, None),
         })
     }

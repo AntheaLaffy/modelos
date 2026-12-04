@@ -20,11 +20,11 @@ pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
     pub(super) groups: &'a mut [Option<native_batch::Group>; MAX_REQUESTS],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
-    device_plan: bool,
+    pub(super) device_plan: bool,
     operands: &'a [&'a Mapping],
-    inputs: NativeInputFrame<'a>,
+    pub(super) inputs: NativeInputFrame<'a>,
     pub(super) window: Option<NativeWindowFrame<'a>>,
-    native_tail: Option<window::NativeTail<'a>>,
+    pub(super) native_tail: Option<window::NativeTail<'a>>,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
     fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<u32>)>; MAX_WINDOW],
@@ -553,42 +553,6 @@ impl<'a> FlashSlot<'a> {
         }
         Ok((layers, seq, flag))
     }
-    pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        self.clear_program()?;
-        unsafe { self.filler.finish_prompt_inputs() }?;
-        if proof.succeeded() {
-            let r = self.native.as_mut().ok_or(Error::State)?;
-            if let (Some(window), Some(tail)) = (r.window.filter(|window| !window.self_commits()), r.native_tail.as_mut()) {
-                tail.keep = window.accepted_keep()?;
-            }
-            if r.device_plan {
-                let error = self.native_execution.readbacks.get()[1];
-                if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
-                    return Err(Error::Engine);
-                }
-            }
-            self.publish_native_batch(&proof, out)?;
-            let r = self.native.as_ref().ok_or(Error::State)?;
-            if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
-                self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
-                    flags: u32::from(tail.lookup.is_some()),
-                    rows: r.inputs.rows(),
-                    accepted: tail.keep - 1,
-                    matched: tail.lookup.unwrap_or(0) as u32,
-                    ms: now_ns().saturating_sub(tail.started) as f64 / 1e6,
-                });
-                self.alone_windows += 1;
-            }
-        }
-        let r = self.native.as_ref().ok_or(Error::State)?;
-        let decode = r.groups.iter().flatten().any(|g| !g.known);
-        for group in r.groups.iter().flatten() {
-            unsafe { self.requests[group.work.handle.slot as usize].as_ref().unwrap().reservation.release_writer_after_fence() };
-        }
-        self.native = None;
-        self.filler.land_swaps(decode);
-        Ok(())
-    }
 }
 
 
@@ -597,7 +561,7 @@ impl<'a> FlashSlot<'a> {
 mod prompt_body;
 
 #[path = "window.rs"]
-mod window;
+pub(super) mod window;
 
 #[path = "native_batch.rs"]
 pub(super) mod native_batch;

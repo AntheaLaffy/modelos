@@ -2,13 +2,13 @@
 //! Native body adapter for the existing composed-round controller. Sources,
 //! Join, CPU Ops, recording storage and drainage stay on the same open Step.
 use super::*;
-pub(super) struct NativeTail<'a> {
+pub(in crate::flash::runtime) struct NativeTail<'a> {
     pub(super) parts: [Option<NativeMtpFrame<'a>>; MAX_WINDOW],
-    pub(super) keep: u32,
+    pub(in crate::flash::runtime) keep: u32,
     pub(super) generated: u32,
-    pub(super) known: bool,
-    pub(super) lookup: Option<usize>,
-    pub(super) started: u64,
+    pub(in crate::flash::runtime) known: bool,
+    pub(in crate::flash::runtime) lookup: Option<usize>,
+    pub(in crate::flash::runtime) started: u64,
 }
 impl<'a> FlashSlot<'a> {
     /// Prompt and window rounds use the same retained helper queues and fence.

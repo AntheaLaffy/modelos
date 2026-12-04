@@ -609,10 +609,7 @@ impl<'a> Walk<'a> {
         let plan = &live.plan;
         let residency = &live.residency;
         let cap = plan.cap;
-        if cap as usize > MAX_MISSES
-            || live.top_k == 0
-            || residency.layers > MAX_LAYERS as u32
-        {
+        if cap as usize > MAX_MISSES || residency.layers > MAX_LAYERS as u32 {
             return Err(Error::Invalid);
         }
         #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]

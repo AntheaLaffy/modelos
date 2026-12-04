@@ -5,7 +5,7 @@ use modelos_core::log::trace;
 use modelos_core::memory::state::{self, Commit};
 
 impl FlashSlot<'_> {
-    pub(super) fn publish_native_batch(&mut self, proof: &CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
+    pub(in crate::flash::runtime) fn publish_native_batch(&mut self, proof: &CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let r = self.native.as_ref().ok_or(Error::State)?;
         let targets = r
             .window
