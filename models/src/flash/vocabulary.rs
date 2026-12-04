@@ -23,7 +23,7 @@ use super::{
 };
 use modelos_core::image::{retained_range, BankBinding};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{Places, Resolved};
+use modelos_core::model::graph::{Operand, Places, Resolved};
 use modelos_core::{
     gpu::{
         self,
@@ -1318,29 +1318,43 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.model
                     .native_ple_banked_calls(self.registry, &input, self.banks, self.operands, &mut sink)
             }
-            "ple" => {
+            "ple" | "gdn" => {
                 let weights = self.model.prompt().weights();
                 let g = weights.geometry();
-                if (g.n, g.hc) != (2560, 4) { return Err(gpu::Error::Unsupported); }
-                let d = u64::from(g.n) * u64::from(g.hc);
                 let bank = self.banks.one()?;
-                let (canonical, bytes) = self.model.state().map_err(|_| gpu::Error::Invalid)?.ple_history();
-                let history = bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?;
                 let mut addresses = [0; 16];
-                for (i, address) in addresses[..9].iter_mut().enumerate() {
+                let count = if op == "ple" {
+                    if (g.n, g.hc) != (2560, 4) { return Err(gpu::Error::Unsupported); }
+                    let d = u64::from(g.n) * u64::from(g.hc);
+                    let (canonical, bytes) = self.model.state().map_err(|_| gpu::Error::Invalid)?.ple_history();
+                    addresses[13] = bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?.address();
+                    for (i, address) in addresses[9..12].iter_mut().enumerate() {
+                        let w = weights.tensor(1, 34 + i as u32).map_err(|_| gpu::Error::Invalid)?;
+                        *address = retained_range(self.operands, w.data, d * 4)?.address();
+                    }
+                    addresses[12] = retained_range(self.operands,
+                        weights.state().map_err(|_| gpu::Error::Invalid)?.ple_conv, d * 8)?.address();
+                    for (i, address) in addresses[14..].iter_mut().enumerate() {
+                        *address = weights.tensor(1, 32 + i as u32).map_err(|_| gpu::Error::Invalid)?.data;
+                    }
+                    9
+                } else {
+                    let index = layer - layer / g.attention_interval;
+                    let (canonical, bytes) = self.model.state().map_err(|_| gpu::Error::Invalid)?.gdn_layer(index);
+                    addresses[13] = bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?.address();
+                    addresses[14] = addresses[13] + weights.state().map_err(|_| gpu::Error::Invalid)?.gdn_conv_offset;
+                    for (i, (n, k)) in [(g.channels().ok_or(gpu::Error::Bounds)?, g.conv), (g.s, 1), (g.hv, 1), (g.hv, 1)].into_iter().enumerate() {
+                        let w = weights.tensor(layer, 13 + i as u32).map_err(|_| gpu::Error::Invalid)?;
+                        addresses[9 + i] = retained_range(self.operands, w.data, u64::from(n) * u64::from(k) * 4)?.address();
+                    }
+                    9
+                };
+                for (i, address) in addresses[..count].iter_mut().enumerate() {
                     *address = range(i)?.address();
                 }
-                for (i, address) in addresses[9..12].iter_mut().enumerate() {
-                    let w = weights.tensor(1, 34 + i as u32).map_err(|_| gpu::Error::Invalid)?;
-                    *address = retained_range(self.operands, w.data, d * 4)?.address();
-                }
-                addresses[12] = retained_range(self.operands,
-                    weights.state().map_err(|_| gpu::Error::Invalid)?.ple_conv, d * 8)?.address();
-                addresses[13] = history.address();
-                for (i, address) in addresses[14..].iter_mut().enumerate() {
-                    *address = weights.tensor(1, 32 + i as u32).map_err(|_| gpu::Error::Invalid)?.data;
-                }
-                self.model.recipe.stage(b"ple", 0, |_| Ok(i64::from(rows)), &addresses, &mut |step, _| {
+                self.model.recipe.stage(op.as_bytes(), 0, |name| Ok(i64::from(
+                    if name == b"eps" { g.eps.to_bits() } else { rows })),
+                    &addresses[..if op == "ple" { 16 } else { 15 }], &mut |step, _| {
                     let modelos_core::gpu::program::Step::Kernel {
                         role, parameters, grid, block, shared,
                     } = step else { return Err(gpu::Error::Invalid) };
@@ -1387,164 +1401,19 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &tensors, &mut sink,
                 )
             }
-            "gdn" => {
-                let model = self.model;
-                let registry = self.registry;
-                let operands = self.operands;
-                let bank = self.banks.one()?;
-                let mixed_bf = range(0)?;
-                let low = Some(range(1)?);
-                let mixed_f16 = range(2)?;
-                let qkv = range(3)?;
-                let z = range(4)?;
-                let ab = range(5)?;
-                let gate = range(6)?;
-                let beta = range(7)?;
-                let hbuf = range(8)?;
-                let y = range(9)?;
-                let yh = range(10)?;
-                let out = range(11)?;
-                let scratch = range(12)?;
-                let chunks = range(13)?;
-
-                let weights = model.prompt().weights();
-                let g = model.prompt().weights().geometry();
-                let channels = g.channels().ok_or(gpu::Error::Bounds)?;
-                let heads = g.hv / g.hk;
-                // Original compiled launch tiling, not a new policy or model geometry.
-                let index = layer - layer / g.attention_interval;
-                let (canonical, state_bytes) = model.state().map_err(|_| gpu::Error::Invalid)?.gdn_layer(index);
-                let state = bank.range(canonical, state_bytes).map_err(|_| gpu::Error::Invalid)?;
-                let conv_offset = weights
-                    .state()
-                    .map_err(|_| gpu::Error::Invalid)?
-                    .gdn_conv_offset;
-                let conv = state
-                    .address()
-                    .checked_add(conv_offset)
-                    .ok_or(gpu::Error::Bounds)?;
-                let row = u64::from(rows);
-                let nb = rows.min(2048).div_ceil(32);
-                let plane = product(&[u64::from(nb), u64::from(g.hv), 32, 32, 4])?;
-                let tensor = |role| {
-                    weights
-                        .tensor(layer, role)
-                        .map_err(|_| gpu::Error::Invalid)
-                };
-                let mut vector = [None; 4];
-                for (i, (role, n, k)) in [
-                    (13, channels, g.conv),
-                    (14, g.s, 1),
-                    (15, g.hv, 1),
-                    (16, g.hv, 1),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let w = tensor(role)?;
-                    vector[i] = Some(modelos_core::image::retained_range(
-                        operands,
-                        w.data,
-                        product(&[u64::from(n), u64::from(k), 4])?,
-                    )?);
-                }
-
-                let projection = |role, k, n, input, output| Projection {
-                    weight: WeightId::Layer {
-                        layer,
-                        role,
+            "projection" => {
+                let output = range(5)?;
+                let offset = value(6)?;
+                self.model.projection_calls(self.registry, &Projection {
+                    weight: WeightId::Layer { layer, role: scalar(0)? }, rows,
+                    input_stride: scalar(1)?, output_stride: scalar(2)?,
+                    input: if o[4].kind == Operand::CONSTANT {
+                        Input::QuantizedF16 { input: range(3)?, scratch: range(7)? }
+                    } else {
+                        Input::Bf16 { high: range(3)?, low: Some(range(4)?) }
                     },
-                    rows,
-                    input_stride: k,
-                    output_stride: n,
-                    input,
-                    output,
-                };
-                let native = |input| Input::QuantizedF16 {
-                    input,
-                    scratch,
-                };
-                let bf = || Input::Bf16 {
-                    high: mixed_bf,
-                    low,
-                };
-                let beta_out = ab.sub(u64::from(g.hv) * 4, ab.bytes() - u64::from(g.hv) * 4);
-                {
-                    for p in [
-                        projection(8, g.n, channels, native(mixed_f16), qkv),
-                        projection(9, g.n, g.zv, native(mixed_f16), z),
-                        projection(11, g.n, 2 * g.hv, bf(), ab),
-                        projection(12, g.n, 2 * g.hv, bf(), beta_out),
-                    ] {
-                        model.projection_calls(registry, &p, &mut sink)?;
-                    }
-                    let a = Recipe::arguments::<256>([
-                        (8, ab.address()), (8, vector[2].unwrap().address()), (8, vector[3].unwrap().address()),
-                        (8, gate.address()), (8, beta.address()), (8, row),
-                    ]);
-                    sink(
-                        Call::with(&a,
-                            model.entry(registry, 6)?,
-                            [
-                                (row * u64::from(g.hv))
-                                    .div_ceil(256)
-                                    .try_into()
-                                    .map_err(|_| gpu::Error::Bounds)?,
-                                1,
-                                1,
-                            ],
-                            [256, 1, 1],
-                            0,
-                        ),
-                    )?;
-                    let a = Recipe::arguments::<256>([conv, qkv.address(), vector[0].unwrap().address(),
-                        hbuf.address(), row].map(|v| (8, v)));
-                    if rows <= 64 {
-                        sink(Call::with(&a, model.entry(registry, 7)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(&[(bank, 0, &[0])]))?;
-                    } else {
-                        sink(Call::with(&a, model.entry(registry, 8)?, [channels / 128, rows.div_ceil(64), 1], [128, 1, 1], 0).state(&[(bank, 0, &[0])]))?;
-                        let a = Recipe::arguments::<256>([(8, conv), (8, qkv.address()), (8, row)]);
-                        sink(Call::with(&a, model.entry(registry, 9)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(&[(bank, 0, &[0])]))?;
-                    }
-                    let a = Recipe::arguments::<256>([(8, hbuf.address()), (4, (g.eps.to_bits()) as u64)]);
-                    sink(Call::with(&a, model.entry(registry, 10)?, [2 * g.hk, rows, 1], [g.s, 1, 1], 0))?;
-                    if rows >= 128 {
-                        let chunk = chunks;
-                        let prep = 4 * (2 * 32 * (g.s + 1) + 2 * 32 * (32 + 1));
-                        let scan = 4 * (3 * 32 * (g.s + 4) + heads * (g.s * 16 + 3 * 32 * 16));
-                        for t0 in (0..rows).step_by(2048) {
-                            let count = (rows - t0).min(2048).div_ceil(32);
-                            let addresses = [
-                                chunk.address(),
-                                chunk.address() + plane,
-                                chunk.address() + 2 * plane,
-                            ];
-                            let a = Recipe::arguments::<256>([
-                                (8, hbuf.address()), (8, gate.address()), (8, beta.address()), (8, addresses[0]),
-                                (8, addresses[1]), (8, addresses[2]), (8, u64::from(t0)), (8, row),
-                            ]);
-                            sink(Call::with(&a, model.entry(registry, 12)?, [count, g.hk, 1], [256, 1, 1], prep))?;
-                            let a = Recipe::arguments::<256>([
-                                (8, state.address()), (8, hbuf.address()), (8, beta.address()), (8, addresses[0]),
-                                (8, addresses[1]), (8, addresses[2]), (8, y.address()), (8, u64::from(t0)),
-                                (4, (count) as u64), (8, row),
-                            ]);
-                            sink(Call::with(&a, model.entry(registry, 13)?, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(&[(bank, 0, &[0])]))?;
-                        }
-                    } else {
-                        let a = Recipe::arguments::<256>([
-                            (8, state.address()), (8, hbuf.address()), (8, gate.address()), (8, beta.address()),
-                            (8, y.address()), (8, row),
-                        ]);
-                        sink(Call::with(&a, model.entry(registry, 11)?, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(&[(bank, 0, &[0])]))?;
-                    }
-                    let a = Recipe::arguments::<256>([
-                        (8, z.address()), (8, vector[1].unwrap().address()), (4, (g.eps.to_bits()) as u64),
-                        (8, y.address()), (8, yh.address()), (8, u64::from(g.zv)),
-                    ]);
-                    sink(Call::with(&a, model.entry(registry, 16)?, [rows, g.hv, 1], [g.s, 1, 1], 0))?;
-                    model.projection_calls(registry, &projection(10, g.zv, g.n, native(yh), out), &mut sink)
-                }
+                    output: output.sub(offset, output.bytes() - offset),
+                }, &mut sink)
             }
 
             "qsa" => {

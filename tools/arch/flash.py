@@ -118,13 +118,22 @@ def prompt(g, pooled):
                                 b(19), c(next_norm), b(1), b(2)]
     once = lambda op, layer, segment, ports: (op, layer, layer, 0, 0, segment, ports)
     each = lambda op, segment, ports: (op, 0, last, 1, 1, segment, ports)
+    project = lambda role, k, n, source, low, output, offset=0: (
+        'projection', 0, last, every, gdn, 0,
+        [c(role), c(k), c(n), b(source), b(low) if low else c(0), b(output), c(offset), b(20)])
+    channels = 2 * g['hk'] * g['s'] + g['zv']
     stages = [
         once('embedding', 0, 4, [b(40), b(0), l(72)]),
         once('ple', 1, 0, [l(1), b(0), b(7), b(9), b(41), b(42), b(6), b(1), b(5)]),
         once('hc_read', 0, 0, read(0, 0)),
         *([once('hc_read', 1, 0, read(0, 0))] if last > 0 else []),
         *([('hc_read', 2, last, 1, 1, 0, read(0, 1))] if last > 1 else []),
-        ('gdn', 0, last, every, gdn, 0, [*map(b, [7, 9, 8, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21])]),
+        project(8, n, channels, 8, 0, 11),
+        project(9, n, g['zv'], 8, 0, 12),
+        project(11, n, 2 * g['hv'], 7, 9, 13),
+        project(12, n, 2 * g['hv'], 7, 9, 13, g['hv'] * 4),
+        ('gdn', 0, last, every, gdn, 0, [*map(b, [13, 14, 15, 16, 17, 18, 12, 21, 11])]),
+        project(10, g['zv'], n, 18, 0, 19),
         ('qsa', 0, last, every, qsa, 0, [*map(b, [8, 7, 9, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 19, 20]), l(73)]),
         each('hc_write', 0, [c(0), b(0), b(19), b(10), c(1), c(0), c(1), b(1), b(2)]),
         each('hc_read', 1, read(1, 1)),
@@ -477,8 +486,8 @@ def program(g, window):
 
 
 
-def ple_recipe(g, chunk, scale):
-    """Original prompt PLE order, tile size and ABI as MOSRCP01 Image data."""
+def launch_recipe(g, chunk, scale):
+    """Original prompt PLE and GDN launches as MOSRCP01 Image data."""
     n, hc = g['n'], g['hc']
     d = n * hc
     frames, entries, launches = [], [], []
@@ -487,29 +496,30 @@ def ple_recipe(g, chunk, scale):
         return [len(data), *struct.unpack('<%dI' % ((len(data) + 3) // 4),
                                         data + bytes(-len(data) % 4))]
 
-    def frame(role, size, fields, pointers, grid, block=256, seed=b'', shared=0, state=0):
+    def frame(role, size, fields, pointers, grid, block=256, seed=b'', shared=0, state=0, args=('rows',)):
         constants, ops = [], []
         def collect(value):
             if isinstance(value, tuple):
                 for child in value[1:]:
                     collect(child)
-            elif value != 'rows' and value not in constants:
+            elif value not in args and value not in constants:
                 constants.append(value)
-        for value in [*(v for _, _, v in fields), *grid, block, shared, 1, 0]:
+        for value in [*(v for _, _, v in fields), *grid, *(block if isinstance(block, list) else [block]), shared, 1, 0]:
             collect(value)
         def reg(value):
-            if value == 'rows':
-                return 0
+            if value in args:
+                return args.index(value)
             if not isinstance(value, tuple):
-                return 1 + constants.index(value)
+                return len(args) + constants.index(value)
             a, b = reg(value[1]), reg(value[2])
-            result = 1 + len(constants) + len(ops)
+            result = len(args) + len(constants) + len(ops)
             ops.append([{'mul': 2, 'ceil': 3}[value[0]], result, a, b, a])
             return result
         fields = [(at, width, reg(v)) for at, width, v in fields]
         grids = [reg(v) for v in grid]
-        w = [0, size, 1, 0, len(constants), len(ops), len(fields), len(pointers), 0,
-             *grids, reg(block), reg(1), reg(1), reg(shared), 0xffffffff, 0xffffffff]
+        blocks = [reg(v) for v in (block if isinstance(block, list) else [block, 1, 1])]
+        w = [0, size, len(args), 0, len(constants), len(ops), len(fields), len(pointers), 0,
+             *grids, *blocks, reg(shared), 0xffffffff, 0xffffffff]
         for value in constants:
             w.extend(struct.unpack('<2I', struct.pack('<q', value)))
         w += [v for instruction in ops for v in instruction]
@@ -591,12 +601,74 @@ def ple_recipe(g, chunk, scale):
     stage += [v for launch in launches for v in launch]
     stage += text(b'rows') + text(b'ple')[1:]
     stage[0] = len(stage)
+    stages = [stage]
+    # GDN operands: AB/gate/beta/convolved/value/value_f16/Z/chunks/QKV,
+    # conv/norm/dt/A weights, then recurrent state and convolution history.
+    s, hk, hv, zv = (g[k] for k in ('s', 'hk', 'hv', 'zv'))
+    channels, heads = 2 * hk * s + zv, hv // hk
+    constants, launches = [], []
+    def k(value):
+        if value not in constants:
+            constants.append(value)
+        return 17 + constants.index(value)
+    gates = frame(6, 48, [(40, 8, 'rows')], [(i, 8*i) for i in range(5)],
+                   grid(hv), args=('rows', 'offset', 'count', 'eps'))
+    conv = [frame(role, 40, [(32, 8, 'rows')], [(i, i*8) for i in range(4)],
+                  [channels // 128, 1 if role == 7 else ('ceil', 'rows', 64), 1],
+                  128, state=1, args=('rows', 'offset', 'count', 'eps')) for role in (7, 8)]
+    advance = frame(9, 24, [(16, 8, 'rows')], [(0, 0), (1, 8)],
+                    [channels // 128, 1, 1], 128, state=1, args=('rows', 'offset', 'count', 'eps'))
+    norm = frame(10, 12, [(8, 4, 'eps')], [(0, 0)], [2*hk, 'rows', 1], s,
+                 args=('rows', 'offset', 'count', 'eps'))
+    recur = frame(11, 48, [(40, 8, 'rows')], [(i, i*8) for i in range(5)],
+                  [hk*(s//32), 1, 1], [32, 4, heads], state=1, args=('rows', 'offset', 'count', 'eps'))
+    prep = frame(12, 64, [(48, 8, 'offset'), (56, 8, 'rows')], [(i, i*8) for i in range(6)],
+                 ['count', hk, 1], 256, shared=4*(2*32*(s+1)+2*32*33), args=('rows', 'offset', 'count', 'eps'))
+    scan = frame(13, 80, [(56, 8, 'offset'), (64, 4, 'count'), (72, 8, 'rows')],
+                 [(i, i*8) for i in range(7)], [hk, s//16, 1], 128*heads,
+                 shared=4*(3*32*(s+4)+heads*(s*16+3*32*16)), state=1, args=('rows', 'offset', 'count', 'eps'))
+    gated = frame(16, 48, [(16, 4, 'eps'), (40, 8, zv)], [(0, 0), (1, 8), (2, 24), (3, 32)],
+                  ['rows', hv, 1], s, args=('rows', 'offset', 'count', 'eps'))
+    # Registers after constants hold predicates, chunk offset/count and plane addresses.
+    for value in [0, 1, 64, 128, 2048, 32, hv*32*32*4, gates, *conv, advance, norm, recur, prep, scan, gated, *range(0, chunk, 2048)]:
+        k(value)
+    small, large, recurrent, chunked, offset, count, plane, second, third = range(17+len(constants), 26+len(constants))
+    initial = [[13, small, 0, k(64), 0], [12, large, k(64), 0, 0],
+               [12, recurrent, 0, k(128), 0], [13, chunked, k(128), 0, 0],
+               [6, plane, 0, k(2048), 0], [3, plane, plane, k(32), 0],
+               [2, plane, plane, k(hv*32*32*4), 0], [0, second, 9, plane, 0], [0, third, second, plane, 0]]
+    def launch(index, addresses, when=None, instructions=()):
+        w = [0, 0, k(1) if when is None else when, k(index), 0, 4, len(addresses), len(instructions),
+             *(v for op in instructions for v in op), 0, offset, count, 1, *addresses, 0]
+        w[0] = len(w)
+        launches.append(w)
+    launch(gates, [2, 13, 14, 3, 4])
+    launch(conv[0], [16, 10, 11, 5], small)
+    launch(conv[1], [16, 10, 11, 5], large)
+    launch(advance, [16, 10], large)
+    launch(norm, [5])
+    for t0 in range(0, chunk, 2048):
+        ops = [[0, offset, k(t0), k(0), 0], [1, count, 0, offset, 0],
+               [6, count, count, k(2048), 0], [3, count, count, k(32), 0],
+               [12, chunked, offset, 0, 0], [13, plane, k(128), 0, 0], [2, chunked, chunked, plane, 0]]
+        launch(prep, [5, 3, 4, 9, second, third], chunked, ops)
+        launch(scan, [15, 5, 4, 9, second, third, 6], chunked)
+    launch(recur, [15, 5, 3, 4, 6], recurrent)
+    launch(gated, [8, 12, 6, 7])
+    stage = [0, 3, 2, 15, len(constants), len(initial), len(launches)]
+    for value in constants:
+        stage.extend(struct.unpack('<2I', struct.pack('<q', value)))
+    stage += [v for instruction in initial for v in instruction]
+    stage += [v for launch in launches for v in launch]
+    stage += text(b'rows') + text(b'eps') + text(b'gdn')[1:]
+    stage[0] = len(stage)
+    stages.append(stage)
     out = [0x52534f4d, 0x31305043, len(frames), len(entries), 0, 0, 0]
     out += [v for frame in frames for v in frame]
     out[5] = len(out)
     out += [v for entry in entries for v in entry]
     out[6] = len(out)
-    out += [1, *stage]
+    out += [len(stages), *(v for stage in stages for v in stage)]
     return struct.pack('<%dI' % len(out), *out)
 
 def records(geometry, pooled, *, chunk, ple_scale, block=4, head=None, draft_head=None, per_stream=False):
@@ -611,7 +683,7 @@ def records(geometry, pooled, *, chunk, ple_scale, block=4, head=None, draft_hea
                    b'' if qsa else native(geometry, layer, 'gdn-keep', pooled)]
     return (graphs + [ple(geometry), commit(geometry)]
             + (native_mtp(geometry, per_stream, draft_head) if draft_head else [b''] * 5)
-            + [program(geometry, False), program(geometry, True), ple_recipe(geometry, chunk, ple_scale)])
+            + [program(geometry, False), program(geometry, True), launch_recipe(geometry, chunk, ple_scale)])
 
 
 def from_weights(data, pooled, block, *, chunk, live, captured):

@@ -52,7 +52,9 @@ reserve their five positions even for Images without a drafter.
 
 All architecture ports use the existing buffer, weight, state, Live, fact and
 constant operand kinds. The final catalogue record, `16 + 2 * layers`, carries a MOSRCP01 launch
-recipe. Prompt PLE's 128-row tiles, conversion, four BF16 projection launches,
+recipe. Prompt GDN projection order is in the graph; its convolution branches,
+2048-row scan tiles, recurrence, normalization and state writes are in this recipe.
+Prompt PLE's 128-row tiles, conversion, four BF16 projection launches,
 normalizations, gate, broadcast, convolution and history advance are declared
 here with their original ABI frames. Flash resolves retained operands and
 the declared state-pointer offsets; OS Recipe evaluates these frames for the common recorder.
