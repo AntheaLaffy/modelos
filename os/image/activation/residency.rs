@@ -598,11 +598,10 @@ impl super::body::Body {
                 let count = count + cache_parts + program_staged;
                 let vram = banks.banks;
                 banks.residency = Some(prepared.and_then(|_| {
+                    let mut staged = image::staged_banks(&directory);
                     Residency::new(count, |index| {
                         if index + stages >= count {
-                            let (control, bank) = image::staged_banks(&directory)
-                                .nth(index + stages - count)
-                                .ok_or(crate::Error::State)?;
+                            let (control, bank) = staged.next().ok_or(crate::Error::State)?;
                             let slot = self.bank_slot(control, bank);
                             let (object, _) = self.arena(slot)?;
                             let bytes = self.arena_bytes(slot).ok_or(crate::Error::State)?;

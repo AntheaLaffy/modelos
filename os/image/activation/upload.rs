@@ -92,14 +92,12 @@ unsafe fn bank_moves(body: &Body, mappings: &[&Mapping]) -> Result<alloc::vec::V
         *copied = true;
         copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes);
     }
-    for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
-        for b in 0..tensors.banks() {
-            let bank = tensors.bank(b);
-            if bank.tier != 1 || bank.aliases == 0 || bank.keep_staging == 0 { continue; }
-            let slot = body.bank_slot(control, b);
-            let target = super::residency::bank_mapping(body, mappings, slot);
-            copy(crate::image::staging(&directory, mappings, control, b), crate::image::BANK_ALIGN, target, bank.bytes);
-        }
+    let staging = mappings.len() - crate::image::staged_banks(&directory).count();
+    for ((control, b), &source) in crate::image::staged_banks(&directory).zip(&mappings[staging..]) {
+        let tensors = if control { directory.controls() } else { &directory.tensors };
+        let bank = tensors.bank(b);
+        let target = super::residency::bank_mapping(body, mappings, body.bank_slot(control, b));
+        copy(Some(source), crate::image::BANK_ALIGN, target, bank.bytes);
     }
     Ok(moves)
 }

@@ -26,6 +26,9 @@ the owner's room query; graph mappings remain borrowed after the command slot.
 Both formats use `poll`: it attaches one Mover, appends source Moves, and
 observes their fences through the body's Step. Graph construction traverses the
 retained banks once and binds their COPY lists together in charged storage.
+Residency constructs staging parts with one directory iterator; Upload pairs
+that same bank order with the trailing staging mappings instead of searching
+and recounting the bank table for each source.
 Those lists are submitted only after the model writes initial bank content;
 the upload no longer rescans the directory for each bank COPY.
 Image Zero records use `zero_copies` from a reserved zero word after the command
