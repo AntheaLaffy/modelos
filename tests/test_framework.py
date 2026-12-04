@@ -709,7 +709,7 @@ finally:os.close(fd)
         from eval.guest import normalize
 
         command = ["qemu-system-x86_64", "-kernel", "fixture"]
-        recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command,
+        recorded = ["setpriv", "--pdeathsig", "KILL", "taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command,
             "-object", "memory-backend-memfd,id=eval-ram,size=32768M",
             "-machine", "q35,accel=kvm,memory-backend=eval-ram"]
         self.assertEqual(normalize(recorded), normalize(command))

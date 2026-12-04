@@ -196,7 +196,7 @@ def client_affinity():
 
 def normalize(command):
     """Keep only boot payload/shares from an old argv; strip all setup policy."""
-    if command and Path(command[0]).name == "taskset":
+    while command and Path(command[0]).name in ("setpriv", "taskset"):
         command = command[3:]
     if command and Path(command[0]).name == "prlimit" and command[1:3] == ["--as=unlimited", "--"]:
         command = command[3:]
@@ -638,7 +638,7 @@ class Guest:
             # to the job cgroup/watchdog and the host-wide guest admission.
             bounded = bool(os.environ.get("MODELOS_JOB_HOST_LIMIT"))
             prefix = ["prlimit", "--as=unlimited", "--"] if bounded else []
-            execution = ["taskset", "-c", "20-23", *prefix, *self.command]
+            execution = ["setpriv", "--pdeathsig", "KILL", "taskset", "-c", "20-23", *prefix, *self.command]
             self.record.update(
                 command=execution,
                 qemu_argv=self.command,
