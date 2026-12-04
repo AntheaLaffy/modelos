@@ -1,0 +1,442 @@
+{
+ "time": "2026-12-04T08:22:15.258770+00:00",
+ "commit": "d731141cc336da6129e5950a351062bea231f6da",
+ "runner": "modelos-lab",
+ "cpu_affinity": [
+  20,
+  21,
+  22,
+  23
+ ],
+ "gpu_started": false,
+ "command": "python3 /workspaces/modelos/evidence/t-0818-lab-m2-w3-traces-check/collect-inputs.py",
+ "boundary": "CPU-only search and schema inspection. Existing source statistics retained at source_statistics_commit. Existing RQ1 assignments and arrivals found; no matching completion intervals inferred. Frozen plan unchanged.",
+ "source_statistics": [
+  {
+   "trace": "eval/traces/azure-code.jsonl",
+   "requests": 256,
+   "source_span_s": 204.80740094184875,
+   "fields": [
+    "arrival_ns",
+    "case_id",
+    "content_source",
+    "input_tokens",
+    "model_id",
+    "output_tokens",
+    "references",
+    "shape",
+    "source",
+    "source_arrival_s",
+    "source_row",
+    "text"
+   ],
+   "original_model_labels": [],
+   "replay_models": [
+    "qwen3-0.6b"
+   ],
+   "gap_p50_s": 0.07502102851867676,
+   "gap_max_s": 143.73427391052246,
+   "missing": "No request end time or service duration in the frozen input. Arrival gaps and token lengths do not determine in-flight idle time."
+  },
+  {
+   "trace": "eval/traces/azure-conv.jsonl",
+   "requests": 256,
+   "source_span_s": 73.1889910697937,
+   "fields": [
+    "arrival_ns",
+    "case_id",
+    "content_source",
+    "input_tokens",
+    "model_id",
+    "output_tokens",
+    "references",
+    "shape",
+    "source",
+    "source_arrival_s",
+    "source_row",
+    "text"
+   ],
+   "original_model_labels": [],
+   "replay_models": [
+    "qwen3-0.6b"
+   ],
+   "gap_p50_s": 0.1794118881225586,
+   "gap_max_s": 4.314579010009766,
+   "missing": "No request end time or service duration in the frozen input. Arrival gaps and token lengths do not determine in-flight idle time."
+  },
+  {
+   "trace": "eval/traces/burst.jsonl",
+   "requests": 256,
+   "source_span_s": 35082.0,
+   "fields": [
+    "arrival_ns",
+    "case_id",
+    "content_source",
+    "input_tokens",
+    "log_type",
+    "model_id",
+    "original_model",
+    "output_tokens",
+    "references",
+    "shape",
+    "source",
+    "source_arrival_s",
+    "source_row",
+    "text"
+   ],
+   "original_model_labels": [
+    "ChatGPT",
+    "GPT-4"
+   ],
+   "replay_models": [
+    "qwen3-0.6b"
+   ],
+   "gap_p50_s": 33.0,
+   "gap_max_s": 6651.0,
+   "missing": "No request end time or service duration in the frozen input. Arrival gaps and token lengths do not determine in-flight idle time."
+  }
+ ],
+ "figure_numbers": [
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_time_fraction": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code-count-2",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code-count-4",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code-count-6",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code-count-8",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code-count-12",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-code",
+   "point": "azure-code-count-16",
+   "model": "trace",
+   "source": "eval/traces/azure-code.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_time_fraction": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv-count-2",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv-count-4",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv-count-6",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv-count-8",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv-count-12",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "azure-conv",
+   "point": "azure-conv-count-16",
+   "model": "trace",
+   "source": "eval/traces/azure-conv.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_time_fraction": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst-count-2",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst-count-4",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst-count-6",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst-count-8",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst-count-12",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  },
+  {
+   "part": "M2",
+   "scene": "burst",
+   "point": "burst-count-16",
+   "model": "trace",
+   "source": "eval/traces/burst.jsonl",
+   "metrics": {
+    "idle_vram_bytes": {
+     "value": null,
+     "n": null,
+     "boundary": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+    }
+   },
+   "missing": "No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+  }
+ ],
+ "missing_outputs": [
+  "M2.azure-code.idle_time_fraction: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time.",
+  "M2.azure-code-count-2.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-code-count-4.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-code-count-6.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-code-count-8.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-code-count-12.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-code-count-16.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-conv.idle_time_fraction: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time.",
+  "M2.azure-conv-count-2.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-conv-count-4.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-conv-count-6.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-conv-count-8.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-conv-count-12.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.azure-conv-count-16.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.burst.idle_time_fraction: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time.",
+  "M2.burst-count-2.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.burst-count-4.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.burst-count-6.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.burst-count-8.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.burst-count-12.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints.",
+  "M2.burst-count-16.idle_vram_bytes: No case/model-linked completion time or measured service duration for this frozen W3 input; arrivals and token counts alone do not determine in-flight idle time. RQ1 model-to-image assignments exist in /workspaces/modelos/assets/rq1/corpora/rq1-count-*.manifest.json; the idle intervals still need to be joined with the matching measured resident footprints."
+ ],
+ "source_receipt": "results/m2-w3-cpu-20261204/m2-w3.json",
+ "source_statistics_commit": "b8262599305b754ec17abcad2cd163d46f8ea0c1",
+ "assessment": "results/m2-w3-cpu-20261204-traces-check/assessment.json"
+}
