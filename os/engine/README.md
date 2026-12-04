@@ -216,8 +216,10 @@ One terminal status/count record survives detach until the next admitted Job.
 `GET` on the same path reports status and fenced updates; `DELETE` cancels the
 Job. A POST creates a new Job and reports acceptance, not optimizer completion.
 
-The access-counter placement table ranks independent KV tail blocks by decaying
-heat within the Instance VRAM share after mandatory memory. The activation owner
+The loaded placement hook writes the retained ABI Block/target table beside
+its model counters. The default object ranks independent KV tail blocks by
+decaying heat within the Instance VRAM share after mandatory memory. Resources
+stages facts while compute runs; only between-Step hooks write destinations. The activation owner
 holds admission and successor submission, drains existing compute and prefix
 transfers, then uses the original COPY pool for one block Move. Completion
 releases that hold after Memory publication and temporary mapping retirement.

@@ -38,8 +38,13 @@ their original PrepareBackings owner after its fences.
 The initialization Step fences before the model views become available.
 KV access observation walks the retained range's mappings, including heads and
 replayed demand extents, rather than the original allocation slots alone.
-The block placement table uses those independent tail Objects and their own
-heat. Pool heads, recurrent prefix and Request pins stay retained. A selected
+The Instance retains an ABI Block/target table for those independent tail
+Objects, charged sizes and heat. Resources stages this table and the VRAM room
+after mandatory backing; the existing loaded placement hook writes its targets
+between Steps. The default object ranks heat and places evictions before
+promotions. Attached policies replace that rule. The owner refreshes and reads
+the table after drainage before each Move. Pool heads, recurrent prefix and
+Request pins stay retained. A selected
 tail block is copied and remapped at its existing VA by the activation owner's
 COPY pool before its new Object placement is published.
 Resources calculates that geometry once, after selecting the retained KV's

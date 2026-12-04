@@ -14,7 +14,7 @@ const _: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -74,6 +74,23 @@ pub struct StateRow {
     pub role: u32,
     pub layer: u32,
     pub counts: Counts,
+}
+
+/// One independently movable KV tail block. The owner supplies its mapping
+/// index, charged bytes, decayed heat and current tier (RAM = 0, VRAM = 1).
+/// Object/version identifies the same physical backing as a StateRow.
+/// Placement may reorder rows and writes `target` using the same tier values.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Block {
+    pub index: u32,
+    pub object_namespace: u64,
+    pub object_slot: u32,
+    pub version: u64,
+    pub bytes: u64,
+    pub heat: u64,
+    pub tier: u32,
+    pub target: u32,
 }
 
 /// The name a loader looks the entry up by.
@@ -433,6 +450,10 @@ pub struct Context {
     /// `states` are live, the rest zero.
     pub states: *const StateRow,
     pub state_len: u32,
+    /// HOOK_PLACEMENT's KV destinations and VRAM room after mandatory backing.
+    pub blocks: *mut Block,
+    pub block_len: u32,
+    pub block_room: u64,
     /// The composed prompt's Join table, when the model has one and
     /// `HOOK_JOIN` is set: the mechanism's facts in, the policy's
     /// destinations out.
@@ -467,6 +488,9 @@ impl Default for Context {
             kv_present: 0,
             states: core::ptr::null(),
             state_len: 0,
+            blocks: core::ptr::null_mut(),
+            block_len: 0,
+            block_room: 0,
             join: core::ptr::null_mut(),
             tier: core::ptr::null_mut(),
             queue: Queue::default(),
@@ -475,23 +499,6 @@ impl Default for Context {
             plan: Plan::default(),
             batch: core::ptr::null_mut(),
         }
-    }
-}
-
-/// The context a policy is handed for a run, with the tables this side
-/// filled: the model's counter inputs and, when the model has one, its Join
-/// table. One place fills all three, so a policy reads the same rows
-/// whichever hook this round asks for.
-impl Context {
-    /// Point `states` at this side's staging and `join` at its scratch.
-    pub fn with_inputs(mut self, states: &[StateRow], join: Option<&mut Join>) -> Self {
-        self.states = states.as_ptr();
-        self.state_len = states.len() as u32;
-        if let Some(join) = join {
-            self.hooks |= HOOK_JOIN;
-            self.join = join as *mut Join;
-        }
-        self
     }
 }
 
@@ -558,23 +565,8 @@ mod tests {
         let context = Context::default();
         assert_eq!((context.version, context.hooks), (VERSION, 0));
         assert!(context.swaps.is_null() && context.drafts.is_null());
-        assert!(context.join.is_null() && context.states.is_null());
+        assert!(context.join.is_null() && context.states.is_null() && context.blocks.is_null());
         assert_eq!(context.placement, Placement::NONE);
         assert_eq!(context.placement_out, Placement::NONE);
-    }
-
-    #[test]
-    fn with_inputs_points_at_staging_and_sets_the_join_hook_only_with_a_table() {
-        let rows = [StateRow::default(); 3];
-        let plain = Context::default().with_inputs(&rows, None);
-        assert_eq!((plain.states, plain.state_len), (rows.as_ptr(), 3));
-        assert_eq!(plain.hooks & HOOK_JOIN, 0);
-        assert!(plain.join.is_null());
-
-        let mut join = std::boxed::Box::new(unsafe { core::mem::zeroed::<Join>() });
-        let table = &mut *join as *mut Join;
-        let joined = Context::default().with_inputs(&rows[..0], Some(&mut *join));
-        assert_eq!(joined.hooks, HOOK_JOIN);
-        assert_eq!((joined.join, joined.state_len), (table, 0));
     }
 }

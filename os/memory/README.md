@@ -81,7 +81,10 @@ lookups borrow the map and clock together. Pool sizing charges the fixed minimum
 prefix once before walking the variable slots.
 
 Each KV Object retains its sampled heat beside cumulative access counts, ending
-with that Object. Demand-block Moves keep the sole original Mapping pin while
+with that Object. Counter records use the policy ABI's `Counts` directly.
+The loaded placement hook chooses Block targets from these facts; Memory
+reserves and publishes only the requested Move at its fences.
+Demand-block Moves keep the sole original Mapping pin while
 reserving destination bytes; the serialized Instance owner excludes work and
 admission until COPY, same-VA remap and temporary-alias retirement complete.
 Request pins on the pool heads remain intact, and those heads are not moved.

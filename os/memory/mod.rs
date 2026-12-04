@@ -383,7 +383,7 @@ struct Entry {
     /// The holding Instance (0: the system's own memory).
     owner: u32,
     maps: u16,
-    counts: access::AccessCounts,
+    counts: access::Counts,
     heat: access::Heat,
 }
 impl Entry {
@@ -393,7 +393,7 @@ impl Entry {
         pending: false,
         owner: 0,
         maps: 0,
-        counts: access::AccessCounts {
+        counts: access::Counts {
             notifications: 0,
             accesses: 0,
             subregions: 0,

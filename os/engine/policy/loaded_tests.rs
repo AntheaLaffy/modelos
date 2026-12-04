@@ -63,13 +63,13 @@ fn a_policy_built_in_the_test_loads_relocates_and_writes_its_table() {
     assert!(policy.bytes() >= sample().len(), "its segments cover it");
     let before = crate::engine::policy::abi::Placement::NONE;
     let next = policy
-        .place(before, Default::default(), 0, None, &Inputs::default())
+        .place(before, Default::default(), 0, None, &mut Inputs::default())
         .expect("the sample writes a different table");
     assert_eq!(next, sample_table());
     // A round that is handed its own output changes nothing, so a
     // mechanism is not rewritten every pass.
     assert_eq!(
-        policy.place(next, Default::default(), 0, None, &Inputs::default()),
+        policy.place(next, Default::default(), 0, None, &mut Inputs::default()),
         None
     );
 }
@@ -93,47 +93,23 @@ fn the_swap_and_draft_scratch_preserve_the_borrowed_inputs() {
 
 #[test]
 fn the_models_counter_inputs_cross_the_abi_boundary() {
-    // The sample makes both optional inputs visible: a KV observation
-    // sets `prefill`, and the state rows' count is `tail_skip`. With
-    // none published the table is the plain one, so absence changes
-    // nothing for a policy that ignores them.
     let mut policy = Policy::new(sample()).expect("a built object loads");
     let mut inputs = Inputs::default();
-    inputs.kv = Some(abi::KvRow {
-        object_namespace: 2,
-        object_slot: 7,
-        version: 9,
-        counts: abi::Counts {
-            notifications: 3,
-            accesses: 40,
-            subregions: 2,
-        },
-    });
-    // More rows than the ABI once carried as a fixed array: a model's
-    // declared view table is wider than any constant here, so the stage
-    // is model-sized and every row reaches the object.
-    let mut states = alloc::vec::Vec::new();
-    for at in 0..12 {
-        states.push(abi::StateRow {
-            object_namespace: 2,
-            object_slot: 11 + at as u32,
-            version: 1,
-            offset: 4096 * at as u64,
-            bytes: 65536,
-            bank: at as u32,
-            role: 1,
-            layer: at as u32,
-            counts: abi::Counts::default(),
-        });
-    }
-    inputs.states = states;
+    inputs.kv = Some(abi::KvRow { object_namespace: 2, object_slot: 7, version: 9,
+        counts: abi::Counts { notifications: 3, accesses: 40, subregions: 2 } });
+    inputs.states = (0..12).map(|at| abi::StateRow { object_namespace: 2,
+        object_slot: 11 + at, version: 1, offset: 4096 * u64::from(at), bytes: 65536,
+        bank: at, role: 1, layer: at, counts: Default::default() }).collect();
+    let context = inputs.context(abi::HOOK_DRAFT);
+    assert_eq!((context.states, context.state_len), (inputs.states.as_ptr(), 12));
+    assert_eq!((context.kv, context.kv_present), (inputs.kv.unwrap(), 1));
     let next = policy
         .place(
             crate::engine::policy::abi::Placement::NONE,
             Default::default(),
             0,
             None,
-            &inputs,
+            &mut inputs,
         )
         .expect("the sample writes a table");
     assert!(next.prefill != 0, "the KV observation reached the object");
@@ -147,8 +123,56 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
     inputs.refresh(None, None);
     assert_eq!(inputs.states.as_ptr(), retained);
     assert_eq!(policy.place(crate::engine::policy::abi::Placement::NONE,
-        Default::default(), 0, None, &inputs), Some(sample_table()),
+        Default::default(), 0, None, &mut inputs), Some(sample_table()),
         "unbinding clears the previous model's counter inputs");
+}
+
+#[test]
+fn loaded_placement_controls_block_targets_and_refusals_publish_no_moves() {
+    let mut inputs = Inputs { block_room: 8192, ..Default::default() };
+    let rows = [0, 1, 2].map(|index| abi::Block { index, object_namespace: 42, object_slot: 10 + index, version: 3, bytes: 4096,
+        heat: if index == 0 { 0 } else { 100 }, tier: u32::from(index != 1), target: u32::from(index != 1) });
+    let mut policy = Policy::new(DEFAULT).unwrap();
+    inputs.blocks = rows.into();
+    policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs);
+    assert_eq!(inputs.blocks.iter().map(|r| (r.index, r.target)).collect::<std::vec::Vec<_>>(), [(0, 0), (1, 1), (2, 1)]);
+    assert!(inputs.blocks.iter().all(|r| r.object_namespace == 42 && r.object_slot == 10 + r.index && r.version == 3));
+    inputs.block_room = 4096;
+    inputs.blocks = rows.into();
+    policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs);
+    assert_eq!(inputs.blocks.iter().map(|r| (r.index, r.target)).collect::<std::vec::Vec<_>>(), [(0, 0), (1, 0), (2, 1)]);
+    for room in [0, u64::MAX] {
+        inputs.block_room = room;
+        inputs.blocks = rows.into();
+        policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs);
+        assert!(inputs.blocks.iter().all(|r| r.target == u32::from(room != 0)));
+    }
+    policy = Policy::new(sample()).unwrap();
+    inputs.blocks = rows.into();
+    policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs);
+    assert!(inputs.blocks.iter().all(|r| r.target == 0), "the attached object replaces the default ranking");
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 1);
+    instance.policy_inputs.blocks = rows.into();
+    instance.policy_inputs.block_room = 4096;
+    instance.observe(&Default::default());
+    assert_eq!(instance.policy_inputs.blocks.iter().find(|r| r.target == 1).unwrap().index, 2);
+    instance.attach_policy(Box::new(Policy::new(sample()).unwrap())).unwrap();
+    assert!(instance.policy_inputs.blocks.iter().all(|r| r.target == 0));
+    instance.restart_placement();
+    assert!(instance.policy_inputs.blocks.is_empty());
+    extern "C" fn refused(c: *mut abi::Context) -> i32 { unsafe { (*(*c).blocks).target = 0; } abi::INVALID }
+    extern "C" fn bad_target(c: *mut abi::Context) -> i32 { unsafe { (*(*c).blocks).target = 2; } abi::OK }
+    extern "C" fn bad_index(c: *mut abi::Context) -> i32 { unsafe { (*(*c).blocks).index = 3; } abi::OK }
+    for entry in [refused as abi::Entry, bad_target, bad_index] {
+        policy.object.entry = entry;
+        inputs.blocks = rows.into();
+        assert_eq!(policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs), None);
+        assert!(inputs.blocks.is_empty());
+    }
+    policy.object.hooks = 0;
+    inputs.blocks = rows.into();
+    assert_eq!(policy.place(abi::Placement::NONE, Default::default(), 0, None, &mut inputs), None);
+    assert!(inputs.blocks.is_empty());
 }
 
 fn sizing(policy: &Policy, queue: &abi::Queue, request: &abi::Request, budget: u64) -> abi::Plan {
@@ -344,7 +368,7 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
         };
         let link = 13_000_000_000;
         assert_eq!(
-            policy.place(table, seen, link, None, &Inputs::default()),
+            policy.place(table, seen, link, None, &mut Inputs::default()),
             None,
             "the first window starts it"
         );
@@ -353,7 +377,7 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
             seen.alone_windows += 1;
             seen.pool_ns += 35_000 * 10;
             seen.pool_jobs += 10;
-            let next = policy.place(table, seen, link, None, &Inputs::default());
+            let next = policy.place(table, seen, link, None, &mut Inputs::default());
             changed = next.or(changed);
         }
         changed
@@ -438,9 +462,7 @@ fn drafts() -> abi::Drafts {
 }
 fn run_drafts(policy: &mut Policy, drafts: &mut abi::Drafts, inputs: &Inputs) {
     let mut context = abi::Context {
-        hooks: abi::HOOK_DRAFT, drafts,
-        kv: inputs.kv.unwrap_or_default(), kv_present: u32::from(inputs.kv.is_some()),
-        ..abi::Context::default()
-    }.with_inputs(&inputs.states, None);
+        drafts, ..inputs.context(abi::HOOK_DRAFT)
+    };
     assert_eq!((policy.object.entry)(&mut context), abi::OK);
 }

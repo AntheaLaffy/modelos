@@ -248,19 +248,20 @@ impl Policy {
         counters: crate::engine::policy::Counters,
         link: u64,
         table: Option<&dyn crate::model::Runtime<'_>>,
-        inputs: &Inputs,
+        inputs: &mut Inputs,
     ) -> Option<crate::engine::policy::abi::Placement> {
         let mut context = abi::Context {
             placement,
             placement_out: placement,
             counters,
             link,
-            hooks: abi::HOOK_PLACEMENT,
-            kv: inputs.kv.unwrap_or_default(),
-            kv_present: u32::from(inputs.kv.is_some()),
-            ..abi::Context::default()
+            blocks: inputs.blocks.as_mut_ptr(),
+            block_len: inputs.blocks.len() as u32,
+            block_room: inputs.block_room,
+            ..inputs.context(abi::HOOK_PLACEMENT)
         };
         if !self.object.serves(abi::HOOK_PLACEMENT) {
+            inputs.blocks.clear();
             return None;
         }
         let table = table.filter(|_| self.object.serves(abi::HOOK_TIER))
@@ -270,8 +271,9 @@ impl Policy {
             context.hooks |= abi::HOOK_TIER;
             context.swaps = &mut *self.swaps as *mut abi::Swaps;
         }
-        context = context.with_inputs(&inputs.states, None);
-        if (self.object.entry)(&mut context) != abi::OK {
+        if (self.object.entry)(&mut context) != abi::OK
+            || inputs.blocks.iter().any(|row| row.target > 1 || row.index as usize >= inputs.blocks.len()) {
+            inputs.blocks.clear();
             return None;
         }
         if let Some(table) = table {
@@ -301,14 +303,12 @@ impl Policy {
         runtime.read_join(join, batch, plan);
         let (resident, at_hand) = runtime.policy_sources();
         let mut context = abi::Context {
-            hooks: abi::HOOK_JOIN,
+            join,
             resident, at_hand,
             placement, placement_out: placement,
             counters: runtime.placement_counters().unwrap_or_default(),
-            kv: inputs.kv.unwrap_or_default(),
-            kv_present: u32::from(inputs.kv.is_some()),
-            ..abi::Context::default()
-        }.with_inputs(&inputs.states, Some(join));
+            ..inputs.context(abi::HOOK_JOIN)
+        };
         if (self.object.entry)(&mut context) == abi::OK && self.join.publish != 0 {
             if self.join.layers != layers as u32 || self.join.entries != entries as u32 {
                 return Err(crate::Error::Invalid);
@@ -389,14 +389,11 @@ impl Policy {
             let available = drafts.mtp_len;
             let history_len = drafts.history_len;
             let mut context = abi::Context {
-                hooks: abi::HOOK_DRAFT,
                 queue,
                 request: crate::engine::policy::Request { request: u64::from(work.request), work: u64::from(ready.ready_tokens), ..Default::default() },
                 drafts: &mut drafts,
-                ..abi::Context::default()
-            }.with_inputs(&inputs.states, None);
-            context.kv = inputs.kv.unwrap_or_default();
-            context.kv_present = u32::from(inputs.kv.is_some());
+                ..inputs.context(abi::HOOK_DRAFT)
+            };
             if self.object.serves(abi::HOOK_DRAFT) && (self.object.entry)(&mut context) == abi::OK {
                 let len = (drafts.lookup_len as usize).min(abi::DRAFTS);
                 if len != 0 && drafts.matched <= history_len {
@@ -409,37 +406,27 @@ impl Policy {
 
 }
 
-/// The ABI's form of one mechanism counter row.
-fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
-    abi::Counts {
-        notifications: counts.notifications,
-        accesses: counts.accesses,
-        subregions: counts.subregions,
-    }
-}
-
-/// The inputs a model kept for its policy hooks: the native KV pool's last
-/// observation and every retained state-view row.
-///
-/// Both are read-only and optional. The rows are copied into ABI records
-/// into retained storage once per round, because a model's counters are Rust
-/// cells rather than an array a policy may read. Each row names the exact
-/// Object/version it was reported for.
+/// Retained staging for the model counters and movable KV destinations.
 #[derive(Default)]
 pub struct Inputs {
     pub kv: Option<abi::KvRow>,
-    /// Every row the model published, in its own order.
     pub states: alloc::vec::Vec<abi::StateRow>,
+    pub blocks: alloc::vec::Vec<abi::Block>,
+    pub block_room: u64,
 }
 
 impl Inputs {
+    fn context(&self, hooks: u32) -> abi::Context {
+        abi::Context { hooks, kv: self.kv.unwrap_or_default(), kv_present: u32::from(self.kv.is_some()),
+            states: self.states.as_ptr(), state_len: self.states.len() as u32, ..Default::default() }
+    }
     /// Read what the Instance's engine kept for a between-Steps round.
     pub(crate) fn refresh(&mut self, kv: Option<crate::memory::access::Usage>, states: Option<&[crate::memory::access::StateCounter]>) {
         self.kv = kv.map(|usage| abi::KvRow {
             object_namespace: usage.object.namespace,
             object_slot: usage.object.slot,
             version: usage.version,
-            counts: counts(usage.counts),
+            counts: usage.counts,
         });
         self.states.clear();
         if let Some(rows) = states {
@@ -452,7 +439,7 @@ impl Inputs {
                 bank: usage.bank,
                 role: usage.role,
                 layer: usage.layer,
-                counts: counts(usage.counts),
+                counts: usage.counts,
             }));
         }
     }

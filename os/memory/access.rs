@@ -42,12 +42,7 @@ impl Heat {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AccessCounts {
-    pub notifications: u64,
-    pub accesses: u64,
-    pub subregions: u32,
-}
+pub use modelos_policy_abi::Counts;
 /// Read-only policy input for one exact KV Object/placement version. These
 /// are sums of reported counter values since the Object was allocated, not a count
 /// of every memory access.
@@ -55,7 +50,7 @@ pub struct AccessCounts {
 pub struct Usage {
     pub object: ObjectId,
     pub version: u64,
-    pub counts: AccessCounts,
+    pub counts: Counts,
 }
 /// Consume one sample against an actual retained KV Mapping and canonical
 /// Object pin. There is no source acquisition, placement or policy choice.
@@ -121,7 +116,7 @@ pub struct StateUsage {
     pub bank: u32,
     pub role: u32,
     pub layer: u32,
-    pub counts: AccessCounts,
+    pub counts: Counts,
 }
 /// The most Objects one state view runs through: a KV's extents.
 const VIEW_OBJECTS: usize = crate::memory::state::kv::KV_EXTENTS;
@@ -189,7 +184,7 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
             bank: view.bank,
             role: view.role,
             layer: view.layer,
-            counts: AccessCounts::default(),
+            counts: Counts::default(),
         });
     }
     if covered != granule {
@@ -206,7 +201,7 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
         };
         if let Some(old) = previous {
             let mut identity = old;
-            identity.counts = AccessCounts::default();
+            identity.counts = Counts::default();
             if identity == next {
                 next.counts = old.counts;
             }
@@ -236,7 +231,7 @@ mod tests {
             bank: 0,
             role: 0,
             layer: 0,
-            counts: AccessCounts {
+            counts: Counts {
                 notifications,
                 accesses: 0,
                 subregions: 0,
@@ -353,12 +348,12 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(first.object, id);
-        assert_eq!(first.counts, AccessCounts { notifications: 1, accesses: 3, subregions: 1 });
+        assert_eq!(first.counts, Counts { notifications: 1, accesses: 3, subregions: 1 });
         let second = unsafe { observe(&mut memory, &mapping, event(VA + PAGE, 4, 0b10), &binding(), PAGE) }
             .unwrap()
             .unwrap();
         assert_eq!(second.version, first.version);
-        assert_eq!(second.counts, AccessCounts { notifications: 2, accesses: 7, subregions: 3 });
+        assert_eq!(second.counts, Counts { notifications: 2, accesses: 7, subregions: 3 });
     }
 
     #[test]
@@ -400,9 +395,9 @@ mod tests {
         let first = sample(VA + PAGE + 9, 2, 0b01).unwrap().unwrap();
         assert_eq!((first.offset, first.bytes), (PAGE, 2 * PAGE));
         assert_eq!((first.bank, first.role, first.layer), (1, 2, 3));
-        assert_eq!(first.counts, AccessCounts { notifications: 1, accesses: 2, subregions: 1 });
+        assert_eq!(first.counts, Counts { notifications: 1, accesses: 2, subregions: 1 });
         let second = sample(VA + 2 * PAGE, 5, 0b10).unwrap().unwrap();
-        assert_eq!(second.counts, AccessCounts { notifications: 2, accesses: 7, subregions: 3 });
+        assert_eq!(second.counts, Counts { notifications: 2, accesses: 7, subregions: 3 });
         assert!(counter.rows().eq([second]));
     }
 
@@ -422,7 +417,7 @@ mod tests {
             unsafe { observe_state(&memory, &mut usage, &view, event(VA, count, 0), &binding(), PAGE) }
                 .unwrap();
         }
-        assert_eq!(usage.unwrap().counts, AccessCounts { notifications: 2, accesses: 3, subregions: 0 });
+        assert_eq!(usage.unwrap().counts, Counts { notifications: 2, accesses: 3, subregions: 0 });
     }
 
     #[test]

@@ -115,6 +115,16 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
         };
     }
     if context.hooks & HOOK_PLACEMENT != 0 {
+        if context.block_len != 0 {
+            let blocks = unsafe { core::slice::from_raw_parts_mut(context.blocks, context.block_len as usize) };
+            blocks.sort_unstable_by_key(|row| (core::cmp::Reverse(row.heat), row.tier != 1, row.index));
+            let mut room = context.block_room;
+            for row in blocks.iter_mut() {
+                row.target = u32::from(row.bytes <= room);
+                if row.target == 1 { room -= row.bytes; }
+            }
+            blocks.sort_unstable_by_key(|row| (row.target, if row.target == 0 { row.heat } else { u64::MAX - row.heat }, row.index));
+        }
         let swaps = if context.hooks & HOOK_TIER != 0 {
             unsafe { context.swaps.as_mut().map(|table| (table, &*context.resident, &*context.at_hand)) }
         } else {

@@ -484,7 +484,7 @@ pub struct Instance<'a> {
     /// between Steps and answers the route and plan hooks; nothing of it
     /// runs on a token path.
     pub(crate) loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
-    policy_inputs: crate::engine::policy::loaded::Inputs,
+    pub(crate) policy_inputs: crate::engine::policy::loaded::Inputs,
     requests: &'a mut [Option<Request>],
     cursor: usize,
     last_phase: Option<Phase>,
@@ -883,7 +883,7 @@ impl<'a> Instance<'a> {
     }
     /// Publish placement and adaptive-tier tables between Steps. Per-Request
     /// draft advice is handed to C4 when the next ready batch is selected.
-    fn policy_round(&mut self) {
+    pub(crate) fn policy_round(&mut self) {
         let link = self.engine.native.as_mut().map_or(0, |native| native.link());
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
@@ -1020,6 +1020,7 @@ impl<'a> Instance<'a> {
     /// one that runs, with what it learned.
     pub(crate) fn restart_placement(&mut self) {
         let _ = self.loaded.restart();
+        self.policy_inputs.blocks.clear();
         self.engine.set_placement(self.policy.placement());
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or

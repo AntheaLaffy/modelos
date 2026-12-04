@@ -6,7 +6,8 @@
 pub mod admission;
 pub mod batch;
 pub mod budget;
-pub mod kv;
+#[cfg(test)]
+mod kv;
 pub mod loaded;
 pub mod schedule;
 

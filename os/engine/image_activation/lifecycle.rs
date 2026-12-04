@@ -978,7 +978,7 @@ impl Retained {
             if instance.state != InstanceState::Ready || instance.engine.training_active() { continue }
             let Some(resources) = owner.resources.as_ref() else { continue };
             let share = registry::vram_share(owner.instance).unwrap_or(0);
-            if let Some((mapping, tier)) = resources.block_placement(share, crate::platform::envelope::now_ns()) {
+            if let Some((mapping, tier)) = resources.block_placement(share, crate::platform::envelope::now_ns(), instance) {
                 return Some((owner.instance, mapping, tier));
             }
         }

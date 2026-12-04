@@ -1762,31 +1762,38 @@ impl<'c> Resources<'c> {
     pub(crate) fn access_channel(&self, binding: &crate::gpu::fault::Binding) -> bool {
         self.done && self.failed.is_none() && binding.channel == self.rm_handle as u64
     }
-    /// Heat-ranked placement of independently owned demand blocks. The pool's
-    /// pinned heads stay mandatory; only tail blocks can yield their backing.
+    /// Stage tail facts for the loaded policy; consume only its destinations.
+    /// Pinned heads stay mandatory. A drained move refreshes the same table.
     /// # Safety
     /// Serialized with the same activation, ObjectMemory and mapping owners.
-    pub(crate) unsafe fn block_placement(&self, share: u64, now: u64) -> Option<(&'static Mapping, Tier)> {
-        use crate::engine::policy::kv::{place_blocks, Block};
+    pub(crate) unsafe fn block_placement(&self, share: u64, now: u64, instance: &mut crate::engine::objects::Instance<'_>) -> Option<(&'static Mapping, Tier)> {
+        use crate::engine::policy::abi::Block;
         let tail = self.tail.as_deref()?;
         let mappings = &tail.mappings()[tail.head_count()..];
-        let mut rows = alloc::vec::Vec::with_capacity(mappings.len());
-        let room = objects::with_memory(|memory| {
+        let select = |rows: &[Block]| {
+            rows.iter().find(|r| r.target != r.tier)
+                .and_then(|r| mappings.get(r.index as usize).map(|m| (*m, if r.target == 1 { Tier::Vram } else { Tier::Ram })))
+        };
+        let inputs = &mut instance.policy_inputs;
+        let selected = select(&inputs.blocks);
+        inputs.blocks.clear();
+        inputs.block_room = objects::with_memory(|memory| {
             let mut placed_vram = 0;
-            for mapping in mappings {
+            for (index, mapping) in mappings.iter().enumerate() {
                 let object = memory.get(mapping.object()).unwrap();
                 if object.location.tier == Tier::Vram { placed_vram += object.bytes }
-                rows.push(Block { heat: memory.block_heat(object.id, now), target: object.location.tier, object });
+                inputs.blocks.push(Block { index: index as u32, object_namespace: object.id.namespace,
+                    object_slot: object.id.slot, version: object.version, bytes: object.bytes,
+                    heat: memory.block_heat(object.id, now), tier: object.location.tier as u32, target: object.location.tier as u32 });
             }
             let mandatory = memory.owned(self.instance, Tier::Vram).1.saturating_sub(placed_vram);
             if share == 0 { u64::MAX } else { share.saturating_sub(mandatory) }
         });
-        place_blocks(&mut rows, room);
-        // Evictions precede promotions so a hot RAM block can use a cold
-        // block's released room even when the tier initially has no free slot.
-        let selected = rows.iter().rev().find(|row| row.target == Tier::Ram && row.object.location.tier == Tier::Vram)
-            .or_else(|| rows.iter().find(|row| row.target == Tier::Vram && row.object.location.tier == Tier::Ram))?;
-        mappings.iter().find(|m| m.object() == selected.object.id).map(|m| (*m, selected.target))
+        // While compute drains, only stage next-round inputs. Its normal
+        // completion hook writes targets; no policy runs inside a Step.
+        if instance.step_in_flight() { return selected }
+        instance.policy_round();
+        select(&instance.policy_inputs.blocks)
     }
     /// Original retained KV mapping and pin, supplied only by an active domain
     /// mapping; the owner invalidates it on a mapping change. Observations accumulate here while a Step is in flight;

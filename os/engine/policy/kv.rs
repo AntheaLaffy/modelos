@@ -4,30 +4,9 @@
 //! Object's decaying heat too; this policy writes its next tier between Steps.
 //! Whole-Instance pressure ordering uses the same heat rule.
 
-/// One placed KV block's input heat and next placement. The owner supplies
-/// actual charged sizes and the VRAM room left after mandatory backing.
-pub struct Block {
-    pub object: crate::memory::Object,
-    pub heat: u64,
-    pub target: crate::memory::Tier,
-}
-pub fn place_blocks(rows: &mut [Block], mut room: u64) {
-    use crate::memory::Tier;
-    // Equal heat keeps existing VRAM ahead of RAM, avoiding pointless swaps.
-    rows.sort_by_key(|row| (core::cmp::Reverse(row.heat), row.object.location.tier != Tier::Vram));
-    for row in rows {
-        row.target = if row.object.bytes <= room {
-            room -= row.object.bytes;
-            Tier::Vram
-        } else {
-            Tier::Ram
-        };
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use {super::*, crate::memory::access::{decay, Heat, HALF_LIFE_NS}};
+    use crate::memory::access::{decay, Heat, HALF_LIFE_NS};
     const H: u64 = HALF_LIFE_NS;
     #[test]
     fn kv_heat_halves_every_half_life_of_owner_time() {
@@ -57,18 +36,6 @@ mod tests {
         });
         park_order(&mut order);
         assert_eq!(order.map(|c| c.slot), [0, 3, 2, 1, 4]);
-    }
-    #[test]
-    fn blocks_keep_the_hottest_bytes_and_preserve_equal_heat_placement() {
-        use crate::memory::{Kind, Location, Object, ObjectId, Tier};
-        let row = |slot, tier, heat| Block {
-            object: Object { id: ObjectId { namespace: 1, slot }, kind: Kind::KvBlock,
-                bytes: 4096, location: Location { tier, address: u64::from(slot) * 4096 }, version: 1 },
-            heat, target: tier,
-        };
-        let mut rows = [row(0, Tier::Vram, 0), row(1, Tier::Ram, 100), row(2, Tier::Vram, 100)];
-        place_blocks(&mut rows, 8192);
-        assert_eq!(rows.map(|r| (r.object.id.slot, r.target)), [(2, Tier::Vram), (1, Tier::Vram), (0, Tier::Ram)]);
     }
     #[test]
     fn pressure_parks_the_idle_instance_whose_kv_is_coldest_first() {

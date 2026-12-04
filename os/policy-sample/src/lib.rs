@@ -41,6 +41,11 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.lru = 1;
     context.placement_out.pcie_num = 3;
     context.placement_out.pcie_auto = -1;
+    if context.hooks & HOOK_PLACEMENT != 0 && context.block_len != 0 {
+        for row in unsafe { core::slice::from_raw_parts_mut(context.blocks, context.block_len as usize) } {
+            row.target = 0; // This policy keeps movable KV in RAM.
+        }
+    }
     // Publish one row for a nonempty queue, using the supplied work budget.
     if context.hooks & HOOK_PLAN != 0 {
         if let Some(batch) = unsafe { context.batch.as_mut() } {
