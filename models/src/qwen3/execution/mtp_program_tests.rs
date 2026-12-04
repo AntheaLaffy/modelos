@@ -97,7 +97,6 @@ fn bound_index_width_stages_one_table_and_preserves_each_abi_upload_policy() {
         }
     }
 }
-
 fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) -> Vec<&'b [u8]> {
     let root = gpu::launch::pushbuffer(0);
     let mut parameters = Vec::new();
@@ -121,7 +120,6 @@ fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) ->
     assert!(!parameters.is_empty());
     parameters
 }
-
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
 fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
@@ -225,6 +223,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             areas.descriptor_source.unwrap().bytes() as usize) };
         let key = flight.round.template_key(&[qwen3_5::workspace::padded_rows(target_rows).unwrap(); ROWS], 1);
         let installed = (unsafe { preparation.cached(&key, #[cfg(target_os = "linux")] None, None, &[]) }).unwrap().0.unwrap();
+        std::println!("hybrid target_rows={target_rows} previous={previous} recording={:?}", installed.recording);
         let bytes = &bytes[..installed.descriptors.len()];
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
@@ -274,8 +273,10 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         }
         if let Some(mut successor) = preparation.slots().reserve() {
             let before = (native.inputs.assigned.as_ptr(), native.inputs.reservation(work).writer(), bytes.to_vec());
-            assert_eq!(native.drafts(Work { position: work.position + 1, ..work }).mtp_len, 2);
+            assert_eq!((native.drafts(Work { position: work.position + 1, ..work }).mtp_len, native.speculation(Work { position: work.position + 1, ..work }).previous), (2, 0));
             native.prepare_hybrid_program(rounds, Phase::Decode, &[Work { position: work.position + 1, ..work }], intent, &mut successor).unwrap();
+            let next = successor.program.as_ref().unwrap().0.recording;
+            assert_eq!((next.kernels, next.copies, next.roots), (installed.recording.kernels, installed.recording.copies - u32::from(previous != 0) * geometry.layer_counts()[0], installed.recording.roots - u32::from(previous != 0) * geometry.layer_counts()[0]));
             assert_eq!((native.inputs.assigned.as_ptr(), native.inputs.reservation(work).writer(), bytes), (before.0, before.1, before.2.as_slice()));
         }
         step.cancel();
@@ -486,7 +487,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     gpu.native.as_mut().unwrap().release(batch[0]).unwrap();
 
 }
-
 #[test]
 #[ignore = "sole 27B Image; compares fresh recording and retained replay, GPU/MMU emulated"]
 fn verification_row_distributions_and_wake_mappings_share_the_recording() {

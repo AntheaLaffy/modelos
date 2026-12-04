@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-04",
+  "source_base": "997b47eb0",
+  "scope": "27B hybrid decode state handoff after the existing GPU MTP promotion",
+  "named_cost": {
+    "before": "Retirement and speculative successor preparation retained the accepted temporal column even when the same Program had already promoted convolution, recurrence and true hidden state to canonical slots. Each next target restored convolution from its history again and read recurrence through the old temporal selector.",
+    "after": "A verified round with a recorded prime publishes previous=0 in both handoffs. The original metadata uses canonical convolution directly and accepted=1 for the promoted recurrent slot. Verification without a prime retains the actual accepted count.",
+    "unchanged": "Original kernels and ABIs, target/draft lengths, GPU promotion, acceptance, Commit, fences, COPY ownership and frozen scenes."
+  },
+  "command_recorder": {
+    "fixture": "qwen3::execution::mtp::program_tests::gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots",
+    "metadata": "/workspaces/.agent-state/coordinator/analysis/t-0958-hybrid-records",
+    "condition": "Actual original 27B CUBIN and production recorder; GPU math, uploads and MMU completions emulated. Three target candidates and two drafts, one Request, 48 GDN layers. The fixture device has 132 compute units and 2048 maximum threads per SM.",
+    "retained_column": {
+      "previous": 2,
+      "kernels": 1198,
+      "copies": 494,
+      "compute_roots": 342,
+      "push_words": 16885
+    },
+    "canonical_state": {
+      "previous": 0,
+      "kernels": 1198,
+      "copies": 446,
+      "compute_roots": 294,
+      "push_words": 15013
+    },
+    "delta": {
+      "kernels": 0,
+      "copies": -48,
+      "compute_roots": -48,
+      "push_words": -1872
+    },
+    "regression": "The fixture asserts that each prepared successor preserves the kernel count and removes exactly one COPY and one compute root per GDN layer when the predecessor needed a temporal restore. It covers both Step slots, previous counts 0/1/2/3 and two/three target candidates.",
+    "boundary": "Compute roots are dependent runs inside one submitted Program. This is a command-count receipt, with no new device TPOT or throughput measurement."
+  },
+  "state_coverage": {
+    "accepted_lengths": [
+      1,
+      2,
+      3
+    ],
+    "canonical_after_prime": true,
+    "without_prime": "The previous accepted count is retained for the next restore.",
+    "checks": "Existing promotion projection checks cover canonical convolution, raw FP32 recurrent storage and true hidden state; existing checkpoint and dual-slot replay checks remain."
+  },
+  "baseline_failures": [
+    {
+      "test": "qwen35_forward::original_cold_waves_encode_state_initialization_before_any_gdn_reader",
+      "at": "tests/qwen35_forward.rs:468",
+      "observed": 2338,
+      "expected": 1282
+    },
+    {
+      "test": "qwen35_snapshot::full_size_growth_mtp_checkpoint_rebinds_a_mixed_tier_pool",
+      "at": "tests/support/hybrid_input.rs:41",
+      "observed": "InputHeader::parse returns Invalid for the published Image input"
+    },
+    {
+      "test": "qwen35_state::gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes",
+      "at": "tests/qwen35_state.rs:141",
+      "observed": "No other GDN row or FP8 KV plane is written assertion"
+    },
+    {
+      "test": "qwen35_state::sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds",
+      "at": "tests/qwen35_state.rs:55",
+      "observed": 262144,
+      "expected": 131072
+    }
+  ],
+  "baseline_comparison": "Each listed failure was reproduced on the unmodified source_base in the same checkout, target and metadata conditions; raw logs are retained. Final focused runs exclude these four existing cases.",
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1158-lab-perf-27b-agentx-decode-throughput/evidence",
+  "next_device_check": "Use the next existing frozen 27B native/MTP and AgentX multi-session slot. Check coherent output and accepted one/two/three-token prefixes, target-only budget tails, both binding slots and park/wake; compare TPOT, GPU round time and throughput to existing commit-linked receipts.",
+  "validation": {
+    "focused": "47 passing checks per ordinary/kernel configuration, with four existing fixture failures excluded after baseline reproduction. Original GDN ABI tests additionally retain two existing ignored source-capture cases per configuration.",
+    "compile": "os and models lib/tests no-run in ordinary/kernel configurations; actual x86_64-unknown-none release role build.",
+    "logs": "validation.json plus execution-*, hybrid-*, state-*, gdn-*, build-* and role.log in the evidence directory."
+  }
+}

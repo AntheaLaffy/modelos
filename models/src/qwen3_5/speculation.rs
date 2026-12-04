@@ -10,7 +10,7 @@ pub(crate) struct Speculation {
     pub kept_at: u32,
     pub kept: [u32; 3],
     pub keep: u32,
-    pub previous: u32,
+    pub previous: u32, // Accepted column only while canonical state awaits promotion.
 }
 impl Speculation {
     pub const EMPTY: Self = Self {

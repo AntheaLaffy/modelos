@@ -59,7 +59,7 @@ pub struct Verification<'a> {
 pub struct Request {
     pub slot: u32,
     pub tokens: u32,
-    /// Zero after prefill/restore; otherwise the prior accepted input count.
+    /// Zero after prefill/restore/promotion; otherwise the prior accepted count.
     pub previous: u32,
 }
 /// What a round adds to the shared wave: nothing for decode, the chunk plan and

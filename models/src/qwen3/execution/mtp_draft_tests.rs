@@ -154,7 +154,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         };
         unsafe { output_cells[COLUMN_BANK * ROWS].get().write(i64::from(keep - 1)); }
         flight.collect().unwrap();
-        assert_eq!(flight.round.keep[0], keep);
+        assert_eq!((flight.round.keep[0], flight.round.states[0].previous), (keep, 0));
         r = flight.round;
     }
     // Malformed device columns are rejected before publishing owner state.
@@ -194,7 +194,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     flight.round.passes = 0;
     for i in 0..2 { unsafe { output_cells[(PRIME_BANK + i) * ROWS].get().write(-99); } }
     flight.collect().unwrap();
-    assert_eq!(flight.round.states[0].draft_count, 0);
+    assert_eq!((flight.round.states[0].draft_count, flight.round.states[0].previous), (0, flight.round.keep[0]));
     assert_eq!(flight.round.states[1].draft_count, 0);
     drop(flight);
     drop(assignments);

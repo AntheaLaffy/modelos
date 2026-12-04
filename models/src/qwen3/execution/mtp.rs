@@ -77,7 +77,7 @@ impl<'a> MtpRound<'a> {
             let end = w.position + keep;
             self.states[i].draft_count = 0;
             self.states[i].keep = 0;
-            self.states[i].previous = if self.verify { keep } else { 0 };
+            self.states[i].previous = if self.verify && !self.pass(i, true) { keep } else { 0 };
             if end >= self.prompt[i] {
                 self.answers[i] = samples[at];
                 self.next[i] = samples[at + if self.verify { keep as usize - 1 } else { 0 }];
@@ -276,7 +276,7 @@ impl<'a> Binding<'a> {
                 let next = old.position + if old.position < r.prompt[i] { old.count } else { 1 };
                 let room = r.capacity[i] - next;
                 if w.position == next {
-                    return Speculation { previous: if r.verify { next - old.position } else { 0 }, drafts_at: next, draft_input: w.token,
+                    return Speculation { previous: if r.verify && !r.pass(i, true) { next - old.position } else { 0 }, drafts_at: next, draft_input: w.token,
                         draft_count: if next >= r.prompt[i] && r.pass(i, true) && room >= 2 { (room - 1).min(1 + u32::from(r.pass(i, false))) } else { 0 },
                         ..Speculation::EMPTY };
                 }
@@ -795,7 +795,7 @@ mod tests {
     }
     #[test]
     fn accepted_device_columns_publish_the_exact_cached_answer() {
-        // Owner publication consumes the supplied accepted device column.
+        // Prime promotion leaves canonical state ready for the next target.
         let batch = [input(4)];
         let mut r = round(&batch, 3, 2, 8);
         r.states[0].drafts_at = 4;
@@ -806,15 +806,15 @@ mod tests {
         samples[..3].copy_from_slice(&[101, 999, 103]);
         r.keep[0] = 2;
         r.accept(&samples);
-        assert_eq!((r.keep[0], r.answers[0], r.next[0]), (2, 101, 999));
+        assert_eq!((r.keep[0], r.answers[0], r.next[0], r.states[0].previous), (2, 101, 999, 0));
         assert_eq!(r.states[0].cached(5, 101), Some(999));
         assert_eq!(r.states[0].cached(5, 102), None);
         r.first_draft = 777;
         r.second(0, 888);
         assert_eq!(r.states[0].proposals(6, 999), &[777]);
         assert!(r.states[0].proposals(6, 100).is_empty());
-        // A first-row rejection publishes the target, never its old proposal.
-        let mut first = round(&batch, 3, 2, 9);
+        // Without a prime, the next target still selects the accepted column.
+        let mut first = round(&batch, 3, 2, 9); first.passes = 0;
         first.states[0].drafts_at = 4;
         first.states[0].draft_input = 100;
         first.states[0].drafts = [101, 102];
@@ -822,7 +822,7 @@ mod tests {
         samples[..3].copy_from_slice(&[999, 102, 103]);
         first.keep[0] = 1;
         first.accept(&samples);
-        assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
+        assert_eq!((first.keep[0], first.answers[0], first.next[0], first.states[0].previous), (1, 999, 999, 1));
         assert_eq!(first.states[0].cached(5, 999), None);
         let original = first.template_key(&[16; ROWS], 1);
         assert_ne!(first.template_key(&[16; ROWS], 2), original);

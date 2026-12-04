@@ -149,7 +149,10 @@ Physical RAM reuse and disk tier remain separately qualified in job records.
 
 MTP acceptance, promotion, metadata selection and draft token/hidden handoff
 run in the same GPU Program and retire at its one fence. The Step owns every
-metadata snapshot and output bank. Each draft samples one tail row: the original
+metadata snapshot and output bank. Prime promotion leaves accepted convolution,
+recurrence and hidden state in canonical slots. Successor preparation and retired
+publication use those slots directly; a verify without a prime retains its
+accepted column for the next restore. Each draft samples one tail row: the original
 index-select gathers its accepted last hidden row before the original one-row
 head, logits conversion and argmax. Padded draft rows still run the MTP block
 and retain their hidden outputs for the second pass. Each draft output bank
