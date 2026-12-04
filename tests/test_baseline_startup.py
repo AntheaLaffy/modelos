@@ -36,19 +36,21 @@ class BaselineStartup(unittest.TestCase):
             self.assertEqual(fetch.call_count, 2)
 
     def test_stock_guest_inputs_are_required_before_submission(self):
+        from eval.bench.suite import scene
+        for name in ['rq1-count-2-'+b for b in ('aegaeon', 'resident-timeslice', 'mps', 'sleep1', 'sleep2', 'sllm-native')]+['m1-27b-vllm-stages-sample20', 'm1-27b-sglang-stages-sample20', 'rq5-27b-vllm-sample20']:
+            self.assertNotIn('disk', scene(name))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stock = {key: root/key for key in ('stock_init', 'stock_root', 'stock_kernel')}
             with patch.dict(paths, stock):
                 missing = provision(root, [('sglang', dict(lifecycle=dict(engine='sglang-stock')))], root)
                 self.assertEqual({r['path'] for r in missing}, {str(p) for p in stock.values()})
-                for path in stock.values():
-                    path.touch()
+                for path in stock.values(): path.touch()
                 self.assertEqual(provision(root, [('sglang', dict(engine='sglang-stock'))], root), [])
-                for path in stock.values():
-                    path.unlink()
+                missing = provision(root, [('sglang', dict(engine='sglang-stock', disk=str(root/'absent')))], root)
+                self.assertEqual([r['path'] for r in missing], [str(root/'absent')])
+                for path in stock.values(): path.unlink()
                 self.assertEqual(provision(root, [('native', dict(engine='modelos'))], root), [])
-
     def test_lifecycle_loading_can_finish_after_the_http_setup_allowance(self):
         with tempfile.TemporaryDirectory() as directory:
             job = Path(directory)
@@ -73,7 +75,6 @@ class BaselineStartup(unittest.TestCase):
             self.assertTrue(json.loads((job/'perf-done.json').read_text())['pass_'])
             self.assertTrue(launch.call_args.kwargs['no_disk'])
             vm.verify.assert_called_once()
-
     def test_worker_loading_and_measured_calls_use_separate_timeouts(self):
         with tempfile.TemporaryDirectory() as directory:
             connection, child, process = Mock(), Mock(), Mock()
@@ -87,7 +88,6 @@ class BaselineStartup(unittest.TestCase):
                 self.assertEqual(model.call('step'), 7)
             self.assertEqual([c.args[0] for c in connection.poll.call_args_list], [1200, 180])
             child.close.assert_called_once()
-
 
 if __name__ == '__main__':
     unittest.main()

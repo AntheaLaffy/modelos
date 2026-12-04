@@ -892,8 +892,6 @@ def figure_numbers(report, history=()):
                                   metrics={}, n=0))
     report['baselines'] = list({(row['part'], row['scene'], row.get('job', row.get('receipt')), row['point']): row for row in baselines}.values())
     for row in report['baselines']:
-        if row['scene'] in bench.manifest():
-            row.update(identity(row['scene'], scene(row['scene'])))
         row.setdefault('run_id', next((p.get('run_id') or (p.get('run_url') or '').rsplit('/', 1)[-1] for p in history
             if any(Path(j.get('job') or '').name == Path(row.get('job') or row.get('receipt') or '').name for v in p.get('parts', {}).values() for j in v['jobs'])), None))
         row['n'] = {key: value.get('n') for key, value in row['metrics'].items()} if row['metrics'] else 0

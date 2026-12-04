@@ -77,7 +77,8 @@ class SuiteReplayReportTest(unittest.TestCase):
         self.assertEqual([r['metrics']['ttft_ms']['p50'] for r in rows], list(range(1, 19)))
         self.assertEqual([r['metrics']['cached_input_tokens']['p50'] for r in rows], list(range(18)))
         self.assertTrue(all(r['metrics']['slo_attainment']['value'] == 1 for r in rows))
-
+        self.assertEqual([r['corpus'] for r in report['baselines'] if r['scene'] == name],
+                         [f"bench/corpora/sharegpt-{w['label'].split('-')[2]}-27b.jsonl" for w in windows])
     def test_rq4_cites_the_original_rq2_strata_session_control(self):
         baseline = dict(part='RQ2', scene='agentx-flash-strata-sessions20',
             point='agentx-flash-strata-sessions20', model='flash', commit='original',
@@ -114,7 +115,6 @@ class SuiteReplayReportTest(unittest.TestCase):
             self.assertEqual(report['figure_numbers'][0]['measurements'],dict(
                 ttft_p50_ms=10,ttft_p99_ms=None,tpot_p50_ms=5,tpot_p99_ms=5,
                 slo_attainment=.5,slo_models_at_90pct=1))
-
     def test_rq1_plan_keeps_all_points_and_reuses_the_complete_baseline(self):
         measured=dict(requests=1,complete=1,ttft_p50_ms=1,ttft_p99_ms=1,
             tpot_p50_ms=1,tpot_p99_ms=1,scaled_slo=dict(attainment=1))

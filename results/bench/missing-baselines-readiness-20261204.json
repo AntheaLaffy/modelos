@@ -1,0 +1,804 @@
+{
+ "commit": "bd444535b7c06ae0fd53da4f1296a3a19601de2a",
+ "gpu_started": false,
+ "scope": "CPU-only readiness review; no extra GPU slot, no engine argv/request/timeout changes and no edits to frozen paper files. Original receipts and numbers stay at their recorded commits.",
+ "fixes": [
+  "Remove unused Flash disk and artifact dependencies from six RQ1 controls and 27B M1/RQ5 controls; real Flash lifecycle mounts retain their disk.",
+  "Preserve each W2 baseline window corpus during metadata export instead of overwriting it with the parent AgentX/W2 scene corpus.",
+  "Read initial native observed.jsonl and newline-delimited Unicode JSONL in M2 interval collection.",
+  "Provisioning includes explicitly consumed disk inputs before submission."
+ ],
+ "reviewed_scenes": [
+  {
+   "scene": "agentx-flash-modelos-sample20",
+   "scene_file": "eval/bench/experiments/single-model-floor/agentx-flash-modelos-sample20.json",
+   "runner": "native rotation",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.json",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.raw"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T200012Z-4039471a6-modelos-g485.json",
+    "commit": "4039471a66e4bfad3ce34056ad88c681a23e4911",
+    "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634",
+    "exitcode": 1,
+    "censored": false,
+    "error": null,
+    "missing_output_count": 227,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/perf-done.json'",
+     "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/window-0.json'",
+     "agentx-flash-modelos-sample20.requests",
+     "agentx-flash-modelos-sample20.complete",
+     "agentx-flash-modelos-sample20.ttft_p50_ms"
+    ]
+   }
+  },
+  {
+   "scene": "agentx-27b-modelos-sample20",
+   "scene_file": "eval/bench/experiments/single-model-floor/agentx-27b-modelos-sample20.json",
+   "runner": "native rotation",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [],
+   "latest_attempt": {
+    "report": "results/bench/20261204T110008Z-1024d9fe4-modelos-g485.json",
+    "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+    "job": "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1796382390124466429",
+    "exitcode": 1,
+    "censored": true,
+    "error": "Point time limit reached",
+    "missing_output_count": 235,
+    "missing_output_examples": [
+     "agentx-27b-modelos-sample20.ttft_p50_ms",
+     "agentx-27b-modelos-sample20.ttft_p99_ms",
+     "agentx-27b-modelos-sample20: full planned request accounting",
+     "agentx-27b-modelos-sample20/ax-1-3195.done_offset_ns",
+     "agentx-27b-modelos-sample20/ax-38-2229.done_offset_ns"
+    ]
+   }
+  },
+  {
+   "scene": "agentx-27b-vllm-sample20",
+   "scene_file": "eval/bench/experiments/single-model-floor/agentx-27b-vllm-sample20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ]
+  },
+  {
+   "scene": "agentx-27b-vllm-sessions20",
+   "scene_file": "eval/bench/experiments/single-model-floor/agentx-27b-vllm-sessions20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ]
+  },
+  {
+   "scene": "agentx-27b-sglang-sample20",
+   "scene_file": "eval/bench/experiments/single-model-floor/agentx-27b-sglang-sample20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": []
+  },
+  {
+   "scene": "agentx-27b-sglang-sessions20",
+   "scene_file": "eval/bench/experiments/single-model-floor/agentx-27b-sglang-sessions20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": []
+  },
+  {
+   "scene": "rq5-27b-modelos-sample20",
+   "scene_file": "eval/bench/experiments/rq5/rq5-27b-modelos-sample20.json",
+   "runner": "native rotation",
+   "dry_run_exitcode": 0,
+   "absent_inputs": []
+  },
+  {
+   "scene": "rq5-flash-modelos-sample20",
+   "scene_file": "eval/bench/experiments/rq5/rq5-flash-modelos-sample20.json",
+   "runner": "native rotation",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.json",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.raw"
+   ]
+  },
+  {
+   "scene": "rq5-27b-linux-image-sample20",
+   "scene_file": "eval/bench/experiments/rq5/rq5-27b-linux-image-sample20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [],
+   "latest_attempt": {
+    "report": "results/bench/20261203T233010Z-94cf51ea0-modelos-lab.json",
+    "commit": "94cf51ea0b6567f86d92880752dca6b73474b0d8",
+    "job": "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379",
+    "exitcode": 1,
+    "censored": false,
+    "error": null,
+    "missing_output_count": 10,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379/source-control/data/done.json'",
+     "RQ5.Linux.tpot_ns",
+     "RQ5.Linux.cpu_cycles",
+     "RQ5.Linux.threads",
+     "RQ5.Linux.interrupts"
+    ]
+   }
+  },
+  {
+   "scene": "rq5-flash-linux-image-sample20",
+   "scene_file": "eval/bench/experiments/rq5/rq5-flash-linux-image-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.json",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.raw"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T230010Z-eace7d1f2-modelos-g485.json",
+    "commit": "eace7d1f2a7c5dc60b527f5aee9edd4f203b186c",
+    "job": "/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292",
+    "exitcode": -15,
+    "censored": true,
+    "error": null,
+    "missing_output_count": 10,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292/source-control/data/done.json'",
+     "RQ5.Linux.tpot_ns",
+     "RQ5.Linux.cpu_cycles",
+     "RQ5.Linux.threads",
+     "RQ5.Linux.interrupts"
+    ]
+   }
+  },
+  {
+   "scene": "rq5-27b-vllm-sample20",
+   "scene_file": "eval/bench/experiments/rq5/rq5-27b-vllm-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T050011Z-875638ef8-modelos-g485.json",
+    "commit": "875638ef84d95cd0626197ea830fd3a015d8e3e6",
+    "job": "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670",
+    "exitcode": 1,
+    "censored": false,
+    "error": null,
+    "missing_output_count": 10,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-vllm-sample20-1796360414196704670/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "rq5-flash-strata-sample20",
+   "scene_file": "eval/bench/experiments/rq5/rq5-flash-strata-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/assets/offload-original-worker-r2"
+   ]
+  },
+  {
+   "scene": "m1-27b-vllm-stages-sample20",
+   "scene_file": "eval/bench/experiments/m1/m1-27b-vllm-stages-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T170010Z-76c026e3c-modelos-g485.json",
+    "commit": "76c026e3c3e16b2e79ec06f8831b43263d956fc1",
+    "job": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759",
+    "exitcode": 1,
+    "censored": false,
+    "error": null,
+    "missing_output_count": 11,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796317212640499759/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "m1-27b-sglang-stages-sample20",
+   "scene_file": "eval/bench/experiments/m1/m1-27b-sglang-stages-sample20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [],
+   "latest_attempt": {
+    "report": "results/bench/20261203T110010Z-6c5d62bb8-modelos-g485.json",
+    "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+    "job": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596",
+    "exitcode": 1,
+    "censored": true,
+    "error": null,
+    "missing_output_count": 18,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "m1-flash-strata-stages-sample20",
+   "scene_file": "eval/bench/experiments/m1/m1-flash-strata-stages-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/assets/offload-original-worker-r2"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T110010Z-6c5d62bb8-modelos-g485.json",
+    "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+    "job": "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531",
+    "exitcode": 1,
+    "censored": true,
+    "error": null,
+    "missing_output_count": 18,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-m1-flash-strata-stages-sample20-1796295964949602531/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "activation-modelos-27b",
+   "scene_file": "eval/bench/experiments/activation/activation-modelos-27b.json",
+   "runner": "native rotation",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [],
+   "latest_attempt": {
+    "report": "results/bench/20261204T113008Z-614717ddc-modelos-lab.json",
+    "commit": "614717ddc36428dd0a4c8ddcda2a19122678a553",
+    "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796383914963043538",
+    "exitcode": 1,
+    "censored": true,
+    "error": "Point time limit reached",
+    "missing_output_count": 15,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796383914963043538/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-27b-1796383914963043538/perf-done.json'",
+     "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796383914963043538/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-27b-1796383914963043538/window-0.json'",
+     "activation-modelos-27b.requests",
+     "activation-modelos-27b.complete",
+     "activation-modelos-27b.ttft_p50_ms"
+    ]
+   }
+  },
+  {
+   "scene": "activation-modelos-flash",
+   "scene_file": "eval/bench/experiments/activation/activation-modelos-flash.json",
+   "runner": "native rotation",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.json",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.raw"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T030010Z-f2dd49194-modelos-g485.json",
+    "commit": "f2dd49194fa742445fa51d63fde0bf2d01179902",
+    "job": "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796353504563343752",
+    "exitcode": 1,
+    "censored": true,
+    "error": null,
+    "missing_output_count": 7,
+    "missing_output_examples": [
+     "activation-modelos-flash.ttft_p50_ms",
+     "activation-modelos-flash.ttft_p99_ms",
+     "activation-modelos-flash.tpot_p50_ms",
+     "activation-modelos-flash.tpot_p99_ms",
+     "activation-modelos-flash: full planned request accounting"
+    ]
+   }
+  },
+  {
+   "scene": "activation-27b-vllm-sleep1-sample20",
+   "scene_file": "eval/bench/experiments/activation/activation-27b-vllm-sleep1-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/assets/offload-original-worker-r2",
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T090010Z-6df8beb49-modelos-g485.json",
+    "commit": "6df8beb49d876427afb332f90063d359a6a59ee5",
+    "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427",
+    "exitcode": 1,
+    "censored": true,
+    "error": "Point time limit reached",
+    "missing_output_count": 3,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/activation.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/activation.json'",
+     "lifecycle: every activation sample",
+     "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/idle-cost.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/idle-cost.json'"
+    ]
+   }
+  },
+  {
+   "scene": "activation-27b-vllm-sleep2-sample20",
+   "scene_file": "eval/bench/experiments/activation/activation-27b-vllm-sleep2-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/assets/offload-original-worker-r2",
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T091433Z-2c2e408b4-modelos-lab.json",
+    "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+    "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214",
+    "exitcode": 1,
+    "censored": false,
+    "error": null,
+    "missing_output_count": 11,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json'",
+     "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms"
+    ]
+   }
+  },
+  {
+   "scene": "activation-27b-vllm-sleep1-long-sample20",
+   "scene_file": "eval/bench/experiments/activation/activation-27b-vllm-sleep1-long-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/modelos/assets/sample20/activation-27b-sleep1-long-sample20.manifest.json"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T210013Z-4c6c2747e-modelos-g485.json",
+    "commit": "4c6c2747e64f1c95ce7d8207cd00d2345b67d72f",
+    "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510",
+    "exitcode": 1,
+    "censored": true,
+    "error": null,
+    "missing_output_count": 10,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-long-sample20-1796332254331956510/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "activation-27b-vllm-sleep2-long-sample20",
+   "scene_file": "eval/bench/experiments/activation/activation-27b-vllm-sleep2-long-sample20.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/modelos/assets/sample20/activation-27b-sleep2-long-sample20.manifest.json"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261203T210013Z-4c6c2747e-modelos-g485.json",
+    "commit": "4c6c2747e64f1c95ce7d8207cd00d2345b67d72f",
+    "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471",
+    "exitcode": 1,
+    "censored": true,
+    "error": null,
+    "missing_output_count": 10,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-long-sample20-1796332293662468471/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "activation-sllm-native",
+   "scene_file": "eval/bench/experiments/activation/activation-sllm-native.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
+    "/workspaces/models/qwen3-0.6b/hf/vocab.json",
+    "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
+    "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+    "/workspaces/models/qwen3-0.6b/hf/config.json",
+    "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+    "/workspaces/mirror/assets/offload-original-worker-r2",
+    "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+    "/workspaces/models/qwen3-0.6b/hf",
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/venvs/perf-sllm",
+    "/workspaces/sllm-src",
+    "/workspaces/mirror/timing/inputs/baselines/sllm-store"
+   ]
+  },
+  {
+   "scene": "activation-strata-fresh",
+   "scene_file": "eval/bench/experiments/activation/activation-strata-fresh.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
+    "/workspaces/models/qwen3-0.6b/hf/vocab.json",
+    "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
+    "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+    "/workspaces/models/qwen3-0.6b/hf/config.json",
+    "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+    "/workspaces/mirror/assets/offload-original-worker-r2",
+    "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+    "/workspaces/models/qwen3-0.6b/hf",
+    "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl"
+   ]
+  },
+  {
+   "scene": "cold-start-27b-sglang-sample20",
+   "scene_file": "eval/bench/experiments/cold-start/cold-start-27b-sglang-sample20.json",
+   "runner": "modelos-lab",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [],
+   "latest_attempt": {
+    "report": "results/bench/20261204T113008Z-614717ddc-modelos-lab.json",
+    "commit": "614717ddc36428dd0a4c8ddcda2a19122678a553",
+    "job": "/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1796383809928110298",
+    "exitcode": 1,
+    "censored": false,
+    "error": "Point exited with status 1",
+    "missing_output_count": 3,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1796383809928110298/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1796383809928110298/perf-done.json'",
+     "/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1796383809928110298/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1796383809928110298/cold-start.json'",
+     "cold_start: every fresh guest sample"
+    ]
+   }
+  },
+  {
+   "scene": "cold-start-criu",
+   "scene_file": "eval/bench/experiments/cold-start/cold-start-criu.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/models/qwen3-0.6b/hf/model.safetensors",
+    "/workspaces/modelos/assets/offload-original-worker-r2",
+    "/workspaces/multi/criu-activate/capture/server.log"
+   ]
+  },
+  {
+   "scene": "cold-start-sllm-native",
+   "scene_file": "eval/bench/experiments/cold-start/cold-start-sllm-native.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
+    "/workspaces/models/qwen3-0.6b/hf/vocab.json",
+    "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
+    "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+    "/workspaces/models/qwen3-0.6b/hf/config.json",
+    "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+    "/workspaces/mirror/assets/offload-original-worker-r2",
+    "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+    "/workspaces/models/qwen3-0.6b/hf",
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/venvs/perf-sllm",
+    "/workspaces/sllm-src",
+    "/workspaces/mirror/timing/inputs/baselines/sllm-store"
+   ]
+  },
+  {
+   "scene": "rq1-count-2-aegaeon",
+   "scene_file": "eval/bench/experiments/rq1/rq1-count-2-aegaeon.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-kvcached-vllm030",
+    "/workspaces/venvs/perf-vllm"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+    "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+    "job": "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796364010858610804",
+    "exitcode": 1,
+    "censored": false,
+    "error": "Point exited with status 1",
+    "missing_output_count": 12,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796364010858610804/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796364010858610804/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "rq1-count-2-resident-timeslice",
+   "scene_file": "eval/bench/experiments/rq1/rq1-count-2-resident-timeslice.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+    "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+    "job": "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796364233532559610",
+    "exitcode": 1,
+    "censored": false,
+    "error": "Point exited with status 1",
+    "missing_output_count": 12,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796364233532559610/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796364233532559610/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "rq1-count-2-mps",
+   "scene_file": "eval/bench/experiments/rq1/rq1-count-2-mps.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/downloads/nvidia-615.78.08"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+    "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+    "job": "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796364510528039508",
+    "exitcode": 1,
+    "censored": false,
+    "error": "Point exited with status 1",
+    "missing_output_count": 12,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796364510528039508/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796364510528039508/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "rq1-count-2-sleep1",
+   "scene_file": "eval/bench/experiments/rq1/rq1-count-2-sleep1.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+    "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+    "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1796364781723768338",
+    "exitcode": 1,
+    "censored": false,
+    "error": "Point exited with status 1",
+    "missing_output_count": 12,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1796364781723768338/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1796364781723768338/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "rq1-count-2-sleep2",
+   "scene_file": "eval/bench/experiments/rq1/rq1-count-2-sleep2.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+    "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+    "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796365056019149729",
+    "exitcode": 1,
+    "censored": false,
+    "error": "Point exited with status 1",
+    "missing_output_count": 12,
+    "missing_output_examples": [
+     "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796365056019149729/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796365056019149729/requests.json'",
+     "requests.requests",
+     "requests.complete",
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms"
+    ]
+   }
+  },
+  {
+   "scene": "rq1-count-2-sllm-native",
+   "scene_file": "eval/bench/experiments/rq1/rq1-count-2-sllm-native.json",
+   "runner": "modelos-g485",
+   "dry_run_exitcode": 0,
+   "absent_inputs": [
+    "/workspaces/venvs/perf-vllm",
+    "/workspaces/venvs/perf-sllm",
+    "/workspaces/sllm-src",
+    "/workspaces/mirror/timing/inputs/baselines/sllm-store"
+   ],
+   "latest_attempt": {
+    "report": "results/bench/20261204T060009Z-1f432649f-modelos-g485.json",
+    "commit": "1f432649f8963109a6174903dddfcd9237a7b73f",
+    "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796365325881543544",
+    "exitcode": 1,
+    "censored": true,
+    "error": "Point time limit reached",
+    "missing_output_count": 241,
+    "missing_output_examples": [
+     "requests.ttft_p50_ms",
+     "requests.ttft_p99_ms",
+     "requests.tpot_p50_ms",
+     "requests.tpot_p99_ms",
+     "requests: full planned request accounting"
+    ]
+   }
+  }
+ ],
+ "remaining": [
+  {
+   "point": "RQ4 KTransformers Flash",
+   "source": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+   "reason": "Pinned 0.7.2 source records no full Flash qwen4exp GGUF server; no alternate architecture or checkpoint is substituted."
+  },
+  {
+   "point": "RQ2 27B SGLang/sLLM/CRIU/Strata activation",
+   "reason": "Only the vLLM sleep1/2 and ModelOS 27B activation scenes exist. activation-sllm-native and cold-start-sllm-native use Qwen3-0.6B; cold-start-criu uses the Qwen3-0.6B checkpoint; activation-strata-fresh targets Flash. These receipts cannot supply 27B measurements."
+  },
+  {
+   "point": "RQ5/M1 vLLM full-context startup",
+   "source": "eval/bench/evidence/rq5-27b-vllm-startup-20261204.json",
+   "reason": "Recorded 262144-token requirement needs 9.13 GiB KV while engine reported 4.79 GiB available. Frozen argv, original checkpoint and cache precision are retained."
+  },
+  {
+   "point": "M2 Azure/Burst idle and VRAM",
+   "source": "eval/m2_model_idle.py:audit_w3",
+   "reason": "Frozen source arrivals omit completion times/service durations; matched per-model measured resident footprints remain required. Recovered replay intervals retain their own clocks and do not infer original-source idle occupancy."
+  },
+  {
+   "point": "RQ4 ModelOS and RQ5 Linux Image numbers",
+   "reason": "Host preflight is not device completion. Outstanding original request/CPU-counter/Image observations must come from the existing scheduled rotation; no device run was started here."
+  }
+ ],
+ "validation": {
+  "python_focused_tests": 80,
+  "python_failures": 0,
+  "host_dry_runs": 32,
+  "host_dry_run_failures": 0,
+  "new_device_runs": 0,
+  "test_line_delta": 0,
+  "rust_production_delta": 0,
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1219-lab-eval-missing-baselines-readiness/evidence",
+  "regressions": "W2 corpus overwrite and unused control disk fail existing extended tests before the fixes. M2 Unicode JSONL/initial observed.jsonl external regression fails before the fix and passes after it.",
+  "rust_builds": [
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "os/Cargo.toml"
+    ],
+    "exitcode": 0
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "os/Cargo.toml",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "models/Cargo.toml"
+    ],
+    "exitcode": 0
+   },
+   {
+    "command": [
+     "cargo",
+     "test",
+     "--no-run",
+     "--lib",
+     "--tests",
+     "--manifest-path",
+     "models/Cargo.toml",
+     "--features",
+     "kernel"
+    ],
+    "exitcode": 0
+   },
+   {
+    "command": [
+     "cargo",
+     "build",
+     "--release",
+     "--target=x86_64-unknown-none",
+     "-Zbuild-std=core,alloc,compiler_builtins",
+     "-Zbuild-std-features=compiler-builtins-mem",
+     "--manifest-path",
+     "kernel/role/Cargo.toml"
+    ],
+    "exitcode": 0
+   }
+  ],
+  "final_metadata_tests": 12
+ },
+ "original_w2_corpus_observation": {
+  "report": "results/bench/20261204T110008Z-1024d9fe4-modelos-g485.json",
+  "windows": 18,
+  "examples": [
+   {
+    "point": "w2-flash-1x-rate-0.125",
+    "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+    "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+    "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235"
+   }
+  ],
+  "boundary": "Original stored rows are retained; the export repair applies when processing raw jobs in future reports. No measured value or provenance is rewritten."
+ }
+}

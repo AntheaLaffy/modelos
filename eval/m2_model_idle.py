@@ -131,13 +131,15 @@ def audit_w3(directory, reports=()):
                     corpus = Path(cfg.get('replay') or '')
                     if not corpus.is_file():
                         continue
-                    planned = [json.loads(line) for line in corpus.read_text().splitlines() if line.strip()]
+                    planned = [json.loads(line) for line in corpus.read_text().split('\n') if line.strip()]
                     if not any(row.get('arrival_source') or row.get('source') in ('azure-code', 'azure-conv', 'burst') for row in planned):
                         continue
                     raw = folder/(config.name.removesuffix('-config.json')+'-observed.jsonl')
+                    if config.name == 'requests-config.json' and not raw.is_file():
+                        raw = folder/'observed.jsonl'
                     if not raw.is_file():
                         continue
-                    observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
+                    observed = [json.loads(line) for line in raw.read_text().split('\n') if line.strip()]
                     # The original request_index is the key even for repeated case IDs.
                     linked = [dict(model_id=row.get('model_id'), case_id=row.get('case_id'),
                         arrival_source=planned[i].get('arrival_source', planned[i].get('source')),

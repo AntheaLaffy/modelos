@@ -7,7 +7,6 @@
  "served_model": "perf",
  "port": 8001,
  "corpus": "bench/corpora/rq1-count-2.jsonl",
- "disk": "{data:strata_pack}",
  "ready_timeout_s": 240,
  "request_timeout_ms": 120000,
  "open_repeats": 1,
@@ -130,10 +129,6 @@
   },
   {
    "path": "{data:qwen3-8b-hf}",
-   "immutable": true
-  },
-  {
-   "path": "{data:strata_pack}",
    "immutable": true
   },
   {

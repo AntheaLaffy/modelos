@@ -143,7 +143,7 @@ def provision(root, configs, out, fetch=False):
         elif isinstance(value, str):
             if field in ('inputs', 'model_inputs'):
                 require(value, owner, manifest=True)
-            elif field in ('corpus', 'long_corpus', 'reference_corpus', 'activation_corpus',
+            elif field in ('disk', 'corpus', 'long_corpus', 'reference_corpus', 'activation_corpus',
                            'session_sample_manifest', 'path', 'directory', 'tokenizer',
                            'tokenizer_file', 'weights_disk', 'parts_disk', 'parts_manifest',
                            'text_reference', 'catalog', 'server_script', 'python',

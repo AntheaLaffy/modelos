@@ -83,7 +83,6 @@
   }
  ],
  "server_script": "bench/scripts/m1-large-stages.sh",
- "disk": "{data:strata_pack}",
  "request_timeout_ms": 30000,
  "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
  "replay_time_scale": 1.0,
