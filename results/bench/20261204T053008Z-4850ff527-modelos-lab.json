@@ -1,0 +1,826 @@
+{
+  "dry_run": false,
+  "gpu_started": false,
+  "reused": [
+    {
+      "part": "RQ5-M1",
+      "scene": "rq5-flash-strata-sample20",
+      "receipt": "bench-rq5-flash-strata-sample20-1795862822792142784",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/done.json"
+      ],
+      "commit": "c5a59a48d7ec53446e7c7e776095cb3189952e29",
+      "pass_": true
+    }
+  ],
+  "parts": {
+    "RQ5-M1": {
+      "budget_s": 900,
+      "jobs": [],
+      "planned_jobs": [],
+      "deferred_jobs": [],
+      "sum_job_caps_s": 0,
+      "hard_bound_s": 900,
+      "unverified_timing": [],
+      "setup_exceeds_cap": [],
+      "native_counter_sources": [],
+      "baseline_stages": [
+        {
+          "scene": "m1-27b-vllm-stages-sample20",
+          "fields": {
+            "driver_init_s": null,
+            "weight_load_components_s": {
+              "source": "eval/bench/evidence/m1-27b-vllm-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "value": [
+                {
+                  "seconds": 34.78,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+                    "line": 54
+                  }
+                },
+                {
+                  "seconds": 2.38,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+                    "line": 65
+                  }
+                }
+              ]
+            },
+            "pinned_staging_s": null,
+            "graph_capture_s": null,
+            "first_token_s": null,
+            "graph_count": null,
+            "graph_memory_bytes": null
+          },
+          "observations": [
+            {
+              "source": "eval/bench/evidence/m1-27b-vllm-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "stages": {
+                "driver_init_s": null,
+                "weight_load_components_s": [
+                  {
+                    "seconds": 34.78,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+                      "line": 54
+                    }
+                  },
+                  {
+                    "seconds": 2.38,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+                      "line": 65
+                    }
+                  }
+                ],
+                "pinned_staging_s": null,
+                "graph_capture_s": null,
+                "first_token_s": null,
+                "graph_count": null,
+                "graph_memory_bytes": null,
+                "graphs": [],
+                "sources": {
+                  "model_loading_s": [
+                    {
+                      "file": "/workspaces/modelos/jobs/bench-m1-27b-vllm-stages-sample20-1796295616532075036/lifecycle/model-0/server.log",
+                      "line": 66
+                    }
+                  ]
+                },
+                "requests": [],
+                "model_loading_s": 51.82199,
+                "boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null."
+              }
+            }
+          ]
+        },
+        {
+          "scene": "m1-27b-sglang-stages-sample20",
+          "fields": {
+            "driver_init_s": null,
+            "weight_load_components_s": {
+              "source": "eval/bench/evidence/m1-27b-sglang-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "value": [
+                {
+                  "seconds": 33.06,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+                    "line": 77
+                  }
+                },
+                {
+                  "seconds": 1.55,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+                    "line": 89
+                  }
+                }
+              ]
+            },
+            "pinned_staging_s": null,
+            "graph_capture_s": null,
+            "first_token_s": {
+              "source": "eval/bench/evidence/m1-27b-sglang-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "value": 0.9253695719999999
+            },
+            "graph_count": null,
+            "graph_memory_bytes": null
+          },
+          "observations": [
+            {
+              "source": "eval/bench/evidence/m1-27b-sglang-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "stages": {
+                "driver_init_s": null,
+                "weight_load_components_s": [
+                  {
+                    "seconds": 33.06,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+                      "line": 77
+                    }
+                  },
+                  {
+                    "seconds": 1.55,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-m1-27b-sglang-stages-sample20-1796295791086378596/lifecycle/model-0/server.log",
+                      "line": 89
+                    }
+                  }
+                ],
+                "pinned_staging_s": null,
+                "graph_capture_s": null,
+                "first_token_s": 0.9253695719999999,
+                "graph_count": null,
+                "graph_memory_bytes": null,
+                "graphs": [],
+                "sources": {},
+                "requests": [
+                  {
+                    "case_id": "ax-25-2208",
+                    "shape": "448/24",
+                    "first_token_s": 0.9253695719999999,
+                    "complete": true,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+                      "line": 1
+                    }
+                  },
+                  {
+                    "case_id": "ax-11-897",
+                    "shape": "27648/94",
+                    "first_token_s": 2.7840829869999997,
+                    "complete": false,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+                      "line": 2
+                    }
+                  },
+                  {
+                    "case_id": "ax-11-1084",
+                    "shape": "48064/119",
+                    "first_token_s": 0.11729540799999999,
+                    "complete": false,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+                      "line": 3
+                    }
+                  },
+                  {
+                    "case_id": "ax-1-3195",
+                    "shape": "75520/110",
+                    "first_token_s": 0.153629782,
+                    "complete": false,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+                      "line": 4
+                    }
+                  },
+                  {
+                    "case_id": "ax-38-2229",
+                    "shape": "156224/104",
+                    "first_token_s": 0.265820763,
+                    "complete": false,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/requests-observed.jsonl",
+                      "line": 5
+                    }
+                  }
+                ],
+                "boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null."
+              }
+            }
+          ]
+        },
+        {
+          "scene": "m1-flash-strata-stages-sample20",
+          "fields": {
+            "driver_init_s": null,
+            "weight_load_components_s": {
+              "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "value": [
+                {
+                  "seconds": 0.2,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                    "line": 6
+                  }
+                },
+                {
+                  "seconds": 0.9,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                    "line": 7
+                  }
+                },
+                {
+                  "seconds": 1.1,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                    "line": 9
+                  }
+                },
+                {
+                  "seconds": 0.53,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                    "line": 15
+                  }
+                },
+                {
+                  "seconds": 0.3,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                    "line": 16
+                  }
+                },
+                {
+                  "seconds": 21.4,
+                  "source": {
+                    "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                    "line": 30
+                  }
+                }
+              ]
+            },
+            "pinned_staging_s": {
+              "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "value": 10.0
+            },
+            "graph_capture_s": null,
+            "first_token_s": {
+              "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "value": 1.647833957
+            },
+            "graph_count": null,
+            "graph_memory_bytes": null
+          },
+          "observations": [
+            {
+              "source": "eval/bench/evidence/m1-flash-strata-stages-sample20.json",
+              "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+              "stages": {
+                "driver_init_s": null,
+                "weight_load_components_s": [
+                  {
+                    "seconds": 0.2,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 6
+                    }
+                  },
+                  {
+                    "seconds": 0.9,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 7
+                    }
+                  },
+                  {
+                    "seconds": 1.1,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 9
+                    }
+                  },
+                  {
+                    "seconds": 0.53,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 15
+                    }
+                  },
+                  {
+                    "seconds": 0.3,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 16
+                    }
+                  },
+                  {
+                    "seconds": 21.4,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 30
+                    }
+                  }
+                ],
+                "pinned_staging_s": 10.0,
+                "graph_capture_s": null,
+                "first_token_s": 1.647833957,
+                "graph_count": null,
+                "graph_memory_bytes": null,
+                "graphs": [],
+                "sources": {
+                  "pinned_staging_s": [
+                    {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+                      "line": 47
+                    }
+                  ]
+                },
+                "requests": [
+                  {
+                    "case_id": "ax-25-2208",
+                    "shape": "448/24",
+                    "first_token_s": 1.647833957,
+                    "complete": true,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+                      "line": 1
+                    }
+                  },
+                  {
+                    "case_id": "ax-11-897",
+                    "shape": "27648/94",
+                    "first_token_s": 13.639483998,
+                    "complete": true,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+                      "line": 2
+                    }
+                  },
+                  {
+                    "case_id": "ax-11-1084",
+                    "shape": "48064/119",
+                    "first_token_s": 19.05206768,
+                    "complete": true,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+                      "line": 3
+                    }
+                  },
+                  {
+                    "case_id": "ax-1-3195",
+                    "shape": "75520/110",
+                    "first_token_s": 24.534194495,
+                    "complete": true,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+                      "line": 4
+                    }
+                  },
+                  {
+                    "case_id": "ax-38-2229",
+                    "shape": "156224/104",
+                    "first_token_s": 35.308583173,
+                    "complete": true,
+                    "source": {
+                      "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/requests-observed.jsonl",
+                      "line": 5
+                    }
+                  }
+                ],
+                "boundary": "Instrumented observations, not additive startup phases. Driver initialization is the union of each process first cudaGetDeviceCount/cudaSetDevice call; pinned staging uses its explicit engine-log boundary when available, otherwise the union of successful host allocation/registration runtime API intervals excluding CPU memcpy. Weight loading retains the engine target/draft and Strata loader component durations separately; components are never summed into an inferred wall interval. Graph capture is stream begin through successful instantiation; per-graph memory is signed device-free-memory delta across that interval. Aggregate memory is the first capture free-before minus the last instantiation free-after, including shared pools, driver graph storage and intervening allocations; overlapping deltas are not summed. First token is first original request due-to-token HTTP TTFT; all original shapes remain separate. Unobserved intervals and memory samples remain null.",
+                "pinned_staging_boundary": "Engine-logged mapped pinned cache complement allocation, pinning and population; engine seconds precision, not the API-only interval sum."
+              }
+            }
+          ]
+        }
+      ],
+      "native_counters": [],
+      "linux_image": []
+    }
+  },
+  "missing_outputs": [
+    "M1.m1-27b-vllm-stages-sample20.driver_init_s",
+    "M1.m1-27b-vllm-stages-sample20.pinned_staging_s",
+    "M1.m1-27b-vllm-stages-sample20.graph_capture_s",
+    "M1.m1-27b-vllm-stages-sample20.first_token_s",
+    "M1.m1-27b-vllm-stages-sample20.graph_count",
+    "M1.m1-27b-vllm-stages-sample20.graph_memory_bytes",
+    "M1.m1-27b-sglang-stages-sample20.driver_init_s",
+    "M1.m1-27b-sglang-stages-sample20.pinned_staging_s",
+    "M1.m1-27b-sglang-stages-sample20.graph_capture_s",
+    "M1.m1-27b-sglang-stages-sample20.graph_count",
+    "M1.m1-27b-sglang-stages-sample20.graph_memory_bytes",
+    "M1.m1-flash-strata-stages-sample20.driver_init_s",
+    "M1.m1-flash-strata-stages-sample20.graph_capture_s",
+    "M1.m1-flash-strata-stages-sample20.graph_count",
+    "M1.m1-flash-strata-stages-sample20.graph_memory_bytes",
+    "RQ5.27b: same-Image Linux inference observation",
+    "RQ5.flash: same-Image Linux inference observation",
+    "RQ5: serving counters and same-Image Linux comparison"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ5-M1",
+  "commit": "4850ff5275557d5331dd51a10a478aff4c838e98",
+  "run_id": "47274300159",
+  "runner": "modelos-lab",
+  "time": "2026-12-04T05:30:09.162110+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47274300159",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47274300159-1-modelos-lab/suite",
+  "unavailable": [],
+  "cpu": [
+    {
+      "receipt": "eval/bench/evidence/m2-model-idle.json",
+      "observation": {
+        "models": 32,
+        "invocations": 1331,
+        "idle_minutes_fraction": {
+          "min": 0.9236111111111112,
+          "mean": 0.9743055555555555,
+          "max": 0.9993055555555556
+        },
+        "idle_time_fraction": {
+          "min": 0.913856120023374,
+          "mean": 0.9908001721590509,
+          "max": 0.999996675937794
+        },
+        "fixed_share_vram_time_idle": 0.9908001721590509,
+        "per_model": [
+          {
+            "model": "1573b95c039e51cc",
+            "invocations": 121,
+            "idle_minutes_fraction": 0.9236111111111112,
+            "idle_time_fraction": 0.913856120023374
+          },
+          {
+            "model": "1573b95c039e51cc",
+            "invocations": 27,
+            "idle_minutes_fraction": 0.98125,
+            "idle_time_fraction": 0.988432488425926
+          },
+          {
+            "model": "1573b95c039e51cc",
+            "invocations": 124,
+            "idle_minutes_fraction": 0.925,
+            "idle_time_fraction": 0.9287435185185188
+          },
+          {
+            "model": "1573b95c039e51cc",
+            "invocations": 122,
+            "idle_minutes_fraction": 0.925,
+            "idle_time_fraction": 0.9232048726851851
+          },
+          {
+            "model": "1573b95c039e51cc",
+            "invocations": 3,
+            "idle_minutes_fraction": 0.9979166666666667,
+            "idle_time_fraction": 0.9990761226851852
+          },
+          {
+            "model": "1661c8faccd5c7ce",
+            "invocations": 21,
+            "idle_minutes_fraction": 0.9861111111111112,
+            "idle_time_fraction": 0.9999351273148146
+          },
+          {
+            "model": "18ed3ca44bd1f7d4",
+            "invocations": 29,
+            "idle_minutes_fraction": 0.9798611111111111,
+            "idle_time_fraction": 0.9998913310185183
+          },
+          {
+            "model": "18ed3ca44bd1f7d4",
+            "invocations": 27,
+            "idle_minutes_fraction": 0.98125,
+            "idle_time_fraction": 0.9999771643518519
+          },
+          {
+            "model": "1de6db5cc9a0296e",
+            "invocations": 84,
+            "idle_minutes_fraction": 0.9416666666666667,
+            "idle_time_fraction": 0.9913843055555565
+          },
+          {
+            "model": "1de6db5cc9a0296e",
+            "invocations": 84,
+            "idle_minutes_fraction": 0.9416666666666667,
+            "idle_time_fraction": 0.9927739814814813
+          },
+          {
+            "model": "1de6db5cc9a0296e",
+            "invocations": 84,
+            "idle_minutes_fraction": 0.9416666666666667,
+            "idle_time_fraction": 0.9919767592592601
+          },
+          {
+            "model": "1de6db5cc9a0296e",
+            "invocations": 84,
+            "idle_minutes_fraction": 0.9416666666666667,
+            "idle_time_fraction": 0.9919883217592597
+          },
+          {
+            "model": "1de6db5cc9a0296e",
+            "invocations": 84,
+            "idle_minutes_fraction": 0.9416666666666667,
+            "idle_time_fraction": 0.9921661342592589
+          },
+          {
+            "model": "341a2b2b3affc84b",
+            "invocations": 76,
+            "idle_minutes_fraction": 0.96875,
+            "idle_time_fraction": 0.9996745601851854
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 7,
+            "idle_minutes_fraction": 0.9993055555555556,
+            "idle_time_fraction": 0.9999915162037037
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 13,
+            "idle_minutes_fraction": 0.9993055555555556,
+            "idle_time_fraction": 0.9999964100004789
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 9,
+            "idle_minutes_fraction": 0.9993055555555556,
+            "idle_time_fraction": 0.9999963194444447
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 2,
+            "idle_minutes_fraction": 0.9993055555555556,
+            "idle_time_fraction": 0.9999903240740742
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 4,
+            "idle_minutes_fraction": 0.9986111111111111,
+            "idle_time_fraction": 0.9999950810185185
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 6,
+            "idle_minutes_fraction": 0.9986111111111111,
+            "idle_time_fraction": 0.9999876851851852
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 13,
+            "idle_minutes_fraction": 0.9993055555555556,
+            "idle_time_fraction": 0.999996675937794
+          },
+          {
+            "model": "3efeb602c2eb29e2",
+            "invocations": 7,
+            "idle_minutes_fraction": 0.9993055555555556,
+            "idle_time_fraction": 0.9999952662037036
+          },
+          {
+            "model": "41b8611922a7e03f",
+            "invocations": 3,
+            "idle_minutes_fraction": 0.9986111111111111,
+            "idle_time_fraction": 0.9997543402777778
+          },
+          {
+            "model": "4b22cc3e1988174e",
+            "invocations": 58,
+            "idle_minutes_fraction": 0.9645833333333333,
+            "idle_time_fraction": 0.999280289351852
+          },
+          {
+            "model": "5a214e8e45500489",
+            "invocations": 5,
+            "idle_minutes_fraction": 0.9965277777777778,
+            "idle_time_fraction": 0.9993281828703704
+          },
+          {
+            "model": "6e42a4e8ea1df408",
+            "invocations": 85,
+            "idle_minutes_fraction": 0.9430555555555555,
+            "idle_time_fraction": 0.999598518518519
+          },
+          {
+            "model": "6e42a4e8ea1df408",
+            "invocations": 4,
+            "idle_minutes_fraction": 0.9986111111111111,
+            "idle_time_fraction": 0.9999842129629629
+          },
+          {
+            "model": "70b9cea7ca266637",
+            "invocations": 6,
+            "idle_minutes_fraction": 0.9958333333333333,
+            "idle_time_fraction": 0.9987854861111111
+          },
+          {
+            "model": "734272c01926d196",
+            "invocations": 55,
+            "idle_minutes_fraction": 0.9680555555555556,
+            "idle_time_fraction": 0.9967630045168706
+          },
+          {
+            "model": "734272c01926d196",
+            "invocations": 24,
+            "idle_minutes_fraction": 0.9833333333333333,
+            "idle_time_fraction": 0.999870648148148
+          },
+          {
+            "model": "734272c01926d196",
+            "invocations": 48,
+            "idle_minutes_fraction": 0.9666666666666667,
+            "idle_time_fraction": 0.9997563773148148
+          },
+          {
+            "model": "7958f89676bf3653",
+            "invocations": 12,
+            "idle_minutes_fraction": 0.9923611111111111,
+            "idle_time_fraction": 0.9994543634259259
+          }
+        ],
+        "source": {
+          "trace": "/workspaces/datasets/traces/functions2021-pool32.csv",
+          "method": "eval/m2_model_idle.py"
+        },
+        "recording": {
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "runner": "modelos-g485",
+          "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m2_model_idle/m2-model-idle.json"
+          ],
+          "boundary": "Existing CPU-only trace analysis from the original suite run; all numbers retained without recomputation"
+        }
+      }
+    },
+    {
+      "receipt": "eval/bench/evidence/m3-agentx-state.json",
+      "observation": {
+        "sessions": 393,
+        "requests": 68266,
+        "gap_s": {
+          "main": {
+            "p50": 2.397000000000844,
+            "p90": 107.00599999999986,
+            "p99": 3055.018,
+            "max": 491921.512,
+            "n": 28053
+          },
+          "sub": {
+            "p50": 0.0,
+            "p90": 2.867999999999938,
+            "p99": 32.669999999998254,
+            "max": 258490.59100000001,
+            "n": 39822
+          },
+          "over_1s": 0.53451197053407,
+          "over_10s": 0.10186372007366483,
+          "over_60s": 0.05411418047882136
+        },
+        "prompt_tokens": {
+          "p50": 88768,
+          "p90": 204288,
+          "p99": 249088,
+          "max": 255808,
+          "n": 68266,
+          "at_least_32k": 0.8549204582075997,
+          "at_least_128k": 0.32034980810359476
+        },
+        "session_peak_tokens": {
+          "p50": 222062,
+          "p90": 255469,
+          "p99": 255924,
+          "max": 255999,
+          "n": 393
+        },
+        "kv_27b": {
+          "bytes_per_token": 34784,
+          "fixed_bytes": 7929148704,
+          "instance_state_at_full_context_bytes": 17047565600,
+          "room_bytes": 3802308514,
+          "room_tokens": 109311,
+          "full_context_bytes": 9118416896,
+          "session_peak_bytes": {
+            "p50": 7724204608,
+            "p90": 8886233696,
+            "p99": 8902060416,
+            "max": 8904669216,
+            "n": 393
+          },
+          "sessions_over_room": 0.8651399491094147
+        },
+        "kv_residency": {
+          "idle_fraction": 0.9535610921599211,
+          "idle_fraction_gaps_capped_600s": 0.6647041893566649,
+          "idle_fraction_gaps_capped_60s": 0.3956711286132052,
+          "idle_gb_s": 58265172.87094693,
+          "busy_gb_s": 2837543.4101566565,
+          "boundary": "KV held from one request to the next of the same session; idle = through the recorded gap, busy = during the request's api_time"
+        },
+        "source": {
+          "traces": "/workspaces/modelos/assets/agentx/traces.jsonl",
+          "method": "eval/m3_agentx_state.py"
+        },
+        "recording": {
+          "commit": "6c5d62bb8809be090e1cde6a50e026522ea90ba1",
+          "runner": "modelos-g485",
+          "run_url": "https://github.com/yunwei37/modelos/actions/runs/47091605869",
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47091605869-1-modelos-g485/suite/m3_agentx_state/m3-agentx-state.json"
+          ],
+          "boundary": "Existing CPU-only trace analysis from the original suite run; all numbers retained without recomputation"
+        }
+      }
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "/workspaces/repository/eval/rq5_static.py",
+        "lines",
+        "--repo",
+        "/workspaces/repository",
+        "--out",
+        "/workspaces/modelos/evidence/ci-device/47274300159-1-modelos-lab/suite/rq5_static"
+      ],
+      "exitcode": 0
+    }
+  ],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "total_hard_bound_s": 900,
+  "baselines": [
+    {
+      "part": "RQ5-M1",
+      "point": "rq5-flash-strata-sample20",
+      "scene": "rq5-flash-strata-sample20",
+      "model": "flash",
+      "commit": "c5a59a48d7ec53446e7c7e776095cb3189952e29",
+      "job": "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784",
+      "source": "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 19438.970837,
+          "p50": 19438.970837,
+          "p99": 34708.245944,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": 6.830380127118644,
+          "p50": 6.830380127118644,
+          "p99": 9.12104452173913,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 20258.439086,
+          "p99": 35225.485816,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-rq5-flash-strata-sample20-1795862822792142784/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 5
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 5,
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      }
+    }
+  ],
+  "figure_numbers": [],
+  "elapsed_s": 1.499,
+  "batch_complete": false,
+  "end": 1796362210.6744275
+}
