@@ -40,14 +40,17 @@ fn main() {
 }
 
 /// Build the policy object every Instance loads (`os/policy-default`) the way
-/// any policy is built, into `OUT_DIR`, for `policy::loaded` to include. Its
+/// any policy is built, for `policy::loaded` to include. Its
 /// own `core` and `compiler_builtins` (with the `mem` routines) are built in,
 /// so the object imports no symbol and the loader has nothing to resolve.
 fn default_policy(os: &std::path::Path) {
     for path in ["policy-default/src", "policy-default/Cargo.toml", "policy-abi/src"] {
         println!("cargo:rerun-if-changed={}", os.join(path).display());
     }
-    let target = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("policy-default");
+    // Feature/test variants share the host object, its core and Cargo's build lock.
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let target = out.ancestors().nth(3).unwrap().join("policy-default");
+    println!("cargo:rustc-env=MODELOS_DEFAULT_POLICY={}/x86_64-unknown-linux-gnu/release/libmodelos_policy_default.so", target.display());
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .args(["build", "--release", "--target", "x86_64-unknown-linux-gnu"])

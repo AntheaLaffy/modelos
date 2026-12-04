@@ -41,26 +41,24 @@ jobs:
           set -eu
           mkdir -p "$UNIT_OUTPUT"
           cd "$WORKTREE"
-          cargo run --release --manifest-path tools/arch/Cargo.toml -- records \
-            /local-nvme/assets/qwen3-0.6b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/0.6b" \
-            /local-nvme/assets/qwen3-8b-native-image-recipe-r3/image.bin "$UNIT_OUTPUT/8b" \
-            /local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin "$UNIT_OUTPUT/27b"
           python3 - <<'PYTHON'
           import json, os
           from pathlib import Path
-          from tools.arch.publish import publish
+          from tools.arch.publish import publish, records
           from tools.arch.flash import directory_footer, refresh
           from tools.paths import build_locks, paths
           out = Path(os.environ['UNIT_OUTPUT'])
-          for model, image in [('0.6b', paths['local_nvme'] / 'assets/qwen3-0.6b-native-image-recipe-r3'),
-                               ('8b', paths['local_nvme'] / 'assets/qwen3-8b-native-image-recipe-r3'),
-                               ('27b', paths['model_disks'] / 'qwen3.8-27b-nvfp4-recipe-r3')]:
-              records = {'modelos.'+name: (out / model / (name+'.bin')).read_bytes() for name in ('arch', 'recipe')}
+          pairs = [(paths['local_nvme'] / 'assets/qwen3-0.6b-native-image-recipe-r3', out / '0.6b'),
+                   (paths['local_nvme'] / 'assets/qwen3-8b-native-image-recipe-r3', out / '8b'),
+                   (paths['model_disks'] / 'qwen3.8-27b-nvfp4-recipe-r3', out / '27b')]
+          for image, output, values in records(pairs):
+              output.mkdir(parents=True, exist_ok=True)
+              for name, data in values.items(): (output / (name.removeprefix('modelos.') + '.bin')).write_bytes(data)
               with build_locks(paths['build']):
                   existing = {row['name']: row.get('inline_bytes') for row in json.loads((image / 'image.json').read_text())['layout']['tensors']}
-              if any(existing.get(name) != data.hex() for name, data in records.items()):
+              if any(existing.get(name) != data.hex() for name, data in values.items()):
                   with build_locks(paths['build'], exclusive=True):
-                      publish(image, image, records)
+                      publish(image, image, values)
           manifest = paths['cache'] / 'flash-live8-captured/flash-parts.json'
           with build_locks(paths['build']):
               parts = json.loads(manifest.read_text())

@@ -188,10 +188,7 @@ impl Loaded {
 /// The policy every Instance loads at registration (`os/policy-default`,
 /// built by `os/build.rs`): Strata's run-time rules. A control-port attach
 /// replaces it.
-pub const DEFAULT: &[u8] = include_bytes!(concat!(
-    env!("OUT_DIR"),
-    "/policy-default/x86_64-unknown-linux-gnu/release/libmodelos_policy_default.so"
-));
+pub const DEFAULT: &[u8] = include_bytes!(env!("MODELOS_DEFAULT_POLICY"));
 
 /// One Instance's policy object and the adaptive tier's scratch table.
 ///
