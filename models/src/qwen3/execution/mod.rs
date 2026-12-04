@@ -166,22 +166,13 @@ impl<'a> Binding<'a> {
             RetainedRound::Target { sampled } => (*sampled, batch),
             RetainedRound::Mtp(flight) => (flight.round.sampled, &flight.round.work[..batch.len()]),
         };
+        step.append(modelos_core::step::Node { device: 0, op: modelos_core::step::Op::Gpu, after: 0 }).map_err(stage(10))?;
         let assignments = self.inputs.assigned;
         for (work, assignment) in work.iter().zip(assignments) {
             assignment.begin_write(step.id(), work.position);
         }
-        let posted = (|| {
-            if let Some(bound) = bound.as_ref() {
-                self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.mappings) });
-            }
-            step.append(modelos_core::step::Node { device: 0, op: modelos_core::step::Op::Gpu, after: 0 }).map_err(stage(10))
-        })();
-        if let Err(error) = posted {
-            self.clear_prepared()?;
-            for assignment in self.inputs.assigned {
-                unsafe { assignment.release_writer_after_fence() };
-            }
-            return Err(error);
+        if let Some(bound) = bound.as_ref() {
+            self.device.as_mut().unwrap().prepare(unsafe { bound.submission(self.mappings) });
         }
         self.retained = Some(retained);
         let output = sampled.then_some(&output[..batch.len()]);

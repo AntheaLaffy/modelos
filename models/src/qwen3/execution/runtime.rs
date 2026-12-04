@@ -255,9 +255,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
     }
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let retained = self.retained.as_mut().ok_or(Error::State)?;
-        if !proof.succeeded() { self.inputs.retain_indices(&[], 0); }
         let validation = (|| {
-            if !proof.succeeded() { return Err(Error::State); }
+            if !proof.succeeded() {
+                self.inputs.retain_indices(&[], 0);
+                return Err(Error::State);
+            }
             match retained {
                 RetainedRound::Mtp(flight) => flight.retire(&proof, &mut self.inputs, out),
                 RetainedRound::Target { sampled } => {
