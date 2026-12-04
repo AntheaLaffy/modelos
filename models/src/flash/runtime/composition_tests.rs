@@ -46,24 +46,6 @@ fn layout_spans_are_aligned_disjoint_and_inside_their_storage() {
     });
 }
 
-#[test]
-fn frame_initialize_makes_every_state_counter_fresh() {
-    with_layout(|l| {
-        let data = crate::flash::runtime::tests::physical_parts().unwrap();
-        let model = Model::parse(&data).unwrap();
-        let mut cpu = vec![0xaau8; l.frame.size()];
-        let frame = unsafe { CompositionFrame::initialize(*l, &model, &mut cpu) }.unwrap();
-        let span = l.host(HostBuffer::StateCounts);
-        assert_eq!(
-            frame.state_counts().len(),
-            span.bytes as usize / core::mem::size_of::<modelos_core::memory::access::StateCounter>()
-        );
-        assert_eq!(frame.state_counts().iter().flat_map(modelos_core::memory::access::StateCounter::rows).count(), 0);
-        // Bytes outside the counters are zeroed.
-        let other = l.host(HostBuffer::RouteIds);
-        assert!(cpu_zero(&frame, other));
-    });
-}
 fn cpu_zero(frame: &CompositionFrame<'_>, span: Span) -> bool {
     frame.cpu[span.offset as usize..(span.offset + span.bytes) as usize]
         .iter()
@@ -91,9 +73,19 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         let host = owner.map_object(object, 0xd700000000);
         let arena = owner.map(0xd800000000, layout.arena_bytes);
         let pool = owner.map(0xd900000000, 4096);
+        unsafe { core::ptr::write_bytes(cpu, 0xaa, layout.frame.size()) };
         let frame = unsafe { CompositionFrame::initialize(*layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         let composition = unsafe { frame.finish(graph, MappedRange::new(&host, 0, layout.frame.size() as u64), MappedRange::new(&arena, 0, layout.arena_bytes)) };
+        let span = layout.host(HostBuffer::StateCounts);
+        assert_eq!(
+            composition.state_counts().len(),
+            span.bytes as usize / core::mem::size_of::<modelos_core::memory::access::StateCounter>()
+        );
+        assert_eq!(composition.state_counts().iter().flat_map(modelos_core::memory::access::StateCounter::rows).count(), 0);
+        // Bytes outside the counters are zeroed.
+        let other = layout.host(HostBuffer::RouteIds);
+        assert!(cpu_zero(&composition.frame, other));
         // Code keeps one Mapping reference for each admitted entry, even when
         // several entries use the same ELF module and Mapping owner.
         let mut programs = Vec::new();

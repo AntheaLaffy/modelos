@@ -264,21 +264,6 @@ impl<'a> CompositionFrame<'a> {
             cpu,
         })
     }
-    /// Read-only per-view inputs in the original charged frame. Empty rows
-    /// have no attribution; callers order their reads at the policy hook.
-    pub fn state_counts(&self) -> &'a [modelos_core::memory::access::StateCounter] {
-        let span = self.layout.host(HostBuffer::StateCounts);
-        unsafe {
-            core::slice::from_raw_parts(
-                self.cpu
-                    .as_ptr()
-                    .add(span.offset as usize)
-                    .cast::<modelos_core::memory::access::StateCounter>(),
-                span.bytes as usize
-                    / core::mem::size_of::<modelos_core::memory::access::StateCounter>(),
-            )
-        }
-    }
     /// # Safety
     /// The MMU-fenced host range aliases exactly this frame's exclusive RAM bytes.
     pub unsafe fn finish(self, graph: Graph<'a>, host: MappedRange<'a>, arena: MappedRange<'a>) -> Composition<'a> {
@@ -311,8 +296,20 @@ impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
         self.frame.layout
     }
+    /// Read-only per-view inputs in the original charged frame. Empty rows
+    /// have no attribution; callers order their reads at the policy hook.
     pub fn state_counts(&self) -> &'a [modelos_core::memory::access::StateCounter] {
-        self.frame.state_counts()
+        let span = self.frame.layout.host(HostBuffer::StateCounts);
+        unsafe {
+            core::slice::from_raw_parts(
+                self.frame.cpu
+                    .as_ptr()
+                    .add(span.offset as usize)
+                    .cast::<modelos_core::memory::access::StateCounter>(),
+                span.bytes as usize
+                    / core::mem::size_of::<modelos_core::memory::access::StateCounter>(),
+            )
+        }
     }
     /// One Image-declared layer's strategy and split in the charged frame.
     pub fn join_ranges(&self, layer: u32) -> (MappedRange<'a>, MappedRange<'a>) {

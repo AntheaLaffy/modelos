@@ -60,7 +60,6 @@ pub(crate) fn preparation_layout(
         template_push: push,
         template_relocations: relocations,
         slots: [Some(slot), Some(slot)],
-        worker_copy_max: 0,
     })
 }
 

@@ -77,9 +77,6 @@ pub struct PreparationLayout {
     pub template_push: Layout,
     pub template_relocations: Layout,
     pub slots: [Option<PreparationSlotLayout>; PREPARATION_SLOTS],
-    /// Peak selected transfers in one CPU peer batch. A nonzero count
-    /// uses one exclusive copy channel shared by the shape's successive peers.
-    pub worker_copy_max: usize,
 }
 impl PreparationLayout {
     /// Command bytes and one coherent completion word in the existing extra

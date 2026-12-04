@@ -394,7 +394,6 @@ mod tests {
             template_push: core::alloc::Layout::array::<u32>(3).unwrap(),
             template_relocations: core::alloc::Layout::array::<RelocationSlot>(0).unwrap(),
             slots: [None, None],
-            worker_copy_max: 0,
         }).unwrap();
         let base = unsafe { (&*owner.ram.get())[0].as_ref().unwrap().pointer() };
         unsafe { ptr::write_bytes(base, 0xAA, 4096) };

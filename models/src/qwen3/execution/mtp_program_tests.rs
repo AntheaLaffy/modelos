@@ -508,7 +508,6 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let layout = model.preparation_layout(
         model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
         registry.largest_constant_bank().unwrap()).unwrap();
-    assert_eq!(layout.worker_copy_max, 0);
     let preparation_map = owner.map_in(Tier::Ram, 0xf100000000, preparation::capacity(layout));
     let alignment = preparation::alignment(layout);
     let mut preparation_cpu = vec![0u8; preparation_map.bytes() as usize + alignment];

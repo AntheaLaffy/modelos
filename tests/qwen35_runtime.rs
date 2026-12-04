@@ -75,9 +75,6 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     println!("hybrid_prefix={} heads={} va={} planes={} extents={}", state.kv_prefix, tail.head_bytes(), kv.va_bytes().unwrap(), tail.planes(), tail.extents());
     let preparation = model.preparation_layout(shape, state, 4096).unwrap();
     assert!(preparation.is_some());
-    if let Some(layout) = preparation {
-        assert_eq!(layout.worker_copy_max, 0);
-    }
     unsafe { model.retire() };
     owner.retire(weights);
     owner.retire(rotary);
