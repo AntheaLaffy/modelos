@@ -140,7 +140,7 @@ impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
         // The Step's producer dependency fenced before post reads this list.
         let list = unsafe { core::slice::from_raw_parts(list as *const CopyOperands, count as usize) };
         let copies = list.iter().map(|copy| copy.with_release(self.release, 1));
-        let words = dma::encode_batch(copies, false, self.commands).map_err(|_| Error::Capacity)?;
+        let words = dma::encode_batch(copies, plan.independent, self.commands).map_err(|_| Error::Capacity)?;
         // Channel resets the coherent release before publishing accepted commands.
         let started = unsafe { crate::platform::envelope::role_now_ns() };
         match unsafe { self.device.borrow_mut().channel.post(

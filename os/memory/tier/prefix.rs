@@ -739,6 +739,8 @@ impl Store {
                 }
             }
             self.frames[first].copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
+            // Each Region copies between frozen state and its private Snapshot payload.
+            self.frames[first].copy.independent = true;
             let (mut transfers, storage) = self.spare.take().unwrap_or_default();
             transfers.try_reserve(self.pending.len())?;
             let mut step = Step::open_in(self.pending[0].ticket, &[], storage);

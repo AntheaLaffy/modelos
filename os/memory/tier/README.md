@@ -129,3 +129,10 @@ The Snapshot Object, RAM pin, Version and radix Entry stay in place. A later
 RESTORE remaps the same Object; distinct cached prefixes do not each keep an
 idle GPU VA and page-table footprint. Cancellation joins any pending map before
 retirement; uncertain ownership remains retained. This adds no tier or service loop.
+
+Snapshot SAVE/RESTORE lists declare independent transfers: each Region uses a
+frozen source and a disjoint destination in the private payload or restored
+state. The common Mover pipelines those transfers after the first ordered
+transfer and retains the one final SYS-flushing release, mapping retirement,
+Snapshot pins and radix publication. Other Move lists retain their declared
+ordering, including copies that consume earlier destinations.

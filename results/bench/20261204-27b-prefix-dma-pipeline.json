@@ -1,0 +1,669 @@
+{
+  "date": "2026-12-04",
+  "source_commit": "b376ed12197c040ef0942a8b7fcd316fce02ed78",
+  "inspected_base": "3ac9fae53",
+  "source_receipt": "results/bench/20261204T153010Z-b376ed121-modelos-lab.json",
+  "source_job": "/workspaces/modelos/jobs/bench-rq5-27b-modelos-sample20-1796398213640961164",
+  "source_replay": "/workspaces/modelos/evidence/ci-device/47365490150-1-modelos-lab/suite/RQ5-M1/0/rq5-27b-modelos-sample20.jsonl",
+  "tokenizer": {
+    "path": "/local-nvme/models/qwen3.8-27b-nvfp4/tokenizer.json",
+    "add_special_tokens": false,
+    "library_version": "0.23.2",
+    "boundary": "Read retained request texts with the model tokenizer; all five lengths equal ROLE_REQUEST_ADMITTED prompt lengths. No device request replay or benchmark configuration change."
+  },
+  "requests": [
+    {
+      "case_id": "ax-25-2208",
+      "recorded_input_tokens": 448,
+      "tokenized_input_tokens": 447,
+      "output_tokens": 24,
+      "complete": true,
+      "ttft_ms": 200.377871,
+      "tpot_ms": 10.277546347826087,
+      "queue_ns": 7924508,
+      "prefill_ns": 172094648,
+      "decode_ns": 236763387,
+      "literal_prefixes": [],
+      "saved": [
+        {
+          "consumed": 384,
+          "payload_bytes": 167321600
+        },
+        {
+          "consumed": 447,
+          "payload_bytes": 169515008
+        }
+      ],
+      "restored": [],
+      "placed_fault_packets": 0,
+      "refused_fault_packets": 0,
+      "refused_fault_codes": [],
+      "saved_payload_bytes": 336836608,
+      "restored_tokens": 0,
+      "remaining_input_tokens": 447,
+      "saved_payload_bytes_boundary": "Logged Snapshot payload bytes; excludes frame metadata, mappings and transport. Packet counts describe retained log lines, not all hardware faults or elapsed fault time."
+    },
+    {
+      "case_id": "ax-11-897",
+      "recorded_input_tokens": 27648,
+      "tokenized_input_tokens": 27632,
+      "output_tokens": 94,
+      "complete": true,
+      "ttft_ms": 4221.893353,
+      "tpot_ms": 12.517475021505374,
+      "queue_ns": 34169336,
+      "prefill_ns": 4186063879,
+      "decode_ns": 1164272000,
+      "literal_prefixes": [
+        {
+          "case_id": "ax-25-2208",
+          "common_input_tokens": 1
+        }
+      ],
+      "saved": [
+        {
+          "consumed": 2048,
+          "payload_bytes": 225255424
+        },
+        {
+          "consumed": 4096,
+          "payload_bytes": 296558592
+        },
+        {
+          "consumed": 6144,
+          "payload_bytes": 367861760
+        },
+        {
+          "consumed": 8192,
+          "payload_bytes": 439164928
+        },
+        {
+          "consumed": 10240,
+          "payload_bytes": 510468096
+        },
+        {
+          "consumed": 12288,
+          "payload_bytes": 581771264
+        },
+        {
+          "consumed": 14336,
+          "payload_bytes": 653074432
+        },
+        {
+          "consumed": 16384,
+          "payload_bytes": 724377600
+        },
+        {
+          "consumed": 18432,
+          "payload_bytes": 795680768
+        },
+        {
+          "consumed": 20480,
+          "payload_bytes": 866983936
+        },
+        {
+          "consumed": 22528,
+          "payload_bytes": 938287104
+        },
+        {
+          "consumed": 24576,
+          "payload_bytes": 1009590272
+        },
+        {
+          "consumed": 26624,
+          "payload_bytes": 1080893440
+        }
+      ],
+      "restored": [],
+      "placed_fault_packets": 136,
+      "refused_fault_packets": 0,
+      "refused_fault_codes": [],
+      "saved_payload_bytes": 8489967616,
+      "restored_tokens": 0,
+      "remaining_input_tokens": 27632,
+      "saved_payload_bytes_boundary": "Logged Snapshot payload bytes; excludes frame metadata, mappings and transport. Packet counts describe retained log lines, not all hardware faults or elapsed fault time."
+    },
+    {
+      "case_id": "ax-11-1084",
+      "recorded_input_tokens": 48064,
+      "tokenized_input_tokens": 48031,
+      "output_tokens": 119,
+      "complete": true,
+      "ttft_ms": 6049.48175,
+      "tpot_ms": 11.628776686440679,
+      "queue_ns": 79582194,
+      "prefill_ns": 5967780650,
+      "decode_ns": 1372487122,
+      "literal_prefixes": [
+        {
+          "case_id": "ax-25-2208",
+          "common_input_tokens": 1
+        },
+        {
+          "case_id": "ax-11-897",
+          "common_input_tokens": 20785
+        }
+      ],
+      "saved": [],
+      "restored": [
+        {
+          "consumed": 20480,
+          "payload_bytes": 866983936
+        }
+      ],
+      "placed_fault_packets": 68,
+      "refused_fault_packets": 0,
+      "refused_fault_codes": [],
+      "saved_payload_bytes": 0,
+      "restored_tokens": 20480,
+      "remaining_input_tokens": 27551,
+      "saved_payload_bytes_boundary": "Logged Snapshot payload bytes; excludes frame metadata, mappings and transport. Packet counts describe retained log lines, not all hardware faults or elapsed fault time."
+    },
+    {
+      "case_id": "ax-1-3195",
+      "recorded_input_tokens": 75520,
+      "tokenized_input_tokens": 75476,
+      "output_tokens": 110,
+      "complete": true,
+      "ttft_ms": 17215.962952,
+      "tpot_ms": 13.940911651376146,
+      "queue_ns": 80120043,
+      "prefill_ns": 17132374710,
+      "decode_ns": 1519886398,
+      "literal_prefixes": [
+        {
+          "case_id": "ax-25-2208",
+          "common_input_tokens": 1
+        },
+        {
+          "case_id": "ax-11-897",
+          "common_input_tokens": 1
+        },
+        {
+          "case_id": "ax-11-1084",
+          "common_input_tokens": 1
+        }
+      ],
+      "saved": [
+        {
+          "consumed": 2048,
+          "payload_bytes": 225255424
+        },
+        {
+          "consumed": 4096,
+          "payload_bytes": 296558592
+        }
+      ],
+      "restored": [],
+      "placed_fault_packets": 136,
+      "refused_fault_packets": 0,
+      "refused_fault_codes": [],
+      "saved_payload_bytes": 521814016,
+      "restored_tokens": 0,
+      "remaining_input_tokens": 75476,
+      "saved_payload_bytes_boundary": "Logged Snapshot payload bytes; excludes frame metadata, mappings and transport. Packet counts describe retained log lines, not all hardware faults or elapsed fault time."
+    },
+    {
+      "case_id": "ax-38-2229",
+      "recorded_input_tokens": 156224,
+      "tokenized_input_tokens": 156140,
+      "output_tokens": 0,
+      "complete": false,
+      "ttft_ms": null,
+      "tpot_ms": null,
+      "queue_ns": 174006012,
+      "prefill_ns": null,
+      "decode_ns": null,
+      "literal_prefixes": [
+        {
+          "case_id": "ax-25-2208",
+          "common_input_tokens": 1
+        },
+        {
+          "case_id": "ax-11-897",
+          "common_input_tokens": 1
+        },
+        {
+          "case_id": "ax-11-1084",
+          "common_input_tokens": 1
+        },
+        {
+          "case_id": "ax-1-3195",
+          "common_input_tokens": 1
+        }
+      ],
+      "saved": [
+        {
+          "consumed": 2048,
+          "payload_bytes": 225255424
+        }
+      ],
+      "restored": [],
+      "placed_fault_packets": 84,
+      "refused_fault_packets": 201,
+      "refused_fault_codes": [
+        2
+      ],
+      "saved_payload_bytes": 225255424,
+      "restored_tokens": 0,
+      "remaining_input_tokens": 156140,
+      "saved_payload_bytes_boundary": "Logged Snapshot payload bytes; excludes frame metadata, mappings and transport. Packet counts describe retained log lines, not all hardware faults or elapsed fault time."
+    }
+  ],
+  "diagnosis": {
+    "prefix_reuse": "ax-11-1084 shares 20,785 input tokens with ax-11-897. The existing radix restores 20,480 tokens, 305 below that literal match; 27,551 tokens still require target and shifted MTP prefill. The other sampled request texts share only their first token. Scope/group settings remain unchanged.",
+    "prefill": "The four completed requests record 0.172094648, 4.186063879, 5.967780650 and 17.132374710 seconds from first submit to first output. Their median is 5.0769222645 seconds. Prefix restore precedes that first submit and is not a component of that prefill interval.",
+    "snapshots": "ax-11-897 saves thirteen cumulative snapshots (2,048 through 26,624 inputs), totaling 8,489,967,616 payload bytes. The following 48K request restores 866,983,936 bytes. The source log retains no per-Op GPU timings, so no fraction of the full prefill interval is assigned to those copies.",
+    "capacity": "Later source requests save only early checkpoints. The last request has no first token and ends with repeated first-touch placement refusals, memory::Error::NoSpace (code 2). Retained::serve_faults logs that refusal; KvPool::place already tries VRAM then RAM. This change does not alter memory allocation, reclaim policy or the source receipt.",
+    "exposed_memory": {
+      "vram_bytes": 33755758592,
+      "ram_bytes": 34352967680,
+      "compute_units": 170
+    },
+    "warm_prefix_comparison": "The supplied w2 hot-prefix figures describe a different amount of remaining input work. They are retained without rerun."
+  },
+  "change": {
+    "named_cost": "Independent Snapshot Region transfers were always encoded as NON_PIPELINED by Mover::post, even though the existing DMA batch encoder supports an independent tail.",
+    "paths": [
+      "os/resources/placement.rs",
+      "os/memory/tier/prefix.rs",
+      "os/gpu/device/mover.rs"
+    ],
+    "implementation": "The original Move carries the owner declaration that its destinations are disjoint and its copies have no inter-copy dependencies. Only the Snapshot SAVE/RESTORE constructor sets it. Mover forwards it to the existing DMA batch encoder: the first transfer is ordered, subsequent independent transfers are pipelined, and the original final SYS-flushing release completes the same Step.",
+    "retention": "Original Snapshot pins, Region bytes/order, final release value, pending Step, MMU retirement, radix publication and cancellation drainage remain the same. Other Move lists remain ordered. No kernel, Image, frozen scene, benchmark setting, paper or design document is changed.",
+    "hardware_reference": [
+      "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia-uvm/uvm_push.h",
+      "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia-uvm/uvm_hopper_ce.c",
+      "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia-uvm/uvm_channel.c"
+    ],
+    "source_batch_example": {
+      "snapshot_regions": 131,
+      "before_ordered_transfers": 131,
+      "after_ordered_transfers": 1,
+      "after_pipelined_transfers": 130,
+      "transfers_and_bytes_unchanged": true
+    },
+    "production_line_delta": -1,
+    "test_line_delta": 0
+  },
+  "validation": {
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1640-lab-perf-27b-prefill-5s-to-sub1s/evidence",
+    "checks": [
+      {
+        "name": "compile-os-host",
+        "exit_code": 0,
+        "seconds": 10.048,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ]
+      },
+      {
+        "name": "compile-models-host",
+        "exit_code": 0,
+        "seconds": 27.081,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ]
+      },
+      {
+        "name": "mover-host",
+        "exit_code": 0,
+        "seconds": 0.089,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "gpu::device::mover",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "prefix-host",
+        "exit_code": 0,
+        "seconds": 0.052,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "memory::tier::prefix",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "engine-prefix-host",
+        "exit_code": 0,
+        "seconds": 0.049,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "prefix_tests",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "dma-host",
+        "exit_code": 0,
+        "seconds": 0.05,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "gpu::dma",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "state-prefix-host",
+        "exit_code": 0,
+        "seconds": 0.05,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "memory::state::prefix",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "gpu-execution-host",
+        "exit_code": 0,
+        "seconds": 0.056,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--test",
+          "gpu_execution",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "qwen35_plan-host",
+        "exit_code": 0,
+        "seconds": 0.069,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--test",
+          "qwen35_plan",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "qwen35_prefill-host",
+        "exit_code": 0,
+        "seconds": 0.115,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--test",
+          "qwen35_prefill",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "qwen35_snapshot-host",
+        "exit_code": 0,
+        "seconds": 0.054,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--test",
+          "qwen35_snapshot",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "compile-os-kernel",
+        "exit_code": 0,
+        "seconds": 14.532,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ]
+      },
+      {
+        "name": "compile-models-kernel",
+        "exit_code": 0,
+        "seconds": 24.293,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ]
+      },
+      {
+        "name": "mover-kernel",
+        "exit_code": 0,
+        "seconds": 9.316,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "gpu::device::mover",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "prefix-kernel",
+        "exit_code": 0,
+        "seconds": 0.048,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "memory::tier::prefix",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "engine-prefix-kernel",
+        "exit_code": 0,
+        "seconds": 0.046,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "prefix_tests",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "dma-kernel",
+        "exit_code": 0,
+        "seconds": 0.045,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "gpu::dma",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "state-prefix-kernel",
+        "exit_code": 0,
+        "seconds": 0.046,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--lib",
+          "memory::state::prefix",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "gpu-execution-kernel",
+        "exit_code": 0,
+        "seconds": 4.307,
+        "command": [
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--test",
+          "gpu_execution",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "qwen35_plan-kernel",
+        "exit_code": 0,
+        "seconds": 0.053,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--test",
+          "qwen35_plan",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "qwen35_prefill-kernel",
+        "exit_code": 0,
+        "seconds": 0.101,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--test",
+          "qwen35_prefill",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "qwen35_snapshot-kernel",
+        "exit_code": 0,
+        "seconds": 0.053,
+        "command": [
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--test",
+          "qwen35_snapshot",
+          "--",
+          "--test-threads=1"
+        ]
+      },
+      {
+        "name": "role",
+        "exit_code": 0,
+        "seconds": 31.552,
+        "command": [
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ]
+      },
+      {
+        "name": "engine-prefix-actual-host",
+        "exit_code": 0,
+        "seconds": 36.83
+      },
+      {
+        "name": "hybrid-snapshot-host",
+        "exit_code": 0,
+        "seconds": 7.587
+      },
+      {
+        "name": "engine-prefix-actual-kernel",
+        "exit_code": 0,
+        "seconds": 0.06
+      },
+      {
+        "name": "hybrid-snapshot-kernel",
+        "exit_code": 0,
+        "seconds": 2.695
+      },
+      {
+        "name": "compile-os-host-final",
+        "exit_code": 0,
+        "seconds": 5.62
+      }
+    ],
+    "baseline_regression": "With the original Mover always passing false and the extended existing test, the independent-transfer case fails at exact CE packet comparison. The wired implementation passes ordered/pipelined, normal/cancelled cases and still waits for the original final SYS release. Log: mover-baseline.log.",
+    "focused_passes_per_feature": 47,
+    "focused_failures": 0,
+    "ignored": "The standard qwen35_snapshot target retains seven ignored source/large-payload cases; its actual hybrid Region-rebind case was separately enabled and passed for both features. One source-capture prefill case stays ignored. Initial engine-prefix filters selected zero cases; corrected engine::objects::tests::prefix runs pass all eight cases per feature.",
+    "role": "Actual release x86_64-unknown-none role build passes. CARGO_BUILD_JOBS=2, CPU affinity 20-23, one cargo at a time."
+  },
+  "device": {
+    "started": false,
+    "request": "Use the next existing frozen 27B AgentX sample20 / multi-session / prefix park-wake rotation. Check coherent output, Snapshot save/restore and cancellation/retirement, prefill/TTFT and TPOT, and retain first-touch allocation outcomes. No new scene or additional baseline rerun.",
+    "remaining": "No post-change GPU latency or TPOT measurement. Subsecond prefill and a TPOT reduction are not established by these host checks. The 156K source request also needs first-touch NoSpace recovery review at os/engine/image_activation/lifecycle.rs:892 and os/memory/state/kv.rs:371."
+  }
+}

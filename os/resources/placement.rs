@@ -48,6 +48,8 @@ pub struct Move {
     producer: Producer,
     release: Release,
     list: (u64, u32),
+    /// The owner declares disjoint destinations and no inter-copy data dependencies.
+    pub(crate) independent: bool,
 }
 impl Move {
     /// A stand-in with no backing, for a node slot a Step may not fill: the
@@ -74,17 +76,12 @@ impl Move {
         producer: Producer::NONE,
         release: Release::NONE,
         list: (0, 0),
+        independent: false,
     };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
     pub(crate) fn reserved(object: Object, destination: Location) -> Self {
-        Self {
-            object,
-            destination,
-            producer: Producer::NONE,
-            release: Release::NONE,
-            list: (0, 0),
-        }
+        Self { object, destination, ..Self::EMPTY }
     }
     /// Declared at recording: the copy posts once `producer` has reached its
     /// value, and publishes `release` when it completes.

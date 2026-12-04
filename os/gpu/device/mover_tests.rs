@@ -41,7 +41,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         }
     }
     crate::platform::envelope::set_ticks_per_second(1_000_000_000);
-    for reset in [false, true] { unsafe {
+    for (reset, independent) in [(false, false), (true, false), (false, true), (true, true)] { unsafe {
         let _host = objects::HostPool::new(8 << 20);
         let disk_bytes = MemoryRegion::<CoherentRam>::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap();
         let mut source = MemoryRegion::<CoherentRam>::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap();
@@ -89,7 +89,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             maps[0].virtual_address(), maps[1].virtual_address(), upload.object().bytes, 1024,
         ).collect();
         assert_eq!(copies.len(), 4);
-        let upload = upload.listed(copies.as_ptr() as u64, copies.len() as u32);
+        let mut upload = upload.listed(copies.as_ptr() as u64, copies.len() as u32); upload.independent = independent;
         let mut step = Step::open(7, &[]);
         step.append(Node {
             device: 0,
@@ -144,8 +144,8 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         // fix the destination aliases the first mapping's unmapped VA gap.
         assert!(core::ptr::eq(mover.push.mapping(), &maps[2]));
         let mut expected = [0; 128];
-        let words = dma::encode_batch(copies.iter().map(|copy| copy.with_release(mover.release, 1)), false, &mut expected).unwrap();
-        assert_eq!(&mover.commands[..words], &expected[..words]);
+        let words = dma::encode_batch(copies.iter().map(|copy| copy.with_release(mover.release, 1)), independent, &mut expected).unwrap();
+        assert_eq!(&mover.commands[..words], &expected[..words]); assert_eq!((mover.commands[10] & 3, mover.commands[21] & 3, mover.commands[words - 1]), (2, if independent { 1 } else { 2 }, (1 << 26) | (1 << 2) | (1 << 3)));
         for copy in &copies {
             let from = mmu.translate(root, copy.source).expect("source VA must be mapped");
             let to = mmu.translate(root, copy.destination).expect("target VA must be mapped");
