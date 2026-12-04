@@ -210,10 +210,8 @@ impl<'a> Flight<'a> {
         self.round.accept(&samples);
         for i in 0..self.round.count {
             if self.round.pass(i, true) {
-                let n = self.round.keep[i];
                 self.round.first_draft = if self.round.proposes(i) {
-                    self.samples(PRIME_BANK + i, if n > 16 { 1 } else { n as usize })?
-                        [if n > 16 { 0 } else { n as usize - 1 }]
+                    self.samples(PRIME_BANK + i, 1)?[0]
                 } else { 0 };
                 let second = if self.round.pass(i, false) && self.round.proposes(i) && self.round.room(i) >= 3 {
                     self.samples(SECOND_BANK + i, 1)?[0]
@@ -571,30 +569,36 @@ impl<'a> Binding<'a> {
                     }.into()), &[destination.address(), source.address(), index.address()],
                         &mut |step, pointers| record(sequence, step, pointers, patches, None).map(|_| ()))
                 };
-                let append = |sequence: &mut gpu::program::Sequence<'_>, wave: &Wave<'_, '_>, sample, start: usize, mut bound: qwen3_5::forward::CopyPorts<'_>, copies: &mut [MaybeUninit<CopySlot>]| -> gpu::Result<()> {
+                let append = |sequence: &mut gpu::program::Sequence<'_>, wave: &Wave<'_, '_>, sample, start: usize, mut bound: qwen3_5::forward::CopyPorts<'_>, copies: &mut [MaybeUninit<CopySlot>], tail: Option<(MappedRange<'_>, usize)>| -> gpu::Result<()> {
                     let mut convolution = 0;
                     let requests = wave.inputs.requests;
                     let histories: usize = requests.iter().map(|q| q.tokens as usize).sum();
                     let layout = wave.scratch.layout();
                     let graph = rounds.model.architecture().with_facts(layout.facts());
-                    let mask = match wave.round {
-                        qwen3_5::forward::Round::Draft { .. } => qwen::arch::draft_mask(sample),
-                        _ => qwen::arch::mask(layout.is_prompt(), true, sample),
-                    };
+                    let mask = if matches!(wave.round, qwen3_5::forward::Round::Draft { .. }) {
+                        qwen::arch::draft_mask(sample)
+                    } else { qwen::arch::mask(layout.is_prompt(), true, sample) };
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), (wave.scratch.arena(), layout.offsets()), gpu::Error::from,
-                        |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, pointers, port| {
-                            let patches = if wave.inputs.verification.is_some()
-                                && matches!(&command, gpu::program::Step::Kernel { role, .. } if role.get(4..8) == Some((qwen3_5::Op::Convolution as u32).to_le_bytes().as_slice())) {
-                                let patch = (64, ARGUMENTS*requests.len() + convolution % histories);
-                                convolution += 1;
-                                Some(patch)
-                            } else { None };
-                            if let (Some(port), Some(copy)) = (port, record(sequence, command, pointers, patches.as_slice(), port.map(|port| start + port))?) {
-                                copies[start+port].write(copy);
+                        |op, layer, _, operands| {
+                            if let Some((index, length)) = tail.filter(|_| op == "sample" && wave.scratch.layout().is_prompt()) {
+                                let width = rounds.layout.hidden_row_bytes() as u32 / 2;
+                                gather(sequence, [1, width, wave.inputs.requests[0].tokens, 1, width], index,
+                                    wave.scratch.get(Buffer::Hidden), wave.scratch.get(Buffer::HeadHidden), &[(664, length)])?;
                             }
-                            Ok(())
-                        })) )?;
+                            wave.lower(op, layer, operands, &mut bound, &mut |command, pointers, port| {
+                                let patches = if wave.inputs.verification.is_some()
+                                    && matches!(&command, gpu::program::Step::Kernel { role, .. } if role.get(4..8) == Some((qwen3_5::Op::Convolution as u32).to_le_bytes().as_slice())) {
+                                    let patch = (64, ARGUMENTS*requests.len() + convolution % histories);
+                                    convolution += 1;
+                                    Some(patch)
+                                } else { None };
+                                if let (Some(port), Some(copy)) = (port, record(sequence, command, pointers, patches.as_slice(), port.map(|port| start + port))?) {
+                                    copies[start+port].write(copy);
+                                }
+                                Ok(())
+                            })
+                        }))?;
                     Ok(())
                 };
                 let mut target_ports = Some(target_ports);
@@ -629,7 +633,7 @@ impl<'a> Binding<'a> {
                         match op {
                             "target" => {
                                 for port in 0..uploads.len() { copy(port)?; }
-                                append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports).map_err(Into::into)
+                                append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports, None).map_err(Into::into)
                             }
                             "accept" => {
                                 GREEDY.record(self.registry, &mut sequence,
@@ -680,18 +684,15 @@ impl<'a> Binding<'a> {
                                         readback.sub(first*8,u64::from(input.count)*8), ids,
                                         &[(216,ARGUMENTS*i+4),(440,length),(664,length)]).map_err(Into::into),
                                     "prime_ids" => copy(*port + 1).map_err(Into::into),
-                                    "second_ids" => {
-                                        let n = if round.work[i].count > 16 { 1 } else { round.work[i].count };
-                                        let patches = if round.work[i].count <= 16 { &[(664,length)][..] } else { &[] };
-                                        gather(&mut sequence, [1,2,n,1,4], if n == 1 { identity } else { column },
-                                            bank(PRIME_BANK+i).sub(0,u64::from(n)*8), ids, patches).map_err(Into::into)
-                                    }
+                                    "second_ids" => gather(&mut sequence, [1,2,1,1,4], identity,
+                                        bank(PRIME_BANK+i).sub(0,8), ids, &[]).map_err(Into::into),
                                     "second_hidden" => gather(&mut sequence, [1,(row_bytes/2) as u32,round.work[i].count,1,(row_bytes/2) as u32],
                                         column, previous_hidden.unwrap(), hidden, &[(664,length)]).map_err(Into::into),
                                     "prime" | "second" => {
                                         let start = *port + usize::from(prime) * (1 + usize::from(!round.verify && round.work[i].position + round.work[i].count >= round.prompt[i]));
                                         let draft_ports = draft_ports.take().unwrap();
-                                        append(&mut sequence, draft, round.prime_sample(i), start, draft_ports, ports).map_err(Into::into)
+                                        append(&mut sequence, draft, round.prime_sample(i), start, draft_ports, ports,
+                                            prime.then_some((column, length))).map_err(Into::into)
                                     }
                                     _ => Err(Error::Invalid),
                                 }

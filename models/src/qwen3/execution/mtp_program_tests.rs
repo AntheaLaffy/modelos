@@ -233,7 +233,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             areas.descriptors.address());
         let attention: Vec<_> = parameters.iter().filter(|p| p.len() == 384 && p[380] == 1).map(|p| u32::from_le_bytes(p[376..380].try_into().unwrap())).collect();
         assert_eq!(attention, vec![1; geometry.layer_counts()[1] as usize]);
-        std::println!("target_rows={target_rows} attention_blocks_before={} attention_blocks_after=1 layers={}", qwen3_5::workspace::padded_rows(target_rows).unwrap() * model.schema().facts().attention_maximum * (model.schema().facts().query_heads / model.schema().facts().kv_heads).div_ceil(metadata_layout.attention_tiles[1]), attention.len());
+        assert_eq!(parameters.iter().filter(|p| p.len() == 1064).map(|p| u32::from_le_bytes(p[32..36].try_into().unwrap())).collect::<Vec<_>>(), [16, 1, 1]);
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;

@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-04",
+  "source_base": "d90b9aa0c",
+  "scope": "27B hybrid MTP draft head preparation and retained Program replay",
+  "configuration": {
+    "scene": "agentx-27b-modelos-sample20",
+    "boot": "models/qwen3_5/boot.json",
+    "mtp": "The Image carries one MTP layer; the hybrid decode shape advertises target and two draft passes.",
+    "changes": "No scene, benchmark, Image or kernel body changes."
+  },
+  "observations": {
+    "job": "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1796329811540293921",
+    "commit": "83c6d9b758a4ec35db3981d8c825484d16dae8cc",
+    "raw": [
+      "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1796329811540293921/guest/eval-boot.log",
+      "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1796329811540293921/inputs.json"
+    ],
+    "decode_rounds": 9,
+    "decode_wall_median_ms": 30.688875,
+    "decode_gpu_median_ms": 30.554016,
+    "recorded_wait_median_ms": 0.0,
+    "completed_decode_position_transitions": 8,
+    "position_increments": {
+      "3": 6,
+      "2": 1,
+      "1": 1
+    },
+    "boundary": "Position increments show up to three committed tokens between compute submissions. They are not a full-run draft acceptance counter. The nine decoded rounds and eight transitions are only the retained trace subset."
+  },
+  "named_cost": {
+    "before": "The prime draft sampled all 16 padded matrix rows, although only the accepted final row supplies its one next proposal.",
+    "after": "Original index-select gathers the accepted hidden tail on the GPU before the original one-row NVFP4 head, logits cast and argmax. The second draft reads that single proposal. Target verification still samples all candidate rows and the MTP block retains all hidden rows.",
+    "recorded_sampler_rows_before": [
+      16,
+      16,
+      1
+    ],
+    "recorded_sampler_rows_after": [
+      16,
+      1,
+      1
+    ],
+    "boundary": "Logical sampled rows per target/prime/second pass in the original-CUBIN CPU recorder. No post-change GPU timing or TPOT result is claimed."
+  },
+  "validation": {
+    "baseline_mtp": "9 passed with the existing metadata-only original-Image receipt",
+    "receipt": "/workspaces/.agent-state/coordinator/analysis/t-0958-hybrid-records",
+    "status": "34 focused checks pass per ordinary/kernel configuration; four os/models lib/tests no-run configurations and the actual x86_64-unknown-none role release build pass.",
+    "baseline_existing_failure": {
+      "test": "qwen35_forward::original_cold_waves_encode_state_initialization_before_any_gdn_reader",
+      "commit": "d90b9aa0c",
+      "expected_copies": 1282,
+      "observed_copies_before": 2338,
+      "observed_copies_after": 2338,
+      "source": "tests/qwen35_forward.rs:468",
+      "raw_logs": [
+        "baseline-forward-metadata.log",
+        "forward-metadata-plain.log"
+      ],
+      "boundary": "The same assertion fails on the original source. All seven metadata cases pass on that source. Focused final runs exclude only this identified existing assertion."
+    },
+    "logs": "/workspaces/.agent-state/coordinator/pod-agents/t-1119-lab-perf-27b-mtp-enable-and-speed/evidence",
+    "production_line_delta": -1,
+    "test_line_delta": 0
+  },
+  "next_device_check": "Coordinator runs the existing scheduled frozen 27B native/MTP scene; inspect coherent output, accepted columns and one/two-draft budget tails, then compare TPOT and GPU round timings on the new commit."
+}
