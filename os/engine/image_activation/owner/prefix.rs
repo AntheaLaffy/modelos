@@ -76,19 +76,7 @@ impl Owner {
                     Ok(0)
                 };
                 let _ = instance.set_prefix_ram(room);
-                let at = self
-                    .prefix_logged
-                    .iter()
-                    .position(|&(logged, _)| logged == id)
-                    .or_else(|| self.prefix_logged.iter().position(|&(logged, _)| logged == 0));
-                let moved = at.is_none_or(|at| {
-                    let (logged, bytes) = self.prefix_logged[at];
-                    logged == 0 || bytes.abs_diff(room) > bytes / 8
-                });
-                if moved || shed.is_err() || matches!(shed, Ok(freed) if freed != 0) {
-                    if let Some(at) = at {
-                        self.prefix_logged[at] = (id, room);
-                    }
+                if shed.is_err() || matches!(shed, Ok(freed) if freed != 0) {
                     // The serial line is the guest's; a host test has none.
                     #[cfg(all(target_os = "none", not(test)))]
                     {
