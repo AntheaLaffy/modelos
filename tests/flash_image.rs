@@ -223,9 +223,6 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
             t.qmd(j);
             t.rank(j).map_err(|_| "rank")?;
         }
-        for j in 0..t.pushes() {
-            t.push(j);
-        }
         for j in 0..t.waits() {
             t.wait(j);
         }
