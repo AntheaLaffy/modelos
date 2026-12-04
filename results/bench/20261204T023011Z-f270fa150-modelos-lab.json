@@ -1,0 +1,204 @@
+{
+  "dry_run": false,
+  "gpu_started": false,
+  "reused": [
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-vllm-mtp-sample20",
+      "receipt": "bench-agentx-27b-vllm-mtp-sample20-1795859913560685499",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1795859913560685499/done.json"
+      ],
+      "commit": "d2c20bce5c7064a567f3bb873696e88e6a2c2301",
+      "pass_": false
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "receipt": "bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/done.json"
+      ],
+      "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+      "pass_": false
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+      "receipt": "bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219/done.json"
+      ],
+      "commit": "f128409f17b25f42949bb99f9e5f673b48bf4aa5",
+      "pass_": false
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-strata-sample20",
+      "receipt": "bench-agentx-flash-strata-sample20-1795872335198779068",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/done.json"
+      ],
+      "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-llamacpp-sample20",
+      "receipt": "bench-agentx-flash-llamacpp-sample20-1795881214002555539",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539/done.json"
+      ],
+      "commit": "a007fcd3d4a86ae315407a8aff281ef762bc0c18",
+      "pass_": false
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-1client",
+      "receipt": "bench-strata-sharegpt-1client-1794508298223340298",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-1client-1794508298223340298/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-4clients",
+      "receipt": "bench-strata-sharegpt-4clients-1794508388794707979",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-4clients-1794508388794707979/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-vllm-mtp",
+      "receipt": "bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1/done.json"
+      ],
+      "commit": "12b2fb63d3c92d53bf08be7a197812ebaaa68337",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-sglang-mtp",
+      "receipt": "bench-qwen38-27b-nvfp4-sglang-mtp-standard-r1",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-standard-r1/done.json"
+      ],
+      "commit": "6e81f29469f974998ae47f4aa6a7e36d11ebba27",
+      "pass_": false
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-strata-sessions20",
+      "receipt": "bench-agentx-flash-strata-sessions20-1796332336376320328",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328",
+        "/workspaces/modelos/evidence/ci-device/47201908763-1-modelos-g485/suite/bench-agentx-flash-strata-sessions20-1796332336376320328.log"
+      ],
+      "commit": "4c6c2747e64f1c95ce7d8207cd00d2345b67d72f",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47201908763",
+      "run_id": null,
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-strata-sessions20-1796332336376320328/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.jobs.jobs_per_hour_per_user",
+        "requests.jobs.jobs_per_hour_per_gpu",
+        "requests: every planned session",
+        "requests: per-turn session timings"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-llamacpp-sessions20",
+      "receipt": "bench-agentx-27b-llamacpp-sessions20-1795903175282688747",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747/done.json"
+      ],
+      "commit": "4d1dc8eb0e182af13f4809c948a3ab9d8dcb12e1",
+      "pass_": false
+    },
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers",
+      "receipt": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+      "commit": "f270fa150087fbc95c3df804f42accc4478f2bd2",
+      "kind": "recorded_source_support_limitation",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Source-level support decision for the pinned distribution; no GPU attempt, architecture alias, model conversion or substitute checkpoint.",
+      "raw_data": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/models/configuration_qwen3_next.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/local_chat.py",
+        "/workspaces/modelos/assets/ktransformers/source/ktransformers.py",
+        "/workspaces/modelos/assets/ktransformers/source/kt-kernel/README.md",
+        "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang/srt/models/qwen3_next.py"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ4": {
+      "planned_jobs": [
+        {
+          "names": [
+            "agentx-27b-modelos-sample20"
+          ],
+          "limit_s": 540,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1796329811540293921",
+            "setup_s": 55.404,
+            "before_job_start_s": 37.919,
+            "job_start_to_ready_s": 17.484,
+            "traffic_and_teardown_s": 478.62,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        }
+      ],
+      "jobs": []
+    }
+  },
+  "missing_outputs": [
+    "['agentx-27b-modelos-sample20']: ValueError: Descriptor publication requires matching version-2 input"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ4",
+  "commit": "f270fa150087fbc95c3df804f42accc4478f2bd2",
+  "run_id": "47252043646",
+  "runner": "modelos-lab",
+  "time": "2026-12-04T02:30:12.401516+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47252043646",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47252043646-1-modelos-lab/suite",
+  "unavailable": [
+    "RQ4 KTransformers: no bench scene"
+  ],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796351412.4803097
+}
