@@ -1,0 +1,1347 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-1client",
+      "receipt": "bench-strata-sharegpt-1client-1794508298223340298",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-1client-1794508298223340298/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-4clients",
+      "receipt": "bench-strata-sharegpt-4clients-1794508388794707979",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-4clients-1794508388794707979/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-vllm-mtp",
+      "receipt": "bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1/done.json"
+      ],
+      "commit": "12b2fb63d3c92d53bf08be7a197812ebaaa68337",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-strata-sample20",
+      "receipt": "bench-agentx-flash-strata-sample20-1795872335198779068",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/done.json"
+      ],
+      "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers",
+      "receipt": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+      "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+      "kind": "recorded_source_support_limitation",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Source-level support decision for the pinned distribution; no GPU attempt, architecture alias, model conversion or substitute checkpoint.",
+      "raw_data": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/models/configuration_qwen3_next.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/local_chat.py",
+        "/workspaces/modelos/assets/ktransformers/source/ktransformers.py",
+        "/workspaces/modelos/assets/ktransformers/source/kt-kernel/README.md",
+        "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang/srt/models/qwen3_next.py"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ4": {
+      "budget_s": 1800,
+      "jobs": [
+        {
+          "points": [
+            "qwen38-27b-nvfp4-sglang-mtp"
+          ],
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/observed.jsonl'",
+            "requests: every planned request observation",
+            "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/closed.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/closed.json'",
+            "closed: 128/128 B1 repeats",
+            "closed: 2048/128 B1 repeats",
+            "closed: 128/128 B16 repeats"
+          ],
+          "build_options": [],
+          "cargo_features": null,
+          "job": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894",
+          "censored": false,
+          "exitcode": 0,
+          "elapsed_s": 865.4,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894",
+            "/workspaces/modelos/evidence/ci-device/47293736991-1-modelos-g485/suite/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894.log"
+          ]
+        },
+        {
+          "points": [
+            "agentx-27b-sglang-mtp-sample20"
+          ],
+          "missing_outputs": [],
+          "build_options": [],
+          "cargo_features": null,
+          "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588",
+          "censored": false,
+          "exitcode": 1,
+          "error": "Point exited with status 1",
+          "elapsed_s": 601.435,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588",
+            "/workspaces/modelos/evidence/ci-device/47293736991-1-modelos-g485/suite/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588.log"
+          ]
+        },
+        {
+          "points": [
+            "agentx-27b-vllm-mtp-sample20"
+          ],
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/requests.json'",
+            "requests.requests",
+            "requests.complete",
+            "requests.ttft_p50_ms",
+            "requests.ttft_p99_ms",
+            "requests.tpot_p50_ms",
+            "requests.tpot_p99_ms",
+            "requests: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/observed.jsonl'",
+            "requests: every planned request observation"
+          ],
+          "build_options": [],
+          "cargo_features": null,
+          "job": "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257",
+          "censored": true,
+          "exitcode": 1,
+          "error": "Point time limit reached",
+          "elapsed_s": 305.999,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257",
+            "/workspaces/modelos/evidence/ci-device/47293736991-1-modelos-g485/suite/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257.log"
+          ]
+        },
+        {
+          "points": [
+            "agentx-27b-sglang-mtp-hicache-sample20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-flash-llamacpp-sample20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-27b-sglang-mtp-sessions20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-27b-sglang-mtp-hicache-sessions20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-27b-vllm-mtp-sessions20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-flash-llamacpp-sessions20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-27b-llamacpp-sessions20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "w2-27b-vllm-mtp"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "w2-27b-sglang-mtp"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "w2-27b-sglang-mtp-hicache"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "w2-flash-strata"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "w2-flash-llamacpp"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-27b-modelos-sample20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        },
+        {
+          "points": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "missing_outputs": [
+            "point not run before batch deadline"
+          ],
+          "status": "part_budget_exhausted",
+          "censored": true
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "qwen38-27b-nvfp4-sglang-mtp"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-sglang-mtp-sample20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+            "setup_s": 520.211,
+            "before_job_start_s": 0.471,
+            "job_start_to_ready_s": 519.74,
+            "traffic_and_teardown_s": 9.761,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-vllm-mtp-sample20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-sglang-mtp-hicache-sample20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219",
+            "setup_s": 475.798,
+            "before_job_start_s": 0.408,
+            "job_start_to_ready_s": 475.389,
+            "traffic_and_teardown_s": 8.587,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "agentx-flash-llamacpp-sample20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539",
+            "setup_s": 59.596,
+            "before_job_start_s": 0.388,
+            "job_start_to_ready_s": 59.208,
+            "traffic_and_teardown_s": 739.556,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-sglang-mtp-sessions20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-sglang-mtp-hicache-sessions20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-vllm-mtp-sessions20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-flash-llamacpp-sessions20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-llamacpp-sessions20"
+          ],
+          "limit_s": 1200,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747",
+            "setup_s": 130.617,
+            "before_job_start_s": 0.613,
+            "job_start_to_ready_s": 130.004,
+            "traffic_and_teardown_s": 954.049,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "w2-27b-vllm-mtp"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "w2-27b-sglang-mtp"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "w2-27b-sglang-mtp-hicache"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "w2-flash-strata"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "w2-flash-llamacpp"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": true,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-27b-modelos-sample20"
+          ],
+          "limit_s": 540,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1795932781382641811",
+            "setup_s": 30.305,
+            "before_job_start_s": 18.374,
+            "job_start_to_ready_s": 11.931,
+            "traffic_and_teardown_s": 221.641,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 900,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796306949314045836",
+            "setup_s": 689.051,
+            "before_job_start_s": 641.783,
+            "job_start_to_ready_s": 47.268,
+            "traffic_and_teardown_s": 205.215,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        }
+      ],
+      "deferred_jobs": [],
+      "sum_job_caps_s": 22140,
+      "hard_bound_s": 1800,
+      "unverified_timing": [
+        [
+          "qwen38-27b-nvfp4-sglang-mtp"
+        ],
+        [
+          "agentx-27b-vllm-mtp-sample20"
+        ],
+        [
+          "agentx-27b-sglang-mtp-sessions20"
+        ],
+        [
+          "agentx-27b-sglang-mtp-hicache-sessions20"
+        ],
+        [
+          "agentx-27b-vllm-mtp-sessions20"
+        ],
+        [
+          "agentx-flash-llamacpp-sessions20"
+        ],
+        [
+          "w2-27b-vllm-mtp"
+        ],
+        [
+          "w2-27b-sglang-mtp"
+        ],
+        [
+          "w2-27b-sglang-mtp-hicache"
+        ],
+        [
+          "w2-flash-strata"
+        ],
+        [
+          "w2-flash-llamacpp"
+        ]
+      ],
+      "setup_exceeds_cap": [],
+      "session_sources": []
+    }
+  },
+  "missing_outputs": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ4",
+  "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+  "run_id": "47293736991",
+  "runner": "modelos-g485",
+  "time": "2026-12-04T08:00:11.780275+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47293736991",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47293736991-1-modelos-g485/suite",
+  "unavailable": [
+    "RQ4 KTransformers: installed 0.7.2 lacks the full Flash qwen4exp GGUF server"
+  ],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796372985.7450488,
+  "total_hard_bound_s": 1800,
+  "baselines": [
+    {
+      "part": "RQ4",
+      "point": "agentx-27b-sglang-mtp-sample20",
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "model": "27b",
+      "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588",
+      "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47293736991-1/eval/bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 516.368082,
+          "p50": 516.368082,
+          "p99": 3298.099165,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 18.211370173913043,
+          "p99": 18.211370173913043,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 516.447388,
+          "p99": 3298.187645,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 1
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 5,
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      }
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-1client",
+      "receipt": "bench-strata-sharegpt-1client-1794508298223340298",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-1client-1794508298223340298/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true,
+      "point": "strata-sharegpt-1client",
+      "model": "mixed",
+      "metrics": {},
+      "n": 0,
+      "corpus": null,
+      "run_id": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-4clients",
+      "receipt": "bench-strata-sharegpt-4clients-1794508388794707979",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-4clients-1794508388794707979/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true,
+      "point": "strata-sharegpt-4clients",
+      "model": "mixed",
+      "metrics": {},
+      "n": 0,
+      "corpus": null,
+      "run_id": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-vllm-mtp",
+      "receipt": "bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1/done.json"
+      ],
+      "commit": "12b2fb63d3c92d53bf08be7a197812ebaaa68337",
+      "pass_": true,
+      "point": "qwen38-27b-nvfp4-vllm-mtp",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+      "run_id": null
+    },
+    {
+      "part": "RQ4",
+      "point": "agentx-flash-strata-sample20",
+      "scene": "agentx-flash-strata-sample20",
+      "model": "flash",
+      "commit": "a51c9c973942b1cfac51dbbb907f23d84928c1d7",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/perf-done.json",
+      "boundary": "Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.",
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 19052.06768,
+          "p50": 19052.06768,
+          "p99": 35308.583173,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": 8.001619058252427,
+          "p50": 8.001619058252427,
+          "p99": 9.090937304347825,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 19740.777959,
+          "p99": 36133.4923,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 5
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 5,
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      },
+      "original_part": "RQ4"
+    },
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers",
+      "receipt": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+      "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+      "kind": "recorded_source_support_limitation",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Source-level support decision for the pinned distribution; no GPU attempt, architecture alias, model conversion or substitute checkpoint.",
+      "raw_data": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/models/configuration_qwen3_next.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/local_chat.py",
+        "/workspaces/modelos/assets/ktransformers/source/ktransformers.py",
+        "/workspaces/modelos/assets/ktransformers/source/kt-kernel/README.md",
+        "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang/srt/models/qwen3_next.py"
+      ],
+      "scene": "KTransformers",
+      "point": "KTransformers",
+      "model": "mixed",
+      "metrics": {},
+      "n": 0,
+      "run_id": null
+    },
+    {
+      "points": [
+        "qwen38-27b-nvfp4-sglang-mtp"
+      ],
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/observed.jsonl'",
+        "requests: every planned request observation",
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/closed.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894/closed.json'",
+        "closed: 128/128 B1 repeats",
+        "closed: 2048/128 B1 repeats",
+        "closed: 128/128 B16 repeats"
+      ],
+      "build_options": [],
+      "cargo_features": null,
+      "job": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894",
+      "censored": false,
+      "exitcode": 0,
+      "elapsed_s": 865.4,
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894",
+        "/workspaces/modelos/evidence/ci-device/47293736991-1-modelos-g485/suite/bench-qwen38-27b-nvfp4-sglang-mtp-1796371211815158894.log"
+      ],
+      "scene": "qwen38-27b-nvfp4-sglang-mtp",
+      "part": "RQ4",
+      "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+      "run_id": "47293736991",
+      "point": "qwen38-27b-nvfp4-sglang-mtp",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/eval-corpus/cases.jsonl"
+    },
+    {
+      "part": "RQ4",
+      "point": "agentx-27b-sglang-mtp-sample20",
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "model": "27b",
+      "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+      "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 265.820763,
+          "p50": 265.820763,
+          "p99": 2784.082987,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 3.6767746521739126,
+          "p99": 3.6767746521739126,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 265.922504,
+          "p99": 2784.116783,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 1
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 5,
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      },
+      "original_part": "RQ4"
+    },
+    {
+      "points": [
+        "agentx-27b-vllm-mtp-sample20"
+      ],
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257/observed.jsonl'",
+        "requests: every planned request observation"
+      ],
+      "build_options": [],
+      "cargo_features": null,
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257",
+      "censored": true,
+      "exitcode": 1,
+      "error": "Point time limit reached",
+      "elapsed_s": 305.999,
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257",
+        "/workspaces/modelos/evidence/ci-device/47293736991-1-modelos-g485/suite/bench-agentx-27b-vllm-mtp-sample20-1796372678744180257.log"
+      ],
+      "scene": "agentx-27b-vllm-mtp-sample20",
+      "part": "RQ4",
+      "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+      "run_id": "47293736991",
+      "point": "agentx-27b-vllm-mtp-sample20",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl"
+    },
+    {
+      "part": "RQ4",
+      "point": "agentx-27b-sglang-mtp-hicache-sample20",
+      "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+      "model": "27b",
+      "commit": "4b53dbfb0efc3abe1691c88a607ad64f948a7206",
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158",
+      "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 269.893468,
+          "p50": 269.893468,
+          "p99": 6231.410683,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 151.684327,
+          "p99": 151.684327,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 269.939484,
+          "p99": 9720.403883,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795868761886399158/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 1
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 5,
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      },
+      "original_part": "RQ4"
+    },
+    {
+      "part": "RQ4",
+      "point": "agentx-27b-sglang-mtp-hicache-sample20",
+      "scene": "agentx-27b-sglang-mtp-hicache-sample20",
+      "model": "27b",
+      "commit": "f128409f17b25f42949bb99f9e5f673b48bf4aa5",
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219",
+      "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 374.095913,
+          "p50": 374.095913,
+          "p99": 1871.556222,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 4.091912695652174,
+          "p99": 4.091912695652174,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 374.174879,
+          "p99": 1871.769764,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-hicache-sample20-1795875590977400219/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 1
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "ttft_ms": 5,
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      },
+      "original_part": "RQ4"
+    },
+    {
+      "part": "RQ4",
+      "point": "agentx-flash-llamacpp-sample20",
+      "scene": "agentx-flash-llamacpp-sample20",
+      "model": "flash",
+      "commit": "a007fcd3d4a86ae315407a8aff281ef762bc0c18",
+      "job": "/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539",
+      "source": "/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-flash-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "tpot_ms": {
+          "median": null,
+          "p50": 106.75830782608696,
+          "p99": 106.75830782608696,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 67007.993573,
+          "p99": 312745.40615,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-flash-llamacpp-sample20-1795881214002555539/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 1
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "tpot_ms": 5,
+        "complete_latency_ms": 5
+      },
+      "original_part": "RQ4"
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-sessions20",
+      "point": "agentx-27b-sglang-mtp-sessions20",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-sglang-mtp-hicache-sessions20",
+      "point": "agentx-27b-sglang-mtp-hicache-sessions20",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-27b-vllm-mtp-sessions20",
+      "point": "agentx-27b-vllm-mtp-sessions20",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-strata-sessions20",
+      "point": "agentx-flash-strata-sessions20",
+      "model": "flash",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/agentx-eval-flash-sessions20.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-llamacpp-sessions20",
+      "point": "agentx-flash-llamacpp-sessions20",
+      "model": "flash",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/agentx-eval-flash-sessions20.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "point": "agentx-27b-llamacpp-sessions20",
+      "scene": "agentx-27b-llamacpp-sessions20",
+      "model": "27b",
+      "commit": "4d1dc8eb0e182af13f4809c948a3ab9d8dcb12e1",
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747",
+      "source": "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+      "replay": "/workspaces/repository/eval/bench/corpora/agentx-eval-27b-sessions20.jsonl",
+      "partial": true,
+      "metrics": {
+        "tpot_ms": {
+          "median": null,
+          "p50": 0.0,
+          "p99": 0.0,
+          "n": 8,
+          "unit": "ms",
+          "boundary": "Interrupted snapshot of terminal requests only; not full-window SLO or full-run throughput. Unfinished requests are counted separately.",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 457954.830427,
+          "p99": 718651.00525,
+          "n": 8,
+          "unit": "ms",
+          "boundary": "Interrupted snapshot of terminal requests only; not full-window SLO or full-run throughput. Unfinished requests are counted separately.",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747/perf-done.json"
+        },
+        "jobs_per_hour_per_gpu": {
+          "value": 0.0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 5,
+          "unit": "jobs/hour",
+          "boundary": "one job is all planned turns of a recorded session; first turn due to last answer, recorded tools included; unfinished or failed sessions are misses",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-llamacpp-sessions20-1795903175282688747/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 8,
+        "complete": 3
+      },
+      "jobs": {
+        "offered": 5,
+        "complete": 0,
+        "misses": 5,
+        "measured_span_s": 953.519203187
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "tpot_ms": 8,
+        "complete_latency_ms": 8,
+        "jobs_per_hour_per_gpu": 5
+      },
+      "original_part": "RQ4"
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-vllm-mtp",
+      "point": "w2-27b-vllm-mtp",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-sglang-mtp",
+      "point": "w2-27b-sglang-mtp",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-27b-sglang-mtp-hicache",
+      "point": "w2-27b-sglang-mtp-hicache",
+      "model": "27b",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/w2-27b-1x-rate-0.125.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-strata",
+      "point": "w2-flash-strata",
+      "model": "flash",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+      "run_id": "47062703793"
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-llamacpp",
+      "point": "w2-flash-llamacpp",
+      "model": "flash",
+      "metrics": {},
+      "n": 0,
+      "corpus": "bench/corpora/w2-flash-1x-rate-0.125.jsonl",
+      "run_id": "47062703793"
+    }
+  ],
+  "figure_numbers": [
+    {
+      "part": "RQ4",
+      "point": "agentx-27b-sglang-mtp-sample20",
+      "scene": "agentx-27b-sglang-mtp-sample20",
+      "model": "27b",
+      "commit": "728f9172d7f4a40541f1b26fa87c0a3a2ac0b178",
+      "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588",
+      "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json",
+      "boundary": null,
+      "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "replay": "/workspaces/worktrees/ci-device-47293736991-1/eval/bench/corpora/agentx-eval-27b-sample20.jsonl",
+      "partial": false,
+      "metrics": {
+        "ttft_ms": {
+          "median": 516.368082,
+          "p50": 516.368082,
+          "p99": 3298.099165,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json"
+        },
+        "tpot_ms": {
+          "median": null,
+          "p50": 18.211370173913043,
+          "p99": 18.211370173913043,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 516.447388,
+          "p99": 3298.187645,
+          "n": 5,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1796372077261750588/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 5,
+        "complete": 1
+      },
+      "weight_load_components_s": [],
+      "run_id": "47293736991",
+      "exitcode": 1,
+      "censored": false,
+      "missing_outputs": [],
+      "strongest_baseline": {
+        "ttft_ms": {
+          "point": "agentx-27b-sglang-mtp-sample20",
+          "model": "27b",
+          "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+          "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json",
+          "boundary": null,
+          "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+          "partial": false,
+          "exitcode": null,
+          "censored": null,
+          "missing_outputs": null,
+          "measurement": {
+            "median": 265.820763,
+            "p50": 265.820763,
+            "p99": 2784.082987,
+            "n": 5,
+            "unit": "ms",
+            "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json"
+          },
+          "selection_statistic": "p50",
+          "same_corpus": true
+        },
+        "tpot_ms": {
+          "point": "agentx-27b-sglang-mtp-sample20",
+          "model": "27b",
+          "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+          "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json",
+          "boundary": null,
+          "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+          "partial": false,
+          "exitcode": null,
+          "censored": null,
+          "missing_outputs": null,
+          "measurement": {
+            "median": null,
+            "p50": 3.6767746521739126,
+            "p99": 3.6767746521739126,
+            "n": 5,
+            "unit": "ms",
+            "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json"
+          },
+          "selection_statistic": "p50",
+          "same_corpus": true
+        },
+        "complete_latency_ms": {
+          "point": "agentx-27b-sglang-mtp-sample20",
+          "model": "27b",
+          "commit": "52bbeb3fe147eca0bf5fab788da96af40125b6f1",
+          "job": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683",
+          "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json",
+          "boundary": null,
+          "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+          "partial": false,
+          "exitcode": null,
+          "censored": null,
+          "missing_outputs": null,
+          "measurement": {
+            "median": null,
+            "p50": 265.922504,
+            "p99": 2784.116783,
+            "n": 5,
+            "unit": "ms",
+            "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "source": "/workspaces/modelos/jobs/bench-agentx-27b-sglang-mtp-sample20-1795873796692119683/perf-done.json"
+          },
+          "selection_statistic": "p50",
+          "same_corpus": true
+        }
+      },
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; RQ2 matches model and decision mechanism; original corpora, boundaries and same_corpus are retained. Other RQs also match point family, corpus basename and SLO scale. Empty means no measured matching baseline."
+    }
+  ],
+  "elapsed_s": 1775.132,
+  "batch_complete": false
+}
