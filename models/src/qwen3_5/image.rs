@@ -7,17 +7,11 @@ use modelos_core::{
 };
 const HEADER: usize = 88;
 const VIEW: usize = 96;
-fn le<const N: usize>(p: &[u8], at: usize) -> Result<[u8; N]> {
-    p.get(at..at.checked_add(N).ok_or(Error::Bounds)?)
-        .ok_or(Error::Bounds)?
-        .try_into()
-        .map_err(|_| Error::Bounds)
-}
 pub(super) fn word(p: &[u8], at: usize) -> Result<u32> {
-    le(p, at).map(u32::from_le_bytes)
+    Ok(u32::from_le_bytes(p.get(at..at.checked_add(4).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?.try_into().unwrap()))
 }
 pub(super) fn wide(p: &[u8], at: usize) -> Result<u64> {
-    le(p, at).map(u64::from_le_bytes)
+    Ok(u64::from_le_bytes(p.get(at..at.checked_add(8).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?.try_into().unwrap()))
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
@@ -128,16 +122,16 @@ impl<'a> Schema<'a> {
         let mut shape = [0; 4];
         let mut stride = [0; 4];
         for i in 0..4 {
-            shape[i] = wide(p, 32 + i * 8)?;
-            stride[i] = wide(p, 64 + i * 8)?;
+            shape[i] = u64::from_le_bytes(p[32 + i * 8..40 + i * 8].try_into().unwrap());
+            stride[i] = u64::from_le_bytes(p[64 + i * 8..72 + i * 8].try_into().unwrap());
         }
         Ok(View {
-            ordinal: word(p, 0)?,
-            dtype: word(p, 4)?,
-            rank: word(p, 8)?,
-            physical: word(p, 12)?,
-            offset: wide(p, 16)?,
-            bytes: wide(p, 24)?,
+            ordinal: u32::from_le_bytes(p[0..4].try_into().unwrap()),
+            dtype: u32::from_le_bytes(p[4..8].try_into().unwrap()),
+            rank: u32::from_le_bytes(p[8..12].try_into().unwrap()),
+            physical: u32::from_le_bytes(p[12..16].try_into().unwrap()),
+            offset: u64::from_le_bytes(p[16..24].try_into().unwrap()),
+            bytes: u64::from_le_bytes(p[24..32].try_into().unwrap()),
             shape,
             stride,
         })

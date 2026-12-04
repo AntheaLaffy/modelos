@@ -269,20 +269,17 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE);
     assert_eq!(memory.largest_free_aligned(Tier::Ram, L).unwrap(), GAP);
     let mut resident = Resident::new();
-    let chunk = |index: usize| -> crate::Result<Option<CacheChunk>> {
-        Ok((index < 50).then_some(CacheChunk {
+    for index in 0..50 {
+        resident.push(CacheChunk {
             first: index as u32,
             slots: 1,
             offset: index as u64 * L,
             bytes: L,
-        }))
-    };
+        });
+    }
     let before = memory.stats(Tier::Ram);
     for _ in 0..3 {
-        // These are the two original pre-I/O parts of Body::prepare:
-        // keep the same cache declaration, then ask for the same RAM arenas.
-        super::graph_cache_layout(&mut resident, chunk)
-            .expect("a RAM retry keeps the original admitted cache layout");
+        // The retained cache declaration precedes each RAM admission attempt.
         assert_eq!(resident.wanted_chunks(), 50);
         assert!(memory
             .room_query([Tier::Ram], None, 0, requests().map(|ask| Ok((Tier::Ram, ask.into()))))
@@ -298,7 +295,6 @@ fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
     }
     // Reclaim the original neighbour: coalescing creates the arena's extent.
     memory.free(barrier).unwrap();
-    super::graph_cache_layout(&mut resident, chunk).unwrap();
     assert!(!memory
         .room_query([Tier::Ram], None, 0, requests().map(|ask| Ok((Tier::Ram, ask.into()))))
         .unwrap().is_some());

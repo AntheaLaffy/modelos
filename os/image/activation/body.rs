@@ -614,20 +614,6 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
 
 const PROGRAM: usize = 0;
 use crate::model::MAX_CACHE_CHUNKS;
-/// The cache's immutable layout survives a pre-I/O RAM admission wait.
-/// Continue at the first undeclared chunk rather than replaying chunks
-/// already retained before the RAM wait.
-fn graph_cache_layout(
-    resident: &mut crate::memory::tier::resident::Resident,
-    mut chunk: impl FnMut(usize) -> Result<Option<crate::memory::tier::resident::CacheChunk>>,
-) -> Result<()> {
-    for index in resident.wanted_chunks()..MAX_CACHE_CHUNKS {
-        let Some(next) = chunk(index)? else { break };
-        resident.push(next);
-    }
-    Ok(())
-}
-
 /// The retained allocation order, followed by the shared metadata frame.
 fn graph_ram_requests<'a>(arenas: &'a [Arena], order: &'a [usize], metadata: core::alloc::Layout) -> impl Iterator<Item = (u64, u64)> + Clone + 'a {
     order.iter().map(|&index| (arenas[index].bytes, BANK_ALIGN))
@@ -758,9 +744,11 @@ impl Body {
             return Ok(());
         };
         if model.cache().is_some() {
-            graph_cache_layout(&mut self.resident, |index| {
-                model.cache_chunk(index)
-            })?;
+            // A RAM retry continues after chunks retained before admission.
+            for index in self.resident.wanted_chunks()..MAX_CACHE_CHUNKS {
+                let Some(next) = model.cache_chunk(index)? else { break };
+                self.resident.push(next);
+            }
         }
         // Mandatory arenas precede the optional cache. Ask the original RAM
         // allocator about their actual ordered extents before opening the
