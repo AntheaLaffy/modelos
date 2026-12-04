@@ -102,8 +102,8 @@ and reuses the temporary port/operand storage. Decode and single-request tails
 retain their direct hidden-row views. The actual 0.6B recorder test changes the
 row selection while alternating both binding slots and checks Program reuse.
 Hybrid verification also binds convolution restore/snapshot COPY ports; changing
-the previous accepted column leaves the retained Program unchanged. A fresh
-Request binds its restore port to its canonical state instead of a history cell.
+the previous accepted column leaves the retained Program unchanged. Fresh
+Requests omit restore COPY ports; the restore count selects the command geometry.
 First-use GDN clears bind COPY ports; their count selects the command geometry,
 while their positions in the batch and Request slots only update operands.
 Non-verifying prime token handoff uses a COPY port: the target sample's low u32

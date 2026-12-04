@@ -158,7 +158,8 @@ impl<'a> MtpRound<'a> {
         // Fresh slot identities and the prompt boundary are only patch data.
         dimensions[ROWS] = self.count as u64
             | (u64::from(self.work[..self.count].iter().map(|w| w.count).sum::<u32>()) << 8)
-            | ((self.work[..self.count].iter().filter(|w| w.position == 0).count() as u64) << 40);
+            | ((self.work[..self.count].iter().filter(|w| w.position == 0).count() as u64) << 40)
+            | ((self.states[..self.count].iter().filter(|s| self.verify && s.previous != 0).count() as u64) << 48);
         modelos_core::model::graph::TemplateKey {
             shape: match (self.phase == Phase::Decode, self.passes != 0) {
                 (true, true) => crate::qwen::arch::HYBRID_DECODE_CLASS,
@@ -815,6 +816,8 @@ mod tests {
         assert_eq!(first.template_key(&[16; ROWS]), original);
         first.states[0].previous = 3;
         assert_eq!(first.template_key(&[16; ROWS]), original);
+        first.states[0].previous = 0;
+        assert_ne!(first.template_key(&[16; ROWS]), original);
         let mut fresh = round(&batch, 1, 2, 9);
         fresh.work[0].position = 0;
         fresh.passes = 1;

@@ -127,9 +127,9 @@ impl Wave<'_, '_> {
                     storage[count].write(CopyOperands { source, destination, bytes: cell as u32 });
                     count += 1;
                 };
-                for q in self.inputs.requests {
-                    let (canonical, history) = addresses(q, q.previous.saturating_sub(1));
-                    copy(if q.previous == 0 { canonical } else { history }, canonical);
+                for q in self.inputs.requests.iter().filter(|q| q.previous != 0) {
+                    let (canonical, history) = addresses(q, q.previous - 1);
+                    copy(history, canonical);
                 }
                 for q in self.inputs.requests { for column in 0..q.tokens {
                     let (canonical, history) = addresses(q, column);
@@ -201,11 +201,9 @@ impl Wave<'_, '_> {
         let state = state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes));
         let (conv, recurrent) = self.state_layout.gdn(self.layers[i as usize].state_rank, state);
         self.recipe_stage(b"gdn_projections", i, o, &mut |c| sink(c, None))?;
-        let start = ports.histories.start;
-        let count = self.inputs.requests.len() * 2 + self.inputs.requests.iter().map(|q| q.tokens as usize).sum::<usize>();
-        let mut port = start;
-        ports.histories.start += count;
-        super::gdn::verify(&m.schema().recipe, self.inputs.requests, &ports.operands[start..start + count], &[
+        let mut port = ports.histories.start;
+        ports.histories.start += self.inputs.requests.iter().map(|q| q.tokens as usize + 1 + usize::from(q.previous != 0)).sum::<usize>();
+        super::gdn::verify(&m.schema().recipe, self.inputs.requests, &ports.operands[port..ports.histories.start], &[
                 (b"projected_qkvz", s.at(&o[1])), (b"projected_ba", s.at(&o[2])),
                 (b"conv_state", conv), (b"conv_weight", weight("linear_attn.attn.conv_weights")?),
                 (b"indices", MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes)),

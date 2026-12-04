@@ -265,7 +265,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             let source = if previous == 0 { destination } else {
                 history.address() + (u64::from(geometry.canonical_slot(work.handle.slot) * geometry.mtp_columns()) + previous as u64 - 1) * cell
             };
-            assert!(push.windows(4).any(|w| w == [(source>>32) as u32, source as u32, (destination>>32) as u32, destination as u32]));
+            assert_eq!(push.windows(4).any(|w| w == [(source>>32) as u32, source as u32, (destination>>32) as u32, destination as u32]), previous != 0);
         }
         if let Some(mut successor) = preparation.slots().reserve() {
             let before = (native.inputs.assigned.as_ptr(), native.inputs.reservation(work).writer(), bytes.to_vec());
@@ -277,10 +277,10 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
         let bound = step.retire().ok().unwrap();
-        if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
+        if let Some((_, program)) = programs.iter().find(|(shape, _)| *shape == (target_rows, previous != 0)) {
             assert_eq!(*program,(installed.descriptors.as_ptr_range(), installed.push_words.as_ptr_range()),"MTP shape {target_rows} was re-recorded");
         } else {
-            programs.push((target_rows,(installed.descriptors.as_ptr_range(), installed.push_words.as_ptr_range())));
+            programs.push(((target_rows, previous != 0),(installed.descriptors.as_ptr_range(), installed.push_words.as_ptr_range())));
         }
         previous_readback = Some(areas.readback.address());
         drop(bound);

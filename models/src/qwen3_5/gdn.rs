@@ -63,7 +63,7 @@ pub fn verify(
         })
     };
     // Restore every prior selection before replacing any history bank.
-    for i in 0..requests.len() {
+    for (i, _) in requests.iter().enumerate().filter(|(_, q)| q.previous != 0) {
         run(b"gdn_verify_begin", i, 0)?;
     }
     let mut token = 0;
