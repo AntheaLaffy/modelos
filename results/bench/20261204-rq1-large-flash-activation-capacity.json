@@ -1,0 +1,692 @@
+{
+  "time": "2026-12-04T16:54:31.573622+00:00",
+  "source_receipt": "results/bench/20261204T150010Z-f500af68b-modelos-g485.json",
+  "receipt_commit": "b376ed121",
+  "execution_commit": "f500af68b",
+  "run_id": "47359909989",
+  "job": "bench-rq1-large-count-2-modelos-sample20-1796396412313674833",
+  "raw_evidence": "/workspaces/modelos/evidence/t-1640-lab-perf-rq1-large-flash-180s-hang/run",
+  "boot_log_complete": true,
+  "diagnosis": {
+    "first_flash_received_ns": 9831615387,
+    "first_flash_admitted_ns": 263733016131,
+    "first_flash_started_ns": 263781662161,
+    "first_flash_client_complete_latency_ms": 180133.649765,
+    "flash_activation_start_ns": 8515141600,
+    "flash_activation_end_ns": 263726543012,
+    "mechanism": "The serving architecture sized scratch, preparation slots and recipe tiles from the original 2949-row capture. The scheduler and allocation now use one declared prefill capacity capped at 512 rows. The capture metadata and window templates retain their original sizes.",
+    "allocation_witness": {
+      "vram_free_at_graph_residency": 3183226880,
+      "source": "Complete boot log ROLE_GRAPH_RESIDENCY",
+      "remaining_asks": [
+        "KV heads rounded to 2 MiB",
+        "192 MiB local storage from ROLE_NATIVE_LOCAL",
+        "state metadata rounded to 4096",
+        "both preparation descriptor slots",
+        "execution workspace rounded to 2 MiB"
+      ],
+      "original_resource_plan": "NeedsRoom(Vram)",
+      "bounded_resource_plan": "Ready",
+      "boundary": "Production C7 resource_plan on a single free extent of the logged free size; excludes code allocations and subsequent peer faults, so it does not reconstruct every live allocator extent.",
+      "compute_units": 170,
+      "online_guest_cpus": 20,
+      "original_remaining_asks_bytes": 3373580288,
+      "bounded_remaining_asks_bytes": 1391468544
+    },
+    "later_timeouts": "After activation, the 27632-token Flash request publishes prefixes through 8847 tokens and reaches the server timeout. Device latency and completion after this capacity change remain to be measured."
+  },
+  "footprints": [
+    {
+      "label": "original",
+      "capacity": 2949,
+      "capture_chunk": 2949,
+      "workspace": 2161791744,
+      "frame": 368898048,
+      "preparation_ram": 1579911636,
+      "preparation_vram": 814522368,
+      "state_heads": 118157312,
+      "state_metadata": 76028160,
+      "context": 262144,
+      "program_entries": 530
+    },
+    {
+      "label": "bounded",
+      "capacity": 512,
+      "capture_chunk": 2949,
+      "workspace": 837479936,
+      "frame": 67936256,
+      "preparation_ram": 302143620,
+      "preparation_vram": 155713536,
+      "state_heads": 118157312,
+      "state_metadata": 76028160,
+      "context": 262144,
+      "program_entries": 530
+    }
+  ],
+  "delta": {
+    "workspace_bytes": -1324311808,
+    "preparation_vram_bytes": -658808832,
+    "ram_bytes": -1578729808
+  },
+  "validation": {
+    "builds": [
+      {
+        "name": "os-compile-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exitcode": 0,
+        "seconds": 9.389875997992931
+      },
+      {
+        "name": "models-compile-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exitcode": 0,
+        "seconds": 18.11214631900657
+      },
+      {
+        "name": "flash-workers-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "--",
+          "flash::walk",
+          "flash::ple",
+          "--test-threads=1"
+        ],
+        "exitcode": 0,
+        "seconds": 0.07067700501647778
+      },
+      {
+        "name": "activation-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "--",
+          "image::activation::acceptance",
+          "image::activation::resources::plan",
+          "memory::tier::placement",
+          "--test-threads=1"
+        ],
+        "exitcode": 0,
+        "seconds": 0.04624351201346144
+      },
+      {
+        "name": "os-compile-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "exitcode": 0,
+        "seconds": 9.81785989398486
+      },
+      {
+        "name": "models-compile-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "exitcode": 0,
+        "seconds": 18.340274573973147
+      },
+      {
+        "name": "flash-workers-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "--features",
+          "kernel",
+          "--",
+          "flash::walk",
+          "flash::ple",
+          "--test-threads=1"
+        ],
+        "exitcode": 0,
+        "seconds": 0.054911379993427545
+      },
+      {
+        "name": "activation-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "--features",
+          "kernel",
+          "--",
+          "image::activation::acceptance",
+          "image::activation::resources::plan",
+          "memory::tier::placement",
+          "--test-threads=1"
+        ],
+        "exitcode": 0,
+        "seconds": 0.04731319300481118
+      },
+      {
+        "name": "role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "exitcode": 0,
+        "seconds": 13.586140834988328
+      }
+    ],
+    "archived_layout_checks": [
+      {
+        "name": "host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "--",
+          "flash::prompt::capacity_tests",
+          "flash::runtime::composition::tests",
+          "flash::runtime::native_inputs::tests",
+          "--test-threads=1"
+        ],
+        "exitcode": 0,
+        "seconds": 14.444866349018412
+      },
+      {
+        "name": "kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "--features",
+          "kernel",
+          "--",
+          "flash::prompt::capacity_tests",
+          "flash::runtime::composition::tests",
+          "flash::runtime::native_inputs::tests",
+          "--test-threads=1"
+        ],
+        "exitcode": 0,
+        "seconds": 9.244884030980757
+      }
+    ],
+    "focused_passes": 67,
+    "fixture_boundary": "Four existing layout/input assertions per configuration used a temporary retained-catalogue data loader because the original family/data.json is absent. The loader was restored and is not committed; all production code and assertions are unchanged.",
+    "hardware_mechanisms": "All section-5 mechanisms retained",
+    "test_line_delta": -5,
+    "gpu_started": false,
+    "device_confirmation": "Next existing scheduled RQ1-large mixed 27B/Flash scene; unchanged corpus, client deadlines and SLOs.",
+    "standard_fixture_comparison": [
+      {
+        "label": "baseline",
+        "commit": "85e6c37bcc5139cde4657f2153993d70b1d1ec0c",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "--",
+          "flash::prompt::capacity_tests",
+          "flash::runtime::composition::tests",
+          "flash::runtime::native_inputs::tests",
+          "--test-threads=1"
+        ],
+        "exitcode": 101
+      },
+      {
+        "label": "changed",
+        "commit": "e2c197b2f5595c9f820918518bee5ac375da5ff9",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--lib",
+          "--",
+          "flash::prompt::capacity_tests",
+          "flash::runtime::composition::tests",
+          "flash::runtime::native_inputs::tests",
+          "--test-threads=1"
+        ],
+        "exitcode": 101
+      }
+    ],
+    "standard_fixture_failures": "Both revisions fail the same four selected tests before assertions because the original family/data.json is missing; no new failures.",
+    "python_staging_passes": 3,
+    "declaration_boundary_cases": 14,
+    "production_rust_delta": -11,
+    "production_python_delta": 3,
+    "production_combined_delta": -8,
+    "integration_base": "848717e4289172944262174ce6fcd5015d0a0ff0"
+  },
+  "events": [
+    {
+      "event": "ROLE_LIFECYCLE",
+      "instance": 1,
+      "park": 0,
+      "initial": 1,
+      "start_ns": 3743631232,
+      "end_ns": 8485896909,
+      "submit_ns": 6775359,
+      "copy_ns": 10650670888,
+      "map_ns": 86131591,
+      "fence_ns": 0,
+      "ready_ns": 1125690
+    },
+    {
+      "event": "ROLE_GRAPH_RESIDENCY",
+      "parts": 108,
+      "cache_vram_chunks": 0,
+      "of": 0,
+      "vram_free": 3183226880
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 2,
+      "request": 1,
+      "handle": 0,
+      "prompt": 447,
+      "output": 24,
+      "now_ns": 9831645273,
+      "received_ns": 9831615387,
+      "trace_id": 505650956902992,
+      "instance": 1,
+      "admitted_ns": 9836199514,
+      "image_layout": 4
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 2,
+      "request": 1,
+      "start_ns": 9843066118
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 4,
+      "request": 1,
+      "handle": 1,
+      "prompt": 27632,
+      "output": 94,
+      "now_ns": 10259743314,
+      "received_ns": 10259407351,
+      "trace_id": 505651414582255,
+      "instance": 1,
+      "admitted_ns": 10298845509,
+      "image_layout": 4
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 4,
+      "request": 1,
+      "start_ns": 10303268283
+    },
+    {
+      "event": "ROLE_GRAPH_BODY",
+      "loads": 1083,
+      "bytes": 5462119464,
+      "zero_filled": 0,
+      "weight_loads": 1082,
+      "first_move_ns": 9461433212,
+      "last_move_ns": 12126004598,
+      "move_elapsed_ns": 2664571386
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 5,
+      "request": 1,
+      "handle": 2,
+      "prompt": 48031,
+      "output": 119,
+      "now_ns": 16480341502,
+      "received_ns": 16479481446,
+      "trace_id": 505657635426126,
+      "instance": 1,
+      "admitted_ns": 16536404791,
+      "image_layout": 4
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 5,
+      "request": 1,
+      "start_ns": 16556086940
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 6,
+      "request": 1,
+      "handle": 3,
+      "prompt": 75476,
+      "output": 110,
+      "now_ns": 24942560041,
+      "received_ns": 24941404227,
+      "trace_id": 505666093199809,
+      "instance": 1,
+      "admitted_ns": 25032280356,
+      "image_layout": 4
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 6,
+      "request": 1,
+      "start_ns": 25032400335
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 7,
+      "request": 1,
+      "handle": 4,
+      "prompt": 156140,
+      "output": 104,
+      "now_ns": 73233093847,
+      "received_ns": 73230975953,
+      "trace_id": 505714390577351,
+      "instance": 1,
+      "admitted_ns": 73407256742,
+      "image_layout": 4
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 7,
+      "request": 1,
+      "start_ns": 73407388287
+    },
+    {
+      "event": "ROLE_GRAPH_RAM_SEED",
+      "kept": 0,
+      "share": 64
+    },
+    {
+      "event": "ROLE_LIFECYCLE",
+      "instance": 2,
+      "park": 0,
+      "initial": 1,
+      "start_ns": 8515141600,
+      "end_ns": 263726543012,
+      "submit_ns": 54025,
+      "copy_ns": 2247170157,
+      "map_ns": 198547104,
+      "fence_ns": 0,
+      "ready_ns": 1190022
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 3,
+      "request": 1,
+      "handle": 0,
+      "prompt": 447,
+      "output": 24,
+      "now_ns": 263731790176,
+      "received_ns": 9831615387,
+      "trace_id": 505650953481056,
+      "instance": 2,
+      "admitted_ns": 263733016131,
+      "image_layout": 2
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 3,
+      "request": 1,
+      "start_ns": 263781662161
+    },
+    {
+      "event": "ROLE_LIFECYCLE",
+      "instance": 1,
+      "park": 1,
+      "initial": 0,
+      "start_ns": 263447822440,
+      "end_ns": 263788773000,
+      "submit_ns": 1083,
+      "copy_ns": 0,
+      "map_ns": 280757829,
+      "fence_ns": 0,
+      "ready_ns": 12
+    },
+    {
+      "event": "ROLE_IMAGE",
+      "instance": 1,
+      "next_step": 289,
+      "state_tokens": 8192,
+      "pressure": 1,
+      "reserved_state_bytes": 0,
+      "vram_free": 30250057728,
+      "ram_free": 1443924260
+    },
+    {
+      "event": "ROLE_IMAGE",
+      "instance": 1,
+      "next_step": 289,
+      "state_tokens": 8192,
+      "pressure": 0,
+      "reserved_state_bytes": 0,
+      "vram_free": 30250057728,
+      "ram_free": 22551808996
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 8,
+      "request": 2,
+      "handle": 0,
+      "prompt": 27632,
+      "output": 94,
+      "now_ns": 269260422039,
+      "received_ns": 189916017963,
+      "trace_id": 505831087136937,
+      "instance": 2,
+      "admitted_ns": 269260439717,
+      "image_layout": 2
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 8,
+      "request": 2,
+      "start_ns": 269260522031
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 9,
+      "request": 1,
+      "handle": 0,
+      "prompt": 48031,
+      "output": 119,
+      "now_ns": 453923329317,
+      "received_ns": 449362868897,
+      "trace_id": 506090556174379,
+      "instance": 2,
+      "admitted_ns": 453923366644,
+      "image_layout": 2
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 9,
+      "request": 1,
+      "start_ns": 453932968245
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 10,
+      "request": 2,
+      "handle": 0,
+      "prompt": 75476,
+      "output": 110,
+      "now_ns": 637751129322,
+      "received_ns": 634010432767,
+      "trace_id": 506275219178337,
+      "instance": 2,
+      "admitted_ns": 637751176221,
+      "image_layout": 2
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 10,
+      "request": 2,
+      "start_ns": 637751217956
+    },
+    {
+      "event": "ROLE_REQUEST_ADMITTED",
+      "session": 11,
+      "request": 1,
+      "handle": 0,
+      "prompt": 156140,
+      "output": 104,
+      "now_ns": 819755931964,
+      "received_ns": 817842455484,
+      "trace_id": 506459066076514,
+      "instance": 2,
+      "admitted_ns": 819756140167,
+      "image_layout": 2
+    },
+    {
+      "event": "ROLE_REQUEST_STARTED",
+      "session": 11,
+      "request": 1,
+      "start_ns": 819756188676
+    }
+  ],
+  "requests": [
+    {
+      "case_id": "ax-25-2208-qwen3.8-27b-nvfp4",
+      "model_id": "qwen3.8-27b-nvfp4",
+      "input_tokens": 448,
+      "output_tokens": 24,
+      "complete": true,
+      "error": null,
+      "due_offset_ns": 0,
+      "done_offset_ns": 461080116
+    },
+    {
+      "case_id": "ax-11-897-qwen3.8-27b-nvfp4",
+      "model_id": "qwen3.8-27b-nvfp4",
+      "input_tokens": 27648,
+      "output_tokens": 94,
+      "complete": true,
+      "error": null,
+      "due_offset_ns": 461080116,
+      "done_offset_ns": 6681936638
+    },
+    {
+      "case_id": "ax-11-1084-qwen3.8-27b-nvfp4",
+      "model_id": "qwen3.8-27b-nvfp4",
+      "input_tokens": 48064,
+      "output_tokens": 119,
+      "complete": true,
+      "error": null,
+      "due_offset_ns": 6681936638,
+      "done_offset_ns": 15139713003
+    },
+    {
+      "case_id": "ax-1-3195-qwen3.8-27b-nvfp4",
+      "model_id": "qwen3.8-27b-nvfp4",
+      "input_tokens": 75520,
+      "output_tokens": 110,
+      "complete": true,
+      "error": null,
+      "due_offset_ns": 15139713003,
+      "done_offset_ns": 63437089813
+    },
+    {
+      "case_id": "ax-38-2229-qwen3.8-27b-nvfp4",
+      "model_id": "qwen3.8-27b-nvfp4",
+      "input_tokens": 156224,
+      "output_tokens": 0,
+      "complete": false,
+      "error": "TimeoutError('timed out')",
+      "due_offset_ns": 63437089813,
+      "done_offset_ns": 243716718116
+    },
+    {
+      "case_id": "ax-25-2208-rq1-flash-00",
+      "model_id": "rq1-flash-00",
+      "input_tokens": 448,
+      "output_tokens": 0,
+      "complete": false,
+      "error": "TimeoutError('timed out')",
+      "due_offset_ns": 0,
+      "done_offset_ns": 180133649765
+    },
+    {
+      "case_id": "ax-11-897-rq1-flash-00",
+      "model_id": "rq1-flash-00",
+      "input_tokens": 27648,
+      "output_tokens": 0,
+      "complete": false,
+      "error": "TimeoutError('timed out')",
+      "due_offset_ns": 180133649765,
+      "done_offset_ns": 439602686198
+    },
+    {
+      "case_id": "ax-11-1084-rq1-flash-00",
+      "model_id": "rq1-flash-00",
+      "input_tokens": 48064,
+      "output_tokens": 0,
+      "complete": false,
+      "error": "TimeoutError('timed out')",
+      "due_offset_ns": 439602686198,
+      "done_offset_ns": 624265691046
+    },
+    {
+      "case_id": "ax-1-3195-rq1-flash-00",
+      "model_id": "rq1-flash-00",
+      "input_tokens": 75520,
+      "output_tokens": 0,
+      "complete": false,
+      "error": "TimeoutError('timed out')",
+      "due_offset_ns": 624265691046,
+      "done_offset_ns": 808112589297
+    },
+    {
+      "case_id": "ax-38-2229-rq1-flash-00",
+      "model_id": "rq1-flash-00",
+      "input_tokens": 156224,
+      "output_tokens": 0,
+      "complete": false,
+      "error": "TimeoutError('timed out')",
+      "due_offset_ns": 808112589297,
+      "done_offset_ns": 990128690347
+    }
+  ]
+}

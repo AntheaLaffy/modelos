@@ -25,8 +25,11 @@ its rows, requests and outputs through `Graph::with_facts`.
 same MOSARC01 format. `encoder.py` passes these declarations to the host
 `encode` command through JSON; Rust's graph Writer serializes all architectures,
 including their shape appendix. Flash supplies launch and copy counts, and the
-shared `StagingLayout::for_launches` computes their hardware capacities. The host
-executable is built once per Python process and held open while Cargo slots are
+shared `StagingLayout::for_launches` computes their hardware capacities.
+Flash prefill declares at most 512 rows per Step; scratch, recipe tiles and
+preparation storage use that declaration rather than the capture's row arena.
+The original prompt metadata and captured window templates retain their sizes.
+The host executable is built once per Python process and held open while Cargo slots are
 reused. Native record publication prepares this same compiler before taking
 Image write leases; Flash refresh reuses it without another build inside those
 leases. The unit entry prepares and exports `MODELOS_ARCH_COMPILER` before

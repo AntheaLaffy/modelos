@@ -124,9 +124,7 @@ impl<'a> Model<'a> {
     /// native HC window ABI. This does not select a round or raise its budget.
     pub(crate) fn execution_rows(&self) -> u32 {
         self.graph.shape_classes()
-            .filter(|shape| shape.id != arch::PREFILL_CLASS)
             .map(|shape| shape.passes().next().unwrap().rows)
-            .chain(core::iter::once(self.prompt.chunk()))
             .max().unwrap_or(0)
     }
     /// One module as the Program the loader uploads: its body sits at the
@@ -318,10 +316,8 @@ impl<'a> Model<'a> {
             // One Request a single-sequence round, one a state slot in a slot
             // window (`Live::slots`).
             batch: self.live.slots.count.max(1),
-            // Charge the widest supported prompt graph/template or window.
-            // The Instance bounds each Step's rows by this capacity; the
-            // runtime offers its currently usable shape to the policy.
-            rows: self.live.max_tokens.max(self.prompt.chunk()),
+            // Admission and storage use the same declared pass capacity.
+            rows: self.execution_rows(),
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,
             attention_maximum: g.idx_top_k,

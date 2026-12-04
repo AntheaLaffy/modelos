@@ -60,10 +60,6 @@ struct Request<'a> {
 /// The most rows a window runs (the Live port's own token count is 8).
 const MAX_WINDOW: usize = 8;
 
-/// Maximum prompt chunk storage; windows keep their independent row budget.
-pub(crate) const MAX_PREFILL: usize = 512;
-pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
-
 /// Lookup drafts the draft policy wrote for a Request's next window, at
 /// the position that window feeds.
 #[derive(Clone, Copy, Debug)]

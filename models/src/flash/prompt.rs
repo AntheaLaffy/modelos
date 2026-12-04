@@ -233,21 +233,21 @@ mod capacity_tests {
     };
 
     #[test]
-    fn native_row_storage_keeps_the_logical_prompt_budget() {
+    fn native_row_storage_uses_declared_passes_instead_of_capture_rows() {
         std::thread::Builder::new()
             .stack_size(16 << 20)
             .spawn(|| {
                 let data = crate::flash::runtime::tests::physical_parts().unwrap();
                 let mut model = Model::parse(&data).unwrap();
-                for (chunk, capacity) in [(1, 8), (3, 8), (8, 8), (16, 16)] {
-                    // Only this borrowed test descriptor changes. The installed
-                    // Image, its configuration and its bytes remain untouched.
+                let capacity = model.execution_rows();
+                for chunk in [1, 8, 16, 2949] {
+                    // Capture metadata cannot enlarge the serving allocation.
                     model.prompt.header.chunk = chunk;
                     assert_eq!(model.prompt().chunk(), chunk);
                     assert_eq!(model.execution_rows(), capacity);
-            let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
+                    assert_eq!(model.facts().rows, capacity);
+                    let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
                     let layout = CompositionLayout::new(&model, &graph, 80, 512).unwrap();
-                    assert_eq!(layout.rows, chunk);
                     assert_eq!(layout.capacity, capacity);
                     assert_eq!(
                         layout.host(HostBuffer::RouteIds).bytes,

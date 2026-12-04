@@ -63,8 +63,6 @@ pub enum HostBuffer {
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout<'a> {
-    /// Logical prompt budget; scheduling still uses this value.
-    pub rows: u32,
     /// Charged row storage shared by prompt and native window Programs.
     pub capacity: u32,
     pub layers: u32,
@@ -199,7 +197,6 @@ impl<'a> CompositionLayout<'a> {
         let input_host = super::native_frame::append(&mut frame, inputs.host)?;
         let staging = graph.shape_classes().next().ok_or(Error::Invalid)?.staging_layout(bank);
         Ok(Self {
-            rows: model.prompt().chunk(),
             capacity: rows,
             layers: g.layers,
             experts: g.experts,

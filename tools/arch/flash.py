@@ -838,6 +838,9 @@ def records(geometry, pooled, *, chunk, ple_scale, block=4, head=None, draft_hea
 
 def from_weights(data, pooled, block, *, chunk, live, captured):
     """Use the same immutable geometry and head roles as the prompt reader."""
+    # Bound the serving Program, not the original capture's row arena. All
+    # prompt scratch, recipe tiles and descriptor slots use this same budget.
+    chunk = min(chunk, 512)
     from models.flash.weights import GEOMETRY
     geometry_at = struct.unpack_from('<I', data, 48)[0]
     geometry = dict(zip((field for field, _ in GEOMETRY),
