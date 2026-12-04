@@ -46,7 +46,7 @@ impl<'a> NativeLayerLayout<'a> {
         let hidden = append(
             &mut device,
             array::<u8>(
-                crate::flash::native_mmvq::q8_bytes(g.ff, capacity).map_err(|_| Error::Invalid)?
+                crate::flash::native_mmvq::q8_bytes(g.ff * capacity)
                     * u64::from(g.top_k),
             )?,
         )?;

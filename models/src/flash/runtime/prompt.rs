@@ -130,9 +130,9 @@ impl<'a> FlashSlot<'a> {
         let window = *window;
         let inputs = if let Some(window) = window {
             unsafe { window.inputs().stage(&plan.tokens[..plan.rows as usize], frame.layout.window.capacity,
-                plan.positions[..plan.rows as usize].iter().copied()) }?
+                plan.positions[..plan.rows as usize].iter().copied()) }
         } else {
-            unsafe { c.prompt_inputs(&retained.prompt[..retained.count], work.position, work.count) }?
+            unsafe { c.prompt_inputs(&retained.prompt[..retained.count], work.position, work.count) }
         };
         let rows = inputs.rows();
         let (ple_rows, ple_output) = unsafe { inputs.prepare_ple_with((0..rows).map(|row| if prompt {

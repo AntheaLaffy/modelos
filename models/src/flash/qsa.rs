@@ -87,10 +87,6 @@ pub(super) fn rms(model: &Model<'_>, registry: crate::flash::program::Registry<'
     model.ordinary_calls(registry, "rms", 0, rows,
         &[input, weight, u64::from(cols), u64::from(eps)], &[], sink)
 }
-pub(super) fn fwht(model: &Model<'_>, registry: crate::flash::program::Registry<'_>, sink: &mut dyn FnMut(Command<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
-    let a = Recipe::arguments::<256>([(8, x), (8, x), (8, u64::from(rows)), (4, (0x3d800000) as u64)]);
-    sink(Command::Kernel { role: (model.entry(registry, 31)?, None, &[], &[]), parameters: a.bytes(), grid: [rows.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })
-}
 impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
         &self,
@@ -237,7 +233,9 @@ impl<'image> Model<'image> {
             (4, (g.attn_scale) as u64), (8, attn.address()), (4, (cap) as u64),
         ]);
         sink(Command::Kernel { role: (self.entry(registry, 43)?, None, &[(p.bank, 0, 0, &[24, 32, 40, 48]), (p.bank, 0, 1, &[72])], &[]), parameters: a.bytes(), grid: [p.rows, g.kv_heads, 1], block: [128, 1, 1], shared: 25520 })?;
-        fwht(self, registry, sink, attn.address(), p.rows * g.heads)?;
+        let fwht = self.recipe.launch_frame::<256>(self.recipe.entry(b"qsa_fwht")?,
+            &[i64::from(p.rows * g.heads)], &[attn.address(), attn.address()])?;
+        sink(Command::Kernel { role: (fwht_role, None, &[], &[]), parameters: fwht.bytes(), grid: fwht.grid, block: fwht.block, shared: fwht.shared })?;
         let a = Recipe::arguments::<256>([
             (8, attn.address()), (8, qf.address()), (8, ah.address()), (8, row), (8, u64::from(qz)),
         ]);

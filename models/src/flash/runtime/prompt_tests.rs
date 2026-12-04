@@ -164,9 +164,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         for (position, rows, generated) in [(155, 5, 0), (157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
             let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
-                native.inputs.stage(&tokens, layout.window.capacity, position..position + rows).unwrap(), rows == 1,
+                native.inputs.stage(&tokens, layout.window.capacity, position..position + rows), rows == 1,
                 native.cpu(layout.window_host).as_mut_ptr(), native.host.sub(layout.window_host.offset, layout.window_host.bytes),
-                native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
+                native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) };
             let mut fronts = [const { None }; MAX_WINDOW];
             let residual = window.inputs().residual().unwrap();
             let stride = residual.bytes() / u64::from(rows);
@@ -228,7 +228,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut prompt_installed = None;
         for position in [17, 33] {
             let rows = 260;
-            let inputs = unsafe { composition.prompt_inputs(&sequence, position, rows) }.unwrap();
+            let inputs = unsafe { composition.prompt_inputs(&sequence, position, rows) };
             let work = Work { position, count: rows, token: sequence[position as usize],
                 handle: modelos_core::Handle { slot: 0 }, request: 1 };
             let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1)) }.unwrap().unwrap();

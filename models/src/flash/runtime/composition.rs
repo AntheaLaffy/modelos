@@ -128,8 +128,7 @@ impl<'a> CompositionLayout<'a> {
         // The stream-k fixup, when needed, has one tile per actual compute unit.
         let mut device = [Span::default(); 3];
         for (slot, size) in device.iter_mut().zip([
-            super::super::native_mmvq::q8_bytes(g.ff, rows)
-                .map_err(|_| Error::Capacity)?
+            super::super::native_mmvq::q8_bytes(g.ff * rows)
                 .checked_mul(u64::from(g.top_k))
                 .ok_or(Error::Capacity)?,
             fixup,
@@ -378,7 +377,7 @@ impl<'a> Composition<'a> {
         sequence: &[u32],
         position: u32,
         rows: u32,
-    ) -> Result<NativeInputFrame<'a>> {
+    ) -> NativeInputFrame<'a> {
         let end = (position + rows) as usize;
         self.inputs.stage(&sequence[position as usize..end], self.layout().capacity, position..position + rows)
     }

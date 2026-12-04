@@ -286,23 +286,18 @@ impl super::Model<'_> {
         p: &super::native_mmvq::QuantizeInput<'_>,
         sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        let bytes = super::native_mmvq::q8_bytes(p.inputs, p.rows)?;
-        let elements = u64::from(p.inputs) * u64::from(p.rows);
-        let input = p.input.head(elements * 4);
-        let output = p.output.head(bytes);
+        let elements = p.inputs * p.rows;
+        let input = p.input.head(u64::from(elements) * 4);
+        let output = p.output.head(super::native_mmvq::q8_bytes(elements));
 
         let role = self.entry(registry, EXPERT_QUANTIZE_KEY)?;
         let args = ExpertQuantize {
             input: input.address(),
             output: output.address(),
-            elements,
+            elements: u64::from(elements),
         }
         .parameters();
-        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [
-                u32::try_from(elements.div_ceil(256)).map_err(|_| Error::Bounds)?,
-                1,
-                1,
-            ], block: [256, 1, 1], shared: 0 })
+        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
     }
 }
 #[cfg(test)]

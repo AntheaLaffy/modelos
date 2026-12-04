@@ -85,10 +85,10 @@ impl DeclaredGroups<'_, '_> {
         let down_role = role(down)?;
         let mixed = work
             .mixed
-            .head(crate::flash::native_mmvq::q8_bytes(f.n, self.rows)?);
+            .head(crate::flash::native_mmvq::q8_bytes(f.n * self.rows));
         let hidden = work
             .hidden
-            .head(crate::flash::native_mmvq::q8_bytes(f.ff, self.rows)? * 10);
+            .head(crate::flash::native_mmvq::q8_bytes(f.ff * self.rows) * 10);
         let output = work
             .output
             .head(u64::from(self.rows) * 10 * u64::from(f.n) * 4);

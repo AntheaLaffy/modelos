@@ -96,7 +96,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                                 full(&host), full(&device),
                             ).stage(&tokens, active_capacity, position..position + rows)
-                        }.unwrap();
+                        };
                         let layout = frame.shape.layout;
                         let mut offsets = [0; MAX_BUFFERS];
                         frame.graph().layout(active_capacity, &mut offsets).unwrap();
@@ -275,6 +275,6 @@ impl<'a> NativeInputFrame<'a> {
     ) -> Result<Self> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         let end = position.checked_add(rows).ok_or(Error::Invalid)?;
-        Self::bind(layout, core::slice::from_raw_parts(cpu.as_mut_ptr().cast(), cpu.len()), host, device).stage(tokens, layout.capacity, position..end)
+        Ok(Self::bind(layout, core::slice::from_raw_parts(cpu.as_mut_ptr().cast(), cpu.len()), host, device).stage(tokens, layout.capacity, position..end))
     }
 }

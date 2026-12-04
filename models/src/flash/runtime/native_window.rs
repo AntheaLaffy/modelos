@@ -160,12 +160,12 @@ impl<'a> NativeWindowFrame<'a> {
         base: *mut u8,
         host: MappedRange<'a>,
         device: MappedRange<'a>,
-    ) -> Result<Self> {
+    ) -> Self {
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let words = |span: Span| core::slice::from_raw_parts(
             base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,
         );
-        Ok(Self {
+        Self {
             layout,
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
@@ -179,7 +179,7 @@ impl<'a> NativeWindowFrame<'a> {
             target_host: host.sub(layout.target_host.offset, layout.target_host.bytes),
             acceptance: base.add(layout.acceptance.offset as usize).cast(),
             acceptance_host: host.sub(layout.acceptance.offset, layout.acceptance.bytes),
-        })
+        }
     }
     /// # Safety
     /// Earlier window readers drained; the owner retains this charged frame

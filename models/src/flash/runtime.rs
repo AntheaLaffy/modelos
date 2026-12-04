@@ -690,7 +690,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 frame.cpu.as_ptr().cast::<u8>().cast_mut(),
                 frame.host.sub(frame.layout.window_host.offset, frame.layout.window_host.bytes),
                 frame.workspace.sub(frame.layout.window_device.offset, frame.layout.window_device.bytes))
-        }?) };
+        }) };
         let generated = if solo && !plan.groups[0].unwrap().known && frame.layout.mtp.is_some() { plan.drafts } else { 0 };
         let draft_shape = if solo { (generated, 0) } else { draft.as_ref().map_or((0, 0), |d| (d.capacity, d.rows)) };
         let mut key = modelos_core::model::graph::TemplateKey {

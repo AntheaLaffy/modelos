@@ -116,10 +116,9 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let execution = frame.layout;
     let window =
         unsafe { NativeWindowFrame::initialize_rows(&execution.window,
-            frame.inputs.stage(&plan.tokens[..3], execution.window.capacity, plan.positions[..3].iter().copied()).unwrap(), false,
+            frame.inputs.stage(&plan.tokens[..3], execution.window.capacity, plan.positions[..3].iter().copied()), false,
             frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
-            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
-            .unwrap();
+            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) };
     assert!(slot.requests.iter().flatten().all(|r| r.reservation.version().valid == 0));
     let first = slot.requests[0].as_ref().unwrap().reservation.version();
     struct Base;
@@ -272,10 +271,9 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let unchanged = version(&slot, 0).unwrap();
     let window =
         unsafe { NativeWindowFrame::initialize_rows(&execution.window,
-            frame.inputs.stage(&plan.tokens[..1], execution.window.capacity, plan.positions[..1].iter().copied()).unwrap(), false,
+            frame.inputs.stage(&plan.tokens[..1], execution.window.capacity, plan.positions[..1].iter().copied()), false,
             frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
-            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }
-            .unwrap();
+            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) };
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
     slot.native = Some(round(maps, plan, &lease, window));
@@ -349,15 +347,15 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         }
         let tokens = if mode >= 2 { [17, 201] } else { [11, 12] };
         let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
-            frame.inputs.stage(&tokens, execution.window.capacity, [position, position + 1].iter().copied()).unwrap(), false,
+            frame.inputs.stage(&tokens, execution.window.capacity, [position, position + 1].iter().copied()), false,
             frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
-            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
+            frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) };
         sample(&window, cpu, host_va, &[101, 102]);
         let planned = prepare_rows(&mut slot, batch, StepRound::Window, 2, 0);
         let mut r = round(maps, planned, &lease, window);
         if mode == 0 {
             r.window = None;
-            r.inputs = unsafe { composition.prompt_inputs(&[11, 12, 13, 14], 0, 2) }.unwrap();
+            r.inputs = unsafe { composition.prompt_inputs(&[11, 12, 13, 14], 0, 2) };
         } else {
             r.native_tail = Some(super::window::NativeTail {
                 parts: [const { None }; MAX_WINDOW],
@@ -406,9 +404,9 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
     let plan = prepare_rows(&mut slot, &works[..1], StepRound::Window, 2, 0);
     let window = unsafe { NativeWindowFrame::initialize_rows(&execution.window,
-        frame.inputs.stage(&plan.tokens[..2], execution.window.capacity, plan.positions[..2].iter().copied()).unwrap(), false,
+        frame.inputs.stage(&plan.tokens[..2], execution.window.capacity, plan.positions[..2].iter().copied()), false,
         frame.cpu(execution.window_host).as_mut_ptr(), frame.host.sub(execution.window_host.offset, execution.window_host.bytes),
-        frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) }.unwrap();
+        frame.workspace.sub(execution.window_device.offset, execution.window_device.bytes)) };
     sample(&window, cpu, host_va, &[101, 102]);
     let mut r = round(maps, plan, &lease, window);
     r.native_tail = Some(super::window::NativeTail {

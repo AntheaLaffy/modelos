@@ -72,7 +72,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS),var
             let q = unsafe { modelos_core::image::record::<Quantize>(&padded, 0) }.unwrap();
             assert_eq!(q.elements % rows, 0);
             assert_eq!(
-                q8_bytes(q.elements / rows, rows).unwrap(),
+                q8_bytes(q.elements),
                 u64::from(q.elements / 32) * 36
             );
             (

@@ -89,14 +89,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let window = unsafe {
                             NativeWindowFrame::initialize_rows(
                                 &layout,
-                                input.stage(&tokens, inputs.capacity, 4096..4096 + rows).unwrap(),
+                                input.stage(&tokens, inputs.capacity, 4096..4096 + rows),
                                 self_commit,
                                 cpu,
                                 full(&host),
                                 full(&device),
                             )
-                        }
-                        .unwrap();
+                        };
                         assert_eq!(window.inputs().rows(), rows);
                         assert_eq!(unsafe { window.commit_cpu.last().unwrap().get().read() }, -77);
                         let graph = window.ple();
@@ -242,11 +241,11 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 // the actual Mapping still retains the whole device frame.
                 let backed = unsafe {
                     NativeWindowFrame::initialize_rows(
-                        &layout, input.stage(&[17], inputs.capacity, 0..1).unwrap(), false,
+                        &layout, input.stage(&[17], inputs.capacity, 0..1), false,
                         cpu,
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )
-                }.unwrap();
+                };
                 assert_eq!(backed.layer(layout.layers - 1).arena().mapping().object(), device.object());
                 owner.retire(device);
                 owner.retire(host);

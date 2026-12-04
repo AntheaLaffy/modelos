@@ -164,7 +164,7 @@ impl<'a> NativeInputFrame<'a> {
         tokens: &[u32],
         capacity: u32,
         positions: impl ExactSizeIterator<Item = u32>,
-    ) -> Result<Self> {
+    ) -> Self {
         let frame = self.for_rows(tokens.len() as u32, capacity);
         let layout = &frame.shape.layout;
         let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
@@ -202,7 +202,7 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        Ok(frame)
+        frame
     }
     /// Immutable admitted CPU records; no device publication is implied.
     pub fn tokens(&self) -> &'a [u32] {

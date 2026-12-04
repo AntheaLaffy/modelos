@@ -15,15 +15,9 @@ use modelos_core::{
 pub const QUANTIZE_KEY: u32 = 106;
 pub const INTERLEAVE_KEY: u32 = 107;
 
-fn shape(inputs: u32, columns: u32) -> Result<u32> {
-    inputs
-        .checked_mul(columns)
-        .filter(|&n| n <= i32::MAX as u32)
-        .ok_or(Error::Bounds)
-}
 /// native_q8_1_bytes: no padding between activation columns.
-pub fn q8_bytes(inputs: u32, columns: u32) -> Result<u64> {
-    Ok(u64::from(shape(inputs, columns)? / 32) * 36)
+pub fn q8_bytes(elements: u32) -> u64 {
+    u64::from(elements / 32) * 36
 }
 
 #[repr(C)]
@@ -61,7 +55,6 @@ impl Interleave {
 impl Interleave {
     /// Original q8_1_il_parts: two int32 planes, then FP32 block scales.
     pub fn new(input: u64, output: u64, inputs: u32, columns: u32) -> Result<Self> {
-        shape(inputs, columns)?;
         let cp = match columns {
             2 => 2,
             3 | 4 => 4,
@@ -141,9 +134,9 @@ impl Model<'_> {
         role: &crate::flash::program::Entry<'_>,
         sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        let elements = shape(p.inputs, p.rows)?;
+        let elements = p.inputs * p.rows;
         let input = p.input.head(u64::from(elements) * 4);
-        let output = p.output.head(q8_bytes(p.inputs, p.rows)?);
+        let output = p.output.head(q8_bytes(elements));
 
         let args = Quantize {
             input: input.address(),
@@ -179,7 +172,7 @@ impl Model<'_> {
             w.native,
             u64::from(w.ne0 / block.elements) * u64::from(w.ne1) * u64::from(block.bytes),
         )?;
-        let input = p.input.head(q8_bytes(w.ne0, p.rows)?);
+        let input = p.input.head(q8_bytes(w.ne0 * p.rows));
         let output = p.output.head(u64::from(p.rows) * u64::from(w.ne1) * 4);
 
         let interleave = if selection.layout >= 2 && p.rows > 1 {
