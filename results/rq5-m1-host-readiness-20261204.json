@@ -41,6 +41,13 @@
   {
    "scene": "rq5-flash-linux-image-sample20",
    "exitcode": 0
+  },
+  {
+   "scene": "M4 UVM",
+   "command": "python3 eval/m4_guest.py --run <new-job> --dry-run",
+   "exitcode": 0,
+   "guest_started": false,
+   "initrd_built": false
   }
  ],
  "image_headers": [
@@ -237,7 +244,7 @@
  },
  "validation": {
   "bench_tests": 30,
-  "motivation_static_tests": 6,
+  "motivation_static_tests": 7,
   "cargo_no_run": [
    "os host",
    "os kernel",
@@ -250,7 +257,12 @@
   "rust_test_changes": 0,
   "production_rust_lines_before": 74503,
   "production_rust_lines_after": 74503,
-  "production_python_line_delta": -4
+  "production_python_line_delta": -4,
+  "linux_image": "models linux-vendor example cargo check passed",
+  "final_base_commit": "93816fe64",
+  "final_production_rust_lines_before": 74492,
+  "final_production_rust_lines_after": 74492,
+  "M4_dry_run": "Completed without creating its job directory; patched initrd and launch were never called"
  },
  "remaining": {
   "M2": "Azure LLM/BurstGPT do not record request completion timestamps or durations. Original arrival gaps are saved; no in-flight idle or footprint-weighted bytes are inferred.",

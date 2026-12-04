@@ -215,6 +215,9 @@ selected `capture.so`. The input provisioner transfers this sole published
 observer directory through the read-only `modelos-assets/timeline-observer/` xfer entry.
 M2/M3 use the retained CPU trace-analysis receipts in `evidence/`, with their
 original commit and paths, so lab does not need another copy of the input traces.
+The existing M4 UVM receipt stays reused; `python3 eval/m4_guest.py --run
+/absolute/new-job --dry-run` prints its unchanged command without building or
+booting a guest.
 
 At batch completion, `figure_numbers` in `suite.json` (and the copied
 `results/bench/*.json`) records one row per measured point/window: RQ, model,

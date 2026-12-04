@@ -23,16 +23,6 @@ from eval.health import initrd, qemu  # noqa: E402
 NVCC = paths["venvs"] / "perf-vllm/lib/python3.12/site-packages/nvidia/cu13/bin/nvcc"
 
 
-def script(run, sizes, repeats):
-    runner = paths["repository"] / "eval/m4_uvm.py"
-    return f"""set -u
-export PATH=/usr/bin:/bin:{NVCC.parent}
-rc=0
-python3 {runner} --out {run}/receipt --nvcc {NVCC} --sizes {sizes} --repeats {repeats} > {run}/m4.log 2>&1 || rc=$?
-echo $rc > {run}/m4.exit
-"""
-
-
 def main():
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("--run", type=Path, required=True, help="a new job directory")
@@ -40,10 +30,20 @@ def main():
     a.add_argument("--repeats", type=int, default=5)
     a.add_argument("--memory", type=int, default=16384, help="guest memory, MiB")
     a.add_argument("--deadline", type=int, default=1800, help="seconds")
+    a.add_argument("--dry-run", action="store_true", help="print the guest command without building or booting")
     args = a.parse_args()
     run = args.run.resolve()
+    script = f"""set -u
+export PATH=/usr/bin:/bin:{NVCC.parent}
+rc=0
+python3 {paths['repository']}/eval/m4_uvm.py --out {run}/receipt --nvcc {NVCC} --sizes {args.sizes} --repeats {args.repeats} > {run}/m4.log 2>&1 || rc=$?
+echo $rc > {run}/m4.exit
+"""
+    if args.dry_run:
+        print(script, end='')
+        return 0
     run.mkdir(parents=True, exist_ok=False)
-    initrd(run, script(run, args.sizes, args.repeats), ["failover", "net_failover", "virtio_net"],
+    initrd(run, script, ["failover", "net_failover", "virtio_net"],
            driver=True, network="10.0.2.15/24")
     with paths["gpu_lock"].open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
