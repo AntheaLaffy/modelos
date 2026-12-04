@@ -32,39 +32,15 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let free = 0x6f26c5000u64;
     let largest = 0x38ce00000u64;
     let mut memory = memory::ObjectMemory::<128, 256>::new(181);
-    memory
-        .add_range(
-            Tier::Vram,
-            Range {
-                address: LARGE,
-                bytes: total,
-            },
-        )
-        .unwrap();
-    memory
-        .add_range(
-            Tier::Ram,
-            Range {
-                address: 1 << 30,
-                bytes: 4 << 30,
-            },
-        )
-        .unwrap();
-    let first = memory
-        .allocate(Kind::Tensor, Tier::Vram, largest, LARGE)
-        .unwrap();
-    let neighbor = memory
-        .allocate(Kind::Tensor, Tier::Vram, total - free, 4096)
-        .unwrap();
+    memory.add_range(Tier::Vram, Range { address: LARGE, bytes: total }).unwrap();
+    memory.add_range(Tier::Ram, Range { address: 1 << 30, bytes: 4 << 30 }).unwrap();
+    let first = memory.allocate(Kind::Tensor, Tier::Vram, largest, LARGE).unwrap();
+    let neighbor = memory.allocate(Kind::Tensor, Tier::Vram, total - free, 4096).unwrap();
     memory.free(first).unwrap();
     let stats = memory.stats(Tier::Vram);
     assert_eq!((stats.free_bytes, stats.largest_free), (free, largest));
-    let metadata = memory
-        .allocate(Kind::Program, Tier::Ram, 4096, 4096)
-        .unwrap();
-    let command = memory
-        .allocate(Kind::Program, Tier::Ram, 4096, 4096)
-        .unwrap();
+    let metadata = memory.allocate(Kind::Program, Tier::Ram, 4096, 4096).unwrap();
+    let command = memory.allocate(Kind::Program, Tier::Ram, 4096, 4096).unwrap();
     let (weights, count) = memory::state::kv::reserve_extents(&mut memory, Tier::Vram, Kind::Tensor, targets[0], LARGE).unwrap();
     assert_eq!(count, 2);
     let ids = [weights[0].unwrap(), weights[1].unwrap()];
@@ -75,14 +51,8 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let (rotary, count) = memory::state::kv::reserve_extents(&mut memory, Tier::Vram, Kind::Tensor, targets[1], LARGE).unwrap();
     assert_eq!(count, 1);
     let rotary = rotary[0].unwrap();
-    let managed = Range {
-        address: 1 << 30,
-        bytes: 64 << 30,
-    };
-    let root = Location {
-        tier: Tier::Ram,
-        address: 0x1000,
-    };
+    let managed = Range { address: 1 << 30, bytes: 64 << 30 };
+    let root = Location { tier: Tier::Ram, address: 0x1000 };
     let mut tables = PageTables::<128>::new_in(root, managed, Tier::Ram);
     let mut addresses = AddressReservations::<128>::new(managed).unwrap();
     let mut hw = Mmu::default();
@@ -108,23 +78,12 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
             .finish(&mut tables, &mut hw)
             .ok()
             .unwrap();
-        assert_eq!(
-            memory.free(id),
-            Err(memory::Error::Busy),
-            "original mapping pin holds its extent"
-        );
+        assert_eq!(memory.free(id), Err(memory::Error::Busy), "original mapping pin holds its extent");
         maps.push(mapping);
     }
     let rotary_va = addresses.reserve(targets[1], LARGE).unwrap();
     maps.push(
-        tables
-            .map(
-                &mut memory,
-                &mut hw,
-                rotary,
-                rotary_va.range.address,
-                &quiet,
-            )
+        tables.map(&mut memory, &mut hw, rotary, rotary_va.range.address, &quiet)
             .unwrap()
             .finish(&mut tables, &mut hw)
             .ok()
@@ -206,14 +165,8 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     memory.free(source).unwrap();
     drop(binding);
     for mapping in maps.into_iter().rev() {
-        tables
-            .unmap(&mut memory, &mut hw, mapping, &quiet)
-            .ok()
-            .unwrap()
-            .finish(&mut tables, &mut hw)
-            .ok()
-            .unwrap()
-            .release(&mut memory);
+        tables.unmap(&mut memory, &mut hw, mapping, &quiet).ok().unwrap()
+            .finish(&mut tables, &mut hw).ok().unwrap().release(&mut memory);
     }
     for id in ids.into_iter().chain([rotary, metadata, command, neighbor]) {
         memory.free(id).unwrap();

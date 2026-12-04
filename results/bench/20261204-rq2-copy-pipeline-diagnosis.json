@@ -1,0 +1,113 @@
+{
+  "date_utc": "2026-12-04",
+  "source_baseline_commit": "6acdec7bedcf502f931e443c4177a4c46542f72e",
+  "cold_start": {
+    "commit": "ce0bd8447f350f9ed8abb303a266cf73495901ca",
+    "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796365811334406495",
+    "receipt": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796365811334406495/cold-start.json",
+    "qemu_to_first_ns": 17706949916,
+    "qemu_initialization_ns": 7631966747,
+    "guest_resume_to_first_ns": 10074983169,
+    "guest_stages": {
+      "disk": {
+        "instance": 1,
+        "logical_transfer_bytes": 21106634752,
+        "first_accepted_ns": 8147784694,
+        "last_fenced_ns": 14235390817,
+        "elapsed_ns": 6087606123,
+        "read_steps_ns": 6087527764
+      },
+      "copy": {
+        "instance": 1,
+        "bytes": 21106634752,
+        "first_post_ns": 8317211871,
+        "last_fenced_ns": 14294351103,
+        "elapsed_ns": 5977139232,
+        "disk_outstanding_at_posts": 0
+      }
+    },
+    "observations": [
+      "The original disk and upload wall intervals overlap; the disk reads 21,106,634,752 bytes in 6,087,606,123 ns.",
+      "The original activation uses its compute context for COPY while independent COPY contexts are retained in the pool.",
+      "Each ready native source/target intersection originally posts a separate Move and waits for the Mover before the next submission.",
+      "QEMU initialization is a host-clock component of the retained cold receipt; guest transfer changes do not change the frozen guest configuration."
+    ]
+  },
+  "wake": {
+    "commit": "5dc4e352ee2180aa7065a81f7c18eec40dd59390",
+    "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663",
+    "source": "results/bench/20261204T093009Z-5dc4e352e-modelos-lab.json",
+    "metrics": {
+      "wake_s": {
+        "median": 0.7161131,
+        "p50": 0.7161131,
+        "p99": 5.624937458,
+        "n": 7,
+        "unit": "s",
+        "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+        "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+      },
+      "wake_copy_s": {
+        "median": 0.526575671,
+        "p50": 0.526575671,
+        "p99": 5.075379077,
+        "n": 7,
+        "unit": "s",
+        "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+        "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+      },
+      "wake_map_s": {
+        "median": 0.011664455,
+        "p50": 0.011664455,
+        "p99": 0.045986666,
+        "n": 7,
+        "unit": "s",
+        "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+        "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+      },
+      "wake_submit_s": {
+        "median": 0.000188536,
+        "p50": 0.000188536,
+        "p99": 0.004089626,
+        "n": 7,
+        "unit": "s",
+        "boundary": "Guest-clock owner start through Ready/Retained; submit is CPU post time, copy is summed data Op occupancy, map is summed MMU Op wall time including fences, fence is the overlapping invalidate-to-completion subset, ready is publication bookkeeping. Parallel Ops and these intervals overlap; they are not an additive partition. initial marks first activation.",
+        "source": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796376611476934663/perf-done.json"
+      }
+    },
+    "observations": [
+      "copy_ns sums data Op occupancy, including disk Moves and GPU Moves. It is not a standalone PCIe timer or an additive partition of wall time.",
+      "A native target that borrowed RAM staging originally deferred all Upload setup until every disk load completed.",
+      "The independent COPY loan now remains with the Body through Upload, resource initialization or state restore and command rebinding; the original compute context returns only after the activation Step completes."
+    ]
+  },
+  "changes": [
+    "Use the existing COPY pool when enabled and available, retaining its lease through the exact activation Step; keep the existing compute-attached CE when the pool is occupied or the copy-engine ablation disables loans.",
+    "Coalesce ready native source/target intersections into one retained operand list and final SYS release per pass. Every source must already have its own disk and mapping fences.",
+    "Map RAM-borrowed targets beside disk reads and allow ready VRAM copies to start; final Upload completion still requires every Body read.",
+    "Collect completed read tags before appending the next disk load and share the slot-mapping path between native and graph upload.",
+    "Retain NVMeBlockQueue, PeerDma, large mappings, pool policy, original Move/Step fences and benchmark settings."
+  ],
+  "device_measurement_after_change": null,
+  "device_followup": "Next existing scheduled RQ2 27B cold/activation and RQ1 mixed park/wake rotation; no additional device dispatch.",
+  "host_verification": {
+    "focused_passes_per_feature_configuration": 101,
+    "features": [
+      "plain",
+      "kernel"
+    ],
+    "compile_checks": [
+      "os: --no-run --lib --tests",
+      "models: --no-run --lib --tests",
+      "x86_64-unknown-none kernel/role release"
+    ],
+    "existing_fixture_failure": {
+      "test": "image::activation::residency::tests::parts_conflict_with_exactly_the_alias_ranges_a_directory_declares",
+      "reason": "Missing /workspaces/modelos/cache/flash-live8-captured/flash-parts.raw",
+      "baseline_failed": true,
+      "changed_failed": true
+    },
+    "production_line_delta": 0,
+    "test_line_delta": 0
+  }
+}

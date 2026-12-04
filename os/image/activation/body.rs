@@ -565,6 +565,9 @@ pub struct Body {
     /// Step (device `1 + weight lanes`): a native Image's loads and its
     /// copies into VRAM are one Step of disk and DMA Ops.
     pub(crate) gpu: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
+    /// The COPY loan and original compute context survive command rebinding
+    /// through Code and Resources, until the complete activation Step fences.
+    copy: Option<(crate::gpu::copy::Lease<'static>, crate::gpu::channel::Channel<'static>)>,
     /// Initialized read records, with their original admitted backing.
     prepared: usize,
     /// The backing admission a native read is waiting on, so the Engine can
@@ -664,6 +667,7 @@ impl Body {
             appended: 0,
             read_lanes: [None, None],
             gpu: None,
+            copy: None,
             prepared: 0,
             waiting_ram: None,
             failed: None,
@@ -842,6 +846,7 @@ impl Body {
             self.next += 1;
             self.step = Some(StepTicket::new(step, (), None));
         }
+        self.finish_fenced(now)?;
         self.append_ready()?;
         self.step_pass()?;
         if self.current < self.appended && self.step.as_ref().unwrap().step.has_posted_work() {
@@ -936,7 +941,8 @@ impl Body {
     /// RAM the loads left and reads nothing.
     pub(crate) fn attach_gpu(
         &mut self,
-        gpu: crate::gpu::device::mover::Mover<'static, 'static>,
+        mut gpu: crate::gpu::device::mover::Mover<'static, 'static>,
+        pool: &'static crate::gpu::copy::Pool<'static>,
     ) -> core::result::Result<(), crate::gpu::device::mover::Mover<'static, 'static>> {
         if self.gpu.is_some() {
             return Err(gpu);
@@ -947,6 +953,7 @@ impl Body {
             self.next += 1;
             self.step = Some(StepTicket::new(step, (), None));
         }
+        self.copy = unsafe { gpu.borrow_copy(pool) };
         self.gpu = Some(gpu);
         Ok(())
     }
@@ -980,6 +987,18 @@ impl Body {
             return Ok(None);
         }
         let gpu = self.gpu.take().ok_or(Error::State)?;
+        if let Some((lease, compute)) = self.copy.take() {
+            return match gpu.release(lease) {
+                Ok(()) => Ok(self.step.take().map(|step| (
+                    crate::gpu::execution::GpuDevice::new(compute), step,
+                ))),
+                Err((gpu, lease)) => {
+                    self.gpu = Some(gpu);
+                    self.copy = Some((lease, compute));
+                    Ok(None)
+                }
+            };
+        }
         match gpu.into_device() {
             Ok(device) => Ok(self.step.take().map(|step| (device, step))),
             Err(gpu) => {

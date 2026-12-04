@@ -148,4 +148,4 @@ impl<'a> Lease<'a> {
 
 #[cfg(test)]
 #[path = "copy_tests.rs"]
-mod tests;
+pub(crate) mod tests;

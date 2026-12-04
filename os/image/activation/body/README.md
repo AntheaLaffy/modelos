@@ -4,6 +4,13 @@
 format. The same original reader, source pin and DiskDevice load native
 extents or graph banks into canonical pinned RAM. Body retains one StepTicket;
 its poll advances the Image disk, weight lanes and GPU in the same device order.
+It collects already fenced read tags before refilling the lanes, so COPY-side
+polls can make the next disk piece ready in this pass. The GPU port borrows an
+idle independent COPY context when the pool's policy permits; the original
+compute context stays with Body through Upload and Resources' command rebinding.
+Only the complete activation Step returns the COPY loan and supplies the
+compute context to the model. An occupied pool or the no-copy-engines ablation
+uses the original compute-attached CE with the same Moves and fences.
 Read records retain Plan directly: logical payload excludes sector padding,
 while disk transfers use Plan.transfer. `poll` performs one bounded owner action.
 `piece` supplies the reserved Object for Upload's early mapping, and supplies

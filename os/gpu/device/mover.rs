@@ -33,6 +33,17 @@ pub struct Mover<'a, 'c, D = GpuDevice<'a, 'c>> {
     empty: Option<Ticket>,
 }
 impl<'a, 'c> Mover<'a, 'c> {
+    /// Use an idle COPY context for this activation's Moves, retaining its
+    /// compute context for the final model binding. Both share the same root.
+    /// # Safety
+    /// This Mover is idle; the pool and its original mappings outlive the Step.
+    pub(crate) unsafe fn borrow_copy(
+        &mut self, pool: &'c crate::gpu::copy::Pool<'c>,
+    ) -> Option<(crate::gpu::copy::Lease<'c>, Channel<'c>)> {
+        let mut lease = pool.take(false)?;
+        let copy = lease.take().unwrap().channel;
+        Some((lease, core::mem::replace(&mut self.device.channel, copy)))
+    }
     /// Bind a producer-written operand list to an idle independent COPY channel.
     ///
     /// # Safety

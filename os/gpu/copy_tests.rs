@@ -9,16 +9,16 @@ use crate::{
 use core::cell::UnsafeCell;
 use std::boxed::Box;
 #[path = "../../tests/support/gpu_program.rs"]
-mod support;
+pub(crate) mod support;
 
-struct Registers {
+pub(crate) struct Registers {
     fifo: [u64; 4],
     userd: [u32; 36],
     doorbell: [u32; 37],
     pending: [Pending; 3],
 }
 impl Registers {
-    fn channel(engine: Engine, id: u32) -> Channel<'static> {
+    pub(crate) fn channel(engine: Engine, id: u32) -> Channel<'static> {
         let r = Box::leak(Box::new(Self {
             fifo: [0; 4],
             userd: [0; 36],
@@ -43,7 +43,7 @@ impl Registers {
         .unwrap()
     }
 }
-fn pool() -> &'static Pool<'static> {
+pub(crate) fn pool() -> &'static Pool<'static> {
     let pool = Box::leak(Box::new(Pool::new()));
     for id in [2, 3] {
         unsafe {

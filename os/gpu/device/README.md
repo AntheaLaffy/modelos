@@ -41,6 +41,10 @@ producers set the count before their dependency flag and retain the list until
 COPY completion, including an empty list's Step completion. `Mover::release`
 returns its channel to the original lease with one pool drainage check; a pending
 empty ticket or channel keeps the Mover and lease with their owner.
+Activation can borrow an idle COPY context over its retained compute context;
+Body owns both the loan and compute context until the complete Step fences.
+Resource initialization and restore keep the loan through command rebinding,
+so activation transfers can run beside another Instance's compute submissions.
 
 ## Public interface
 

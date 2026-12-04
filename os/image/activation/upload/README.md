@@ -4,7 +4,9 @@
 CAB5 builder, GpuDevice and whole Step to initialize weights/rotary in VRAM.
 Native staging pieces already come from the header extent; their destination
 is the piece offset minus that extent offset.
-All reserved sources join the targets in one MMU slot batch beside disk reads;
+All reserved sources join the targets in one MMU slot batch beside disk reads,
+including when some targets borrow RAM staging instead of allocating VRAM;
+the final upload fence still waits for every disk load.
 mapping references are published once when that batch fences. Each COPY borrows
 its payload directly from Body only after that piece's disk fence, without a
 second source descriptor table. Source/destination PTE fences precede CE submission. Final SYS release and whole-Step identity
@@ -31,6 +33,11 @@ that same bank order with the trailing staging mappings instead of searching
 and recounting the bank table for each source.
 Those lists are submitted only after the model writes initial bank content;
 the upload no longer rescans the directory for each bank COPY.
+Native pieces whose disk and mapping fences have completed share one listed
+Move per pass, including intersections across fragmented target extents. They
+use one final SYS release instead of a host submission/fence for each piece.
+The same slot mapping path handles the graph command and native sources.
+The charged descriptor frame uses core Layout arrays and extensions.
 Image Zero records use `zero_copies` from a reserved zero word after the command
 batch and before its release word. The same Move list and completion cursor
 clear retained RAM arenas or streamed VRAM targets in Image order. RAM arenas

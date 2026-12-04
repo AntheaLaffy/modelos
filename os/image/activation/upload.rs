@@ -3,7 +3,7 @@
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
 use crate::memory::{CoherentRam, MemoryRegion};
 use super::body::Body;
-use super::{region, retirement::Allocation};
+use super::retirement::Allocation;
 use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     resources::SlotBatch,
@@ -17,10 +17,7 @@ use crate::{
     platform::objects,
     Error, Result,
 };
-use core::{
-    mem::{align_of, size_of},
-    ptr,
-};
+use core::{alloc::Layout, ptr};
 // Weights and rotary each keep one VA range over original target extents,
 // plus their source mappings and command RAM.
 // These are format roles, never Request, prompt, model or module capacities.
@@ -122,6 +119,7 @@ pub struct Upload<'c> {
     copies: *mut CopyOperands,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
+    pool: &'c crate::gpu::copy::Pool<'c>,
     mapped: usize,
     id: u64,
     pub(crate) queue: u32,
@@ -131,13 +129,10 @@ pub struct Upload<'c> {
     pub(crate) map_waiting: Option<Tier>,
     map: SlotStep,
     first_post: Option<u64>,
-    posted: bool,
     bytes_uploaded: u64,
     disk_outstanding_at_posts: usize,
-    /// A native upload's piece copies, one Memory Move per source/target intersection (its RAM
-    /// backing into its VRAM target), nodes of the body's Step. The
-    /// capacity is the piece count, so a Move never moves while its node
-    /// borrows it.
+    /// Ready native pieces share one listed Move per pass. Its operands and
+    /// every source/target Mapping stay retained through the body's Step.
     moves: alloc::vec::Vec<memory::Move>,
     /// Each Move's node in the body's Step.
     nodes: alloc::vec::Vec<u16>,
@@ -186,6 +181,7 @@ impl<'c> Upload<'c> {
         body: &Body,
         taken: Taken<'c>,
         space: &mut Space<'_>,
+        pool: &'c crate::gpu::copy::Pool<'c>,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let id = match body.next_step_id() {
             Ok(id) => id,
@@ -272,6 +268,7 @@ impl<'c> Upload<'c> {
             copies: ptr::null_mut(),
             taken: Some(taken),
             device: None,
+            pool,
             mapped: 0,
             id,
             queue,
@@ -281,7 +278,6 @@ impl<'c> Upload<'c> {
             map_waiting: None,
             map: SlotStep::default(),
             first_post: None,
-            posted: false,
             bytes_uploaded: 0,
             disk_outstanding_at_posts: 0,
             moves: alloc::vec::Vec::new(),
@@ -327,28 +323,15 @@ impl<'c> Upload<'c> {
                 .and_then(|n| n.checked_add(4095))
                 .map(|n| n & !4095)
                 .ok_or(Error::Capacity)?;
-            let regions = [
-                (this.map_count, size_of::<Allocation>(), align_of::<Allocation>()),
-                (this.map_count + external.len(), size_of::<&Mapping>(), align_of::<&Mapping>()),
-                (count, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
-            ];
-            let mut offsets = [0; 3];
-            let (mut end, mut alignment) = (0, 1);
-            for (offset, (count, bytes, align)) in offsets.iter_mut().zip(regions) {
-                (*offset, end) = region(end, count, bytes, align)?;
-                alignment = alignment.max(align);
-            }
-            let [slots, refs, copies] = offsets;
-            this.metadata = Some(
-                MemoryRegion::allocate(
-                    crate::memory::Kind::Program,
-                    end as u64,
-                    alignment as u64,
-                )
-                .map_err(|_| Error::Capacity)?,
-            );
+            let slots = Layout::array::<Allocation>(this.map_count).map_err(|_| Error::Capacity)?;
+            let (layout, refs) = slots.extend(Layout::array::<&Mapping>(this.map_count + external.len())
+                .map_err(|_| Error::Capacity)?).map_err(|_| Error::Capacity)?;
+            let (layout, copies) = layout.extend(Layout::array::<CopyOperands>(count)
+                .map_err(|_| Error::Capacity)?).map_err(|_| Error::Capacity)?;
+            this.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program,
+                layout.size() as u64, layout.align() as u64).map_err(|_| Error::Capacity)?);
             let base = this.metadata.as_ref().unwrap().pointer();
-            this.slots = base.add(slots).cast();
+            this.slots = base.cast();
             this.refs = base.add(refs).cast();
             this.copies = base.add(copies).cast();
             for i in 0..this.map_count {
@@ -454,8 +437,6 @@ impl<'c> Upload<'c> {
     fn base_maps(&self) -> usize {
         self.target_counts.iter().sum::<usize>() + 1
     }
-    /// The final original completed Step, after every prior piece drained,
-    /// for composing the remaining activation.
     /// The fence the next stage continues after: a native upload's own id
     /// once its Moves fenced in the body's Step, a cache upload's last Step.
     pub fn completed_step(&self) -> Result<u64> {
@@ -512,7 +493,7 @@ impl Upload<'static> {
             Ok(mover) => mover,
             Err(error) => return Err((error, self.taken.take())),
         };
-        if let Err(mover) = body.attach_gpu(mover) {
+        if let Err(mover) = body.attach_gpu(mover, self.pool) {
             self.device = mover.into_device().ok();
             return Err((Error::State, None));
         }
@@ -660,9 +641,9 @@ impl Upload<'static> {
     }
     /// Each mapped source piece supplies original Memory Moves from its RAM backing into its
     /// VRAM target, a node of the body's Step: the Image's loads and these
-    /// copies are one Step of disk and DMA Ops, the copies on the channel's
-    /// copy engine (`gpu::device::mover`). A staging piece crossing a target
-    /// extent becomes one Move per intersection. Targets and command map first;
+    /// copies are one Step of disk and DMA Ops, the copies on the leased
+    /// copy engine (`gpu::device::mover`). Ready source/target intersections
+    /// share one COPY list and SYS release. Targets and command map first;
     /// source maps overlap disk reads and COPY waits for each load's fence.
     pub fn poll(&mut self, body: &mut Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -672,26 +653,12 @@ impl Upload<'static> {
             return Ok(true);
         }
         let result = (|| unsafe {
-            let push_at = if self.cache.is_some() {
-                if self.mapped == 0 {
-                    if self.map.map(SlotBatch::new(self.slots, 0, 1), space)? {
-                        self.refs
-                            .write((*self.slots).mapped.as_ref().unwrap().mapping());
-                        self.mapped = 1;
-                    }
-                    return Ok(false);
-                }
-                0
-            } else {
-                if self.mapped < self.base_maps() + self.source_count {
-                    if body.disk_in_flight() { body.step_pass()?; }
-                    self.map_next(body, space)?;
-                }
-                if self.mapped < self.base_maps() {
-                    return Ok(false);
-                }
-                self.base_maps() - 1
-            };
+            if self.mapped < self.map_count {
+                if body.disk_in_flight() { body.step_pass()?; }
+                self.map_next(body, space)?;
+            }
+            if self.mapped < self.base_maps() { return Ok(false); }
+            let push_at = self.base_maps() - 1;
             let live = if self.cache.is_some() {
                 self.cache_mappings()?
             } else {
@@ -699,7 +666,7 @@ impl Upload<'static> {
             };
             if body.gpu.is_none() {
                 let mover = self.mover(live, push_at)?;
-                if let Err(mover) = body.attach_gpu(mover) {
+                if let Err(mover) = body.attach_gpu(mover, self.pool) {
                     self.device = mover.into_device().ok();
                     return Err(Error::State);
                 }
@@ -713,6 +680,8 @@ impl Upload<'static> {
                     return Ok(false);
                 }
             } else {
+                let copies = self.copies;
+                let mut batch = None;
                 while self.source_appended + self.base_maps() < self.mapped {
                     let index = self.source_appended;
                     let kind = u32::from(index >= self.weights_count);
@@ -730,22 +699,26 @@ impl Upload<'static> {
                         if movement.object().location == movement.destination() { continue; }
                         let movement = self.bind_copies((movement,
                             CopyOperands::chunks(source.address(), target.address(), source.bytes(), u32::MAX as u64)));
-                        self.append_move(body, movement)?;
+                        if batch.is_none() { batch = Some(movement); }
                     }
                     self.source_appended += 1;
                 }
+                if let Some(movement) = batch {
+                    self.append_move(body, movement.listed(copies as u64, self.copies.offset_from(copies) as u32))?;
+                }
             }
             body.step_pass()?;
-            if !self.posted && body.gpu.as_ref().is_some_and(|gpu| gpu.in_flight()) {
-                self.posted = true;
-                self.first_post.get_or_insert(now);
+            if self.first_post.is_none() && body.gpu.as_ref().is_some_and(|gpu| gpu.in_flight()) {
+                self.first_post = Some(now);
                 self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());
             }
             while self.copied < self.moves.len() && body.gpu_node_done(self.nodes[self.copied]) {
-                self.bytes_uploaded += self.moves[self.copied].object().bytes;
+                let (list, count) = self.moves[self.copied].list();
+                self.bytes_uploaded += core::slice::from_raw_parts(list as *const CopyOperands, count as usize)
+                    .iter().map(|copy| u64::from(copy.bytes)).sum::<u64>();
                 self.copied += 1;
             }
-            if self.source_appended < self.source_count || self.copied < self.moves.len() {
+            if body.current != body.count || self.source_appended < self.source_count || self.copied < self.moves.len() {
                 return Ok(false);
             }
             // The channel's copy engine stays in the body's Step: Code appends

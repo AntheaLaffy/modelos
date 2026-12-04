@@ -14,6 +14,53 @@ use crate::disk::weights::FRONT;
 use crate::image::FileRange;
 
 #[test]
+fn activation_returns_its_copy_loan_and_compute_context_only_after_the_final_fence() {
+    use crate::gpu::{copy::tests::{pool, Registers, support}, channel::Engine,
+        device::mover::Mover, program::CopyOperands};
+    use crate::memory::state::transfer::MappedRange;
+    use alloc::boxed::Box;
+    use core::cell::UnsafeCell;
+    let _host = objects::HostPool::new(1 << 20);
+    let source = unsafe { MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096).unwrap() };
+    let pin = Box::leak(Box::new(unsafe { objects::with_memory(|m| m.pin(source.object())).unwrap() }));
+    let mut owner = support::Owner::new();
+    let mapping = Box::leak(Box::new(owner.map_in(Tier::Ram, 0x10000, 4096)));
+    let list = Box::leak(Box::new([CopyOperands { source: 0x20000, destination: 0x30000, bytes: 1024 }]));
+    let movement = Box::leak(Box::new(Move::EMPTY.listed(list.as_ptr() as u64, 1)));
+    for independent in [true, false] { unsafe {
+        let pool = pool();
+        pool.set_table(crate::gpu::copy::Table { independent });
+        let push = MappedRange::new(mapping, 0, 192);
+        let signal = MappedRange::new(mapping, 256, 4);
+        let done = Box::leak(Box::new(UnsafeCell::new(0)));
+        let mover = Mover::bind(Registers::channel(Engine::Compute, 0),
+            (push, Box::leak(Box::new([0; 48]))), (signal, done));
+        let mut body = Body::empty(SourceDisk::without_io_fixture(4096), pin, 7, 1, 0);
+        body.attach_gpu(mover, pool).ok().unwrap();
+        assert_eq!(body.copy.is_some(), independent);
+        for last in [false, true] {
+            body.step.as_mut().unwrap().step.append(Node { device: 0, op: Op::Move { plan: movement }, after: 0 }).unwrap();
+            if last { body.seal_gpu().unwrap(); }
+            body.step.as_mut().unwrap().poll(&mut [body.gpu.as_mut().unwrap()]).unwrap();
+            assert!(body.take_gpu_step().unwrap().is_none());
+            if independent { assert!(pool.take_matching(true, |t| t.id == 2).is_none()); }
+            done.get().write_volatile(1);
+            body.step.as_mut().unwrap().poll(&mut [body.gpu.as_mut().unwrap()]).unwrap();
+            if !last {
+                assert!(body.take_gpu_step().unwrap().is_none(), "Upload cannot release an open activation");
+                let device = body.gpu.take().unwrap().into_device().ok().unwrap();
+                body.gpu = Some(Mover::with_device(device, (push, Box::leak(Box::new([0; 48]))), (signal, done)));
+            }
+        }
+        let (device, step) = body.take_gpu_step().unwrap().unwrap();
+        assert_eq!((step.step.id(), device.channel().engine(), device.channel().put()), (7, Engine::Compute, if independent { 0 } else { 2 }));
+        let returned = pool.take_matching(true, |t| t.id == 2).unwrap();
+        returned.release().ok().unwrap();
+    } }
+    unsafe { objects::with_memory(|m| m.unpin(core::ptr::read(pin))); source.retire().ok().unwrap(); }
+}
+
+#[test]
 fn streamed_reads_bound_ram_and_keep_backing_until_its_mapping_pin_leaves() {
     let _pool = objects::HostPool::new(32 << 20);
     unsafe {
